@@ -328,6 +328,8 @@ export class Levels {
         const { sources, steps, from, where } = this.rows.finish()
         const base = sql`SELECT ${this.#base.list} FROM ${from} WHERE ${where}`
         steps.push({ name: this.baseName, select: base })
+        const innermost = this.level(this.plan.groups.length)
+        for (const level of this.levels) level.addUpFrom(innermost)
         steps.push(...this.levels.flatMap(level => level.groupSteps()))
         steps.push(...this.levels.toReversed().flatMap(level => level.cellSteps()))
         return { sources, steps }
@@ -348,6 +350,17 @@ interface Total {
     readonly only?: Expression
     /** The name of the parent whose rows count one time, on each row. */
     readonly parent?: string
+    /** For a sum: each value is a whole number. */
+    readonly isWhole?: boolean
+}
+
+/**
+ * The total of a group is the total of the totals of the groups in it, with no change of the number. A sum of parts of a
+ * number is not: each order of the rows rounds in its own way. A parent can have rows in two groups.
+ */
+function addsUp({ aggregate, parent, isWhole }: Total) {
+    if (parent || aggregate === 'countDistinct') return false
+    return aggregate !== 'sum' || isWhole
 }
 
 /** The total of no rows. */
@@ -376,6 +389,10 @@ export class GroupLevel {
     #marks: Probe[] = []
     #order: readonly SortKey[] = []
     #result?: LevelPlan
+    /** The groups that this level adds up, with the name of each total there. Without them it reads the rows. */
+    #parts?: { readonly from: Name; readonly names: ReadonlyMap<Total, string> }
+    /** The groups of the rows, without those that a `fill` adds. */
+    #ofRows?: Name
 
     constructor(
         readonly all: Levels,
@@ -422,7 +439,11 @@ export class GroupLevel {
         key: string,
         aggregate: Plain,
         value: Expression,
-        { parent, only }: { parent?: Expression; only?: RowsOfTotal } = {}
+        {
+            parent,
+            only,
+            isWhole,
+        }: { parent?: Expression; only?: RowsOfTotal; isWhole?: boolean } = {}
     ): Expression {
         const id = `${aggregate}:${only?.key ?? ''}:${key}`
         const known = this.#totals.get(id)
@@ -434,8 +455,25 @@ export class GroupLevel {
             of: this.all.value(key, value),
             only: only?.test,
             parent: parent && this.all.value(`parent:${key}`, parent),
+            isWhole,
         })
         return sql`${alias(name)}`
+    }
+
+    /** One total that does not add up keeps the read of the rows, and then the others come with it at no cost. */
+    addUpFrom(innermost: GroupLevel) {
+        if (innermost === this || ![...this.#totals.values()].every(addsUp)) return
+        const names = new Map<Total, string>()
+        for (const [id, total] of this.#totals) {
+            const known = innermost.#totals.get(id)
+            const name = known?.name ?? `tot${innermost.#totals.size}`
+            if (!known) innermost.#totals.set(id, { ...total, name })
+            names.set(total, name)
+        }
+        innermost.#ofRows ??= this.all.fills.readsAll(innermost.index)
+            ? this.all.rows.names.next('s')
+            : innermost.groupsName
+        this.#parts = { from: innermost.#ofRows, names }
     }
 
     /** True when the mark is true for one row of the group. */
@@ -457,6 +495,7 @@ export class GroupLevel {
         const code = type === 'money' ? this.all.codeOf(value.code) : undefined
         // An amount that is blank for its currencies is missing in the total
         const isMixed = mark && this.totalOfMark(`mark:${key}`, mark, only)
+        const isWhole = value.type === 'money'
         if (aggregate !== 'avg') {
             const isCount = aggregate === 'count' || aggregate === 'countDistinct'
             const name = isCount ? `counted:${key}` : key
@@ -464,11 +503,11 @@ export class GroupLevel {
                 type,
                 code,
                 isMixed,
-                fragment: this.#total(name, aggregate, fragment, { only }),
+                fragment: this.#total(name, aggregate, fragment, { only, isWhole }),
             })
         }
         return this.#computed.once(`avg:${scale}:${only?.key ?? ''}:${key}`, () => {
-            const sum = this.#total(key, 'sum', fragment, { only })
+            const sum = this.#total(key, 'sum', fragment, { only, isWhole })
             const count = this.#total(key, 'count', fragment, { only })
             return withBlank({ type, code, isMixed, fragment: averageOf(sum, count, scale) })
         })
@@ -481,7 +520,7 @@ export class GroupLevel {
             const value = rows.formula(arg, at)
             const [key, blank] = [JSON.stringify(arg), blankFor(value)]
             return {
-                sum: this.#total(key, 'sum', value.fragment),
+                sum: this.#total(key, 'sum', value.fragment, { isWhole: value.type === 'money' }),
                 isMixed: blank && this.totalOfMark(`mark:${key}`, blank),
             }
         }
@@ -500,16 +539,19 @@ export class GroupLevel {
         const { value, parent, sum, count } = rows.linkTotal(plan)
         const { type } = rows.checker.pathColumn(plan)
         const code = type === 'money' ? { source: plan.path.source } : undefined
-        const once = { parent: plan.totalHop > 0 ? sql`${parent}` : undefined }
+        const { aggregate } = plan.column
+        const once = {
+            parent: plan.totalHop > 0 ? sql`${parent}` : undefined,
+            isWhole: type === 'money' || aggregate === 'count' || aggregate === 'countDistinct',
+        }
         const key = `link:${plan.column.id}`
         if (sum && count) {
             return this.#computed.once(`avg:${key}`, () => {
                 const all = this.#total(`${key}:sum`, 'sum', sum, once)
-                const number = this.#total(`${key}:count`, 'sum', count, once)
+                const number = this.#total(`${key}:count`, 'sum', count, { ...once, isWhole: true })
                 return { type, code, fragment: averageOf(all, number, plan.scale) }
             })
         }
-        const { aggregate } = plan.column
         const isExtreme = aggregate === 'min' || aggregate === 'max'
         const total = this.#total(key, isExtreme ? aggregate : 'sum', value, once)
         return { type, code, fragment: total }
@@ -978,7 +1020,8 @@ export class GroupLevel {
         const keys = this.#keyList()
         const totals = [...this.#totals.values()]
         const steps: Step[] = []
-        let from = all.baseName
+        const parts = this.#parts
+        let from = parts?.from ?? all.baseName
         const parents = [...new Set(totals.flatMap(({ parent }) => parent ?? []))]
         if (parents.length > 0) {
             from = all.rows.names.next('s')
@@ -991,8 +1034,15 @@ export class GroupLevel {
         }
         const own = new Select()
         for (const key of keys) own.add(key, sql`${alias(key)}`)
-        own.add('cnt', sql`count(${alias(ROW_ID)})`)
-        for (const { name, aggregate, of, parent, only } of totals) {
+        own.add('cnt', parts ? aggregateSql('sum', sql`cnt`) : sql`count(${alias(ROW_ID)})`)
+        for (const total of totals) {
+            const { name, aggregate, of, parent, only } = total
+            const part = parts?.names.get(total)
+            if (part) {
+                const adds = aggregate === 'count' ? 'sum' : aggregate
+                own.add(name, aggregateSql(adds, sql`${alias(part)}`))
+                continue
+            }
             const isRead = parent
                 ? sql`${alias(parent)} IS NOT NULL AND ${alias(`first${parent}`)}`
                 : only
@@ -1000,7 +1050,12 @@ export class GroupLevel {
             own.add(name, aggregateSql(aggregate, each))
         }
         const grouped = keys.length > 0 ? sql`GROUP BY ${listOf(keys)}` : sql``
-        const groups = sql`SELECT ${own.list} FROM ${from} ${grouped}`
+        let groups = sql`SELECT ${own.list} FROM ${from} ${grouped}`
+        const ofRows = this.#ofRows
+        if (ofRows && ofRows !== this.groupsName) {
+            steps.push({ name: ofRows, select: groups })
+            groups = sql`SELECT ${listOf(own.names)} FROM ${ofRows}`
+        }
 
         const none = new Select()
         none.add('cnt', sql`0`)

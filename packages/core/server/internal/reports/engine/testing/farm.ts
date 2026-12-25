@@ -40,6 +40,8 @@ export interface Farm {
         species: Text
         weight: number | null
         shed: Text
+        price: number | null
+        currency: Text
     }[]
     meals: {
         id: string
@@ -47,6 +49,8 @@ export interface Farm {
         kind: Text
         day: Text
         grams: number | null
+        cost: number | null
+        currency: Text
     }[]
 }
 
@@ -63,21 +67,35 @@ export function growFarm({ below, pick, chance }: Random): Farm {
         chance(0.1) ? null : (rows[below(rows.length)]?.id ?? null)
     const number = (most: number) => (chance(0.1) ? null : below(most))
     const day = () => `${2025 + below(2)}-${two(1 + below(6))}-${two(1 + below(28))}`
+    const amount = () => ({
+        amount: chance(0.1) ? null : below(9000) - 2000,
+        currency: pick(['USD', 'USD', 'USD', 'EUR', null]),
+    })
     const sheds = times(5, i => ({ id: `s${i}`, name: word() }))
-    const animals = times(20, i => ({
-        id: `a${i}`,
-        name: word(),
-        species: word(),
-        weight: number(400),
-        shed: linkTo(sheds),
-    }))
-    const meals = times(150, i => ({
-        id: `m${i}`,
-        animal: linkTo(animals),
-        kind: word(),
-        day: chance(0.1) ? null : day(),
-        grams: number(900),
-    }))
+    const animals = times(20, i => {
+        const { amount: price, currency } = amount()
+        return {
+            id: `a${i}`,
+            name: word(),
+            species: word(),
+            weight: number(400),
+            shed: linkTo(sheds),
+            price,
+            currency,
+        }
+    })
+    const meals = times(150, i => {
+        const { amount: cost, currency } = amount()
+        return {
+            id: `m${i}`,
+            animal: linkTo(animals),
+            kind: word(),
+            day: chance(0.1) ? null : day(),
+            grams: number(900),
+            cost,
+            currency,
+        }
+    })
     return { sheds, animals, meals }
 }
 
@@ -102,24 +120,35 @@ interface FarmDatabase extends NodeDatabase {
 export function fillFarm(db: FarmDatabase, farm: Farm) {
     db.exec(`
         CREATE TABLE zoo_sheds (id TEXT PRIMARY KEY, name TEXT) STRICT;
-        CREATE TABLE zoo_animals (id TEXT PRIMARY KEY, name TEXT, species TEXT, weight INTEGER, shed TEXT) STRICT;
-        CREATE TABLE zoo_meals (id TEXT PRIMARY KEY, animal TEXT, kind TEXT, day TEXT, grams INTEGER) STRICT;
+        CREATE TABLE zoo_animals (
+            id TEXT PRIMARY KEY, name TEXT, species TEXT, weight INTEGER, shed TEXT, price INTEGER, currency TEXT
+        ) STRICT;
+        CREATE TABLE zoo_meals (
+            id TEXT PRIMARY KEY, animal TEXT, kind TEXT, day TEXT, grams INTEGER, cost INTEGER, currency TEXT
+        ) STRICT;
         CREATE INDEX meals_animal ON zoo_meals (animal, day);
         CREATE INDEX meals_day ON zoo_meals (day);`)
     const shed = db.prepare('INSERT INTO zoo_sheds VALUES (?, ?)')
-    const animal = db.prepare('INSERT INTO zoo_animals VALUES (?, ?, ?, ?, ?)')
-    const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, ?, ?)')
-    for (const one of farm.sheds) shed.run(one.id, one.name)
-    for (const one of farm.animals) {
-        animal.run(one.id, one.name, one.species, one.weight, one.shed)
-    }
-    for (const one of farm.meals) meal.run(one.id, one.animal, one.kind, one.day, one.grams)
+    const animal = db.prepare('INSERT INTO zoo_animals VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, ?, ?, ?, ?)')
+    // The parts of a row are in the order of the columns
+    for (const one of farm.sheds) shed.run(...Object.values(one))
+    for (const one of farm.animals) animal.run(...Object.values(one))
+    for (const one of farm.meals) meal.run(...Object.values(one))
     return db
 }
 
 const text = (key: string) => ({ key, label: key, type: 'text' }) as const
 const number = (key: string) =>
     ({ key, label: key, type: 'number', aggregates: ['sum', 'count'] }) as const
+const amountOf = (key: string) =>
+    ({
+        key,
+        label: key,
+        type: 'money',
+        currency: 'currency',
+        aggregates: ['sum', 'avg', 'min', 'max', 'count'],
+    }) as const
 const linkTo = (key: string, target: string) =>
     ({ key, label: key, target, cardinality: 'toOne', field: key }) as const
 
@@ -132,6 +161,8 @@ const FARM: ReportSource[] = [
             text('kind'),
             { key: 'day', label: 'Day', type: 'date', textDay: true },
             { ...number('grams'), aggregates: ['sum', 'count'] },
+            text('currency'),
+            amountOf('cost'),
         ],
         links: [linkTo('animal', 'zoo.animals')],
     },
@@ -139,7 +170,14 @@ const FARM: ReportSource[] = [
         key: 'zoo.animals',
         label: 'Animals',
         reads: { collection: 'zoo/animals' },
-        fields: [text('name'), text('species'), { ...number('weight'), aggregates: ['sum'] }],
+        fields: [
+            text('name'),
+            text('species'),
+            { ...number('weight'), aggregates: ['sum'] },
+            // Both amounts can stand in one formula, also where a row breaks this
+            { ...text('currency'), sameCurrencyAs: 'zoo.meals.currency' },
+            amountOf('price'),
+        ],
         links: [linkTo('shed', 'zoo.sheds')],
     },
     {
@@ -160,23 +198,32 @@ export function loadFarm(spec: object, shipped?: ReadonlyMap<string, readonly Pa
 
 const idsOf = (rows: readonly { id: string }[]) => rows.map(({ id }) => id)
 
-/** Runs a report of the farm as the reader who sees `seen`. */
-export function runFarm(
-    { db, seen }: { db: NodeDatabase; seen: Farm },
-    spec: RunInput['spec'],
-    { options, ...input }: Partial<RunInput> & { options?: RunOptions } = {}
-) {
+export interface FarmReader {
+    readonly db: NodeDatabase
+    readonly seen: Farm
+}
+
+export function readFarm({ db, seen }: FarmReader) {
     const visible: Visible = {
         'zoo/sheds': idsOf(seen.sheds),
         'zoo/animals': idsOf(seen.animals),
         'zoo/meals': idsOf(seen.meals),
     }
+    return nodeRead(db, visible)
+}
+
+/** Runs a report of the farm as the reader who sees `seen`. */
+export function runFarm(
+    reader: FarmReader,
+    spec: RunInput['spec'],
+    { options, ...input }: Partial<RunInput> & { options?: RunOptions } = {}
+) {
     return runReport({
         spec,
         params: {},
         options: { today: '2026-03-15', expandAll: true, ...options },
         reader: { query: {} } as ReportReader,
-        reading: nodeRead(db, visible),
+        reading: readFarm(reader),
         sources,
         ...input,
     })
