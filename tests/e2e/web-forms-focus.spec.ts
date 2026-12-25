@@ -8,6 +8,7 @@ import { login } from './helpers'
 import {
     answerOfSubmit,
     publishDraft,
+    savePublication,
     tabTo,
     visitAnonymously,
     visitorErrors,
@@ -83,6 +84,24 @@ test('the focus goes to the new page after Next and Back, and to the news of a S
     await answer
     await expect(heading(visitor, 'Your answers were sent')).toBeFocused()
     expect(visitorErrors(visitor)).toEqual([])
+})
+
+test('a Send to a form that was turned off moves the focus to that news', async ({
+    page,
+    browser,
+}) => {
+    await buildTwoPages(page, 'Off')
+    const visitor = await visitAnonymously(browser, await publishDraft(page))
+    const name = visitor.getByLabel('Name', { exact: true })
+    await name.fill('Ada')
+    await name.press('Enter')
+    await expect(heading(visitor, SECOND)).toBeFocused()
+    await page.getByTestId('web-form-enabled').click()
+    await savePublication(page)
+
+    await tabTo(visitor, visitor.getByTestId('form-wizard-next'))
+    await visitor.keyboard.press('Enter')
+    await expect(heading(visitor, 'This form is not available.')).toBeFocused()
 })
 
 test('a form in a frame of another site does not take the focus at its load', async ({

@@ -31,7 +31,8 @@ export function Confirmation({ body, scrollRef }: ConfirmationProps) {
     useEffect(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), [scrollRef])
     return (
         <View testID="web-form-confirmation">
-            <ContentHeading aria-level={2} className="text-foreground text-lg font-semibold mb-2">
+            {/* Not in sight: the text of the owner says the same, and two times is one too many */}
+            <ContentHeading aria-level={2} className="sr-only">
                 Your answers were sent
             </ContentHeading>
             <ConfirmationText body={body} />
