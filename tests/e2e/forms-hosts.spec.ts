@@ -132,6 +132,31 @@ test('a change of the host puts the focus on its heading', async ({ page }) => {
     await expect(heading).toBeFocused()
 })
 
+test('a record type whose file does not come says so, and loads at the next try', async ({
+    page,
+}) => {
+    const form = uniqueRecord('Unreached')
+    await login(page)
+    await openFormsSettings(page, WIDGET)
+    await createForm(page, form)
+    await expect(page.getByTestId('form-editor')).toBeVisible()
+
+    let isBlocked = true
+    // The file with the hosts of the package, which the name of the build does not tell
+    await page.route('**/*.js', async route => {
+        const response = await route.fetch()
+        if (isBlocked && (await response.text()).includes('formsstub:order')) await route.abort()
+        else await route.fulfill({ response })
+    })
+    await page.reload()
+    await expect(page.getByTestId('forms-hosts-failed')).toBeVisible()
+    await expect(page.getByTestId('form-not-found')).toHaveCount(0)
+
+    isBlocked = false
+    await page.getByText('Try again', { exact: true }).click()
+    await expect(page.getByTestId('form-editor')).toBeVisible()
+})
+
 // The choice is one for the whole server, so this test has a server of its own
 test('the hosts of an app that is off are not in the list', async ({ page, startSecondServer }) => {
     const { url } = await startSecondServer()

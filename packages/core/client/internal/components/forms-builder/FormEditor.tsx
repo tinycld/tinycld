@@ -32,6 +32,7 @@ import { DragGhost } from './DragGhost'
 import { EditorPanel } from './EditorPanel'
 import { describePath, errorLeaves } from './editor-errors'
 import { FieldProperties } from './FieldProperties'
+import { HostsLoadError } from './HostsLoadError'
 import { PreviewDialog } from './PreviewDialog'
 import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
@@ -237,13 +238,27 @@ function NotFound() {
 
 /** Mounts the editor only once the row and its host are known, so the draft is read from a loaded row. */
 export function FormEditor({ formId }: { formId: string }) {
-    const { row, isReady } = useFormRow(formId)
-    const { hosts, isReady: areHostsReady } = useFormHosts()
+    const { row, isStored, isReady } = useFormRow(formId)
+    const { hosts, isReady: areHostsReady, isFailed, retry } = useFormHosts()
     const host = hosts.find(found => found.key === row?.host)
     // A row that is there stays on the screen also while its query is not ready. On a phone, a screen that two others
     // cover loses its queries, and they start again at the return: to drop the editor then would lose the draft
-    if (!row || !host) return isReady && areHostsReady ? <NotFound /> : null
+    if (!row || !host) {
+        if (!isReady || !areHostsReady) return null
+        return isStored && isFailed ? <HostNotLoaded onRetry={retry} /> : <NotFound />
+    }
     return <LoadedEditor key={formId} row={row} host={host} />
+}
+
+/** The form is there, and the file that says what it is did not come. */
+function HostNotLoaded({ onRetry }: { onRetry: () => void }) {
+    const navigateBack = useNavigateBack(toList)
+    return (
+        <View className="flex-1 bg-background p-5 gap-3 items-start">
+            <BackArrow onPress={navigateBack} />
+            <HostsLoadError isVisible onRetry={onRetry} />
+        </View>
+    )
 }
 
 function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {

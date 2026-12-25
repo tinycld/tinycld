@@ -11,26 +11,39 @@ const entries = slot('core.formHosts')
 
 const labelOf = (name: string) => packages.find(found => found.name === name)?.nav?.label ?? name
 
-const QUERY = {
-    queryKey: ['core.formHosts'],
-    queryFn: () => formHostsOf(entries, labelOf),
-    // With no entry there is nothing to wait for
-    enabled: entries.length > 0,
-    // Files of the build, which do not change
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
-    networkMode: 'always' as const,
-    refetchOnReconnect: true,
-}
+const queryFn = () => formHostsOf(entries, labelOf)
 
 /**
  * The form hosts of the app. Those of core are there at once. Those of the packages come with `isReady`, after their
- * entries loaded. When a file of a package does not come, `isReady` is true and the list lacks it.
+ * entries loaded. `isFailed` is true when a file of a package did not come: the list then lacks the hosts of that
+ * package and has all others. `retry` loads again, as do the next screen with this hook and a network that comes back.
  */
-export function useFormHosts(): { hosts: readonly FormHost[]; isReady: boolean } {
+export function useFormHosts(): {
+    hosts: readonly FormHost[]
+    isReady: boolean
+    isFailed: boolean
+    retry: () => void
+} {
     // The hosts are the same for each user, and a page above the sign-in asks for them too
-    const { data, isPending } = useQuery(QUERY, publicQueryClient)
-    return { hosts: data ?? coreFormHosts, isReady: entries.length === 0 || !isPending }
+    const { data, isPending, refetch } = useQuery(
+        {
+            queryKey: ['core.formHosts'],
+            queryFn,
+            // With no entry there is nothing to wait for
+            enabled: entries.length > 0,
+            // Files of the build do not change. A list that lacks a package is stale at once, so it loads again
+            staleTime: query => (query.state.data?.isFailed ? 0 : Number.POSITIVE_INFINITY),
+            gcTime: Number.POSITIVE_INFINITY,
+            networkMode: 'always',
+        },
+        publicQueryClient
+    )
+    return {
+        hosts: data?.hosts ?? coreFormHosts,
+        isReady: entries.length === 0 || !isPending,
+        isFailed: data?.isFailed ?? false,
+        retry: () => void refetch(),
+    }
 }
 
 /** The host with this key. A host of a package is `undefined` until the hosts loaded: see `useFormHosts`. */
