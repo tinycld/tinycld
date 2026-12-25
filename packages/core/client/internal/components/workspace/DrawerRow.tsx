@@ -10,6 +10,7 @@ interface DrawerRowProps {
     /** The current choice. */
     isActive?: boolean
     hasCheck?: boolean
+    isDisabled?: boolean
     accessibilityLabel?: string
     testID?: string
     /** At the end of the row, such as a number. */
@@ -23,6 +24,7 @@ export function DrawerRow({
     onPress,
     isActive = false,
     hasCheck = false,
+    isDisabled = false,
     accessibilityLabel,
     testID,
     children,
@@ -34,6 +36,7 @@ export function DrawerRow({
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel ?? label}
             className="flex-row items-center gap-3.5 rounded-lg px-4 py-3.5"
+            disabled={isDisabled}
             onPress={onPress}
         >
             <Icon size={20} color={color} />

@@ -31,14 +31,23 @@ export async function removeSavedServer(origin: string): Promise<void> {
     }
 }
 
+/** A server that goes out of the list is no way to it: the removal signs the user out there. */
+export function switchToSavedServer(origin: string): void {
+    if (useLeavingServers.getState().origins.includes(origin)) return
+    switchToServer(origin)
+}
+
 /** The saved servers, with the current one, and what a user can do with them. */
 export function useSavedServers() {
     const saved = useServersStore(state => state.servers)
     const activeOrigin = useServerAddress()
+    const leaving = useLeavingServers(state => state.origins)
     return {
         servers: withActive(saved, activeOrigin),
         activeOrigin,
-        switchTo: switchToServer,
+        /** The servers that show "Removing…". */
+        leaving,
+        switchTo: switchToSavedServer,
         remove: removeSavedServer,
     }
 }
