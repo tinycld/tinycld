@@ -1,6 +1,7 @@
 // "Sign out everywhere" of the own account. Each test has a user of its own, because it ends each session of the user.
 // `sign-out-everywhere.test.ts` of core has the push messages, the app passwords and each answer of the server.
 import type { Page } from '@playwright/test'
+import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
     appShell,
@@ -12,6 +13,7 @@ import {
     signOut,
 } from './helpers'
 
+const SIGN_OUT = '**/api/auth/sign-out'
 const SIGN_OUT_ALL = '**/api/auth/sign-out-all'
 const ENDED = 'You are signed out on each device.'
 const WAITING =
@@ -79,9 +81,13 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
 }
 
 /** The request of the page waits until the call of the answer, and then goes to the server or fails. */
-async function holdRequest(page: Page, end: 'continue' | 'abort'): Promise<() => void> {
+async function holdRequest(
+    page: Page,
+    end: 'continue' | 'abort',
+    url = SIGN_OUT_ALL
+): Promise<() => void> {
     const { promise, resolve } = Promise.withResolvers<void>()
-    await page.route(SIGN_OUT_ALL, async route => {
+    await page.route(url, async route => {
         await promise
         await route[end]()
     })
@@ -147,6 +153,129 @@ test.describe('another tab of the browser is signed out, and has no text at the 
         await tab.evaluate(() => window.releaseTabEvents?.())
         await expect(notice(tab)).toHaveCount(0)
         await expect(form(tab)).toBeVisible()
+    })
+})
+
+test('a double press sends one request, and gives one text', async ({ page, newMember }) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openAccountSecurity(page)
+    const goOn = await holdRequest(page, 'continue')
+    await button(page).click()
+    await expect(confirm(page)).toBeVisible()
+    const sent: string[] = []
+    page.on('request', request => {
+        const { pathname } = new URL(request.url())
+        if (pathname.startsWith('/api/auth/') && request.method() === 'POST') sent.push(pathname)
+    })
+    // In one step: after the first press the dialog goes away, and a mouse can be too late
+    await confirm(page).evaluate((element: HTMLElement) => {
+        element.click()
+        element.click()
+    })
+    await expect(notice(page)).toHaveText(WAITING)
+    goOn()
+    await expect(notice(page)).toHaveText(ENDED)
+    expect(sent).toEqual(['/api/auth/sign-out-all'])
+})
+
+test.describe('a sign-out in another tab while the dialog is open', () => {
+    /** The dialog is open on `page`, and `tab` is of the same user. */
+    async function openDialogAndTab(page: Page, { email, password }: NewMember): Promise<Page> {
+        await loginAs(page, email, password)
+        const tab = await page.context().newPage()
+        await tab.goto('/a/settings')
+        await expect(appShell(tab)).toBeVisible()
+        await openAccountSecurity(page)
+        await button(page).click()
+        await expect(confirm(page)).toBeVisible()
+        return tab
+    }
+
+    async function expectOnlyForm(page: Page): Promise<void> {
+        await expect(form(page)).toBeVisible()
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(confirm(page)).toHaveCount(0)
+        await expect(button(page)).toHaveCount(0)
+    }
+
+    test('takes the dialog away when the page hears it from the tab', async ({
+        page,
+        newMember,
+    }) => {
+        const tab = await openDialogAndTab(page, await newMember())
+        const goOn = await holdRequest(tab, 'continue', SIGN_OUT)
+        await signOut(tab)
+        await expectOnlyForm(page)
+        await expect(notice(page)).toHaveCount(0)
+        goOn()
+    })
+
+    test('takes the dialog away when the page hears it from the server', async ({
+        page,
+        newMember,
+    }) => {
+        await holdTabEvents(page)
+        const tab = await openDialogAndTab(page, await newMember())
+        await signOut(tab)
+        await expectOnlyForm(page)
+        await expect(notice(page)).toContainText(BY_SERVER)
+    })
+
+    test('does not stop a press that the server gets first', async ({
+        page,
+        browser,
+        baseURL,
+        newMember,
+    }) => {
+        const member = await newMember()
+        const other = await browser.newContext({ baseURL })
+        const otherPage = await other.newPage()
+        await loginAs(otherPage, member.email, member.password)
+        await holdTabEvents(page)
+        const tab = await openDialogAndTab(page, member)
+        const goOn = await holdRequest(tab, 'continue', SIGN_OUT)
+        await signOut(tab)
+        await confirm(page).click()
+        await expectOnlyForm(page)
+        await expect(notice(page)).toHaveText(ENDED)
+        // It is true
+        await expect(form(otherPage)).toBeVisible()
+        await page.evaluate(() => window.releaseTabEvents?.())
+        await expect(notice(page)).toHaveText(ENDED)
+        goOn()
+        await other.close()
+    })
+
+    test('makes a press fail when the server ended the session first, and the form says it', async ({
+        page,
+        browser,
+        baseURL,
+        newMember,
+    }) => {
+        const member = await newMember()
+        const other = await browser.newContext({ baseURL })
+        const otherPage = await other.newPage()
+        await loginAs(otherPage, member.email, member.password)
+        await holdTabEvents(page)
+        const tab = await openDialogAndTab(page, member)
+        const endSession = await holdRequest(tab, 'continue', SIGN_OUT)
+        const sendPress = await holdRequest(page, 'continue')
+        await signOut(tab)
+        await confirm(page).click()
+        await expect(notice(page)).toHaveText(WAITING)
+        const isEnded = tab.waitForResponse(SIGN_OUT)
+        endSession()
+        expect((await isEnded).ok()).toBe(true)
+        sendPress()
+        await expect(notice(page)).toHaveText(NOT_ENDED)
+        await expectOnlyForm(page)
+        await page.evaluate(() => window.releaseTabEvents?.())
+        await expect(notice(page)).toHaveText(NOT_ENDED)
+        // It is true
+        await otherPage.reload()
+        await expect(appShell(otherPage)).toBeVisible()
+        await other.close()
     })
 })
 

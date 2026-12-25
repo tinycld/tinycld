@@ -148,6 +148,34 @@ test('after a normal sign-out that the server did first, it says that the others
     expect(await isOtherSignedIn()).toBe(true)
 })
 
+// The refresh token is gone from the store then, so the app has nothing to ask the server with
+test('after a normal sign-out that is complete, it says that the others can still be signed in', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await (await signOutOf(own)).isEnded).toBe(true)
+    expect(own.state).toBe('signedOut')
+    await signOutEverywhere(own)
+    expect(notice()).toBe(NOT_ENDED)
+    expect(await isOtherSignedIn()).toBe(true)
+})
+
+test('it says the same when only this device completed the normal sign-out', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const answered = Promise.withResolvers<void>()
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith('/sign-out')) await answered.promise
+        return realFetch(input, init)
+    })
+    const { isEnded } = await signOutOf(own)
+    expect(own.state).toBe('signedOut')
+    await signOutEverywhere(own)
+    expect(notice()).toBe(NOT_ENDED)
+    expect(await isOtherSignedIn()).toBe(true)
+    answered.resolve()
+    expect(await isEnded).toBe(true)
+    expect(notice()).toBe(NOT_ENDED)
+})
+
 test('the steps before a sign-out run, and only then the user is signed out', async () => {
     const steps: string[] = []
     const stop = own.onSignOut(() => {
