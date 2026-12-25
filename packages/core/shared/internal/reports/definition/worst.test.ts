@@ -9,7 +9,8 @@ import type { SpecColumn, SpecNode } from './schema'
 // Definitions that a user can send to use the time or the stack of the server. The server has a stack of 1 MiB, so a
 // definition must be refused by its size: Node goes deeper before it fails.
 
-const LIMITS = 'with the columns that it reads, a formula has at most 32 levels and 1000 nodes'
+const LIMITS =
+    'with the columns that it reads, a formula has at most 32 levels and 1000 nodes, and a chain of at most 32 columns'
 
 const name: SpecColumn = { id: 'name', path: [{ field: 'name' }] }
 const weight: SpecColumn = { id: 'w', path: [{ field: 'weight' }], aggregate: 'sum' }
@@ -178,7 +179,10 @@ describe('the names of the currencies stay short', () => {
         )
         expect(a).toBe(again)
         expect(a).not.toBe(b)
-        expect(a?.length).toBeLessThan(20)
+        // Each long text is there one time, and the 25 lookups around it have only its id
+        const lengths = [...checker.lookupTexts.keys()].map(({ length }) => length)
+        expect(lengths.filter(length => length > 10_000)).toHaveLength(2)
+        expect(lengths.reduce((sum, length) => sum + length, 0)).toBeLessThan(30_000)
     })
 })
 

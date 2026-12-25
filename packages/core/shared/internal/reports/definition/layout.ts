@@ -95,6 +95,9 @@ export class LayoutChecker {
         }
         if (row.item.formula) this.#formula(row, undefined, `${row.at}.formula`)
         for (const column of this.checker.plan.columns) {
+            // Also for a column with no figure: a cell of a later row can ask for it, and then the answer must be here. If not,
+            // the search goes down through all rows before it.
+            this.#isBlank(row, column)
             if (isFigure(this.typeOf(column.column.id))) this.cell(row, column, `${row.at}.formula`)
         }
     }
@@ -162,7 +165,10 @@ export class LayoutChecker {
                 const earlier = this.#rows.get(node.subtotal)
                 return earlier ? this.#isBlank(earlier, column) : column.blankReadLevel > 1
             }
-            const read = node.col ? plan.byId.get(node.col) : undefined
+            // Only the formula of a column reads columns, and these are in no circle. A formula of the layout that names one is
+            // refused later, and here it can name its own column.
+            const isOfColumn = formula === derived
+            const read = isOfColumn && node.col ? plan.byId.get(node.col) : undefined
             if (read) return this.#isBlank(row, read)
             return (node.args ?? []).some(reads)
         }

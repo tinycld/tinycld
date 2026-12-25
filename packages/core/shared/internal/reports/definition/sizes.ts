@@ -53,10 +53,9 @@ function columnsIn(plan: Plan, part: Part, found: ColumnRead[] = []): ColumnRead
     for (const [i, arg] of (node.args ?? []).entries()) {
         columnsIn(plan, { node: arg, at: `${at}.args.${i}`, place: inside }, found)
     }
-    // The condition of an `exists` reads no columns
-    if (node.op !== 'lookup') return found
     const read = plan.lookups.get(node)
     if (read) columnsIn(plan, { node: read, at: `${at}.value`, place }, found)
+    // In a lookup, also the condition of an `exists` reads the columns of the report
     if (node.where) columnsIn(plan, { node: node.where, at: `${at}.where`, place }, found)
     return found
 }
@@ -176,7 +175,7 @@ export function checkSizes(binding: Binding) {
         if (size.nodes <= MOST_NODES && !isTooDeep) continue
         problems.bad(
             part === 'column' ? at.replace(/\.formula$/, '') : at,
-            'with the columns that it reads, a formula has at most 32 levels and 1000 nodes'
+            `with the columns that it reads, a formula has at most ${MOST_LEVELS} levels and ${MOST_NODES} nodes, and a chain of at most ${MOST_LEVELS} columns`
         )
     }
 }

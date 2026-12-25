@@ -64,7 +64,8 @@ export class Checker {
     readonly #currencyKeys = new Set<string>()
     readonly #currencyProblems = new Map<string, Refused>()
     readonly #lookupIds = new Map<SpecNode, string>()
-    readonly #lookupTexts = new Map<string, string>()
+    /** The id of each lookup by its text. */
+    readonly lookupTexts = new Map<string, string>()
     readonly #columnValues = new Map<string, Value | Refused>()
 
     constructor(readonly plan: Plan) {}
@@ -199,8 +200,8 @@ export class Checker {
         const text = JSON.stringify(node, (_key, part: unknown) =>
             part !== node && isLookup(part) ? this.lookupCurrencyId(part) : part
         )
-        const id = this.#lookupTexts.get(text) ?? `lookup:${this.#lookupTexts.size}`
-        this.#lookupTexts.set(text, id)
+        const id = this.lookupTexts.get(text) ?? `lookup:${this.lookupTexts.size}`
+        this.lookupTexts.set(text, id)
         this.#lookupIds.set(node, id)
         return id
     }
