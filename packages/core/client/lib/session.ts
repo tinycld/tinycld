@@ -124,6 +124,9 @@ let runningSignIns = 0
 // The server hash in the keys that another tab changed meanwhile. The last sign-in that ends looks at them.
 let missedHash: string | null = null
 
+/** A step that can end in a sign-in runs now. `auth.state` does not tell it before the answer. */
+export const isSigningIn = (): boolean => runningSignIns > 0
+
 async function runSignIn<T>(work: () => Promise<T>): Promise<T> {
     runningSignIns += 1
     try {
@@ -357,22 +360,37 @@ export function subscribeSession(listener: () => void): () => void {
     }
 }
 
-/** Ends the session of `auth` on this device and on the server. It never waits for the network and never rejects. */
-export async function signOutOf(auth: Auth): Promise<void> {
-    const { server, storage } = await auth.signOut()
-    void server.then(({ error }) => {
-        if (error === null) return
-        const { code } = error
-        log.warn('core.session.sign-out', 'the server did not end the session', { code })
+/**
+ * Ends the session of `auth` on this device and on the server. With `everywhere`, the server ends each other session of
+ * the user too. Each sign-out of the app goes through here. It never waits for the network and never rejects.
+ *
+ * `isEnded` tells later if the server did it. It is true only when the server said so. It is false after a refusal, and
+ * after the time-out of a request with no answer (30 seconds). With `everywhere` and an old token there are two requests,
+ * so that can take 60 seconds.
+ */
+export async function signOutOf(
+    auth: Auth,
+    { everywhere = false } = {}
+): Promise<{ isEnded: Promise<boolean> }> {
+    const { server, storage } = await (everywhere ? auth.signOutAll() : auth.signOut())
+    const isEnded = server.then(({ serverEnded, error }) => {
+        // Exact: a later version of Ferrobase can give a result that this code does not know
+        const isConfirmed = serverEnded === true && error === null
+        if (!isConfirmed) {
+            const extra = { code: error?.code, everywhere }
+            log.warn('core.session.sign-out', 'the server did not end the session', extra)
+        }
+        return isConfirmed
     })
     const { error } = await storage
     if (error) log.error('core.session.sign-out', error)
+    return { isEnded }
 }
 
 /** `signOutOf` for a server that leaves the list. Nothing of its last user stays, also after an unfinished sign-in. */
-function signOutForGood(auth: Auth): Promise<void> {
+async function signOutForGood(auth: Auth): Promise<void> {
     unfinished.delete(auth)
-    return signOutOf(auth)
+    await signOutOf(auth)
 }
 
 /**
