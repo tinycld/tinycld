@@ -53,9 +53,10 @@ export const sizeOfRule = (rule: RuleParts): number => sizeOf(rule.name, ...valu
  * each of 100 actions has 1,466 values.
  *
  * Each write of a rule copies all its values some times, and the hooks of a write have 100 ms of CPU time. Measured
- * (2026-12-24): the largest rule needs 10 to 14 ms, with a new secret in each action. With 200 actions and 5,000 values,
- * it needed 28 to 31 ms. The margin must be large, because a slow machine needs some times more, and a person does not
- * see that a save is too slow: after `hook_timeout`, the client sends the write again for 31 s and says nothing (G127).
+ * (2026-12-24): on a Mac, the largest rule needs 10 to 14 ms, with a new secret in each action. With 200 actions and
+ * 5,000 values, it needed 28 to 31 ms there. A machine of the CI needed more than 33 ms for the largest rule, so the
+ * margin on a slower machine is not proved. That waits for G120. A person does not see that a save is too slow: after
+ * `hook_timeout`, the client sends the write again for 31 s and says nothing (G127).
  *
  * These numbers are interim. They rise or go when the pin has G120, a `before` hook that does not copy the full record,
  * and G123, a read that names its fields.
