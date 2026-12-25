@@ -319,7 +319,7 @@ describe('a rule above the limits', () => {
     /** So many actions that one write needs more than the time of a hook here. */
     const VERY_MANY = 18_000
     /** So few that Ferrobase can copy the row in the time of a hook here. */
-    const ABOVE = 5 * RULE_LIMITS.actions
+    const ABOVE = RULE_LIMITS.actions + 1
     async function makeAbove(client: SignedInClient, values: Row = {}, count = VERY_MANY) {
         const id = await make(client, values)
         await withLog(server, () => probe({ op: 'fill', id, count, size: SIZE }))
@@ -352,7 +352,7 @@ describe('a rule above the limits', () => {
         await probe({ op: 'fill', id, count: ABOVE, size })
         const refused = {
             reason: 'too_large',
-            message: expect.stringContaining('more than 200 actions'),
+            message: expect.stringContaining(`more than ${RULE_LIMITS.actions} actions`),
         }
         await withLog(server, () =>
             expect(update(boss, 'core/rules', id, { enabled: true })).rejects.toMatchObject(refused)

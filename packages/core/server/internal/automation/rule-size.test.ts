@@ -29,7 +29,11 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { LARGEST_SIZE, sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import {
+    LARGEST_SIZE,
+    RULE_LIMITS,
+    sizeOfRule,
+} from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // No client reads the runs of another person, and no package can import the engine. So the server code of core in the copy
@@ -256,9 +260,9 @@ const actions = (count: number) =>
         ref: 'gadgets:note',
         params: {},
     }))
-const longText = [
-    { uid: 'a', ref: 'core:notify', params: { title: 'x', body: 'x'.repeat(60_000) } },
-]
+/** The characters of a long text or name: the other parts of a rule need the rest. */
+const LONG = RULE_LIMITS.characters - 5_000
+const longText = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body: 'x'.repeat(LONG) } }]
 const ALWAYS = { match: 'all', groups: [] }
 const NEVER = {
     match: 'all',
@@ -349,10 +353,10 @@ async function expectOff(ids: readonly string[]) {
 
 /** 100 of the largest rules that a save takes. They do not fit in the memory of one job. */
 const LARGE = [
-    { what: 'many actions', values: { actions: actions(200) } },
+    { what: 'many actions', values: { actions: actions(RULE_LIMITS.actions) } },
     { what: 'many conditions', values: { conditions: MANY_CONDITIONS } },
     { what: 'a long text', values: { actions: longText } },
-    { what: 'a long name', values: { name: 'n'.repeat(60_000) } },
+    { what: 'a long name', values: { name: 'n'.repeat(LONG) } },
 ]
 
 describe('large rules of a member do not stop the rules of another person', () => {
@@ -372,7 +376,7 @@ describe('large rules of a member do not stop the rules of another person', () =
 
     test('for an event, when they do not match', async () => {
         const mine = await make(other)
-        const values = { conditions: NEVER, actions: actions(200) }
+        const values = { conditions: NEVER, actions: actions(RULE_LIMITS.actions) }
         const large = await makeMany(member, 100, values)
         await addLabel()
         await settleJobs(server)
@@ -382,12 +386,12 @@ describe('large rules of a member do not stop the rules of another person', () =
     // A run with no match has no plan. Its name takes two bytes for each character
     test.each([
         ['nobody gets their names', 'gadgets:label-added', null],
-        ['a package gets their names', 'gadgets:label-told', 60_000],
+        ['a package gets their names', 'gadgets:label-told', LONG],
     ])(
         'for an event, when they do not match and %s',
         async (_what, trigger_ref, told) => {
             const mine = await make(other, { trigger_ref })
-            const values = { trigger_ref, conditions: NEVER, name: '漢'.repeat(60_000) }
+            const values = { trigger_ref, conditions: NEVER, name: '漢'.repeat(LONG) }
             const large = await makeMany(member, 100, values)
             await addLabel()
             await settleJobs(server)
