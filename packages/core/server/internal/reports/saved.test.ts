@@ -331,6 +331,23 @@ describe('the texts', () => {
 })
 
 describe('a write of server code', () => {
+    // The update rule of a manager needs `published_by`: each published report has one, and no draft has one
+    test('a published report names a publisher, and a draft names nobody', async () => {
+        const { id } = report(author)
+        await serverCreate(report(author, { id, published: true }))
+        expect((await stored(author, id)).published_by).toBe(author.id)
+
+        await serverUpdate(id, { published: false })
+        expect((await stored(author, id)).published_by).toBeNull()
+        await expect(update(boss, REPORTS, id, { title: 'Changed' })).rejects.toMatchObject({
+            code: 'not_found',
+        })
+
+        await serverUpdate(id, { published: true })
+        await update(boss, REPORTS, id, { published: false })
+        expect((await stored(author, id)).published).toBe(false)
+    })
+
     test('a shipped report passes with its own values, and gets the source and the size', async () => {
         const values = {
             shipped_key: 'widgets.orders',

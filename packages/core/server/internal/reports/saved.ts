@@ -84,15 +84,22 @@ function checkTexts(record: Report, old: Report | null, isOfPerson: boolean) {
     }
 }
 
+/**
+ * `published_by` is set exactly on a published report, also after a write of server code: the update rule of a manager
+ * reads it. With no person who publishes, as in a shipped report, it names the owner.
+ */
+function keepPublisher(record: Report) {
+    record.published_by = record.published ? (record.published_by ?? record.owner) : null
+}
+
 hooks.before('core/reports', 'create', ({ record, user, authority }) => {
     const isOfPerson = authority === 'user'
     takeSpec(record, JSON.stringify(record.spec), isOfPerson)
     // Server code can give another time, such as a seed. 0 is the default of the schema
     if (isOfPerson || record.updated === 0) record.updated = Date.now()
     checkTexts(record, null, isOfPerson)
-    if (!isOfPerson) return
-    // In a job, `db.as` acts for a person and gives no `user` here. So such code must not publish: nobody would be named
-    record.published_by = record.published ? (user?.id ?? null) : null
+    if (isOfPerson) record.published_by = record.published ? (user?.id ?? null) : null
+    keepPublisher(record)
 })
 
 // Server code gives its own `updated`, `published_by` and `broken`, and can change `owner`: the delete of a user does
@@ -103,7 +110,7 @@ hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     const isNewText = text !== JSON.stringify(old.spec)
     if (isNewText) takeSpec(record, text, isOfPerson)
     checkTexts(record, old, isOfPerson)
-    if (!isOfPerson) return
+    if (!isOfPerson) return keepPublisher(record)
     // The rules let an owner who is also in an editor group of the report do it
     if (record.owner !== old.owner) {
         throw reject('read_only', 'The owner of a report does not change.', { field: 'owner' })
@@ -117,4 +124,5 @@ hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     if (record.published !== old.published) {
         record.published_by = record.published ? (user?.id ?? null) : null
     }
+    keepPublisher(record)
 })

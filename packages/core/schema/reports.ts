@@ -106,7 +106,18 @@ const reports: CollectionDefinition<typeof reportFields> = collection({
                 and(eq(row.published, true), notGuest())
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
-        update: row => and(or(eq(row.owner, user.id), hasEditorShare(row.id)), hasTitle(row)),
+        // Also an owner or an admin of the organization, on a published report. An update rule must pass on the stored row
+        // and on the new one, and an unpublish makes the new row a draft. `published_by` is set exactly on a published
+        // report (`saved.ts`), and the new row of a client still has it, so it says that the stored row is published
+        update: row =>
+            and(
+                or(
+                    eq(row.owner, user.id),
+                    hasEditorShare(row.id),
+                    and(not(isNull(row.published_by)), isOwnerOrAdmin())
+                ),
+                hasTitle(row)
+            ),
         // A shipped report stays
         delete: row =>
             and(
