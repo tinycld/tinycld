@@ -51,8 +51,10 @@ interface WorkerFixtures {
     seedClock: SeedStart
 }
 
-// The links of the mails. `test-server` puts its own address in the place of `{origin}`, in a setting of its start only
-const LINKS = {
+// The settings of each test server. In the links of the mails, `test-server` puts its own address in the place of
+// `{origin}`, in a setting of its start only. It counts no throttle of the auth without `test.throttles`
+const SETTINGS = {
+    'test.throttles': 'on',
     'auth.urls.invite': '{origin}/a/accept-invite#token={token}',
     'auth.urls.reset': '{origin}/a/reset-password#token={token}',
     'auth.urls.setup': '{origin}/a/setup#token={token}',
@@ -70,7 +72,7 @@ const start = (env: string) =>
         env,
         binary: process.env.FERROBASE_BIN,
         trustProxy: true,
-        settings: LINKS,
+        settings: SETTINGS,
     })
 
 /**
