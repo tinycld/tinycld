@@ -66,6 +66,28 @@ export const RULES_OF_PERSON: Limit = {
     reached: `At most ${MOST_RULES} of your rules can be on for one trigger. Turn one off first.`,
 }
 
+/**
+ * The largest rule that the engine runs, as the bytes of memory that it takes in a job (`size` of the rule). It is above
+ * the largest one that a save takes, so only a write past the server can make a larger one. That one goes off
+ * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
+ * with G125 it gets nothing.
+ *
+ * A small action takes about 1 KiB, so this is about 1,900 of them. The job of an action is what needs the room: it has
+ * the rule, its plan and its results at one time. Measured at `6fcd7676`: that job passed with 3,000 small actions of
+ * `core:notify`, and did not with 5,000.
+ */
+export const RULE_COST = 2 * 1024 * 1024
+
+/**
+ * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
+ * after them. The check counts the next rule before its read. What the read itself uses for a time comes on top, and all
+ * must fit in the memory that is free at the floor of `call-memory.test.ts`.
+ */
+export const PLANS_COST = 3 * 1024 * 1024
+
+/** A record above this (`sizeOf`) can be what ends the evaluation of a rule. Then no failure is counted. */
+export const LARGE_RECORD = 500_000
+
 const MOST_ORG = 5_000
 
 /**

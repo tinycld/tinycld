@@ -28,7 +28,11 @@ import type {
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
-import { checkedSize, sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import {
+    checkedSize,
+    LARGEST_SIZE,
+    sizeOfRule,
+} from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import {
     conditionsAstSchema,
     ruleActionsSchema,
@@ -73,6 +77,9 @@ function checkSize(rule: Rule): number {
     return checked.size
 }
 
+/** Whether a save gave the rule this size. Null is a size that nobody knows. */
+const isSavedSize = (size: Rule['size']) => typeof size === 'number' && size <= LARGEST_SIZE
+
 /**
  * Checks the parts that changed, and puts each in its stored form. A part that did not change is not checked, so that
  * a rule of a package that is not installed any more can still be renamed or turned off.
@@ -82,6 +89,11 @@ function checkSize(rule: Rule): number {
  * and that is no change. `hasNewSize` is true when the size of the rule can be another one.
  */
 function checkParts(record: Rule, old: Rule | null) {
+    const goesOn = record.enabled && !old?.enabled
+    // Only a write past the server makes such a rule, and no job runs it. Before each comparison, because these take the
+    // time of the hook. This save can make the rule smaller too, so the new values decide
+    if (goesOn && old && !isSavedSize(old.size)) checkSize(record)
+
     const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
     let config = configOf(record)
     let conditions = conditionsOf(record)
@@ -101,7 +113,6 @@ function checkParts(record: Rule, old: Rule | null) {
     }
     record.trigger_config = config
 
-    const goesOn = record.enabled && !old?.enabled
     if (record.scope === 'personal' && (isNewTrigger || goesOn)) checkOwners(record.trigger_ref)
 
     if (hasNewConditions) {

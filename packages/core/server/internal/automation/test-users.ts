@@ -8,7 +8,7 @@ interface User {
     deleted?: boolean
 }
 
-type Asked = Readonly<Record<string, { _eq?: unknown; _in?: readonly unknown[] }>>
+export type Asked = Readonly<Record<string, { _eq?: unknown; _in?: readonly unknown[] }>>
 
 /**
  * `aggregate` over the users that `find` gives now. It knows only a filter on fields with `_eq` and `_in`, and one group for
