@@ -28,6 +28,8 @@ export default defineManifest({
             groupMemberRemoval: 'client/lib/groups/removal-notice#GroupMemberRemovalNotice',
             issueAddress: 'client/lib/help/types#IssueAddress',
             memberDrawer: 'client/lib/members/member-panel#MemberDrawerPanel',
+            notificationTypes: 'client/lib/notify/notification-types#NotificationTypes',
+            notifyEvents: 'client/lib/notify/registry#PackageNotifyEvents',
             previews: 'client/file-viewer/types#PreviewContribution',
             reportHost: 'client/reports/lib/report-hosts#ReportHostContribution',
             reportPanels: 'client/reports/lib/report-panels#ReportPanelContribution',

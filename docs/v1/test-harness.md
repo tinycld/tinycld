@@ -190,7 +190,6 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1c reports | `reports-export-email`, with `reports-helpers.ts`, `report-view-helpers.ts` and the dialog `legacy/core/reports/components/export/ReportEmailDialog.tsx` | Email of a report: Task 15 of the lane, G14. The test reads the captured mail: G27 |
 | 1c reports | `reports-live-top`, with the two helper files | A report that changes by itself: G64. Until then a reader presses Refresh (`tests/e2e/reports-view.spec.ts`). The cases of a live run in the other old specs wait for G64 too: see below |
 | 1c reports | `sheet-swipe-refuse`: the two cases with a refused close. The other cases are in `tests/e2e/sheet-swipe.spec.ts` | The "Email report" dialog, which refuses a close: G14 |
-| 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
 
@@ -283,7 +282,7 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 
 The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages, and these:
 
-- `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. `tests/e2e/note-stub.ts` has the steps for its page.
+- `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. `tests/e2e/note-stub.ts` has the steps for its page. Each note has comments, with mentions: `tests/e2e/comment-steps.ts` has the steps for these.
 - `searchalphastub` and `searchbetastub` give rows to the search. In `searchalphastub`, the word `fail-alpha` makes the search fail, and `flood-alpha` gives too many matches.
 - `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
 - `automationstub` has a schema, server code, a settings screen, a help topic, and one page with a sidebar, for the automation. Its sidebar has the slot `core.sidebarAfterNavigation`, and `notestub` and `termsstub` each have an entry for it.

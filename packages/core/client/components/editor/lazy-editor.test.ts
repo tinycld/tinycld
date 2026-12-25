@@ -10,6 +10,7 @@ import {
     type SurfaceProps,
     surface,
     TestSurface,
+    typeAtEnd,
     UNWRITABLE,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
@@ -312,7 +313,7 @@ describe('the end of a session', () => {
         const save = vi.fn()
         render(page(surface({ surfaceId: 'note:a', probe: a, value: 'one', onCommit: save })))
         act(() => a.handle?.edit())
-        await editorOf('note:a', 'one')
+        typeAtEnd(await editorOf('note:a', 'one'), ' more')
         await act(async () => {
             a.handle?.submit()
             a.handle?.submit()
@@ -423,7 +424,7 @@ describe('a text that cannot be written as Markdown', () => {
         })
         render(page(surface({ surfaceId: 'note:a', probe: a, value: 'one', onCommit: save })))
         act(() => a.handle?.edit())
-        await editorOf('note:a', 'one')
+        typeAtEnd(await editorOf('note:a', 'one'), ' more')
         await act(async () => a.handle?.submit())
         expect(notices).toHaveLength(1)
         expect(a.handle?.isEditing()).toBe(true)

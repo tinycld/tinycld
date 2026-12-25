@@ -1,6 +1,7 @@
 import { OrgLogo } from '@tinycld/core/client/components/OrgLogo'
 import { PressableLink } from '@tinycld/core/client/components/PressableLink'
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
+import { NotificationBell } from '@tinycld/core/client/internal/components/notifications/NotificationBell'
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { UserMenu } from '@tinycld/core/client/internal/components/workspace/UserMenu'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
@@ -56,6 +57,7 @@ function Rail() {
             <View className="items-center gap-2">
                 <SidebarToggle />
                 <SearchButton />
+                <NotificationBell />
                 <RailLink testID="nav-help" label="Help" href={appHref('help')} Icon={HelpCircle} />
                 <RailLink
                     testID="nav-settings"
