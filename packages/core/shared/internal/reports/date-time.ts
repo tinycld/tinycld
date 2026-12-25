@@ -1,9 +1,9 @@
 import { isIsoDay, shortDay } from './dates'
 
-// A date-time value is an instant as PocketBase stores it ("2026-11-14 22:07:00.000Z").
+// A date-time value is an instant as the server stores it ("2026-11-14 22:07:00.000Z").
 // It shows as the day and the time on the reader's wall clock. Intl gives only the
 // numbers; the words are core's own, as the day words are (dates.ts), because
-// Hermes ships little locale data (R4).
+// Hermes ships little locale data.
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/
 // The names of UTC itself. The server's reader zone reads the same set as
@@ -25,7 +25,7 @@ let deviceClock: DeviceClock | null = null
 /**
  * Whether the device locale's clock is 12-hour, from Intl's resolved options. An
  * engine that leaves out hourCycle (some Hermes builds) may still give hour12; a
- * locale that gives neither reads 12-hour (R4).
+ * locale that gives neither reads 12-hour.
  */
 export function isTwelveHour(
     resolved: Pick<Intl.ResolvedDateTimeFormatOptions, 'hourCycle' | 'hour12'>
@@ -35,7 +35,7 @@ export function isTwelveHour(
     return true
 }
 
-// Read once per app start (R3), so a cell, the header's zone line and the run
+// Read once per app start, so a cell, the header's zone line and the run
 // request always name one zone.
 function readDeviceClock(): DeviceClock {
     if (deviceClock) return deviceClock
@@ -80,7 +80,7 @@ function makeWallClockFormats(timeZone: string): WallClockFormats {
     }
 }
 
-// A zone Intl does not know reads as UTC, as the server reads it (R2), so the
+// A zone Intl does not know reads as UTC, as the server reads it, so the
 // cells and the rows a filter keeps agree. The cache is keyed by the zone used, so
 // unknown names never add entries.
 function wallClockFormats(timeZone: string): WallClockFormats {
@@ -178,7 +178,7 @@ function zoneName(timeZone: string, style: 'long' | 'longGeneric'): string | nul
 const zoneWords = new Map<string, string>()
 
 /**
- * A zone in words for the header's line (R6): "Central Time"; "UTC" for UTC and
+ * A zone in words for the header's line: "Central Time"; "UTC" for UTC and
  * for a zone Intl does not know; else the zone's city ("Chicago time"). Cached per
  * zone: the header asks on every render, and building formatters is slow on Hermes.
  */

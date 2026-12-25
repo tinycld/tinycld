@@ -6,7 +6,7 @@ import { fieldOf, linkOf, type SourceDefinition, type SourceField, type SourceMa
 
 const MOST_LINKS = 4
 
-/** `column`: a toMany link needs a mode. `value`: a filter, a formula or a pivot, with no toMany link. `links`: an `exists`. */
+/** `column`: a toMany link needs a mode. `value`: a filter, a formula or a pivot, with no toMany link. */
 type PathKind = 'column' | 'value'
 
 /** The sources, and those that the definition reads. */

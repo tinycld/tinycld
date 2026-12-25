@@ -43,7 +43,7 @@ export interface DrillTarget {
 /**
  * A `<col>@drill` cell: the target's param values by param id, each in the run
  * request's JSON form. Read it only through `drillCellParams` (drill.ts): cells
- * stay typed as `CellValue`, which every other cell is (R12).
+ * stay typed as `CellValue`, which every other cell is.
  */
 export type DrillParams = Record<string, unknown>
 

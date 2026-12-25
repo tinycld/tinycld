@@ -233,7 +233,7 @@ describe('a whole group of options from a source', () => {
         expect(chipText({ ...def, label: 'Teams' }, picked)).toBe('Teams: 2 selected')
     })
 
-    // D1: a report names its group pick ("All Expense accounts").
+    // A report names its group pick ("All Expense accounts").
     const named = (groupLabel: string): ParamDef => ({
         ...def,
         label: 'Teams',
@@ -385,7 +385,7 @@ describe('empty state', () => {
 })
 
 describe('All dates', () => {
-    // R1: the server resolves All dates as a set range with no days.
+    // The server resolves All dates as a set range with no days.
     const allDates = { id: 'period', type: 'dateRange' as const }
 
     it('is the last range preset, and only a range offers it', () => {

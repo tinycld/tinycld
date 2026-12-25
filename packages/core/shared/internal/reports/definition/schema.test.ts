@@ -145,7 +145,7 @@ describe('parseSpec', () => {
         expect(CURRENT_VERSION).toBe(4)
     })
 
-    // E1: optionsFrom.groupOrder (spec.go GroupOrder) is by label, declared, or a path.
+    // optionsFrom.groupOrder is by label, declared, or a path.
     it('reads a group order of each kind and refuses any other', () => {
         const withOrder = (groupOrder: unknown) => ({
             ...FEEDINGS,
@@ -208,7 +208,7 @@ describe('parseSpec', () => {
         expect(parseSpec(withFrom({ order: [{ field: 'number' }] }))).toBeNull()
     })
 
-    // E2: columns[].detail "blank" (spec.go Column.Detail) leaves the column empty on
+    // columns[].detail "blank" leaves the column empty on
     // detail rows; "blank" is its one value.
     it('reads a column blank on detail rows and refuses any other detail', () => {
         const withDetail = (detail: unknown) => ({
@@ -229,7 +229,7 @@ describe('parseSpec', () => {
         }
     })
 
-    // R1 and R2: groups[].inline and groups[].muted are conditions on the group's
+    // groups[].inline and groups[].muted are conditions on the group's
     // level, at version 4.
     it('reads a group with inline and muted and keeps both', () => {
         const inline = {
@@ -709,7 +709,7 @@ describe('column fit (spec version 4)', () => {
     })
 })
 
-describe('statement fields (G7)', () => {
+describe('a hidden column', () => {
     const base = {
         version: 4,
         source: 'zoo.feedings',
@@ -729,7 +729,7 @@ describe('statement fields (G7)', () => {
     })
 })
 
-describe('statement fields (G1)', () => {
+describe('a group with a blank key', () => {
     it('parses blank: skip on a group and refuses any other value', () => {
         const spec = {
             version: 4,
@@ -746,7 +746,7 @@ describe('statement fields (G1)', () => {
     })
 })
 
-describe('statement fields (G5)', () => {
+describe('an empty group', () => {
     it('parses hideEmpty on a group', () => {
         const spec = {
             version: 4,
@@ -761,7 +761,7 @@ describe('statement fields (G5)', () => {
     })
 })
 
-describe('statement fields (G3)', () => {
+describe('the heading of a column', () => {
     it('parses a heading formula on a column', () => {
         const spec = {
             version: 4,
@@ -776,7 +776,7 @@ describe('statement fields (G3)', () => {
     })
 })
 
-describe('statement fields (G4, G8)', () => {
+describe('a computed row in a section', () => {
     it('parses within and cells on a computed row', () => {
         const spec = {
             version: 4,
@@ -794,7 +794,7 @@ describe('statement fields (G4, G8)', () => {
     })
 })
 
-describe('drills and opened rows (D1, D2)', () => {
+describe('drills and opened rows', () => {
     const drill = {
         report: 'zoo.drill_target',
         levels: {
@@ -857,8 +857,8 @@ describe('drills and opened rows (D1, D2)', () => {
     })
 })
 
-// N1: a choice param's header line names the chosen option under the period.
-describe('a header line on a choice param (N1)', () => {
+// A choice param's header line names the chosen option under the period.
+describe('a header line on a choice param', () => {
     const BASIS = {
         id: 'basis',
         type: 'choice',
@@ -957,8 +957,8 @@ describe('a header line on a choice param (N1)', () => {
     })
 })
 
-// E2 (D4): a spec's own header lines print a value the run reads, after the param lines.
-describe('a spec header line with a value the run reads (E2)', () => {
+// A spec's own header lines print a value the run reads, after the param lines.
+describe('a spec header line with a value the run reads', () => {
     const BASIS = {
         id: 'basis',
         type: 'choice',

@@ -353,7 +353,7 @@ function amountText(cents: number, currency: string): string {
     return currency === '' ? amount : `${currency} ${amount}`
 }
 
-// D11: a preset is named alone on its chip ("Day: This fiscal year"); the document
+// A preset is named alone on its chip ("Day: This fiscal year"); the document
 // header under the chips carries the days, so the chip stays short on a phone.
 export function chipText(def: ParamDef, value: ParamValue | null, labels?: ChoiceLabels): string {
     const text = valueText(def, value, labels)
@@ -362,7 +362,7 @@ export function chipText(def: ParamDef, value: ParamValue | null, labels?: Choic
 
 /**
  * The period in words for the document header: the days the server ran. A set
- * date range with no days is All dates (the server resolves it with none, R1).
+ * date range with no days is All dates (the server resolves it with none).
  */
 export function periodWords(
     def: ParamDef | undefined,
@@ -400,7 +400,7 @@ export type EmptyAction =
 const CALENDAR_YEAR_PRESETS: readonly Preset[] = ['thisCalendarYear', 'lastCalendarYear']
 
 // The period the empty state offers: a report that opens on a calendar year offers
-// this calendar year, every other date range this fiscal year (D3).
+// this calendar year, every other date range this fiscal year.
 function emptyTarget(period: ParamDef): { preset: Preset; label: string } | null {
     if (period.type === 'asOf')
         return { preset: 'endOfLastFiscalYear', label: 'Show end of last fiscal year' }

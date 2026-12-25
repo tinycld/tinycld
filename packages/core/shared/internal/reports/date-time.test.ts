@@ -64,7 +64,7 @@ describe('formatDateTime', () => {
 
 describe('dateTimeText', () => {
     it("writes the instant in the zone given, in the device's hour cycle", () => {
-        // The test runtime's locale is en-US, a 12-hour locale (R17).
+        // The test runtime's locale is en-US, a 12-hour locale.
         expect(dateTimeText(AT, CHICAGO)).toBe('Nov 14, 2026, 4:07 PM')
     })
 
@@ -87,7 +87,7 @@ describe('isTwelveHour', () => {
         expect(isTwelveHour({ hourCycle: 'h24' })).toBe(false)
     })
 
-    // A Hermes build may leave out hourCycle and still give hour12 (R4).
+    // A Hermes build may leave out hourCycle and still give hour12.
     it('falls back to hour12, then to the 12-hour clock', () => {
         expect(isTwelveHour({ hour12: false })).toBe(false)
         expect(isTwelveHour({ hour12: true })).toBe(true)

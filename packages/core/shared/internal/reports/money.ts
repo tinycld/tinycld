@@ -1,4 +1,4 @@
-// Amounts are integer cents. PocketBase stores numbers as float64, exact only up
+// Amounts are integer cents. JavaScript holds a number as float64, exact only up
 // to 2^53-1, so a larger amount cannot be shown truthfully.
 export const MAX_STORED_AMOUNT = Number.MAX_SAFE_INTEGER
 
