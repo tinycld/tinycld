@@ -34,6 +34,8 @@
 @tinycld/core/server/comments
 @tinycld/core/server/notify
 @tinycld/core/server/notify/registry
+@tinycld/core/server/text/html
+@tinycld/core/server/text/htmldiff
 @tinycld/core/shared/lib/comments
 @tinycld/core/shared/lib/editor/editor-mount-types
 @tinycld/core/shared/lib/editor/rich/authed-image

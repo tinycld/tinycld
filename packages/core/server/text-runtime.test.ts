@@ -1,0 +1,199 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { startServer, type TestServer } from '@ferrobase/client/testing'
+import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
+import { MAX_DEPTH, MAX_HTML_LENGTH, MAX_NODES } from '@tinycld/core/server/text/html'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+
+// `plainText` and `diffHtml` in the engine of the server, in routes of a feature package, with the memory of a call
+
+const SERVER = `
+import { routes } from 'ferrobase:server'
+import { HtmlLimitError, plainText } from '@tinycld/core/server/text/html'
+import { diffHtml } from '@tinycld/core/server/text/htmldiff'
+
+const answer = async work => {
+    try {
+        const start = Date.now()
+        const out = await work()
+        return Response.json({ out, ms: Date.now() - start })
+    } catch (error) {
+        if (!(error instanceof HtmlLimitError)) throw error
+        return Response.json({ code: error.code })
+    }
+}
+
+routes.post(
+    '/plain',
+    async request => {
+        const { from } = await request.json()
+        return answer(() => plainText(from))
+    },
+    { public: true }
+)
+
+routes.post(
+    '/diff',
+    async request => {
+        const { from, to } = await request.json()
+        return answer(() => diffHtml(from, to))
+    },
+    { public: true }
+)
+`
+
+let app: ScratchApp
+let server: TestServer
+const directory = mkdtempSync(join(tmpdir(), 'tinycld-text-runtime-'))
+
+beforeAll(async () => {
+    app = makeScratchApp({ 'server/index.ts': SERVER })
+    addPage(app)
+    // One MiB less than a call has: a server on Linux leaves less than one on macOS
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY - 1))
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
+    server = await startWithLog(directory, binary =>
+        startServer({ app: app.dir, binary, env: 'test' })
+    )
+}, 120_000)
+
+afterAll(async () => {
+    await server?.stop()
+    vi.unstubAllEnvs()
+    app?.remove()
+    rmSync(directory, { recursive: true, force: true })
+})
+
+interface Answer {
+    out: string
+    ms: number
+    code?: string
+}
+
+async function call(path: 'plain' | 'diff', from: string, to = ''): Promise<Answer> {
+    let answer: Answer | undefined
+    // With the log of the call: only it says that a call had no memory
+    await withLog(server, async () => {
+        const response = await server.fetch(`/api/widgets/${path}`, {
+            method: 'POST',
+            body: JSON.stringify({ from, to }),
+        })
+        if (!response.ok) throw new Error(`${path}: ${response.status}`)
+        answer = await response.json()
+    })
+    if (!answer) throw new Error(`${path} gave no answer`)
+    return answer
+}
+
+/** A document of `count` paragraphs with formatting. Each tenth one has one more word in the other version. */
+const document = (count: number, changed: string) =>
+    Array.from({ length: count }, (_, i) => {
+        const end = i % 10 === 0 ? changed : 'same'
+        return `<p>Paragraph ${i} of the <strong>report</strong> has a few words to compare, the ${end}.</p>`
+    }).join('')
+
+test('both functions work in the server', async () => {
+    const source = '<p>a &amp; &eacute; &notin;</p><ul><li>one</li></ul>'
+    expect((await call('plain', source)).out).toBe('a & é ∉ one')
+    expect((await call('diff', '<p>the quick fox</p>', '<p>the slow fox</p>')).out).toBe(
+        '<p>the <del>quick</del> <ins>slow</ins> fox</p>'
+    )
+})
+
+test('a compare of two texts of 500 blocks takes at most 300 ms', async () => {
+    const from = document(500, 'old')
+    const to = document(500, 'new')
+    const times: number[] = []
+    for (let run = 0; run < 7; run += 1) {
+        const { out, ms } = await call('diff', from, to)
+        expect(out).toContain('<ins>new.</ins>')
+        times.push(ms)
+    }
+    times.sort((a, b) => a - b)
+    process.stdout.write(`diffHtml of 500 blocks, ${from.length} characters each, ms: ${times}\n`)
+    expect(times[3]).toBeLessThanOrEqual(300)
+})
+
+// Texts at the limits: each one must fit in the memory of a call, also as both sides of a compare
+const fill = (part: (i: number) => string, count: number) =>
+    Array.from({ length: count }, (_, i) => part(i)).join('')
+const LENGTH = MAX_HTML_LENGTH
+
+const LARGEST: [string, (side: string) => string][] = [
+    ['one text', side => `${side}${'a'.repeat(LENGTH - 1)}`],
+    ['one block of words', side => `<p>${`${side} `.repeat((LENGTH - 7) / 2)}</p>`],
+    ['one block of words that all differ', side => `<p>${fill(i => `${side}${i} `, 10_000)}</p>`],
+    ['text that is not Latin', side => `<p>${side}${'ü€'.repeat((LENGTH - 8) / 2)}</p>`],
+    ['text to escape', side => `<p>${side}${'&'.repeat(LENGTH - 8)}</p>`],
+    ['the most nodes, as blocks', side => fill(i => `<p>${side} ${i} is text.</p>`, MAX_NODES)],
+    [
+        'the most nodes, as inline parts',
+        side => `<p>${fill(i => `<b>${side}${i}</b> `, MAX_NODES - 1)}</p>`,
+    ],
+    [
+        'the most nodes, as list items',
+        side => `<ul>${fill(i => `<li class="x">${side} ${i}</li>`, MAX_NODES - 1)}</ul>`,
+    ],
+    [
+        'the most nodes and the most text',
+        side => `<ul>${fill(i => `<li>${side} ${i} of a long list</li>`, MAX_NODES - 1)}</ul>`,
+    ],
+    [
+        'many elements with attributes',
+        side => fill(i => `<p id="p${i}" class="${side} b c" data-x="1">${i}</p>`, 1800),
+    ],
+    [
+        'the most comments',
+        side => `<p>${side}</p>${fill(i => `<!--${side}${i}-->`, MAX_NODES - 1)}`,
+    ],
+    ['the deepest elements', side => `${'<div>'.repeat(MAX_DEPTH - 1)}<p>${side}</p>`],
+    [
+        'blocks as deep as they can be',
+        side =>
+            fill(
+                () => `${'<div>'.repeat(MAX_DEPTH - 1)}${side}${'</div>'.repeat(MAX_DEPTH - 1)}`,
+                30
+            ),
+    ],
+    ['one element with many attributes', side => `<p ${fill(i => `${side}${i} `, 14_000)}>x</p>`],
+    [
+        'many blocks with many words each',
+        side => fill(i => `<p>${side}${i} ${'w '.repeat(1000)}${side}</p>`, 45),
+    ],
+]
+
+describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
+    test('is compared with another one, and read', async () => {
+        const from = make('a')
+        const to = make('b')
+        expect(from.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
+        expect(to.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
+        const diff = await call('diff', from, to)
+        expect(diff.code).toBeUndefined()
+        const plain = await call('plain', to)
+        expect(plain.code).toBeUndefined()
+        process.stdout.write(
+            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms\n`
+        )
+    })
+})
+
+test.each([
+    ['a text that is too long', 'a'.repeat(MAX_HTML_LENGTH + 1), 'html_too_large'],
+    ['10,000 nested lists', '<ul><li>'.repeat(10_000), 'html_too_many_nodes'],
+    ['10,000 nested quotes', '<blockquote>'.repeat(10_000), 'html_too_large'],
+    ['5,000 nested quotes', '<blockquote>'.repeat(5000), 'html_too_many_nodes'],
+    ['10,000 nested templates', '<template>'.repeat(10_000), 'html_too_large'],
+    ['one element too deep', '<div>'.repeat(MAX_DEPTH + 1), 'html_too_deep'],
+    [
+        'formatting that the parser opens again',
+        `<p>${fill(i => `<b id=${i}>`, 80)}</p>${'<p>x</p>'.repeat(5000)}`,
+        'html_too_many_nodes',
+    ],
+])('the server refuses %s with a code', async (_name, source, code) => {
+    expect((await call('plain', source)).code).toBe(code)
+    expect((await call('diff', '<p>a</p>', source)).code).toBe(code)
+})

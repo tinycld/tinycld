@@ -1821,6 +1821,20 @@ checkMentionsDaily({ cron }, { collection, type })
 | `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
 | `useMentionNames` | Gone: each mention reads its own name |
 
+## The text and the compare of HTML on the server
+
+Core has these two only for server code. Import them only in the package that calls them: the HTML parser takes memory of each call that loads it.
+
+| Old (Go) | New |
+|---|---|
+| `html.PlainText(s)` of `tinycld.org/core/html` | `plainText(s)` of `@tinycld/core/server/text/html` |
+| `htmldiff.Diff(from, to)` of `tinycld.org/core/htmldiff` | `diffHtml(from, to)` of `@tinycld/core/server/text/htmldiff` |
+| An `error` as the second value | Both throw `HtmlLimitError` for a text that is too large. Catch it by `code`: `html_too_large`, `html_too_many_nodes`, `html_too_deep` |
+
+- **The limits** of one text: `MAX_HTML_LENGTH` (98,304 characters), `MAX_NODES` (3,000 elements and comments) and `MAX_DEPTH` (100). Go had no limit. A search index that must not fail catches the error and leaves the record out.
+- **`diffHtml` is not a sanitizer,** as in Go. Read its comment before you show its result.
+- **The result is not always that of Go.** `htmldiff.test.ts` has each difference.
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.

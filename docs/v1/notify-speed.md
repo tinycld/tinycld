@@ -133,3 +133,30 @@ The benchmark files are not in a repository. Three test servers ran at one time:
 **Not measured:** a kind with `canRead`, users with devices, the length of the wait when a push service gives no answer, and a server on Linux.
 
 **Only here, and in no test:** the time in a hook, which has 100 ms. `deliver.test.ts` runs with no such limit and only counts the jobs that a hook makes.
+
+## The text and the compare of HTML
+
+`diffHtml` of two texts of 500 blocks has a target of 300 ms in the server: **met.** A call has one second of JavaScript, and the limits of the two functions come from that and from its memory.
+
+The raw output of `pnpm exec vitest run packages/core/server/text-runtime.test.ts`, on 2026-12-25, with a test server that has 15 of the 16 MiB for a call. The same machine as above, load 11 to 34 (of 1 minute). Ferrobase is the pin `6fcd7676`. The time is that of the function in a route, and each line after the first is one run:
+
+```
+diffHtml of 500 blocks, 44340 characters each, ms: 110,111,111,111,112,112,112
+one text: 98304 characters, diffHtml 92 ms, plainText 47 ms
+one block of words: 98303 characters, diffHtml 316 ms, plainText 154 ms
+one block of words that all differ: 58897 characters, diffHtml 103 ms, plainText 51 ms
+text that is not Latin: 98304 characters, diffHtml 91 ms, plainText 45 ms
+text to escape: 98304 characters, diffHtml 432 ms, plainText 218 ms
+the most nodes, as blocks: 64890 characters, diffHtml 174 ms, plainText 73 ms
+the most nodes, as inline parts: 37884 characters, diffHtml 114 ms, plainText 46 ms
+the most nodes, as list items: 73874 characters, diffHtml 179 ms, plainText 72 ms
+the most nodes and the most text: 88869 characters, diffHtml 228 ms, plainText 101 ms
+many elements with attributes: 82380 characters, diffHtml 163 ms, plainText 67 ms
+the most comments: 34886 characters, diffHtml 49 ms, plainText 25 ms
+the deepest elements: 503 characters, diffHtml 2 ms, plainText 1 ms
+blocks as deep as they can be: 32700 characters, diffHtml 69 ms, plainText 33 ms
+one element with many attributes: 86899 characters, diffHtml 152 ms, plainText 64 ms
+many blocks with many words each: 90530 characters, diffHtml 415 ms, plainText 145 ms
+```
+
+Not measured: a server on Linux, and the Go code.
