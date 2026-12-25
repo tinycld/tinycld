@@ -59,6 +59,8 @@ const PACKAGES = {
         SERVER_MODULE,
         // The rules of a form, which the server checks as the app does. It has no dependency
         'json-logic-js',
+        // Reads HTML as a browser does, with no DOM. Its one dependency is `entities`
+        'parse5',
         // The arguments of a function and the body of a route. It has no dependency
         'zod',
     ],

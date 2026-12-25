@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ParamDef } from './definition/schema'
-import { type ExportFormat, exportFileName, exportFormatEntry } from './export-format'
+import {
+    EXPORT_FORMATS,
+    type ExportFormat,
+    exportFileName,
+    exportFormatEntry,
+} from './export-format'
 import fixture from './fixtures/format-cases.json'
 import type { ResolvedParam } from './types'
 
@@ -39,5 +44,12 @@ describe('exportFileName', () => {
 describe('exportFormatEntry', () => {
     it('gives the type of each format', () => {
         expect(exportFormatEntry('csv').mimeType).toBe('text/csv')
+        expect(exportFormatEntry('pdf').mimeType).toBe('application/pdf')
+    })
+})
+
+describe('EXPORT_FORMATS', () => {
+    it('has no PDF until the server makes the pages of one', () => {
+        expect(EXPORT_FORMATS.map(({ format }) => format)).toEqual(['xlsx', 'csv'])
     })
 })

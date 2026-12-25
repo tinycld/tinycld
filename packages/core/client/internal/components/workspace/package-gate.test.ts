@@ -189,12 +189,14 @@ it('lets the owner agree only when the text shows', () => {
     expect(push).not.toHaveBeenCalled()
 })
 
-it('leads the owner to the list after a decline, and to the start page with no decision', () => {
+it('leads the owner to the list after a decline, and to the start page with no decision', async () => {
     terms.facts = { ...terms.facts, pending: SHOP }
     user.isOwner = true
     render(gate('shop'))
     press('pkg-terms-later')
     expect(push).toHaveBeenLastCalledWith('/a')
+    // The move ends, and the path of this test stays: the user is on the page again
+    await act(async () => {})
     expect(terms.decide).not.toHaveBeenCalled()
     push.mockClear()
     press('pkg-terms-agree')

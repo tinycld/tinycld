@@ -1,7 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
-import { runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
+import { type RunInput, runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
+import {
+    wholeFile,
+    wholeRun,
+} from '@tinycld/core/server/internal/reports/engine/testing/whole-file'
 import type {
     ReportReader,
     ReportSource,
@@ -114,7 +118,7 @@ async function resultOf(
     expect(sources.problems).toEqual({})
     const loaded = loadSpec({ version: 4, ...spec }, sources.sources, SHIPPED)
     if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
-    return runReport({
+    const input: RunInput = {
         spec: loaded.spec,
         params,
         options: { today: '2026-03-15' },
@@ -122,7 +126,11 @@ async function resultOf(
         reading: nodeRead(on),
         sources,
         drillTargets: async () => new Map([[TARGET, { reportId: 'r1', title: 'By farm' }]]),
-    })
+    }
+    const result = await runReport(input)
+    // A file has statements of its own, with the same conditions
+    expect((await wholeFile(input)).result).toEqual(await wholeRun(input))
+    return result
 }
 
 const field = (name: string) => ({ path: [{ field: name }] })

@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from '@testing-library/react'
 import {
+    LazyEditor,
+    type LazyEditorHandle,
+} from '@tinycld/core/client/components/editor/LazyEditor'
+import {
     editorOf,
     liveEditor,
     loadEditor,
@@ -15,6 +19,8 @@ import {
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
+import { createRef } from 'react'
+import { Text } from 'react-native'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 
@@ -242,6 +248,31 @@ describe('the surface goes away', () => {
         await act(async () => rerender(box()))
         await editorOf('reply:a', 'half')
     })
+})
+
+// A caller keeps the handle, such as for a shortcut, so a new one in each render would leave it with an old one
+test('`ref` gives one handle, the same object after each render', () => {
+    const ref = createRef<LazyEditorHandle>()
+    const box = (value: string) =>
+        page(
+            h(LazyEditor, {
+                ref,
+                surfaceId: 'note:a',
+                value,
+                contentFormat: 'markdown',
+                editorOptions: {},
+                canEdit: true,
+                readView: h(Text, null, value),
+                onCommit: () => undefined,
+                renderEditor: () => null,
+            })
+        )
+    const { rerender } = render(box('one'))
+    const first = ref.current
+    rerender(box('two'))
+
+    expect(first).not.toBeNull()
+    expect(ref.current).toBe(first)
 })
 
 describe('the start of a session', () => {

@@ -1,6 +1,6 @@
 import { fold, natural } from '@ferrobase/client/text'
 import { failureOf } from '@tinycld/core/server/internal/reports/engine/failure'
-import type { Read } from '@tinycld/core/server/internal/reports/engine/read'
+import type { Read, StreamOptions } from '@tinycld/core/server/internal/reports/engine/read'
 import {
     isFragment,
     type Shape,
@@ -78,10 +78,17 @@ const ofText = (run: (text: string | null) => string | null) => (value: unknown)
     throw new TypeError('the function takes a text')
 }
 
+/** The databases that have the functions. */
+const known = new WeakSet<NodeDatabase>()
+
 /** The read of the engine on a database of Node, as one reader. The server has the functions `fold` and `natural` too. */
 export function nodeRead(db: NodeDatabase, visible: Visible = {}): Read {
-    db.function('fold', { deterministic: true }, ofText(fold))
-    db.function('natural', { deterministic: true }, ofText(natural))
+    // A second definition fails while a statement is open, also one that failed itself
+    if (!known.has(db)) {
+        db.function('fold', { deterministic: true }, ofText(fold))
+        db.function('natural', { deterministic: true }, ofText(natural))
+        known.add(db)
+    }
     const seen = new Set<string>()
     function prepared(statement: Statement) {
         for (const collection of collectionsOf(statement.shape)) seen.add(collection)
@@ -97,13 +104,13 @@ export function nodeRead(db: NodeDatabase, visible: Visible = {}): Read {
                 throw failureOf(error)
             }
         },
-        async *stream<R>(statement: Statement) {
+        async *stream<R>(statement: Statement, { batch: most }: StreamOptions) {
             try {
                 const { run, values } = prepared(statement)
                 let batch: R[] = []
                 for (const row of run.iterate(...values)) {
                     batch.push(row as R)
-                    if (batch.length < 500) continue
+                    if (batch.length < most) continue
                     yield batch
                     batch = []
                 }

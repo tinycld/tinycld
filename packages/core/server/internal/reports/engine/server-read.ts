@@ -1,6 +1,10 @@
 import type { Fragment, Read as ServerRead } from 'ferrobase:server'
 import { failureOf } from '@tinycld/core/server/internal/reports/engine/failure'
-import type { Read, ReadOptions } from '@tinycld/core/server/internal/reports/engine/read'
+import type {
+    Read,
+    ReadOptions,
+    StreamOptions,
+} from '@tinycld/core/server/internal/reports/engine/read'
 import {
     isFragment,
     type Shape,
@@ -46,7 +50,7 @@ export function serverRead(read: ServerRead): Read {
                 throw failureOf(error, options.signal)
             }
         },
-        async *stream<R>(statement: Statement, options: ReadOptions) {
+        async *stream<R>(statement: Statement, options: StreamOptions) {
             try {
                 yield* read.stream<R>(fragment(statement), options)
             } catch (error) {

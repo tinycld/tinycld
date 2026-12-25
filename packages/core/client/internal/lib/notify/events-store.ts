@@ -1,5 +1,5 @@
-import { type SlotEntry, slot } from 'ferrobase:packages'
-import { loadSlotData } from '@tinycld/core/client/internal/lib/notify/slot-loads'
+import { slot } from 'ferrobase:packages'
+import { slotLoader } from '@tinycld/core/client/internal/lib/slot-loads'
 import type { CoreNotificationEvents } from '@tinycld/core/client/lib/notify/events'
 import type { EventConfig, PackageNotifyEvents } from '@tinycld/core/client/lib/notify/registry'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
@@ -36,34 +36,17 @@ const ofCore = Object.entries(CORE_EVENTS).map(
     ([name, config]) => [name, { ...config, package: 'core' }] as const
 )
 const policies = new Map<string, EventPolicy>(ofCore)
-const loaded = new Set<SlotEntry<PackageNotifyEvents>>()
 
 /** Undefined also for an event of a package that is not loaded yet. */
 export const policyOf = (event: string): EventPolicy | undefined => policies.get(event)
 
-async function loadEntry(entry: SlotEntry<PackageNotifyEvents>): Promise<void> {
-    const events = await loadSlotData(entry, checkedEvents)
-    if (events === null) return
-    loaded.add(entry)
-    for (const [name, config] of Object.entries(events)) {
-        policies.set(name, { ...config, package: entry.package })
-    }
-}
-
-async function loadMissing(): Promise<void> {
-    await Promise.all(
-        slot('core.notifyEvents')
-            .filter(entry => !loaded.has(entry))
-            .map(loadEntry)
-    )
-}
-
-let running: Promise<void> | null = null
-
 /** Loads the events of the packages. It never rejects, and a later call loads only the entries that failed. */
-export function loadNotifyEvents(): Promise<void> {
-    running ??= loadMissing().finally(() => {
-        running = null
-    })
-    return running
-}
+export const loadNotifyEvents = slotLoader(
+    () => slot('core.notifyEvents'),
+    checkedEvents,
+    (pkg, events) => {
+        for (const [name, config] of Object.entries(events)) {
+            policies.set(name, { ...config, package: pkg })
+        }
+    }
+)
