@@ -53,6 +53,7 @@ export function useReportRecord(reportId: string) {
               owner: record.owner,
               published: record.published === true,
               shippedKey: record.shipped_key,
+              isBroken: parseBroken(record.broken) !== null,
               userId: user.id,
               roles,
               isAdmin: role.isAdmin,

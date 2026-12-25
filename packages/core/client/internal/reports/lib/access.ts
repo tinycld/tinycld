@@ -14,7 +14,7 @@ export interface ReportAccess {
     canShare: boolean
     /** An admin who may also edit (Ruling P4). */
     canPublish: boolean
-    /** The owner, or an admin on a published report; never a shipped report. */
+    /** The owner, or an admin on a published report; a shipped report only when it is broken. */
     canDelete: boolean
     isShipped: boolean
 }
@@ -33,6 +33,7 @@ export function reportAccess(input: {
     published: boolean
     /** Null for a report of a user. */
     shippedKey: string | null
+    isBroken: boolean
     userId: string
     roles: readonly ShareRole[]
     isAdmin: boolean
@@ -45,7 +46,8 @@ export function reportAccess(input: {
         canEdit,
         canShare: canEdit,
         canPublish: input.isAdmin && canEdit,
-        canDelete: !isShipped && (isOwner || (input.isAdmin && input.published)),
+        canDelete:
+            (!isShipped || input.isBroken) && (isOwner || (input.isAdmin && input.published)),
         isShipped,
     }
 }
