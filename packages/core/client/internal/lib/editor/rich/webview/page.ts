@@ -7,6 +7,7 @@ import {
 import {
     applyKeyboardInset,
     focusEditor,
+    readFocusPosition,
     readKeyboardInset,
     reapplyKeyboardInset,
 } from '@tinycld/core/client/lib/editor/rich/webview/host-commands'
@@ -36,6 +37,7 @@ import { EscapeKey } from '../escape-key'
 import { buildRichEditorExtensions } from '../extensions'
 import { isDragOfText, shareFiles, withoutLocalPictures } from '../extract-image-files'
 import { mentionsAsText } from '../mention-node'
+import { createKeptSelection, type KeptSelection } from './kept-selection'
 import {
     APP_CONFIGURE,
     APP_EDITOR_MOUNTED,
@@ -92,6 +94,7 @@ interface Mounted {
     steps: DocumentSteps
     memory: StartMemory
     shared: PageSharedDocument | null
+    kept: KeptSelection
     /** The last read of this surface is done. What the user types after it is for the next surface. */
     isHandedOver: boolean
     /** The last text that the host got. The start is the same for the whole edit, so it is written one time. */
@@ -311,6 +314,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             steps,
             memory,
             shared,
+            kept: createKeptSelection(editor),
             isHandedOver: false,
             posted: null,
             answerState: () => {},
@@ -413,8 +417,9 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         }
     }
 
-    function unmount({ editor, shared, stop }: Mounted) {
+    function unmount({ editor, shared, kept, stop }: Mounted) {
         stop()
+        kept.stop()
         editor.destroy()
         shared?.destroy()
     }
@@ -529,6 +534,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             if (!isOwn(request) || shared) return
             const contentType = request.format === 'markdown' ? ('markdown' as const) : undefined
             editor.commands.setContent(request.text, { contentType })
+            of.kept.drop()
             steps.markStart()
             postLastText(of)
             // The host then knows that the page is free again. The last text does not say after which set it came
@@ -542,6 +548,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             }
             const { html, format, unreadable } = request
             const replaced = steps.replaceStart(html, format, unreadable)
+            of.kept.drop()
             // At once: when this page stops, a message that was sent must not come back into its box. Before the answer:
             // the host reads the last text after it, and must not get the one before the replace.
             postLastText(of)
@@ -549,11 +556,14 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         }
     }
 
-    function receiveFormat({ editor }: Mounted, { type, payload }: RawEditorMessage) {
+    function receiveFormat({ editor, kept }: Mounted, { type, payload }: RawEditorMessage) {
         if (type === FORMAT_SET_EDITABLE) {
             if (typeof payload === 'boolean') editor.setEditable(payload, false)
             return
         }
+        // The commands of the editor change a locked text too, and a menu can stay open while the edit becomes read-only
+        if (!editor.isEditable) return
+        kept.putBack()
         runFormat(editor, type, payload)
     }
 
@@ -580,6 +590,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             // another time a blur would stop the word that the keyboard of Android writes.
             if (isWindowLost) mounted.editor.view.dom.blur()
             isWindowLost = false
+            if (readFocusPosition(payload) !== 'keep') mounted.kept.drop()
             focusEditor(mounted.editor, payload)
             // The host waits for this. A blur and a focus in one step change nothing in the state.
             mounted.answerState()
