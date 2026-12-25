@@ -21,6 +21,11 @@ import {
     type RowLabel,
 } from '@tinycld/core/server/internal/reports/engine/run/labels'
 import {
+    type ChildRows,
+    childrenOf,
+    NO_CHILDREN,
+} from '@tinycld/core/server/internal/reports/engine/run/nest'
+import {
     addCode,
     blankColumns,
     cellValue,
@@ -29,6 +34,7 @@ import {
     isGroupOnly,
     labelOfPlan,
     linkedLabel,
+    noChildCells,
     pivotId,
     type RawRow,
     type Shape,
@@ -67,6 +73,8 @@ export interface LevelRows {
     readonly details: readonly RawRow[]
     /** The open groups that `details` has the rows of. */
     readonly leaves: readonly GroupKey[]
+    /** The rows under the detail rows. */
+    readonly children?: ChildRows
 }
 
 /** A row of the result with the rows that it is made of. */
@@ -105,7 +113,7 @@ class Assembly {
 
     constructor(
         readonly shape: GroupedShape,
-        rows: LevelRows
+        readonly rows: LevelRows
     ) {
         const shown = shownCells(shape)
         this.#cells = new Map(shown.map(cell => [cell.plan.column.id, cell]))
@@ -236,10 +244,10 @@ class Assembly {
     }
 
     #addDetails(key: GroupKey, section: string, depth: number, trail: readonly RawRow[]) {
+        const { shape, rows } = this
         for (const detail of this.#details.get(keyText(key)) ?? []) {
-            const row = detailRow(this.shape, detail, { depth, section })
-            const mixed = blankColumns(this.shape, detail)
-            this.entries.push({ row, trail, detail, isPast: false, mixed })
+            const place = { depth, section }
+            this.entries.push(...detailEntries(shape, detail, rows.children, { trail, place }))
         }
     }
 
@@ -284,7 +292,7 @@ class Assembly {
 
     #levelCells(level: number, row: RawRow): ResultRow['cells'] {
         const { shape } = this
-        const cells: ResultRow['cells'] = {}
+        const cells = noChildCells(shape)
         for (const cell of shape.levels[level]?.cells ?? []) {
             const { column } = cell.plan
             const { id } = column
@@ -350,6 +358,24 @@ function add(map: Map<string, RawRow[]>, key: string, row: RawRow) {
     const list = map.get(key) ?? []
     list.push(row)
     map.set(key, list)
+}
+
+/** A detail row and its child rows. */
+export function detailEntries(
+    shape: Shape,
+    detail: RawRow,
+    children: ChildRows = NO_CHILDREN,
+    {
+        trail = [],
+        place,
+    }: { trail?: readonly RawRow[]; place?: Pick<ResultRow, 'depth' | 'section'> } = {}
+): Entry[] {
+    const row = detailRow(shape, detail, place)
+    const under = childrenOf(shape, children, { row, origin: detail })
+    return [
+        { row, trail, detail, isPast: false, mixed: blankColumns(shape, detail) },
+        ...under.map(child => ({ row: child, trail, isPast: false, mixed: [] })),
+    ]
 }
 
 export const assemble = (shape: GroupedShape, rows: LevelRows): Entry[] =>

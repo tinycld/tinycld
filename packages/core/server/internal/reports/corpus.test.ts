@@ -23,7 +23,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 
 // The recorded runs of the Go engine give the same results here. `docs/v1/reports-baseline.md` tells how they were made.
 
-const AREAS = ['flat', 'groups', 'formulas', 'pivot'] as const
+const AREAS = ['flat', 'groups', 'formulas', 'pivot', 'nest'] as const
 
 /** What the engine gives in another way than the Go engine did, with the reason. The report of Task 7 has the list. */
 const CHANGED: Record<string, (recorded: Answer) => Answer> = {

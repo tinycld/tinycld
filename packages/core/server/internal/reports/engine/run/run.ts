@@ -16,6 +16,7 @@ import { NotBuilt } from '@tinycld/core/server/internal/reports/engine/compile/v
 import { type Read, ReadFailure } from '@tinycld/core/server/internal/reports/engine/read'
 import {
     assemble,
+    detailEntries,
     type GroupedShape,
     mixedColumns,
 } from '@tinycld/core/server/internal/reports/engine/run/assemble'
@@ -31,6 +32,7 @@ import {
     shownValue,
     valueLines,
 } from '@tinycld/core/server/internal/reports/engine/run/header'
+import { childCells, readChildren } from '@tinycld/core/server/internal/reports/engine/run/nest'
 import {
     markedPlaces,
     noticesOf,
@@ -44,8 +46,6 @@ import {
 import { readPivot } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import {
-    blankColumns,
-    detailRow,
     type Heading,
     type RawRow,
     resultColumns,
@@ -227,6 +227,10 @@ class ReportRun {
         this.#expansion = new Expansion(input.spec.plan, input.options, input.limits?.foldCap)
     }
 
+    get #rowCap() {
+        return this.input.limits?.rowCap ?? ROW_CAP
+    }
+
     #rows() {
         return new ReportRows(this.facts.plan, this.facts.tables, this.facts)
     }
@@ -264,15 +268,16 @@ class ReportRun {
             openings: new Map(),
             isFilled: () => false,
         }
-        const ends = await withFacts(() =>
-            assemble(shape, { levels: totals, details: [], leaves: [] })
-        )
+        const children = await readChildren(facts, rows, this.#rowCap)
+        const entries = await withFacts(() => [
+            ...rows.flatMap(row => detailEntries(shape, row, children)),
+            ...assemble(shape, { levels: totals, details: [], leaves: [] }),
+        ])
         return {
             shape,
             totals,
-            entries: ends,
-            details: rows,
-            notices: [],
+            entries,
+            notices: children.notices,
             conditions: [...markedPlaces(probes, totals), ...markedPlaces(page.probes, rows)],
             page: { size: rows.length, ...(next && { next }) },
         }
@@ -285,6 +290,7 @@ class ReportRun {
             headings,
             left,
             page,
+            children: childCells(facts),
             plan: facts.plan,
             carried: carriedColumns(parts),
             currencyOf: (source: SourceDefinition) => facts.currencyOf(source),
@@ -311,10 +317,10 @@ class ReportRun {
                 pivot,
             }),
         }
-        if (!pivot) return { ...(await readGrouped(shared)), details: [], notices: [] }
-        const rowCap = input.limits?.rowCap ?? ROW_CAP
-        const result = await readWhole({ ...shared, pivot, rowCap })
-        return { ...result, notices: [...pivotNotices(pivot), ...result.notices], details: [] }
+        const isWhole = pivot || facts.plan.nest.length > 0
+        if (!isWhole) return { ...(await readGrouped(shared)), notices: [] }
+        const result = await readWhole({ ...shared, pivot, rowCap: this.#rowCap })
+        return { ...result, notices: [...pivotNotices(pivot), ...result.notices] }
     }
 }
 
@@ -325,20 +331,15 @@ async function resultOf(input: RunInput, facts: RunFacts) {
     const parts = await readHeadings(facts)
     const shownSort = viewSort.filter(({ column }) => !parts.left.has(column.column.id))
     const report = new ReportRun(input, facts, shownSort, pageLimit(options.limit, limits?.pageCap))
-    const { shape, totals, entries, details, conditions, page, notices } =
+    const { shape, totals, entries, conditions, page, notices } =
         plan.groups.length > 0 ? await report.grouped(parts) : await report.flat(parts)
     const lines = await valueLines(facts)
     const mixed = mixedColumns(shape, totals, shape.currencies)
     // A source tells its currency only when a part of the answer needs it
-    const { columns, rows } = await withFacts(() => ({
-        columns: resultColumns(shape, mixed),
-        rows: [...details.map(row => detailRow(shape, row)), ...entries.map(({ row }) => row)],
-    }))
+    const columns = await withFacts(() => resultColumns(shape, mixed))
+    const rows = entries.map(({ row }) => row)
     const apart = columns.filter(({ mixedCurrency }) => mixedCurrency).map(({ id }) => id)
-    const isBlank = new Set([
-        ...details.flatMap(row => blankColumns(shape, row)),
-        ...entries.flatMap(entry => entry.mixed),
-    ])
+    const isBlank = new Set(entries.flatMap(entry => entry.mixed))
     const blank = shownCells(shape).flatMap(({ plan: { column } }) =>
         isBlank.has(column.id) ? [column.id] : []
     )
@@ -349,7 +350,7 @@ async function resultOf(input: RunInput, facts: RunFacts) {
 async function run(input: RunInput): Promise<RunResult> {
     const { spec, reader, reading, sources, options, limits, signal } = input
     const { plan } = spec
-    if (plan.nest.length > 0 || plan.spec.layout) throw new NotBuilt('child row or layout')
+    if (plan.spec.layout) throw new NotBuilt('layout')
     if (plan.pivot && options.cursor !== undefined) throw badCursor()
     for (const { key } of plan.usedSources) await sources.tables.get(key)?.entry.admit?.(reader)
     const defs = plan.spec.params ?? []

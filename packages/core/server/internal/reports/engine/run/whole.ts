@@ -23,6 +23,7 @@ import {
     isTotal,
     PastRows,
 } from '@tinycld/core/server/internal/reports/engine/run/grouped'
+import { readChildren } from '@tinycld/core/server/internal/reports/engine/run/nest'
 import { markedPlaces } from '@tinycld/core/server/internal/reports/engine/run/notices'
 import {
     badCursor,
@@ -119,9 +120,12 @@ class Whole {
         const wholes = wholesOf(groups.wholes, groups.currencies.length, totals)
         const keys = open.map(entry => this.#keyOf(entry, groups))
         const { leaves, details, isLast } = await this.#readDetails(keys, place, plan, wholes)
+        const children = await readChildren(facts, details, rowCap)
         const entries =
             details.length > 0
-                ? await withFacts(() => assemble(shape, { levels: rows, details, leaves }))
+                ? await withFacts(() =>
+                      assemble(shape, { levels: rows, details, leaves, children })
+                  )
                 : closed
         const last = details.at(-1)
         const lastEntry = entries.findLast(({ detail }) => detail)
@@ -143,7 +147,10 @@ class Whole {
                 ...markedPlaces(groups.probes, totals),
                 ...markedPlaces(plan.probes, details),
             ],
-            notices: found.length > rowCap ? [rowCapNotice(rowCap)] : [],
+            notices: [
+                ...(found.length > rowCap ? [rowCapNotice(rowCap)] : []),
+                ...children.notices,
+            ],
         }
     }
 
@@ -185,11 +192,13 @@ class Whole {
     }
 }
 
+const isDetail = ({ row }: Entry) => row.kind === 'detail'
+
 /** The rows of one page. The rows at the end of the report are on each page. */
 function windowOf(entries: readonly Entry[], group: string | undefined, isLast: boolean): Entry[] {
     let start = group === undefined ? 0 : entries.findIndex(({ row }) => row.id === group) + 1
     if (group !== undefined && entries[start]?.row.kind === 'opening') start += 1
-    const end = isLast ? entries.length : entries.findLastIndex(({ detail }) => detail) + 1
+    const end = isLast ? entries.length : entries.findLastIndex(isDetail) + 1
     const isEnd = ({ row }: Entry) =>
         row.kind === 'total' || (row.kind === 'computed' && !row.section)
     return [...entries.slice(start, end), ...entries.slice(Math.max(start, end)).filter(isEnd)]

@@ -84,9 +84,10 @@ function mixedNotice(plan: Plan, { apart, blank, conditions }: MixedAmounts): No
     ]
 }
 
-export function pivotNotices({ columns: { length }, leftOut }: PivotColumns): Notice[] {
-    if (leftOut === 0) return []
-    const message = `The pivot shows its first ${length} columns; ${leftOut} more are left out.`
+export function pivotNotices(pivot: PivotColumns | undefined): Notice[] {
+    if (!pivot?.leftOut) return []
+    const { columns, leftOut } = pivot
+    const message = `The pivot shows its first ${columns.length} columns; ${leftOut} more are left out.`
     return [{ code: 'pivotCap', message, leftOut }]
 }
 
