@@ -65,6 +65,11 @@ provideAutomation(
     }
 )
 
+// Not on the rules: one more hook there would take time from each write of the other tests
+hooks.before('core/labels', 'create', ({ record }) => {
+    while (record.name === 'endless') {}
+})
+
 rpc.define('core.probeLargest', async ({ op, collection, where, id, set, key, value, request, count, size }, ctx) => {
     const { db } = ctx.admin
     if (op === 'find') return db.find(collection, { where })
@@ -78,6 +83,10 @@ rpc.define('core.probeLargest', async ({ op, collection, where, id, set, key, va
     if (op === 'state') return db.sql\`SELECT owner, enabled = 1 AS is_on, size, _version FROM core_rules WHERE id = \${id}\`
     if (op === 'on') return void (await db.sql\`UPDATE core_rules SET enabled = 1, next_run_at = 1 WHERE id = \${id}\`)
     if (op === 'label') return db.create('core/labels', { name: 'a label', color: 'red', scope: 'personal', user: value })
+    if (op === 'endless') {
+        const label = { name: 'endless', color: 'red', scope: 'personal', user: ctx.user.id }
+        return db.create('core/labels', label).then(() => 'written', error => error.code)
+    }
     if (op === 'enqueue') return jobs.enqueue(key, value)
     if (op === 'start') return db.transaction(tx => startRun(tx, request))
     if (op === 'get') return kv.get(key)
@@ -225,6 +234,21 @@ async function removeUser({ id, connection }: SignedInClient, to?: SignedInClien
     })
     return answer.packages.core
 }
+
+// Else a change of the name of the line would make `inTime` pass each write. Server code does the write, because the
+// client would send it again. `inTime` counts only the lines of its own writes, so the other tests do not see this one
+test('`inTime` sees a hook that runs out of time', async () => {
+    const linesOfLabels = () => linesOf(logs, 'hook_timeout', 'collection="core/labels"')
+    expect(linesOfLabels()).toEqual([])
+    let answer: unknown
+    const write = async () => {
+        answer = await probe({ op: 'endless' })
+    }
+    await expect(inTime(write)).rejects.toThrow('a hook ran out of time')
+    await expect.poll(() => answer).toBe('hook_timeout')
+    expect(linesOfLabels()).toHaveLength(1)
+    await inTime(() => probe({ op: 'label', value: boss.id }))
+})
 
 test('the rule of these tests is at each limit', () => {
     const rule = ruleWith('', { actions: LARGEST })
