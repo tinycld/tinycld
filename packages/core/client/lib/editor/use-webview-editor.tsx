@@ -91,7 +91,11 @@ function shouldPostInit(last: PostedInit | null, generation: number, epoch: numb
     return last === null || generation > last.generation || epoch !== last.epoch
 }
 
-/** The value of these comes from a dialog or a file picker. */
+/**
+ * The value of these comes from a dialog or a file picker. An upload can end while the user types in another field, and
+ * the text would then take the focus. No screen on native inserts an image now: the first one must remember the input that
+ * has the focus at the start of the upload.
+ */
 const DIALOG_COMMANDS = new Set(['set-link', 'insert-image'])
 
 let instances = 0

@@ -1064,19 +1064,29 @@ The other steps, with our code only:
 
 - The sheet is a view in the window of the app. Its `LayerFocusHolder` takes the focus of Android from the web view, and `useBlurOnClose` takes it from the holder at the close. On native, the kit gives the focus back to nothing (`useLayerFocus`).
 - The page tells the app that it lost the focus, and the editor does not ask for it again. The second focus after a menu is only for a menu that is a window.
-- The files of the kit and of the toolbar are the same on `v1`, and its editor does not ask again either. So `v1` probably has the fault too.
-- The "More" menu of `RichTextToolbar` is such a menu. After "Bold" there, the page probably did not have the focus: only the commands for a link and an image asked for it.
+- The files of the kit and of the toolbar are the same on `v1`, and its editor does not ask again either. The eighth turn shows the fault on `v1`.
+- The "More" menu of `RichTextToolbar` is such a menu. Only the commands for a link and an image asked for the focus after it.
 
-**Corrected in the code, with unit tests only:** each command of the toolbar now asks for the focus when the page of an open edit does not have it (`focusAfterCommand` in `page-focus.ts`). Owed on Android:
+**Corrected for the focus, and not for the selection:** each command of the toolbar now asks for the focus when the page of an open edit does not have it (`focusAfterCommand` in `page-focus.ts`).
 
-1. Open the trial page at phone width, and touch the text. The keyboard opens.
-2. Type `one two` and select `one` with a double touch.
-3. Press **More** in the toolbar of the text, and then **Bold**. When Bold is not in the menu, make the toolbar narrower on the trial page.
-4. Good: `one` is bold and still selected, the edit is open, the hidden input or the web view has the focus, and the keyboard is open.
-5. Type `M` with `adb`. Good: a bold `M` is in the place of `one`, and no other field has it.
-6. The same with the caret at the end and no selection. Good: a bold `M` at the end.
-7. **More**, **Bold**, and at once a touch on the field above the text, then `M`. Good: the field has the `M`, and the text does not take the focus back.
-8. **Link**, then **Cancel**. Good: the keyboard stays closed, as before.
+**The eighth turn, 2026-12-24, 18:25 to 18:42**, on `tinycld_task13`. Our code was `5dddd32d5`, and `v1` was `5e6358702`. The trial page has the toolbar in a narrow box, so that each button is in the "More" menu. At the full width of a phone all buttons of this toolbar fit, and there is no such menu. One run each:
+
+| Case | Our code | `v1` |
+|---|---|---|
+| **More**, **Bold**, the letter M, with the caret at the end | good: the keyboard is open, the web view has the focus, and a bold M is at the end | **bad:** no view has the focus, the keyboard is closed, and the M is lost |
+| the same with the word "Note" selected | **bad: the selection is gone.** "Note" is not bold, and a bold M comes after it. The focus and the keyboard are good | **bad:** "Note" is not bold, no focus, no keyboard, and the M is lost |
+| the same with the caret, and the menu in a window of its own (display density 200) | good: a bold M at the end, and the keyboard is open. The log shows no new focus of the page, so this does not prove `giveAgain` | not run |
+| **More**, **Bold**, and then a touch on the field above | good: the field keeps the focus and gets the M | not run |
+| the same, and JS is busy for 3 s after Bold | the same. In the run before this one, the page had the focus before the touch. In this one, both messages came together after the busy time, and their order on the device is not known. So the test in `giveNow` for another input is shown only by unit tests | not run |
+| **Link**, **Cancel**, and then **Bold** in the toolbar | good: the keyboard is closed after Cancel and open after Bold, and a bold M is at the end | not run |
+| an open edit, a touch on the field above, a letter there, and then **Bold** in the toolbar | good: the next letter is a bold M in the text | not run |
+| the trial menu closed with the back button (it was still open after one press, and closed after two) | the limit below: no focus, the keyboard is closed, and the M is lost. The edit stays open | not run |
+| step 23 of the kit with `PromptDialog`, with Space and Enter two times each | good: Enter sends the dialog, no button of the page is pressed, and no letter is in the field | not run |
+| **Seen and not expected** | the selection is gone after the menu. Android shows its bar "Cut, Copy, Paste" over a toolbar that is above the text, and it covers buttons | the same, both |
+
+**Open defect: a menu ends the selection of the text on Android.** The commands of the menu then apply to the caret. The unit tests do not show it, because the page of the tests has no web view. The probable cause, not read in a source: the web view ends the selection when it loses the focus of Android. A link for a selected word probably has the same fault, because the dialog takes the focus too. The buttons that are in view did not run with a selection.
+
+Owed on Android: `giveAgain`. Owed on iOS: a menu in a window of its own.
 
 **The correction.** The sixth and the seventh turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
 
@@ -1094,7 +1104,11 @@ The other steps, with our code only:
 - A field that already has the focus keeps the keys until JS handles the press. It is where the user typed before. Android can also have given the focus to that field, for example after Enter opened the page. Enter in that moment can submit the field.
 - When the user goes to another input in the moment in which the app gives the focus to the hidden input or the page, JS does not know of it yet, and the text takes the focus.
 - A native `Modal` is another window. It has no hidden input of its own, so the first key can go into a field of that window.
-- On native, a menu that closes with no command of the editor (a press outside, or an own menu item) does not give the focus back to the text. The user touches the text again. With a hardware keyboard, the next letters are lost. An own item ran one time on Android, and the press outside is read. A screen that wants the focus back uses `onRestoreFocus`. `Dialog`, `Sheet` and `Drawer` have it, and `Menu` and `Popover` do not.
+- On native, a menu that closes with no command of the editor (a press outside, or an own menu item) does not give the focus back to the text. The user touches the text again. With a hardware keyboard, the next letters are lost. An own item and the back button ran one time each on Android, and the press outside is read. A screen that wants the focus back uses `onRestoreFocus`. `Dialog`, `Sheet` and `Drawer` have it, and `Menu` and `Popover` do not.
+- A title has the focus, the user presses **Bold**, and at once touches the same title again: the text takes the focus. The app compares the input with the one at the command, and it is the same one. Read, not run.
+- Two web editors on one page, as `text` and `calc` can have: when the user goes from the first one to the second one just after a command, the first one takes the focus back. The app sees only text inputs, and not the focus of another page. Read, not run.
+- `insert-image` always asks for the focus, also when an upload ends while the user types in another field. No screen on native calls it now. Before the first one does, the app must remember the input that had the focus at the start of the upload.
+- When the user closed the keyboard on purpose, **More** and **Bold** open it. Read, not run.
 
 **The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.
 
