@@ -14,7 +14,7 @@ import {
     useIsDraftDirty,
 } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
-import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
+import { hasCode, hasReason } from '@tinycld/core/client/internal/lib/refusals'
 import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
@@ -69,8 +69,12 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
 
     const isGone =
         isOpen && ruleId !== undefined && !isLoading && !stored.isError && current === undefined
+    // The form of the rule of the save that was refused for the proof: the user can select another one then
+    const [refusedForm, setRefusedForm] = useState<string | null>(null)
     const { save } = useRuleMutations({
         onSaveError: (error, sent) => {
+            const isUnsafe = hasReason('unsafe_auto_reply')(error)
+            setRefusedForm(isUnsafe ? (sent.draft.triggerConfig.form ?? null) : null)
             if (hasCode('unknown_outcome')(error)) setUnanswered(drafts => [...drafts, sent.draft])
             if (start) ruleSaveErrors(start.formControl)(error, sent.draft)
         },
@@ -96,6 +100,8 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
         unanswered,
         /** A save got no answer, so no text may say that the rule is not saved. */
         isMaybeSaved,
+        /** The last save was refused because this form asks its visitors for no proof of work. */
+        refusedForm,
         save: (draft: RuleDraft) => {
             if (isSaving || start === undefined) return
             const onSuccess = () => {

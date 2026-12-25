@@ -5134,6 +5134,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| At most 20 rules that are on for one web form (`MOST_ON_FOR_FORM` in `packages/core/server/internal/forms/web/rules.ts`): until run plans hold no copy of the answers | Lane 1b removes it when lane 1d stores the values of an event one time |
 | The list of sites of a web form (`allowed_domains`) does not refuse an origin of the same site as our server, or an `http` origin of an `https` server. The public page uses no session and asks nothing as a signed-in person (`tests/e2e/web-forms-embed.spec.ts`), so such a frame holds nothing of a user. The hook of `core/form_publications` then checks each origin with `isAllowedFrameOrigin` (G99, G113) | Lane 1b, after the pin has G99 and G113 |
 | An upload of a web form with a progress callback goes by `XMLHttpRequest`, and on web it carries the cookie of our own origin, also with `credentials: 'omit'`. No harm now: a public route never reads it | Lane 1b |
 | The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |

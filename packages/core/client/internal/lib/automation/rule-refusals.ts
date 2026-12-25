@@ -18,7 +18,13 @@ export const DRY_RUN_REFUSALS = {
     timeout: 'This test takes too long. Use fewer conditions.',
     // The shared text speaks of a change, and a dry run makes none
     unknown_outcome: 'The server did not answer. Try again.',
+    // For example records that are too large to read together. The text of the server is for a developer
+    server_error: 'The test could not run. You can save the rule without a test.',
 }
+
+/** The form whose proof of work the builder may turn on: the one that was refused, while the rule still names it. */
+export const formToOfferProof = (refused: string | null, chosen: string | undefined) =>
+    refused !== null && refused === chosen ? refused : null
 
 const PLACES: Readonly<Record<string, Path<RuleDraft>>> = {
     name: 'name',
