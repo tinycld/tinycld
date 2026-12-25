@@ -95,12 +95,14 @@ One action can use about 625,000 characters of long texts together. Each placeho
 
 An email has at most 1 MiB of text, about 350,000 Chinese characters. A longer text loses its end and gets **…** there, and the email is sent.
 
+When the texts of one item together are longer than about 800,000 characters, it can be too long for a rule. A text of only English letters can have about 2.4 million. Above that, no rule can use the item. The run history then says that the texts are too long, and no action was done. This does not count as a failure of the rule.
+
 When the actions of a rule and the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This does not count as a failure of the rule.
 
 ## A rule that goes off by itself
 
 A rule that fails 20 times in a row goes off, and its owner gets a notification. Read the run history, correct the cause, and turn the rule on again in the list.
 
-Many failures that a value of an item causes do not count. For example, a person types a wrong email address in a form, and the rule sends an answer to that address. The action is skipped, or the history shows an error that does not count. The server cannot always see that a value was the cause. A web address that answers with a server error counts, also when a value caused the error. A skipped run does not set the number of failures back to zero.
+Many failures that a value of an item causes do not count. For example, a person types a wrong email address in a form, and the rule sends an answer to that address. The action is skipped, or the history shows an error that does not count. When you may not do an action with such a value, the error does not count too, and the rule stays on. So look at the run history from time to time. The server cannot always see that a value was the cause. A web address that does not answer counts. A skipped run does not set the number of failures back to zero.
 
 Some errors are not the fault of the rule, and they do not count. For example, an item can be too large for the server. The run history says so, and the rule stays on.

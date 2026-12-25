@@ -13,6 +13,7 @@ import {
     MAX_EVENTS_OF_WRITE,
     tooManyRecords,
 } from '@tinycld/core/server/internal/automation/limits'
+import { isTooLargeToRead } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
 import { countRules } from '@tinycld/core/server/internal/automation/rule-reads'
 import type { Notifications } from '@tinycld/core/server/internal/notify/bind'
@@ -69,10 +70,15 @@ export interface EventChange extends Progress {
     snapshot: Record<string, unknown> | null
     /** The fields that an update changed. */
     changed: string[]
+    /**
+     * Only for a record that is too large to read (`isTooLargeToRead`). `snapshot` then has all its fields but those of
+     * JSON and files, and these fields have only the start of their text.
+     */
+    cutFields?: string[]
 }
 
 /** What all the events of one job have in common. */
-interface EventFacts extends Pick<EventChange, 'collection' | 'operation'> {
+interface EventFacts extends Pick<EventChange, 'collection' | 'operation' | 'cutFields'> {
     /** The names of the values, in their order in each `EventRow`. */
     keys: string[]
 }
@@ -107,12 +113,12 @@ export interface Mark {
 }
 
 export function eventsOf({ changes, facts }: Pick<DispatchPayload, 'changes' | 'facts'>) {
-    const { collection, operation, keys } = facts
+    const { keys, ...ofAll } = facts
     return (JSON.parse(changes) as EventRow[]).map((row): EventChange => {
         const [id, values, changed = [], progress] = row
         const snapshot =
             values && Object.fromEntries(keys.map((key, index) => [key, values[index]]))
-        return { id, collection, operation, snapshot, changed, ...progress }
+        return { id, ...ofAll, snapshot, changed, ...progress }
     })
 }
 
@@ -258,15 +264,18 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
     return marks
 }
 
-/** The event of a deleted record. No read can give its values later, so a long text loses its end, and gets a sign there. */
-function fittedText(id: string, values: readonly unknown[]): string {
+/**
+ * The event of a record that no job reads: a deleted one, or one that is too large. A long text loses its end, and gets a
+ * sign there.
+ */
+function fittedText(id: string, values: readonly unknown[], changed: string[] = []): string {
     const cutTo = (maxBytes: number) => {
         const cut = values.map(value => {
             if (typeof value !== 'string') return value
             const start = cutText(value, maxBytes)
             return start.length === value.length ? value : `${start}…`
         })
-        return JSON.stringify([id, cut] satisfies EventRow)
+        return JSON.stringify(eventRow(id, cut, changed))
     }
     let limit = MAX_DELETED_TEXT
     let json = cutTo(limit)
@@ -286,12 +295,15 @@ function eventMaker({ entry, trigger }: BoundTrigger) {
     const { collection, on } = trigger
     // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
     const keys = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
-    const fields = Object.keys(schema[collection]?.fields ?? {})
+    const shapes = schema[collection]?.fields ?? {}
+    const fields = Object.keys(shapes)
+    const changedOf = (old: Values | null, values: Values) =>
+        on === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
 
     const rowOf = ({ id, record, old }: Change): string => {
         const values = record ?? old ?? {}
         const given = keys.map(key => values[key] ?? null)
-        const changed = on === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
+        const changed = changedOf(old, values)
         const json = JSON.stringify(eventRow(id, given, changed))
         if (on === 'delete') {
             // So short that no text in it is too long
@@ -300,7 +312,20 @@ function eventMaker({ entry, trigger }: BoundTrigger) {
         return fits(json) ? json : JSON.stringify(eventRow(id, null, changed))
     }
     // The operation is the one of the trigger for each change that it is for
-    return { facts: { collection, operation: on, keys } satisfies EventFacts, rowOf }
+    const facts: EventFacts = { collection, operation: on, keys }
+
+    /** The job of a record that is too large to read. It has all the fields that the functions of the package can need. */
+    const eventOfLarge = ({ id, old }: Change, values: Values) => {
+        const ofRecord = fields.filter(key => !['json', 'file'].includes(shapes[key]?.type ?? ''))
+        const given = ofRecord.map(key => values[key] ?? null)
+        const json = fittedText(id, given, changedOf(old, values))
+        const [, kept] = JSON.parse(json) as EventRow
+        const cutFields = ofRecord.filter(
+            (_, index) => typeof given[index] === 'string' && kept?.[index] !== given[index]
+        )
+        return { changes: listOf([json]), facts: { ...facts, keys: ofRecord, cutFields } }
+    }
+    return { facts, rowOf, eventOfLarge }
 }
 
 const listOf = (texts: readonly string[]) => `[${texts.join(',')}]`
@@ -415,17 +440,18 @@ export async function onChanges(
                 })
                 continue
             }
-            const { facts, rowOf } = eventMaker(bound)
-            for (const pack of packed(ofChain.map(rowOf))) {
-                const payload: DispatchPayload = {
-                    triggerRef: bound.ref,
-                    changes: pack,
-                    facts,
-                    depth,
-                    sourceRule,
-                }
-                await jobs.enqueue(DISPATCH_JOB, payload)
+            const { facts, rowOf, eventOfLarge } = eventMaker(bound)
+            const enqueue = (events: Pick<DispatchPayload, 'changes' | 'facts'>) => {
+                const payload = { triggerRef: bound.ref, ...events, depth, sourceRule }
+                return jobs.enqueue(DISPATCH_JOB, payload satisfies DispatchPayload)
             }
+            const rows: string[] = []
+            for (const change of ofChain) {
+                const { record } = change
+                if (record === null || !isTooLargeToRead(record)) rows.push(rowOf(change))
+                else await enqueue(eventOfLarge(change, record))
+            }
+            for (const changes of packed(rows)) await enqueue({ changes, facts })
         }
     }
 

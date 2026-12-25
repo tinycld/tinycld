@@ -5,6 +5,7 @@ import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import {
     eventFields,
     exposedFields,
+    fieldOf,
     type NamedField,
     ownerFieldOf,
 } from '@tinycld/core/server/internal/automation/checks'
@@ -60,6 +61,8 @@ export interface Subject {
     owners: ReadonlySet<string>
     depth: number
     evenIfOff: boolean
+    /** No job can read the record, so no rule can run for it. `record` has only the starts of its texts. */
+    isTooLarge?: boolean
 }
 
 export interface Evaluated {
@@ -79,6 +82,8 @@ const NO_TIME_LEFT = 'Your other rules used the time for this event.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
 const TOO_LARGE =
     'The values of this record and the actions of this rule are too large together. No action was done.'
+const TOO_LONG_TEXTS =
+    'The texts of this item are too long, so no rule can use it. No action was done. This does not count as a failure of the rule.'
 export const BAD_VALUES = 'The values of this event are not available.'
 
 /** The row with all its fields, with the access of the package that has the trigger. */
@@ -92,13 +97,14 @@ export async function storedRow(
 
 /**
  * The record with its values at the event, also when another write changed the row since then. Null when they are lost:
- * the event was too large for the job, and the row is gone.
+ * the event was too large for the job, and the row is gone. A row that is too large to read has only its `snapshot`.
  */
 export async function recordAtEvent(
     entry: Entry,
-    { id, collection, operation, snapshot }: EventChange
+    { id, collection, operation, snapshot, cutFields }: EventChange
 ): Promise<Row | null> {
-    const stored = operation === 'delete' ? null : await storedRow(entry, collection, id)
+    const hasRow = operation !== 'delete' && cutFields === undefined
+    const stored = hasRow ? await storedRow(entry, collection, id) : null
     return stored === null && snapshot === null ? null : { ...stored, ...snapshot, id }
 }
 
@@ -109,6 +115,28 @@ interface Visible {
 }
 
 const NOTHING: Visible = { fields: [], rowSize: 0 }
+
+/**
+ * Whether the person may hear of an event whose row is too large to read. Without the row, nothing says if the person sees
+ * a field with a read rule. So a change of only such fields is one that the person may not hear of.
+ */
+async function mayHearOf(
+    { trigger: { entry, trigger }, record, changed }: Subject,
+    actor: Actor
+): Promise<boolean> {
+    if (record === null || 'synthetic' in trigger) return true
+    const { schema, server } = entry.parts
+    const { collection, watch } = trigger
+    const causes = watch?.length ? changed.filter(key => watch.includes(key)) : changed
+    const isOpen = (key: string) => !fieldOf(schema, collection, key)?.hasReadRule
+    if (causes.length > 0 && !causes.some(isOpen)) return false
+    const found = await server.db.as(actor).aggregate(collection as Address, {
+        where: { id: { _eq: record.id } },
+        groupBy: ['id'],
+        measures: [{ fn: 'count', as: 'records' }],
+    })
+    return found.length > 0
+}
 
 /**
  * The declared fields that the rule may see, or null when it may not see the event. A rule of a person sees what the
@@ -201,7 +229,12 @@ export async function accessOf(
     const isPersonal = rule.scope === 'personal'
     if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
     const actor = await ruleActor(db, rule)
-    const visible = 'refused' in actor ? NOTHING : await visibleFields(subject, isPersonal, actor)
+    if ('refused' in actor) return { actor, visible: NOTHING }
+    if (subject.isTooLarge) {
+        const mayHear = !isPersonal || (await mayHearOf(subject, actor))
+        return mayHear ? { actor, visible: NOTHING } : null
+    }
+    const visible = await visibleFields(subject, isPersonal, actor)
     return visible && { actor, visible }
 }
 
@@ -239,6 +272,8 @@ export async function evaluate(
     }
 
     if ('refused' in actor) return ended({ error: actor.refused })
+    // Also when the conditions do not need the long text: nobody can see from outside which rule would still run
+    if (subject.isTooLarge) return ended({ error: TOO_LONG_TEXTS })
 
     const fields = plannedFields(visible.fields, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay

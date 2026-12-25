@@ -160,11 +160,11 @@ export interface TriggerParts {
     /** Whether this server can fill the extra field. The catalog leaves out the others. */
     offersField?(key: string): boolean
     /**
-     * Told after a run, at least one time: a job makes the call, and it runs again after a stop of the server. So give a
-     * notification a key of its own for each notice, such as one with `runId`, and write data that a second call does not
-     * change. An error that the function throws, or a call of more than `PACKAGE_TIME`, is logged, and no call follows.
-     * A run that the server ends without its normal work, such as one that it refused, lost or gave up, makes no notice.
-     * So a missing notice does not say that there was no run.
+     * Told after a run, at least one time: a job makes the call, and it runs again after a stop of the server, an error of
+     * the function, or a call of more than `PACKAGE_TIME`. So give a notification a key of its own for each notice, such
+     * as one with `runId`, and write data that a second call does not change. After the last attempt, the notice is lost.
+     * A run that the server refused, or that it ended after 30 days with no end, makes no notice. So a missing notice
+     * does not say that there was no run.
      */
     onRun?(outcome: RunOutcome, ctx: ReadContext): void | Promise<void>
 }

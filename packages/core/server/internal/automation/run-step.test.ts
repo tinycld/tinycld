@@ -273,6 +273,38 @@ describe('a run that no attempt can go on with', () => {
         expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
     })
 
+    // Only the ids are in the notice: the run and the rule can be too large to read
+    test.each([
+        ['tells the trigger of its rule', 'core:user-added', 1],
+        ['tells no trigger that the rule got after it', 'core:form-submitted', 0],
+    ])('%s', async (_what, trigger_ref, count) => {
+        const { step, attempts, put, rows, enqueue } = await prepareRun([NOTIFY])
+        const { provideTriggerParts } = await import(
+            '@tinycld/core/server/internal/automation/entries'
+        )
+        provideTriggerParts('core:user-added', { onRun: vi.fn() })
+        const [rule] = rows('core/rules')
+        put('core/rules', { ...rule, id: 'rule', trigger_ref })
+        await step(attempts)
+        const told = enqueue.mock.calls.filter(([name]) => name === 'automation-on-run')
+        expect(told).toHaveLength(count)
+        if (count === 0) return
+        expect(told[0]?.[1]).toEqual({
+            triggerRef: 'core:user-added',
+            record: { collection: 'users', id: 'new', atEvent: null, cutAtEvent: [], gone: null },
+            notices: [
+                {
+                    rule: { id: 'rule', name: '' },
+                    isNameCut: true,
+                    runId: 'run',
+                    matched: true,
+                    failed: true,
+                    limitReached: false,
+                },
+            ],
+        })
+    })
+
     // The end of a job with no memory runs no code, so only this stays of attempt 5
     const STARTED = 'step-started:run:0'
 

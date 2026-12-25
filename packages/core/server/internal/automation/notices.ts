@@ -1,7 +1,7 @@
 // What `onRun` of a trigger hears of the runs that ended. The notice is a job that is made in the transaction that ends
 // the run, so a stop of the server loses none. The job can run again, so a notice comes at least one time.
 
-import type { Db } from 'ferrobase:server'
+import type { Db, Tx } from 'ferrobase:server'
 import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
@@ -40,6 +40,8 @@ export interface NoticeRecord {
     atEvent: Readonly<Record<string, unknown>> | null
     /** What `onRun` gets when the row is gone. */
     gone: Pick<RunOutcome, 'record' | 'cutFields'> | null
+    /** No job can read the row, so `onRun` gets `gone`. */
+    isTooLarge?: boolean
 }
 
 export interface NoticePayload {
@@ -114,8 +116,8 @@ async function recordOf(
     record: QueuedRecord | null
 ): Promise<Pick<RunOutcome, 'record' | 'cutFields'>> {
     if (record === null) return { record: null, cutFields: [] }
-    const { collection, id, atEvent, cutAtEvent, gone } = record
-    const stored = await storedRow(entry, collection, id)
+    const { collection, id, atEvent, cutAtEvent, gone, isTooLarge } = record
+    const stored = isTooLarge ? null : await storedRow(entry, collection, id)
     if (stored !== null) {
         // The values of the job that are cut must not go over the full ones of the row
         const exact = cutAtEvent.length === 0 ? atEvent : null
@@ -130,8 +132,54 @@ async function recordOf(
 }
 
 /**
+ * Makes the notice of a run that ended without a read of the run or the rule, because one of them can fill the memory.
+ * The rule can have another trigger since the run, and that one must not hear of the record.
+ */
+export async function noticeUnread(
+    tx: Pick<Tx, 'aggregate'>,
+    runId: string,
+    jobs: EngineServer['jobs']
+) {
+    // An aggregate takes two fields at most
+    const ofRun = async (groupBy: ('rule' | 'collection' | 'record_id')[]) => {
+        const [run] = await tx.aggregate('core/rule_runs', {
+            where: { id: { _eq: runId } },
+            groupBy,
+            measures: [{ fn: 'count', as: 'runs' }],
+        })
+        return (run?.group ?? []).map(value => value && String(value))
+    }
+    const [ruleId] = await ofRun(['rule'])
+    if (!ruleId) return
+    const [collection, recordId] = await ofRun(['collection', 'record_id'])
+    const [rule] = await tx.aggregate('core/rules', {
+        where: { id: { _eq: ruleId } },
+        groupBy: ['trigger_ref'],
+        measures: [{ fn: 'count', as: 'rules' }],
+    })
+    const trigger = findTrigger(String(rule?.group[0] ?? ''))
+    if (trigger === undefined) return
+    const ofTrigger = 'collection' in trigger.trigger ? trigger.trigger.collection : null
+    if (ofTrigger !== (collection || null)) return
+    if (trigger.entry.triggerParts.get(trigger.trigger.id)?.onRun === undefined) return
+    const record =
+        collection && recordId
+            ? { collection, id: recordId, atEvent: null, cutAtEvent: [], gone: null }
+            : null
+    const outcome = { runId, matched: true, failed: true, limitReached: false }
+    const payload: NoticePayload = {
+        triggerRef: trigger.ref,
+        record,
+        // The job of the notice reads the name
+        notices: [{ ...outcome, rule: { id: ruleId, name: '' }, isNameCut: true }],
+    }
+    await jobs.enqueue(NOTICE_JOB, payload)
+}
+
+/**
  * The job of `enqueueNotices`. An error in the function of a package, or a call that does not end in time, does not stop
- * the other notices.
+ * the other notices. A notice that failed gets a job of its own, and a job with one notice runs again: so the calls that
+ * worked do not repeat, and each notice has all the attempts.
  */
 export async function runNotices(
     payload: NoticePayload,
@@ -165,6 +213,11 @@ export async function runNotices(
             log.error('automation.on_run', 'the trigger could not handle the end of a run', {
                 ruleId: notice.rule.id,
                 ...kindOfError(error),
+            })
+            if (payload.notices.length === 1) throw error
+            const alone: NoticePayload = { ...payload, notices: [{ ...notice, isNameCut }] }
+            await db.transaction(() => jobs.enqueue(NOTICE_JOB, alone), {
+                key: `notice-alone-${notice.runId}`,
             })
         }
     }

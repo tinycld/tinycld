@@ -39,6 +39,36 @@ export function memoryCost(value: unknown): number {
     return cost
 }
 
+/**
+ * The most memory in bytes that the read of the row of an event may take. It is 1,400 KiB below the floor of
+ * `call-memory.test.ts`: the rules and the plans of the job took about 700 KiB. `long-text.test.ts` runs with exactly
+ * the memory of the floor, so more code in core does not move this limit.
+ */
+export const MAX_ROW_READ = 7_100 * 1024
+
+/**
+ * What one character takes while a job reads a row, in bytes. Measured at `6fcd7676`, for a personal rule and for one of
+ * the organization: 1,500,000 Latin characters took 4,465 KiB, 1,250,000 with one other character beside them 8,591 KiB,
+ * and 800,000 that are not Latin 7,091 KiB.
+ */
+const READ_OF_ASCII = 3
+/** With the bytes of UTF-8 on top, which are three at most. */
+const READ_OF_OTHER = 6
+
+/**
+ * Whether a job has too little memory to read the row. Only the texts count, and with no escapes: the hook of a write of
+ * many records has no time for more.
+ */
+export function isTooLargeToRead(row: Readonly<Record<string, unknown>>): boolean {
+    const texts = Object.values(row).filter(value => typeof value === 'string')
+    const characters = texts.reduce((sum, text) => sum + text.length, 0)
+    if (characters * (READ_OF_OTHER + 3) <= MAX_ROW_READ) return false
+    const bytes = texts.reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0)
+    const isAscii = bytes === characters
+    const read = isAscii ? READ_OF_ASCII * characters : READ_OF_OTHER * characters + bytes
+    return read > MAX_ROW_READ
+}
+
 const STEP_OF_SIZE = 10_000
 
 /**
