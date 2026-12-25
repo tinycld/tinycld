@@ -27,5 +27,6 @@ export function useKeepInView() {
     // Another `scroll` is another height of what is around. The new layout is there only after a draw.
     useEffect(() => onDrawn(show), [show])
 
-    return { ref, onFocus: show }
+    // A change of the size: the list of people, or an error
+    return { ref, onLayout: show, onFocus: show }
 }
