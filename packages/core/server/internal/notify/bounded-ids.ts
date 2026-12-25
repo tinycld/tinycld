@@ -39,6 +39,17 @@ export async function idsOf(ask: AskIds, ranges: readonly IdRange[] = []): Promi
     return groups.map(({ group }) => String(group[0]))
 }
 
+/**
+ * The key of a transaction of a job that works on these rows. Without a key, Ferrobase knows a transaction by its place in
+ * the run (G130). A run again finds fewer rows, so its first transactions are skipped, and their rows stay.
+ */
+export async function keyOfRows(name: string, ids: readonly string[]): Promise<string> {
+    const bytes = new TextEncoder().encode(ids.join())
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    const hex = Array.from(digest.subarray(0, 20), byte => byte.toString(16).padStart(2, '0'))
+    return `${name}-${hex.join('')}`
+}
+
 function sharedStart(first: string, last: string): string {
     let length = 0
     while (length < first.length && first[length] === last[length]) length += 1

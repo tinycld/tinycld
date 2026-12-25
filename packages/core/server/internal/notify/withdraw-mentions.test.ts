@@ -39,7 +39,9 @@ function presentMentions(count: number, readMs: number) {
     })
     const looked: string[] = []
     const transaction = vi.fn()
-    const find = async (_address: string, { where, limit }: { where: object; limit: number }) => {
+    // A read in a transaction has no limit
+    const find = async (_address: string, query: { where: object; limit?: number }) => {
+        const { where, limit = count } = query
         vi.advanceTimersByTime(readMs)
         const after = JSON.stringify(where).match(/"_gt":"(\d+)"/)?.[1] ?? ''
         const first = after === '' ? 0 : Number(after) + 1
@@ -85,6 +87,48 @@ test('mentions whose comments are there need no transaction', async () => {
     expect(new Set(looked).size).toBe(20_000)
     expect(transaction).not.toHaveBeenCalled()
     expect(enqueue).not.toHaveBeenCalled()
+})
+
+test('a comment that comes between the read and the delete keeps its notification', async () => {
+    const { run } = withdrawJob()
+    const { db } = presentMentions(2, 0)
+    const batch = vi.fn(async (_operations: { delete: string; id: string }[]) => {})
+    let isBack = false
+    const reads = {
+        find: db.find,
+        aggregate: async (address: string, { where }: { where: object }) => {
+            const text = JSON.stringify(where)
+            const ids: string[] = JSON.parse(text.match(/"_in":(\[[^\]]*\])/)?.[1] ?? '[]')
+            // Each notification is there. Of the comments, only the first one comes back
+            const isThere = (id: string) =>
+                address === 'core/notifications' || (isBack && id === 'c000000')
+            return ids.filter(isThere).map(id => ({ group: [id], values: { rows: 1 } }))
+        },
+    }
+    const transaction = async (work: (tx: object) => Promise<number>) => {
+        isBack = true
+        // Ferrobase stores the result with the key, as JSON
+        expect(await work({ ...reads, batch })).toBe(1)
+    }
+    await run({ ...reads, transaction })
+    expect(batch.mock.calls.flatMap(([operations]) => operations)).toEqual([
+        { delete: 'core/notifications', id: expect.any(String) },
+        { delete: 'core/comment_mentions', id: '000001' },
+    ])
+})
+
+test('each page of an attempt has a key of its own, and the next attempt has others', async () => {
+    const { run } = withdrawJob()
+    const { db } = presentMentions(250, 0)
+    const keys: string[] = []
+    const transaction = async (_work: unknown, { key }: { key: string }) => keys.push(key)
+    const gone = { find: db.find, aggregate: async () => [], transaction }
+    await run(gone, 1)
+    // The transaction can keep a mention, so the next attempt can have the same ids
+    await run(gone, 2)
+    expect(keys).toHaveLength(6)
+    expect(new Set(keys).size).toBe(6)
+    for (const key of keys) expect(key).toMatch(/^[\w-]{16,64}$/)
 })
 
 test('a run stops in time, and the next one goes on from there', async () => {

@@ -8,7 +8,7 @@
 
 import type { AggregateGroup, Db, Rec, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { type AskIds, idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
+import { type AskIds, idsOf, keyOfRows } from '@tinycld/core/server/internal/notify/bounded-ids'
 import { notificationsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { MENTIONS, mentionKey } from '@tinycld/core/server/internal/notify/mention-rows'
@@ -97,10 +97,10 @@ async function deleteLost(
     found: Mention[],
     { collection, type }: WithdrawMentionsPayload,
     pkg: string
-): Promise<void> {
+): Promise<number> {
     const where = { id: { _in: found.map(({ id }) => id) } }
     const lost = await lostOf(tx as CommentIds, collection, await tx.find(MENTIONS, { where }))
-    if (lost.length === 0) return
+    if (lost.length === 0) return 0
     const notices = await Promise.all(
         lost.map(({ comment_id, mentioned_user }) =>
             notificationId(pkg, mentionKey({ collection, id: comment_id }), type, mentioned_user)
@@ -112,11 +112,13 @@ async function deleteLost(
         ...stored.map(id => ({ delete: 'core/notifications', id }) as const),
         ...lost.map(({ id }) => ({ delete: MENTIONS, id }) as const),
     ])
+    return lost.length
 }
 
 /** The place where the run stopped, or null at the end. */
 async function withdrawInTime(
     payload: WithdrawMentionsPayload,
+    attempt: number,
     db: JobDb,
     pkg: string
 ): Promise<string | null> {
@@ -126,9 +128,10 @@ async function withdrawInTime(
         const mentions = await mentionsAfter(db, payload, after)
         const lost = await lostOf(db as CommentIds, payload.collection, mentions)
         if (lost.length > 0) {
-            // A run again finds other rows. With no key, Ferrobase would skip its first transactions, because the earlier
-            // run made as many
-            const key = `lost-${lost[0].id}-${lost[lost.length - 1].id}`
+            // With the attempt: the transaction keeps the mention of a comment that is back, and that comment can go again
+            // before the next attempt, which then has the same ids and must look again
+            const ids = lost.map(({ id }) => id)
+            const key = await keyOfRows(`lost-${attempt}`, ids)
             await db.transaction(tx => deleteLost(tx, lost, payload, pkg), { key })
         }
         if (mentions.length < PAGE) return null
@@ -145,7 +148,7 @@ export async function withdrawMentions(
     { jobs, log }: Pick<NotifyServer, 'jobs' | 'log'>
 ): Promise<void> {
     try {
-        const after = await withdrawInTime(payload, db, pkg)
+        const after = await withdrawInTime(payload, attempt, db, pkg)
         if (after === null) return
         const { collection, type, target } = payload
         // With the place in it: a run that waits at another place must not swallow this one
