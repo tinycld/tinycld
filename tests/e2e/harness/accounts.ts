@@ -56,6 +56,13 @@ export async function withMailLimitText<T>(call: () => Promise<T>): Promise<T> {
     }
 }
 
+/** A user on a device with no page, such as the native app: it can call what only that app calls. */
+export async function signInOnDevice(server: TestServer, { email, password }: NewMember) {
+    const auth = authOf(server)
+    await auth.signIn(email, password)
+    return auth
+}
+
 async function signInOwner(server: TestServer): Promise<Auth> {
     const auth = authOf(server)
     await auth.signIn(TEST_USER_EMAIL, TEST_USER_PASSWORD)

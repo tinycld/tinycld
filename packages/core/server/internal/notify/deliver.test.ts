@@ -454,7 +454,7 @@ const storedStatesOf = (rows: { id: string }[]) =>
         return rows.map(({ id }) => find.get(id)?.push_state)
     })
 
-async function addDevice(user: SignedIn) {
+async function addDevice(user: SignedIn, token = user.id) {
     await textOf(() =>
         user.fetch('/api/push/devices', {
             method: 'POST',
@@ -463,7 +463,7 @@ async function addDevice(user: SignedIn) {
                 platform: 'android',
                 environment: 'production',
                 bundle: 'org.example.app',
-                token: user.id,
+                token,
             }),
         })
     )
@@ -1527,6 +1527,21 @@ describe('a push that fails', () => {
         const [row] = await titled('No device', member)
         expect(await sendsOf(row)).toBe(1)
         expect(await stateOf(row)).toBe('no_device')
+    })
+
+    // The first user signed out with no network, so the server still has the phone for that user
+    test('a phone that a second user registers gets no push of the first one', async () => {
+        const first = await ask(() => server.signIn({ role: 'member' }))
+        const second = await ask(() => server.signIn({ role: 'member' }))
+        await addDevice(first, 'one-phone')
+        await addDevice(second, 'one-phone')
+        await send([first.id, second.id], ready('One phone'))
+        await jobsDone()
+        const [ofFirst] = await titled('One phone', first)
+        const [ofSecond] = await titled('One phone', second)
+        expect(await statesOf([ofFirst, ofSecond])).toEqual(['no_device', 'sent'])
+        expect(pushesOf(ofFirst)).toEqual([])
+        expect(pushesOf(ofSecond)).toHaveLength(1)
     })
 
     // The device has the push, so a run that starts again must know it
