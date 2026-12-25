@@ -352,6 +352,57 @@ test('a file added after a lost answer is stored once, also when the next answer
     await expectFiles(page, ['later.txt'])
 })
 
+for (const isMultiple of [true, false]) {
+    test(`a file that another person takes away after a lost answer leaves the form, multiple: ${isMultiple}`, async ({
+        page,
+        browser,
+    }) => {
+        const writes = await holdWrites(page)
+        await login(page)
+        const form = await buildForm(page, { isMultiple })
+        const name = uniqueRecord('Widget')
+        await startWidget(page, form, name)
+        const mine = isMultiple
+            ? [textFile('gone.txt'), textFile('kept.txt')]
+            : textFile('gone.txt')
+        await choose(page, mine)
+        writes.start()
+        await page.getByTestId('formsstub-widget-create').click()
+        await writes.loseAnswer()
+        writes.stop()
+        await expect(page.getByTestId('formsstub-widget-create')).toBeEnabled()
+
+        const context = await browser.newContext()
+        const other = await context.newPage()
+        await login(other)
+        await navigateToPackage(other, 'formsstub')
+        await openWidget(other, name)
+        if (isMultiple) {
+            await field(other)
+                .getByRole('button', { name: 'Remove gone.txt', exact: true })
+                .click()
+            await expectFiles(other, ['kept.txt'])
+        } else {
+            await choose(other, textFile('theirs.txt'))
+            await expectFiles(other, ['theirs.txt'])
+        }
+        await context.close()
+
+        // The next Create has something to write to the field or to the record
+        if (isMultiple) await choose(page, textFile('new.txt'))
+        else await page.getByTestId('form-input-notes').fill('later')
+        await page.getByTestId('formsstub-widget-create').click()
+        await expect(
+            page.getByText('Another person removed gone.txt from Attachment.', { exact: false })
+        ).toBeVisible()
+        await expect(field(page)).not.toContainText('gone.txt')
+        await create(page)
+
+        await openWidget(page, name)
+        await expectFiles(page, isMultiple ? ['kept.txt', 'new.txt'] : ['theirs.txt'])
+    })
+}
+
 test('a field that a rule hides keeps its files', async ({ page }) => {
     await login(page)
     const form = await buildHidingForm(page)
