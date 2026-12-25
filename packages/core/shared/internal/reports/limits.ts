@@ -9,8 +9,8 @@ export const MOST_DEFINITION_BYTES = 128 * 1024
 
 /**
  * The most parts: each object, list, text, number, boolean and null is one, with the definition itself, and each key of an
- * object is one. With this number, each write passes in 33 ms, so a server can be three times slower than the one of the
- * measurement.
+ * object is one. With this number, each write of our worst definitions passed with a limit of 33 ms for each hook, on an
+ * Apple laptop. That does not prove a margin for a slower server.
  */
 export const MOST_DEFINITION_PARTS = 16_000
 
