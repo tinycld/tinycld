@@ -30,13 +30,16 @@ export function needsPackage(
     return missing === undefined ? null : parseRefSafe(missing).pkg || null
 }
 
+// `open` has no text, and `loading` has none because the app does not know then if the package is closed
+const CLOSED: Record<Exclude<PackageGate, 'open' | 'loading'>, string> = {
+    hidden: 'An app of this rule is turned off.',
+    denied: 'You do not have access to an app of this rule.',
+    terms: 'The terms of an app of this rule are not accepted.',
+}
+
 function closedCause(gates: ReadonlySet<PackageGate>): string | null {
-    // `loading` gives no text: the app does not know then if the package is closed
-    const isTurnedOff = gates.has('hidden')
-    if (!gates.has('terms')) return isTurnedOff ? 'An app of this rule is turned off.' : null
-    return isTurnedOff
-        ? 'An app of this rule is turned off, and the terms of another one are not accepted.'
-        : 'The terms of an app of this rule are not accepted.'
+    const causes = Object.entries(CLOSED).filter(([gate]) => gates.has(gate as PackageGate))
+    return causes.length === 0 ? null : causes.map(([, text]) => text).join(' ')
 }
 
 /**
