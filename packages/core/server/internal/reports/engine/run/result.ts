@@ -53,14 +53,15 @@ export const wholesOf = (
     totals: readonly RawRow[]
 ): ReadonlyMap<string, Whole> =>
     new Map(
-        wholes.map(({ key, name }) => {
+        wholes.map(({ key, name, mixed }) => {
             const figures = totals.map(row => {
                 const codes = Array.from({ length: currencies }, (_, i) => {
                     const code = row[currencyName(i)] ?? null
                     return code === null ? null : String(code)
                 })
                 const sum = row[name] ?? null
-                return { codes, sum: sum === null ? null : Number(sum) }
+                const isMixed = mixed !== undefined && Boolean(row[mixed])
+                return { codes, sum: sum === null ? null : Number(sum), isMixed }
             })
             return [key, figures]
         })

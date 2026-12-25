@@ -108,6 +108,8 @@ export interface LevelPlan {
 export interface WholePlan {
     readonly key: string
     readonly name: string
+    /** The mark of a figure that an amount is missing in. */
+    readonly mixed?: string
 }
 
 const NOTHING = sql`NULL`
@@ -166,8 +168,10 @@ export class Levels {
             const [arg] = args
             if (!arg) return []
             const name = `whole${i}`
-            this.level(0).select.add(name, this.level(0).whole(name, arg, `${at}.args.0`))
-            return [{ key: JSON.stringify(arg), name }]
+            const top = this.level(0)
+            const { sum, isMixed } = top.whole(name, arg, `${at}.args.0`)
+            const mixed = isMixed && top.select.add(`${name}mix`, isMixed)
+            return [{ key: JSON.stringify(arg), name: top.select.add(name, sum), mixed }]
         })
         const ofRows = rows.takeMarks().map(({ at, mark }, i) => {
             return { at, mark: this.level(0).totalOfMark(`probe${i}`, mark) }
@@ -390,15 +394,24 @@ export class GroupLevel {
         })
     }
 
-    /** The sum over the detail rows of all groups that show. */
-    whole(name: string, arg: SpecNode, at: string): Expression {
+    /** The sum over the detail rows of all groups that show, and its mark. */
+    whole(name: string, arg: SpecNode, at: string): { sum: Expression; isMixed?: Expression } {
         const { rows } = this.all
         if (this.index === this.plan.groups.length) {
-            return this.#total(JSON.stringify(arg), 'sum', rows.formula(arg, at).fragment)
+            const value = rows.formula(arg, at)
+            const [key, blank] = [JSON.stringify(arg), blankFor(value)]
+            return {
+                sum: this.#total(key, 'sum', value.fragment),
+                isMixed: blank && this.totalOfMark(`mark:${key}`, blank),
+            }
         }
         const below = this.all.level(this.index + 1)
-        below.#before.add(name, below.whole(name, arg, at))
-        return sql`coalesce(${this.#sumBelow(`sum${name}`, sql`sum(${alias(name)})`)}, 0)`
+        const { sum, isMixed } = below.whole(name, arg, at)
+        below.#before.add(name, sum)
+        const total = sql`coalesce(${this.#sumBelow(`sum${name}`, sql`sum(${alias(name)})`)}, 0)`
+        if (!isMixed) return { sum: total }
+        const mixed = below.#before.add(`${name}mix`, isMixed)
+        return { sum: total, isMixed: this.#sumBelow(`sum${mixed}`, sql`max(${alias(mixed)})`) }
     }
 
     /** The total over the rows at the end of a link. Two rows can have one parent, and its linked rows count one time. */
@@ -492,23 +505,30 @@ export class GroupLevel {
     running(op: string, arg: SpecNode, at: string, scale: number): SqlValue {
         const value = this.evaluate(arg, `${at}.args.0`)
         if (op === 'percentOfSection') return { type: 'percent', fragment: NOTHING }
-        const part = numberOf(value)
+        const [part, blank] = [numberOf(value), blankFor(value)]
         const { currencies } = this.all
         const parents = levelNames(Math.max(this.index - 1, 0), currencies)
         const within = (names: readonly string[]) =>
             names.length > 0 ? sql`PARTITION BY ${listOf(names)}` : sql``
         if (op === 'runningSum') {
             const order = this.#order.length > 0 ? sql`ORDER BY ${orderOf(this.#order)}` : sql``
-            const fragment = sql`sum(${part}) OVER (${within(parents)} ${order} ROWS UNBOUNDED PRECEDING)`
-            return { type: sumType([value]), code: value.code, fragment }
+            const over = sql`(${within(parents)} ${order} ROWS UNBOUNDED PRECEDING)`
+            return {
+                type: sumType([value]),
+                code: value.code,
+                isMixed: blank && sql`max(${blank}) OVER ${over}`,
+                fragment: sql`sum(${part}) OVER ${over}`,
+            }
         }
         const isOfParent = op === 'percentOfParent'
         const tests = isOfParent ? [] : this.#isUnderShown()
-        const counted =
-            tests.length > 0 ? sql`CASE WHEN ${sql.join(tests, ' AND ')} THEN ${part} END` : part
-        const names = isOfParent ? parents : levelNames(0, currencies)
-        const whole = this.#computed.step()(sql`sum(${counted}) OVER (${within(names)})`)
-        return { type: 'percent', fragment: percent(part, whole, scale) }
+        const counted = (one: Expression) =>
+            tests.length > 0 ? sql`CASE WHEN ${sql.join(tests, ' AND ')} THEN ${one} END` : one
+        const over = sql`(${within(isOfParent ? parents : levelNames(0, currencies))})`
+        const put = this.#computed.step()
+        const isMixed = blank && put(sql`max(${counted(blank)}) OVER ${over}`)
+        const whole = put(sql`sum(${counted(part)}) OVER ${over}`)
+        return { type: 'percent', isMixed, fragment: percent(part, whole, scale) }
     }
 
     evaluate(node: SpecNode, at: string, isFilter = false): SqlValue {

@@ -29,6 +29,8 @@ export type Code =
           /** The `<source>.<field>` that holds it. Two rows of one field can differ. */
           readonly field?: string
           readonly isParam?: boolean
+          /** It is of the row around a lookup, so each row of the lookup has the same one. */
+          readonly isAround?: boolean
           /** The currencies of a sum that reads them from more than one place. */
           readonly places?: readonly Code[]
       }

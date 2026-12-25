@@ -9,6 +9,7 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/compile/place'
 import type { RowSet } from '@tinycld/core/server/internal/reports/engine/compile/rows'
 import {
+    anyOf,
     blankFor,
     type Code,
     type SqlValue,
@@ -76,6 +77,8 @@ export interface Probe {
 export type Whole = readonly {
     readonly codes: readonly (string | null)[]
     readonly sum: number | null
+    /** An amount that is blank for its currencies is missing in it. */
+    readonly isMixed: boolean
 }[]
 
 /** What the running values of the detail rows read. The rows have these names. */
@@ -292,7 +295,8 @@ export class ReportRows extends SourceRows {
                 ? recordCurrencyId(node.record, node.path ?? [])
                 : this.checker.lookupCurrencyId(node)
             const { code } = evaluate<SqlValue>(new ReportPlace(this, 'read'), node, at)
-            if (code && 'id' in code && code.id === id) this.addCurrency(code)
+            // A lookup of an amount of the row around has the currency of that row
+            if (code && 'id' in code && (code.id === id || code.isAround)) this.addCurrency(code)
         } else if (isTotal && node.col && !seen.has(node.col)) {
             const plan = this.plan.byId.get(node.col)
             if (plan?.column.formula && !plan.column.aggregate) {
@@ -451,17 +455,28 @@ export class ReportRows extends SourceRows {
         return this.computed.once(key, () => {
             const type = this.#runningType(op, arg, at)
             if (!window || op === 'percentOfSection') return { ...type, fragment: NOTHING }
-            const part = numberOf(this.formula(arg, `${at}.args.0`))
+            const value = this.formula(arg, `${at}.args.0`)
+            const [part, blank] = [numberOf(value), blankFor(value)]
             const { parent, order } = window
+            // An amount that is blank for its currencies is missing in each figure that it is a part of
             if (op === 'runningSum') {
                 const over = sql`(PARTITION BY ${parent} ORDER BY ${order} ROWS UNBOUNDED PRECEDING)`
-                return { ...type, fragment: sql`sum(${part}) OVER ${over}` }
+                const isMixed = blank && sql`max(${blank}) OVER ${over}`
+                return { ...type, isMixed, fragment: sql`sum(${part}) OVER ${over}` }
             }
-            const whole =
-                op === 'percentOfParent'
-                    ? this.computed.step()(sql`sum(${part}) OVER (PARTITION BY ${parent})`)
-                    : wholeOf(window, JSON.stringify(arg))
-            return { ...type, fragment: percent(part, whole, scale) }
+            if (op === 'percentOfParent') {
+                const put = this.computed.step()
+                const over = sql`(PARTITION BY ${parent})`
+                const isMixed = blank && put(sql`max(${blank}) OVER ${over}`)
+                const whole = put(sql`sum(${part}) OVER ${over}`)
+                return { ...type, isMixed, fragment: percent(part, whole, scale) }
+            }
+            const { sum, isMixed } = wholeOf(window, JSON.stringify(arg))
+            return {
+                ...type,
+                isMixed: anyOf([blank, isMixed]),
+                fragment: percent(part, sum, scale),
+            }
         })
     }
 
@@ -497,13 +512,20 @@ export class ReportRows extends SourceRows {
     }
 }
 
-/** The figure of the currencies of the row. */
-function wholeOf({ currencies, wholes }: Window, key: string): Expression {
+/** The figure of the currencies of the row, and its mark when one of the figures has one. */
+function wholeOf({ currencies, wholes }: Window, key: string) {
     const whole = wholes.get(key) ?? []
-    if (currencies.length === 0) return sql`${whole[0]?.sum ?? null}`
-    const list = JSON.stringify(whole.map(({ codes, sum }) => [...codes, sum]))
-    const tests = currencies.map((code, i) => sql`j.value ->> ${i} IS ${code}`)
-    return sql`(SELECT j.value ->> ${currencies.length} FROM json_each(${list}) AS j WHERE ${sql.join(tests, ' AND ')})`
+    const read = (part: (one: Whole[number]) => number | null): Expression => {
+        if (currencies.length === 0) return sql`${whole[0] ? part(whole[0]) : null}`
+        const list = JSON.stringify(whole.map(one => [...one.codes, part(one)]))
+        const tests = currencies.map((code, i) => sql`j.value ->> ${i} IS ${code}`)
+        return sql`(SELECT j.value ->> ${currencies.length} FROM json_each(${list}) AS j WHERE ${sql.join(tests, ' AND ')})`
+    }
+    const isAnyMixed = whole.some(one => one.isMixed)
+    return {
+        sum: read(one => one.sum),
+        isMixed: isAnyMixed ? read(one => Number(one.isMixed)) : undefined,
+    }
 }
 
 /** The amount of a record has the currency of that record, not one of the row. */

@@ -477,7 +477,8 @@ function sharedCode(codes: readonly Code[]): Code | undefined {
     const ids = places.map(codeId).sort()
     const list = places.flatMap(one => ('id' in one ? [one.fragment] : []))
     const fragment = sql`coalesce(${sql.join(list, ', ')})`
-    return { ...first, id: `any:${ids.join()}`, fragment, places }
+    const isAround = places.every(one => 'id' in one && one.isAround)
+    return { ...first, id: `any:${ids.join()}`, fragment, places, isAround }
 }
 
 /** Each place that these currencies are read from, one time. */
