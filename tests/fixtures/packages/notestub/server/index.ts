@@ -1,7 +1,29 @@
-import { hooks, reject, routes } from 'ferrobase:server'
-import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
+import { can, cron, hooks, jobs, kv, log, newId, push, reject, routes } from 'ferrobase:server'
+import { bindComments } from '@tinycld/core/server/comments'
+import { bindNotifications } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
+import { guardPackageWrites, requirePackageWrite } from '@tinycld/core/server/pkgaccess'
 
-guardPackageWrites({ hooks, reject }, 'notestub', ['notestub/notes'])
+const NOTES = 'notestub/notes'
+const COMMENTS = 'notestub/comments'
+
+guardPackageWrites({ hooks, reject }, 'notestub', [NOTES, COMMENTS])
+
+const kind = { package: 'notestub', isMutable: true }
+provideNotificationKinds('notestub', [
+    { ...kind, type: 'notestub_ready', access: 'self' },
+    { ...kind, type: 'notestub_failed', access: 'administrators' },
+    {
+        ...kind,
+        type: 'comment_mention',
+        access: 'record',
+        canRead: async (reader, { id }, db) => {
+            const note = await db.get(NOTES, id)
+            return note !== null && can(reader, 'read', NOTES, note)
+        },
+    },
+])
+const notifications = bindNotifications({ jobs, log, newId, push }, 'notestub')
 
 const TITLE_MAX = 200
 
@@ -12,8 +34,46 @@ function refuseTooLong({ title }: { title: string }) {
     throw reject('title_too_long', message, { field: 'title' })
 }
 
-hooks.before('notestub/notes', 'create', ({ record }) => refuseTooLong(record))
-hooks.before('notestub/notes', 'update', ({ record }) => refuseTooLong(record))
+hooks.before(NOTES, 'create', ({ record }) => refuseTooLong(record))
+hooks.before(NOTES, 'update', ({ record }) => refuseTooLong(record))
+hooks.before(NOTES, 'delete', ({ record: { id } }) =>
+    notifications.withdrawNotifications({ collection: NOTES, id })
+)
+
+bindComments(
+    { cron, hooks, kv, reject, notifications },
+    {
+        collection: COMMENTS,
+        target: { collection: NOTES, field: 'note' },
+        type: 'comment_mention',
+        pathOf: ({ id, note, parent_id }) => `/a/notestub?note=${note}&thread=${parent_id ?? id}`,
+    }
+)
+
+/**
+ * A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. The
+ * writes have full authority, because a user can save only 50 comments in 10 s. So the route looks itself if the user can
+ * write in the package and read the note.
+ */
+routes.post('/many-comments', async (request, { user, db, admin }) => {
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    await requirePackageWrite({ db: admin.db, reject }, user, 'notestub')
+    const { note, place, first, count } = await request.json()
+    if ((await db.get(NOTES, note)) === null) return new Response('Not found', { status: 404 })
+    for (let number = first; number < first + count; number++) {
+        await admin.db.create(COMMENTS, {
+            note,
+            place,
+            parent_id: null,
+            body: `Comment ${number}`,
+            resolved_at: null,
+            author: user.id,
+            author_name: null,
+            created_at: number,
+        })
+    }
+    return Response.json({})
+})
 
 /** A note with this title is a thing that the others need: the person who has it cannot leave with no new owner. */
 const KEY = 'The only key'
@@ -21,7 +81,7 @@ const KEY = 'The only key'
 // In the phase `before`, because the notes still have their old owner. `db` has full authority: it only reads the notes of
 // the leaver, to count them.
 hooks.offboard.before(async ({ user, to, self, db }) => {
-    const [group] = await db.aggregate('notestub/notes', {
+    const [group] = await db.aggregate(NOTES, {
         where: { owner: { _eq: user.id }, title: { _eq: KEY } },
         measures: [{ fn: 'count', as: 'keys' }],
     })

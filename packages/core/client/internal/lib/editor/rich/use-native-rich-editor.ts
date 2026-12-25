@@ -154,11 +154,20 @@ export function useNativeRichEditor(options: UseRichEditorOptions = {}): RichEdi
         })
     })
 
+    const isShared = collab !== undefined
+    const editor = useMemo(() => host.handleOf(generation, isShared), [host, generation, isShared])
+    const isUnreadable = useSyncExternalStore(
+        editor.onChange,
+        editor.isUnreadable,
+        editor.isUnreadable
+    )
+
     const result = useWebViewEditor({
         editorHtml,
         initPayload: host.init,
         generation,
-        editable,
+        // Else the hidden input of Android waits for a focus that such a text never gets
+        editable: editable && !isUnreadable,
         backgroundColor,
         instanceKey: editorInstanceId,
         minHeight: options.minHeight,
@@ -179,8 +188,6 @@ export function useNativeRichEditor(options: UseRichEditorOptions = {}): RichEdi
         return registerEditorOverlay(overlayKey, { webViewRef, measureRef, editorInstanceId })
     }, [overlayKey, webViewRef, measureRef, editorInstanceId])
 
-    const isShared = collab !== undefined
-    const editor = useMemo(() => host.handleOf(generation, isShared), [host, generation, isShared])
     const commands = useMemo(
         () => commandsFrom(result.commands, linkShortcut.subscribe),
         [result.commands, linkShortcut]

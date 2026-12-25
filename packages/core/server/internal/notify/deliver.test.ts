@@ -1121,7 +1121,7 @@ describe('the switches', () => {
         expect(await isMuted(admin, TYPE)).toEqual({ isMuted: false })
     })
 
-    // A user can write 1 MiB in each of these, and no code can catch the end of a run at its memory
+    // A user can write 1 MiB in each of these, and a run that has no memory left delivers to nobody
     test('large values of a user do not stop the delivery to the others', async () => {
         const [quiet, loud, other] = copyUsers('member', 3)
         for (const user of [quiet, loud]) await savePreference(user, 'preferences')

@@ -198,6 +198,11 @@ describe('refuses', () => {
         ['a text as the collection', 'bad_arguments', { record: { ...record, collection: 'A b' } }],
         ['a long collection', 'bad_notification', { record: { ...record, collection: longName } }],
         ['large details', 'bad_notification', { details: { text: 'x'.repeat(8 * 1024) } }],
+        [
+            'more than 100 details',
+            'bad_notification',
+            { details: Object.fromEntries(Array.from({ length: 101 }, (_, at) => [`d${at}`, 1])) },
+        ],
         ['a long path', 'bad_notification', { path: `/a/${'x'.repeat(998)}` }],
         ['a path out of the app', 'bad_notification', { path: 'https://example.com' }],
         ['an empty title', 'bad_notification', { title: ' ' }],

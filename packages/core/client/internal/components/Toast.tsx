@@ -5,6 +5,7 @@ import {
     TOAST_ICON_COLORS,
 } from '@tinycld/core/client/internal/components/toast-colors'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { loadNotifyEvents } from '@tinycld/core/client/internal/lib/notify/events-store'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Toast as ToastType, useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
@@ -75,6 +76,10 @@ function showNotice({ title, body, action }: ErrorNotice) {
 export function ToastRenderer() {
     const toasts = useToastStore(s => s.toasts)
     useEffect(() => onErrorNotice(showNotice), [])
+    useEffect(() => {
+        // Before the first event, which can be that there is no network
+        void loadNotifyEvents()
+    }, [])
     const placement = useToastPlacement()
     const inertExemptRef = useInertExempt()
 

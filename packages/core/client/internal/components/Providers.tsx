@@ -38,8 +38,8 @@ export function Providers({ children }: { children: ReactNode }) {
                             {/* Inside all others: Drax draws the dragged copy of an item in a layer of its own provider,
                                 and that copy needs the overlay host and the theme */}
                             <DraxProvider style={styles.fill}>
-                                {/* Before all other views: when an editor leaves its place, Android gives the focus to the
-                                    first view that can take it */}
+                                {/* Before all other inputs: when an editor leaves its place after a touch, Android gives
+                                    the focus to the first one that can take it */}
                                 <EditorFocusInput />
                                 {/* Above the routes, so that the editor stays when the user goes to another section */}
                                 <EditorSingletonProvider>{children}</EditorSingletonProvider>

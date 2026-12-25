@@ -39,6 +39,12 @@ vi.mock('@tinycld/core/client/internal/lib/use-shown-user', () => {
     return { useShownUser: () => ({ ...user, avatar: { id: 'u1', ...user } }) }
 })
 vi.mock('@tinycld/core/client/lib/use-org-info', () => ({ useOrgInfo: () => ({ org: null }) }))
+vi.mock('@tinycld/core/client/internal/lib/notify/use-notifications', () => ({
+    useUnreadCount: () => 0,
+    unreadText: () => '',
+    // The list itself stays closed here
+    useNotificationMutations: () => ({}),
+}))
 
 const page = vi.hoisted(() => ({ pathname: '/cogs' }))
 vi.mock('@tinycld/core/client/lib/use-url', () => {
