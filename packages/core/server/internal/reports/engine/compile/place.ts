@@ -150,6 +150,8 @@ export function paramSql(
 
 export abstract class SqlPlace extends Context<SqlValue> {
     readonly isGrouped: boolean = false
+    /** The formula chooses rows. A condition on a param with no value then keeps each row; elsewhere the param is blank. */
+    readonly isFilter: boolean = false
 
     constructor(
         readonly checker: Checker,
@@ -176,7 +178,7 @@ export abstract class SqlPlace extends Context<SqlValue> {
     }
 
     operator(value: Value, call: Call<SqlValue>): SqlValue {
-        return operatorSql(value, call, this.facts)
+        return operatorSql(value, call, this.facts, this.isFilter)
     }
 
     lookup(): SqlValue {
@@ -211,6 +213,7 @@ export class RowPlace extends SqlPlace {
         readonly scope: SourceRows,
         readonly rows: RowSet,
         readonly source: SourceDefinition,
+        override readonly isFilter: boolean,
         /** The links from the rows to the records. */
         readonly hops: readonly Hop[] = []
     ) {
@@ -260,7 +263,7 @@ export class RowPlace extends SqlPlace {
         }
         const isThere = sql`${rows.id(hops)} IS NOT NULL`
         if (!where) return conditionOf(sql`(${isThere})`)
-        const condition = evaluate(new RowPlace(this.scope, rows, end, hops), where, at)
+        const condition = evaluate(new RowPlace(this.scope, rows, end, true, hops), where, at)
         if (condition.isUnset) return UNSET_CONDITION
         return conditionOf(sql`(${isThere} AND coalesce(${condition.fragment}, 0))`)
     }

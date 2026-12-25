@@ -28,7 +28,7 @@ export type Constant = string | number | boolean | null
  */
 export interface SqlValue extends Value {
     readonly fragment: Expression
-    /** It comes from a param with no value: a condition with it does not count. */
+    /** A param with no value, or a condition of a filter with one: that condition does not count. */
     readonly isUnset?: boolean
     /** A value that is the same for each row. */
     readonly constant?: Constant

@@ -131,7 +131,8 @@ const between: Compile = (args, facts) => {
         const test = sql`(${compare(value, 'gte', first, facts)} AND ${compare(value, 'lte', last, facts)})`
         return { ...conditionOf(test), bounds: dayBound(value.stored, { from, to }, facts.zone) }
     }
-    if (!high) throw new Error('between has a low and a high')
+    // A date range param with no value
+    if (!high) return conditionOf(sql`NULL`)
     const test = sql`(${compare(value, 'gte', low, facts)} AND ${compare(value, 'lte', high, facts)})`
     const bounds = [...boundsOf(value, 'gte', low, facts), ...boundsOf(value, 'lte', high, facts)]
     return { ...conditionOf(test), bounds }
@@ -223,7 +224,9 @@ const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
 ])
 
 const COMPARISONS = new Set(['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'between', 'in', 'isEmpty'])
-const TESTS = new Set([...COMPARISONS, 'contains', 'startsWith'])
+/** In a filter, each of these keeps every row when a param in it has no value. `isEmpty` asks for that, so it is not here. */
+const FILTERS = new Set([...COMPARISONS, 'contains', 'startsWith'])
+FILTERS.delete('isEmpty')
 
 function codesOf(args: readonly SqlValue[]): Code[] {
     const byId = new Map(args.flatMap(({ code }) => (code ? [[codeId(code), code] as const] : [])))
@@ -257,11 +260,16 @@ function guarded(op: string, args: readonly SqlValue[], result: SqlValue, facts:
 }
 
 /** `value` has the type that `applyOperator` found. */
-export function operatorSql(value: Value, call: Call<SqlValue>, facts: Facts): SqlValue {
+export function operatorSql(
+    value: Value,
+    call: Call<SqlValue>,
+    facts: Facts,
+    isFilter: boolean
+): SqlValue {
     const { op, args } = call
     const compile = OPERATORS.get(op)
     if (!compile) throw new NotBuilt(`operator ${op}`)
-    if (TESTS.has(op) && args.some(arg => arg.isUnset)) return UNSET_CONDITION
+    if (isFilter && FILTERS.has(op) && args.some(arg => arg.isUnset)) return UNSET_CONDITION
     const result = compile(args, facts, call)
     if (COMPARISONS.has(op)) return guarded(op, args, { ...result, ...value }, facts)
     // A number that is no amount can have a part of a cent

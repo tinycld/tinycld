@@ -147,7 +147,7 @@ async function readHeadings(facts: RunFacts) {
         const value = values[i]
         const shown = value && shownValue(value)
         if (part === 'heading' && shown) headings.set(id, shown)
-        if (part === 'showWhen' && !value?.value) left.add(id)
+        if (part === 'showWhen' && !value?.isUnset && !value?.value) left.add(id)
     }
     return { headings, left }
 }

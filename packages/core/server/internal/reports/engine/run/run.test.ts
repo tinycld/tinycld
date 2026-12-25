@@ -274,6 +274,95 @@ describe('the statements', () => {
     })
 })
 
+describe('a param with no value', () => {
+    const params = [{ id: 'p', label: 'P', type: 'text' }]
+    const param = { param: 'p' }
+    const spec = (rest: Record<string, unknown>) => ({ params, noTotal: true, ...rest })
+    const op = (name: string, ...args: unknown[]) => ({ op: name, args })
+    const db = makeDatabase()
+    db.exec("UPDATE zoo_meals SET note = NULL WHERE id = 'm3'")
+
+    test.each([
+        ['isEmpty', op('isEmpty', param), true],
+        ['not isEmpty', op('not', op('isEmpty', param)), false],
+        ['ne', op('ne', param, { value: 'x' }), true],
+        ['eq', op('eq', param, { value: 'x' }), false],
+    ])('is a blank value in showWhen: %s', async (_, showWhen, isShown) => {
+        const { columns } = await setUp(spec({ columns: [note, { ...grams, showWhen }] })).run()
+        expect(columns.map(({ id }) => id)).toEqual(isShown ? ['note', 'grams'] : ['note'])
+    })
+
+    test('alone as showWhen, the param keeps the column', async () => {
+        const columns = [note, { ...grams, showWhen: { param: 'r' } }]
+        const ranges = [{ id: 'r', label: 'R', type: 'dateRange' }]
+        const result = await setUp({ params: ranges, columns }).run()
+        expect(result.columns.map(({ id }) => id)).toEqual(['note', 'grams'])
+    })
+
+    test('is a blank value in a column and in a tone', async () => {
+        const same = op('eq', field('note'), param)
+        const columns = [
+            { id: 'same', formula: same },
+            { id: 'grams', ...field('grams'), tone: { when: same, tone: 'warning' } },
+        ]
+        expect(await cellsOf(spec({ columns }), { db })).toEqual([
+            { same: false, grams: 10 },
+            { same: false, grams: 20 },
+            { same: true, grams: 30, 'grams@tone': 'warning' },
+            { same: false, grams: 40 },
+        ])
+    })
+
+    test.each([
+        ['a condition', op('eq', field('note'), param), ['a', 'b', null, 'd']],
+        ['not a condition', op('not', op('eq', field('note'), param)), ['a', 'b', null, 'd']],
+        [
+            'a condition on linked records',
+            { op: 'exists', link: [{ link: 'pen' }], where: op('eq', field('name'), param) },
+            ['a', 'b', null, 'd'],
+        ],
+        // Here the param has an answer: it is empty
+        ['isEmpty', op('isEmpty', param), ['a', 'b', null, 'd']],
+        ['not isEmpty', op('not', op('isEmpty', param)), []],
+        // The column has the value that its cell shows
+        ['a column', { col: 'same' }, [null]],
+    ])('in the filter: %s', async (_, filter, notes) => {
+        const columns = [note, { id: 'same', formula: op('eq', field('note'), param) }]
+        const cells = await cellsOf(spec({ columns, filter }), { db })
+        expect(cells.map(cell => cell.note)).toEqual(notes)
+    })
+
+    test('a date range in a column holds no day', async () => {
+        const columns = [{ id: 'in', formula: op('between', field('day'), { param: 'r' }) }]
+        const ranges = [{ id: 'r', label: 'R', type: 'dateRange' }]
+        const cells = await cellsOf({ params: ranges, noTotal: true, columns })
+        expect(cells.map(cell => cell.in)).toEqual([null, null, null, null])
+    })
+})
+
+describe('the last day that a field can hold', () => {
+    const last = '9999-12-31'
+    const day = field('day')
+    const db = makeDatabase()
+    db.exec(`UPDATE zoo_meals SET day = '${last}' WHERE id = 'm4'`)
+
+    test.each([
+        ['between', { op: 'between', args: [day, { value: '2026-03-02' }, { value: last }] }, 3],
+        ['a date range', { op: 'between', args: [day, { param: 'r' }] }, 3],
+        ['lte', { op: 'lte', args: [day, { value: last }] }, 4],
+        ['lt', { op: 'lt', args: [day, { value: last }] }, 3],
+        ['eq', { op: 'eq', args: [day, { value: last }] }, 1],
+    ])('%s finds its rows', async (_, filter, count) => {
+        const params = [{ id: 'r', label: 'R', type: 'dateRange' }]
+        const input = { params: { r: { from: '2026-03-02', to: last } } }
+        const cells = await cellsOf(
+            { params, columns: [note], filter, noTotal: true },
+            { db, input }
+        )
+        expect(cells).toHaveLength(count)
+    })
+})
+
 describe('the pages', () => {
     test('rows with one sort value are each on one page', async () => {
         const spec = { columns: [note], sort: [{ col: 'note' }], noTotal: true }
