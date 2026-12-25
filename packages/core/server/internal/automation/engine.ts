@@ -1,6 +1,6 @@
 // The jobs of the engine, and its place in the hooks of the entries. All state is in rows and in `kv`.
 
-import { cron, jobs, kv, log, reject, type Tx } from 'ferrobase:server'
+import { cron, hooks, jobs, kv, log, reject, type Tx } from 'ferrobase:server'
 import {
     BROKEN_TRIGGER_ATTEMPTS,
     BROKEN_TRIGGER_JOB,
@@ -14,7 +14,11 @@ import {
 } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { DISPATCH_ATTEMPTS, dispatch } from '@tinycld/core/server/internal/automation/dispatch'
 import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
-import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
+import {
+    onUserChange,
+    provideDryRun,
+    provideEngine,
+} from '@tinycld/core/server/internal/automation/entries'
 import {
     FAILED_EVENT_ATTEMPTS,
     FAILED_EVENT_JOB,
@@ -65,8 +69,19 @@ import { notifyAdministrators, notifyUsers } from '@tinycld/core/server/internal
 // The jobs and the marks belong to core, also when the hook of another package calls the engine
 const server = { jobs, kv, log, reject, notify: { notifyUsers, notifyAdministrators } }
 
-provideEngine((triggers, context) => onChanges(triggers, context, server))
+/** What `provideEngine` gets. Only the tests import it, to run it again for one change. */
+export const startRules: Parameters<typeof provideEngine>[0] = (triggers, context) =>
+    onChanges(triggers, context, server)
+
+provideEngine(startRules)
 provideDryRun(dryRun)
+
+// With durable `after` hooks (G88), Ferrobase finds the function of a run that waits by a hash of its source. The build
+// makes the hash only for a call on the `hooks` that the same file imports. So the calls are here, and not in the
+// registry, which gets the `hooks` of a package. The packages register later, so the hooks also run when no trigger needs
+// them, and then do nothing.
+hooks.after('users', 'create', context => onUserChange('create', context))
+hooks.after('users', 'update', context => onUserChange('update', context))
 
 jobs.define<DispatchPayload>(
     DISPATCH_JOB,

@@ -317,7 +317,11 @@ export function createDeviceNotifications(options: DeviceOptions) {
                     })
                 })
             } finally {
-                departing.delete(url)
+                // In the queue, so a registration that came during the removal still finds the server here. Nobody
+                // waits for it: a request without an answer must not keep the server in the list
+                void inOrder(url, async () => {
+                    departing.delete(url)
+                })
             }
         },
         /** `ids` are the rows that work on the server, read after `id` was the row of this phone. */

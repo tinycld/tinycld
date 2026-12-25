@@ -1,9 +1,6 @@
 import { openCurrentServer } from '@tinycld/core/client/internal/lib/open-current-server'
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
-import {
-    useLeavingServers,
-    useSavedServers,
-} from '@tinycld/core/client/internal/lib/use-saved-servers'
+import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import type { SavedServer } from '@tinycld/core/client/lib/servers'
@@ -12,10 +9,9 @@ import { Server, X } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 
 function useServerRows(onRemove: SavedServerListProps['onRemove']) {
-    const { servers, activeOrigin, switchTo, remove } = useSavedServers()
+    const { servers, activeOrigin, leaving, switchTo, remove } = useSavedServers()
     const removal = useMutation({ mutationFn: remove })
     const removeNow = ({ origin }: SavedServer) => removal.mutate(origin)
-    const leaving = useLeavingServers(state => state.origins)
 
     function open(origin: string): void {
         if (origin === activeOrigin) {

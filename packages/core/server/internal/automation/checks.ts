@@ -162,9 +162,13 @@ export function partsProblems(
 }
 
 function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
-    const { collection, watch = [], ownerField, fields } = trigger
+    const { collection, on, watch = [], ownerField, fields } = trigger
     const missing = collectionProblems(schema, collection)
     if (missing.length > 0) return missing
+    // Ferrobase refuses the delete of the row, so the trigger would never start a rule
+    if (collection === 'users' && on === 'delete') {
+        return ["the delete of a user keeps the row: it is an update of 'users'"]
+    }
     const keys =
         fields?.map(field => (typeof field === 'string' ? field : field.key)) ??
         exposedFields(schema, trigger).map(({ key }) => key)

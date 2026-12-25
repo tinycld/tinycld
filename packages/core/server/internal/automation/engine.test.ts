@@ -29,7 +29,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 const PROBE = `
 import { db, hooks, jobs, kv, newId, reject, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
-import { startRun } from '@tinycld/core/server/internal/automation/engine'
+import { startRules, startRun } from '@tinycld/core/server/internal/automation/engine'
+import { onUserChange, provideEngine } from '@tinycld/core/server/internal/automation/entries'
 import { markWrite } from '@tinycld/core/server/internal/automation/on-changes'
 
 const stub = {
@@ -200,29 +201,28 @@ provideAutomation(
     }
 )
 
-// The hook of \`users\` of the engine, which widgets binds. A server gives no way to run a hook again
-let runHook
-const hooksThatRepeat = hooks => ({
-    beforeCommit: (...args) => hooks.beforeCommit(...args),
-    after(collection, on, run) {
-        runHook = run
-        hooks.after(collection, on, async ({ record, old, user, seq, db }) => {
-            const event = { record, old, user, seq }
-            const how = await kv.get('how the hook runs')
-            if (how === 'later' && record.avatar_emoji === 'by a rule') return void (await kv.set('held event', event))
-            if (how === 'stops first') {
-                const transaction = body => db.transaction(async tx => {
-                    await body(tx)
-                    throw new Error('the server stops')
-                })
-                await run({ ...event, db: { aggregate: (...args) => db.aggregate(...args), transaction } }).catch(error => kv.set('stopped', error.message))
-            }
-            await run({ ...event, db })
-            if (how === 'two times') await run({ ...event, db })
+// The engine again, with more runs of the hook of \`users\`. A server gives no way to run a hook again
+provideEngine(async (triggers, context) => {
+    const { changes, user, db, commit } = context
+    const run = () => startRules(triggers, context)
+    if (commit === undefined) return run()
+    const [{ record, old }] = changes
+    const how = await kv.get('how the hook runs')
+    if (how === 'later' && record.avatar_emoji === 'by a rule') return void (await kv.set('held event', { record, old, user, seq: commit.seq }))
+    if (how === 'stops first') {
+        const transaction = body => commit.db.transaction(async tx => {
+            await body(tx)
+            throw new Error('the server stops')
         })
-    },
+        await startRules(triggers, { ...context, commit: { ...commit, db: { transaction } } }).catch(error => kv.set('stopped', error.message))
+    }
+    await run()
+    if (how === 'two times') await run()
 })
-jobs.define('probe-held-event', async ({ db }) => runHook({ ...(await kv.get('held event')), db }))
+jobs.define('probe-held-event', async ({ db }) => {
+    await kv.delete('how the hook runs')
+    await onUserChange('update', { ...(await kv.get('held event')), db })
+})
 
 globalThis.provideWidgets = server =>
     provideAutomation(
@@ -272,7 +272,7 @@ globalThis.provideWidgets = server =>
             ],
         },
         {
-            server: { ...server, hooks: hooksThatRepeat(server.hooks) },
+            server,
             schema: {
                 'widgets/parts': {
                     fields: {

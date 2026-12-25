@@ -19,9 +19,10 @@ interface ServersDrawerSectionProps {
  * switch would do that. The page for the servers has it.
  */
 export function ServersDrawerSection({ onNavigate }: ServersDrawerSectionProps) {
-    const { servers, activeOrigin, switchTo } = useSavedServers()
+    const { servers, activeOrigin, leaving, switchTo } = useSavedServers()
     const rows = servers.map(({ origin, label }) => {
         const isActive = origin === activeOrigin
+        const isLeaving = leaving.includes(origin)
         return (
             <DrawerRow
                 key={origin}
@@ -31,8 +32,11 @@ export function ServersDrawerSection({ onNavigate }: ServersDrawerSectionProps) 
                 Icon={Server}
                 isActive={isActive}
                 hasCheck={isActive}
+                isDisabled={isLeaving}
                 onPress={() => onNavigate(isActive ? () => {} : () => switchTo(origin))}
-            />
+            >
+                <LeavingMark isVisible={isLeaving} />
+            </DrawerRow>
         )
     })
     return (
@@ -53,6 +57,15 @@ export function ServersDrawerSection({ onNavigate }: ServersDrawerSectionProps) 
                 onPress={() => onNavigate(() => openPage(CONNECT_HREF))}
             />
         </>
+    )
+}
+
+function LeavingMark({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text accessibilityLiveRegion="polite" className="text-xs text-rail-text">
+            Removing…
+        </Text>
     )
 }
 
