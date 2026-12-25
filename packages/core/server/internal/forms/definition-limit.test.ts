@@ -134,14 +134,16 @@ describe('a stored form above the limit', () => {
     })
 })
 
-// The hook looks for a free slug one number at a time, and must not read the form that has each one
-test('a new form gets a free slug when 400 large forms have the same name', async () => {
+// The hook must not read the forms that have the name, and one query for each number takes more time than a hook has
+test('a new form gets a free slug when 3,000 forms, 400 of them large, have the same name', async () => {
     const original = await create(largeDefinition('fields', DEFINITION_MAX_BYTES))
+    const small = JSON.stringify(largeDefinition('fields', 1_000))
     withDatabase(database => {
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM core_forms WHERE false')
         database.exec('BEGIN IMMEDIATE')
         database.prepare('INSERT INTO one SELECT * FROM core_forms WHERE id = ?').run(original)
-        for (let n = 1; n <= 400; n++) {
+        for (let n = 1; n <= 3_000; n++) {
+            if (n === 401) database.prepare('UPDATE one SET definition = ?').run(small)
             const slug = n === 1 ? 'same' : `same_${n}`
             database.prepare('UPDATE one SET id = ?, slug = ?').run(newId(), slug)
             database.exec('INSERT INTO core_forms SELECT * FROM one')
@@ -149,7 +151,7 @@ test('a new form gets a free slug when 400 large forms have the same name', asyn
         database.exec('COMMIT')
     })
     const id = await create(largeDefinition('fields', 1_000), 'same')
-    expect(await formOf(id)).toMatchObject({ slug: 'same_401' })
+    expect(await formOf(id)).toMatchObject({ slug: 'same_3001' })
     withDatabase(database => database.exec("DELETE FROM core_forms WHERE slug GLOB 'same*'"))
 })
 

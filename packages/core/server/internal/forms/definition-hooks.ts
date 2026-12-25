@@ -19,6 +19,8 @@ const NAME_MAX = 120
 const HOST_MAX = 120
 const SLUG_MAX = 60
 const SLUG = /^[a-z][a-z0-9_-]*$/
+/** The most values that one `_in` can have. */
+const SLUGS_PER_QUERY = 100
 
 type Form = Rec<'core/forms'>
 
@@ -96,12 +98,22 @@ const isSlugTaken = (db: Tx, host: string, slug: string) =>
 // The client takes a slug from the forms that it has, so two users who add a form of one name at the same time send the
 // same one. A write holds the only writer, so no other form comes between this check and the insert.
 async function freeSlug(db: Tx, host: string, base: string) {
-    let slug = base
-    for (let n = 2; await isSlugTaken(db, host, slug); n++) {
-        const suffix = `_${n}`
-        slug = `${base.slice(0, SLUG_MAX - suffix.length)}${suffix}`
+    const numbered = (n: number) => {
+        const suffix = n === 1 ? '' : `_${n}`
+        return `${base.slice(0, SLUG_MAX - suffix.length)}${suffix}`
     }
-    return slug
+    for (let first = 1; ; first += SLUGS_PER_QUERY) {
+        const slugs = Array.from({ length: SLUGS_PER_QUERY }, (_, index) => numbered(first + index))
+        // The groups have only the slugs: a whole row has a definition, which can be large
+        const found = await db.aggregate('core/forms', {
+            where: { host: { _eq: host }, slug: { _in: slugs } },
+            groupBy: ['slug'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        const taken = new Set(found.map(({ group }) => String(group[0])))
+        const free = slugs.find(slug => !taken.has(slug))
+        if (free !== undefined) return free
+    }
 }
 
 async function clearOtherDefaults(db: Tx, { id, host }: Form) {
