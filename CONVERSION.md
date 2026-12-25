@@ -2466,6 +2466,7 @@ export default contribution
 - **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
 - **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
 - A new record with rows: `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with an `atomic` in `insert`. After a lost answer, its `change` writes the record only: it does not write rows that the user changed since.
+- A host with files: see "Files of a record with a form" in "File field".
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -3439,7 +3440,9 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` comes with lane 1b. Until then, use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
+**A file field of a record of a form host needs no code of your screen:** see "Files of a record with a form" below. The steps here are for your own file fields.
+
+**2. The choice of a file.** Use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
 
 ```ts
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
@@ -3924,6 +3927,43 @@ async function send(id: string, file: UploadFile) {
 
 For the crop of a photo or a logo, see "Avatar".
 
+### Files of a record with a form
+
+A file field of a form host keeps one row for each file in the collection that `files` of the host names. The value of the field is the id of that row, or a list of ids. The id of a row is the id of its file. `tests/fixtures/packages/formsstub` is the example.
+
+```ts
+// schema.ts
+export const widgetFiles = collection(
+    'widget_files',
+    {
+        widget: relation(() => widgets, { required: true, onDelete: 'cascade' }),
+        field: text({ required: true }),
+        name: text(),
+        file: file(),
+        size: int(),
+        uploaded_by: relation(() => users),
+    },
+    {
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
+    }
+)
+
+// server/index.ts
+hooks.beforeCommit('widgets/widgets', widget.commit)
+```
+
+- **Bind `commit`** of `formHostHooks` for a host with files. It refuses (`invalid_file`) a value that names a row of another record or another field. Without it, a client can write any id.
+- **Give no `update` rule,** so that no row moves to another record. The rules say who reads and writes the files: write them as those of the record.
+- **The stored record needs no code.** `FormRenderer` with a `recordId` shows the files and opens them. Each change saves at once, and not with the Save of the form: the upload, then one write of the row, the removal of the replaced row and the value. An upload goes on when the user leaves the record.
+- **A new record needs `useSaveRecordWithFiles(host)`** of `@tinycld/core/client/ui/forms`, in the place of `saveNewRecord`: the picked files wait in the page, and the save uploads them and writes the record and the rows in one `atomic`. The comment of the hook has the call.
+- **The server does not check the types that the field takes (`accept`),** because a hook cannot read the data of a file. The app checks them before and after the upload. For a limit that the server must hold, give `types` and `maxBytes` to the `file` field of the collection.
+- A field of a host has no size limit of its own: **Largest file (MB)** is for web forms.
+- A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
+
 ## Available at this pin
 
 The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL read: `packages/core/server/internal/quota/use-by-user.ts` is an example of it. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
@@ -4293,7 +4333,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
-| `FileField` | Not moved. Lane 1b moves it. The names of collections that it needs are there: see `useCollectionByName` |
+| `FileField` | Not an import. `FormRenderer` draws it for a file field: see "Files of a record with a form" |
 | `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
 
 **Pictures**

@@ -45,6 +45,8 @@ A form has the **built-in fields** of its record and the **custom fields** that 
 
 A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a file, a **table** or a **calculated value**. The feature of a record can offer more kinds or fewer.
 
+A file that you add to a record that exists, or remove from it, is saved at once, also when you do not select **Save**. A file that you choose for a new record is saved with the record. You cannot remove the last file of a required field: add the new one first, or for a field with one file, choose a new one.
+
 On a narrow screen a quarter becomes a half, halves and thirds become full width, and a fit field keeps the width of its content. A field can have its own width for narrow screens.
 
 The key of a field is set when you make it and never changes, so a new label keeps the stored values. When you delete a custom field, its stored values stay hidden. The editor also removes each rule, default or requirement that named it, and says what it removed.
