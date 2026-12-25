@@ -79,6 +79,10 @@ jobs.define('probe-make', async ({ payload: { key, what, given }, db }) => {
 }, { attempts: 1 })
 rpc.define('core.probeBounds', ({ job, payload }) => jobs.enqueue(job, payload))
 rpc.define('core.probeAnswer', key => kv.get(key))
+rpc.define('core.probeCheck', async user => {
+    await kv.delete('automation.deleted-owner-done:' + user)
+    await jobs.enqueue('automation-deleted-owner', { user, check: 1 })
+})
 `
 
 let app: ScratchApp
@@ -181,6 +185,24 @@ describe('a user with a very large row', () => {
             id: large.id,
             role: 'member',
         })
+    })
+
+    test('has a clean-up after the delete, and its message has the name', async () => {
+        const leaver = await clients.signIn('member')
+        const name = (await rows(boss, 'users')).find(({ id }) => id === leaver.id)?.name
+        const answer = await boss.fetch(`/api/auth/admin/users/${leaver.id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        })
+        expect(answer.status, await answer.text()).toBe(200)
+        await settleJobs(server)
+        makeLarge(leaver.id)
+        // As if the job of the delete had not come to its end
+        await boss.connection.call('core.probeCheck', leaver.id)
+        await settleJobs(server)
+        const told = (await rows(boss, 'core/notifications')).map(({ body }) => String(body))
+        expect(told).toContainEqual(expect.stringContaining(`the personal rules of “${name}”`))
     })
 })
 

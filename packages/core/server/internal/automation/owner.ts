@@ -63,7 +63,13 @@ async function activeActors(
 export const activePersons = (db: AggregateDb, ids: readonly string[]) =>
     activeActors(db, ids, PERSONS)
 
-/** `db` needs full authority: see `activeActors`. */
+/**
+ * The one check of the owner: each run passes it at its start (`evaluate`), and before each action and in the
+ * transaction of each write and each send (`runActor`). So from the commit of the delete of a user on, no rule of this
+ * user does anything, also while the rule is still on. No clean-up after the delete is a part of this.
+ *
+ * `db` needs full authority: see `activeActors`.
+ */
 export async function ruleActor(
     db: AggregateDb,
     { scope, owner }: Pick<Rec<'core/rules'>, 'scope' | 'owner'>
