@@ -1,6 +1,6 @@
 import { catalogOf } from './columns'
 
-// The salesstub sources (tests/scripts/reports-stub/server/register.go.txt), as
+// The salesstub sources (tests/fixtures/packages/salesstub/server/sources.ts), as
 // the catalog endpoint answers for them.
 export const SALES_KEY = 'salesstub.sales'
 export const TEAMS_KEY = 'salesstub.teams'

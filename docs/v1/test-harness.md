@@ -164,7 +164,7 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `newInvitedUser`, `openMembers`, `sendInvite`, `createInvitedUser` for the invite flow | In `@tinycld/core/e2e-helpers`. The path of a link on the screen is `shownInvitePath`, and `acceptInvite` fills the page of the link |
 | `openAccountSecurity` | In `@tinycld/core/e2e-helpers` |
 | `email-log-helpers.ts` | Lane 1a, after G27 |
-| `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | Lane 1c |
+| `shownReport`, `inStatement`, `waitForTableFit`, `report-view-helpers.ts`, `reports-helpers.ts` | In `tests/e2e/`. The old helper files stay in `legacy/` for the specs that are there |
 | `web-forms-helpers.ts` | `tests/e2e/web-forms-helpers.ts` has the helpers of the builder, `public-form-helpers.ts` those of publishing and of the public page. The old file stays in `legacy/` for the specs that are there |
 | `e2e-setup-helpers.ts` of core | In `@tinycld/core/e2e-helpers`, from `tests/e2e/setup-helpers.ts`. `attachSetupLogo` takes a file of `drawPicture`, so `ONE_PIXEL_PNG_BASE64` is gone. `inviteFromSetup` takes `{ email, name? }`, because there is no username, and waits until the form is empty again; `shownInvitePath` then gives the link. `test.use({ seedEnv: 'test-setup' })` gives an owner whose setup is open. Its Team step is done, because the seed has three persons. With `test-setup-alone`, the owner is alone and the step is open |
 | `package-terms-helpers.ts` | In `tests/e2e/`, for the specs of core |
@@ -187,7 +187,9 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
-| 1c reports | Each `reports-…` spec, `sheet-swipe-refuse`, `sheet-in-drawer` | The screens of the lane, and the fixture package `salesstub`. The part of `sheet-in-drawer` with the drawer of a group is done: `tests/e2e/groups.spec.ts` |
+| 1c reports | `reports-export-email`, with `reports-helpers.ts`, `report-view-helpers.ts` and the dialog `legacy/core/reports/components/export/ReportEmailDialog.tsx` | Email of a report: Task 15 of the lane, G14. The test reads the captured mail: G27 |
+| 1c reports | `reports-live-top`, with the two helper files | A report that changes by itself: G64. Until then a reader presses Refresh (`tests/e2e/reports-view.spec.ts`). The cases of a live run in the other old specs wait for G64 too |
+| 1c reports | `sheet-swipe-refuse`: the two cases with a refused close. The other cases are in `tests/e2e/sheet-swipe.spec.ts` | The "Email report" dialog, which refuses a close: G14 |
 | 1e notify and editor | `notify-registry` | The registry (G5) |
 | 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
 | 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
