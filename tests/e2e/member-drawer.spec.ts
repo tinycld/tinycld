@@ -297,6 +297,42 @@ test('the reset of two-step verification signs the member out, and the next sign
     await member.close()
 })
 
+/** React Query tells the screen about an answer in a timer of 0 ms: this makes the screen show the answer later. */
+async function delayAnswersOnScreen(page: Page) {
+    await page.evaluate(() => {
+        const setTimer = window.setTimeout.bind(window)
+        const delayed = (run: () => void, ms?: number) => setTimer(run, ms || 500)
+        window.setTimeout = delayed as typeof window.setTimeout
+    })
+}
+
+test('the focus after the reset of two-step verification goes to a button that stays', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const account = await newMember()
+    await addTotp(server, account)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    const reset = page.getByTestId('member-mfa-reset')
+    const confirm = dialog(page, 'Reset two-step verification')
+    await reset.click()
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(reset).toBeFocused()
+
+    await reset.click()
+    await expect(confirm).toBeVisible()
+    // The dialog closes before the button goes away
+    await delayAnswersOnScreen(page)
+    await confirm.getByRole('button', { name: /^Reset/ }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(reset).toHaveCount(0)
+    await expect(page.getByTestId('member-send-reset')).toBeFocused()
+})
+
 async function expectEndedLink(page: Page) {
     await expect(linkUrl(page)).toHaveCount(0)
     await expect(page.getByTestId('reset-link-ended')).toContainText('does not work now')

@@ -127,8 +127,12 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
                 isOpen={isOpen('mfa')}
                 onClose={close}
                 onReset={endLink}
-                // The reset takes away the button that opened the dialog
-                onRestoreFocus={() => (mfaButton.current ?? mailButton.current)?.focus()}
+                onRestoreFocus={wasReset => {
+                    // The reset takes away the button that opened the dialog, which can still be there now
+                    const opener = wasReset ? null : mfaButton.current
+                    const target = opener ?? mailButton.current
+                    target?.focus()
+                }}
             />
             <ConfirmDialog
                 isOpen={isOpen('sign-out')}
@@ -285,13 +289,18 @@ function MailResetDialog({ member, isOpen, onClose, onSent }: MailResetDialogPro
 
 interface ResetMfaDialogProps extends HelpDialogProps {
     onReset: () => void
-    onRestoreFocus: () => void
+    onRestoreFocus: (wasReset: boolean) => void
 }
 
 function ResetMfaDialog(props: ResetMfaDialogProps) {
     const { member, isOpen, onClose, onReset, onRestoreFocus } = props
     const { withProof, dialog: proofDialog } = useReauth()
-    const resetMfa = useResetMfa(member.id, withProof, onReset)
+    // A ref: the dialog can close before the screen shows the end of the mutation
+    const wasReset = useRef(false)
+    const resetMfa = useResetMfa(member.id, withProof, () => {
+        wasReset.current = true
+        onReset()
+    })
     const name = memberName(member)
     return (
         <ConfirmDialog
@@ -304,7 +313,7 @@ function ResetMfaDialog(props: ResetMfaDialogProps) {
             confirmLabel="Reset"
             isDestructive
             isSubmitting={resetMfa.isPending}
-            onRestoreFocus={onRestoreFocus}
+            onRestoreFocus={() => onRestoreFocus(wasReset.current)}
         >
             {proofDialog}
         </ConfirmDialog>
