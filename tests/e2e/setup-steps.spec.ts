@@ -299,7 +299,7 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
     await page.clock.install()
     const readShownAt = await recordFirstShow(page, `setup-step-${WORKSPACE}`)
     await login(page, { startAt: `${server.url}/`, landed: page.getByRole('progressbar').first() })
-    // The clock of the page at the first question to the step: the wait starts then, and not before
+    // The clock of the page at the first question to the step: the wait does not start before that
     const readAskedAt = () => page.evaluate(() => localStorage.getItem('stepstub.asked'))
     await expect.poll(readAskedAt).not.toBeNull()
     const askedAt = Number(await readAskedAt())
@@ -308,8 +308,10 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5_000)
     const now = await page.evaluate(() => performance.now())
     await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - now)))
+    // The wait of the page starts when the files of all steps are there. That can be after the pause, so the clock can
+    // need 10 more seconds, and steps of a second reach that in time.
     await expect(async () => {
-        await page.clock.fastForward(100)
+        await page.clock.fastForward(1_000)
         await expect(setupStep(page, WORKSPACE)).toBeVisible({ timeout: 100 })
     }).toPass({ intervals: [50] })
     // Not earlier: the answer could still come
