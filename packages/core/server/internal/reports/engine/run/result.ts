@@ -15,6 +15,7 @@ import {
     recordLabel,
     typedLabel,
 } from '@tinycld/core/server/internal/reports/engine/run/labels'
+import type { PivotColumns } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import type {
     ColumnPlan,
     Plan,
@@ -44,7 +45,10 @@ export interface Shape {
     /** The ids of the currencies that the totals are apart for. */
     readonly currencies: readonly string[]
     readonly currencyOf: (source: SourceDefinition) => string
+    readonly pivot?: PivotColumns
 }
+
+type Currencies = Pick<Shape, 'currencyOf'>
 
 /** The figures of the whole report, from the rows of its totals. */
 export const wholesOf = (
@@ -87,31 +91,74 @@ function columnLabel({ column, path }: ColumnPlan): string {
 const PERCENTS = ['percentOfParent', 'percentOfTotal', 'percentOfSection']
 
 /** No row sorts by a value that reads the rows before it. The first column sorts by the label of the rows. */
-function canSort({ plan: { columns }, page }: Shape, { plan, isRunning }: CellPlan): boolean {
-    if (plan.column.writeIn) return false
+function canSort(
+    { plan: { columns }, page, pivot }: Shape,
+    { plan, isRunning }: CellPlan
+): boolean {
+    if (plan.column.writeIn || pivot) return false
     return !(plan === columns[0] && page.label ? page.isLabelRunning : isRunning)
 }
 
-export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
-    const { plan, label, code, options } = cell
-    const { id, aggregate, format, formula, writeIn } = plan.column
-    const totalType = shape.plan.levelTypes.get(id)
-    const type = cell.type || totalType || 'text'
-    const heading = shape.headings.get(id)
+/** How the figures of a column show, also in the columns of a pivot that split it. */
+function figures(shape: Shape, { plan, code }: CellPlan) {
+    const { id, aggregate, format, formula } = plan.column
     const isPercent = PERCENTS.includes(formula?.op ?? '')
     const hasOwnCode = (code && 'id' in code) || shape.carried.has(id)
     const currency = code && 'source' in code && !hasOwnCode ? shape.currencyOf(code.source) : ''
     return {
-        id,
-        label: columnLabel(plan),
-        type,
-        ...(aggregate && totalType && totalType !== type && { totalType }),
         ...(aggregate && { aggregate }),
         ...(format && { format }),
         ...(isPercent && formula?.scale !== undefined && { scale: formula.scale }),
-        ...(options && { options: [...options] }),
         ...(currency && { currency }),
         ...(hasOwnCode && { currencyCell: `${id}@currency` }),
+    }
+}
+
+/** The id of a column of a pivot, and of its cells. */
+export const pivotId = (cell: ColumnPlan, index: number) => `${cell.column.id}.p${index}`
+
+function pivotColumns(shape: Shape, cell: CellPlan): ResultColumn[] {
+    const { columns = [] } = shape.pivot ?? {}
+    const { id } = cell.plan.column
+    return columns.map(({ key, label: { label, ...typed } }, i) => ({
+        id: pivotId(cell.plan, i),
+        label,
+        type: shape.plan.levelTypes.get(id) || 'text',
+        ...figures(shape, cell),
+        pivot: { cell: id, key, ...typed },
+    }))
+}
+
+/** The columns in their order. `apart`: those whose totals are apart for more than one currency. */
+export function resultColumns(shape: Shape, apart: readonly string[]): ResultColumn[] {
+    const { pivot } = shape
+    const cells = shownCells(shape)
+    const mark = (id: string) => apart.includes(id) && { mixedCurrency: true }
+    const columns = cells.map(cell => {
+        const own = { ...resultColumn(shape, cell), ...mark(cell.plan.column.id) }
+        return { cell, own }
+    })
+    const cell = cells.find(({ plan }) => plan === pivot?.plan.cell)
+    if (!pivot || !cell) return columns.map(({ own }) => own)
+    const added = pivotColumns(shape, cell).map(one => ({ ...one, ...mark(cell.plan.column.id) }))
+    // The total of a pivot can come after the columns that it is the total of
+    if (pivot.plan.pivot.order !== 'spec') return [...columns.map(({ own }) => own), ...added]
+    return columns.flatMap(one => (one.cell === cell ? [...added, one.own] : [one.own]))
+}
+
+function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
+    const { plan, label, options } = cell
+    const { id, aggregate, writeIn } = plan.column
+    const totalType = shape.plan.levelTypes.get(id)
+    const type = cell.type || totalType || 'text'
+    const heading = shape.headings.get(id)
+    return {
+        id,
+        label: columnLabel(plan),
+        type,
+        ...figures(shape, cell),
+        ...(aggregate && totalType && totalType !== type && { totalType }),
+        ...(options && { options: [...options] }),
         ...(label && { labelCell: `${id}@label`, labelType: label.type || 'text' }),
         ...(label?.type === 'money' && { labelCurrencyCell: `${id}@labelCurrency` }),
         ...(writeIn && { writeIn: true }),
@@ -124,7 +171,7 @@ export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
 
 /** The currency of an amount: the one in the row, or that of its source. */
 export function codeText(
-    shape: Shape,
+    shape: Currencies,
     code: Code | undefined,
     name: string | undefined,
     row: RawRow
@@ -203,7 +250,7 @@ interface LabelOfRow {
 }
 
 /** The label that a formula or a record gives to a row. */
-export function labelOfPlan(shape: Shape, plan: LabelPlan, row: RawRow): RowLabel {
+export function labelOfPlan(shape: Currencies, plan: LabelPlan, row: RawRow): RowLabel {
     const { id, value, options, code, codeName, type } = plan
     const raw = row[value] ?? null
     const ownValue = options?.length ? firstLabel(raw, type, options) : raw

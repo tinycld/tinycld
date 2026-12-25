@@ -29,6 +29,7 @@ import {
     isGroupOnly,
     labelOfPlan,
     linkedLabel,
+    pivotId,
     type RawRow,
     type Shape,
     shownCells,
@@ -153,6 +154,7 @@ class Assembly {
         }: Pick<Entry, 'trail'> & { origin: RawRow; level: number; isPast?: boolean }
     ) {
         const { cells = [], opening = [] } = this.shape.levels[level] ?? {}
+        // A cell of a pivot is blank only where the total of its row is blank too
         const mixed = (row.kind === 'opening' ? opening : cells).flatMap(cell =>
             cell.mixed && isTrue(origin[cell.mixed]) ? [cell.plan.column.id] : []
         )
@@ -175,6 +177,8 @@ class Assembly {
     #canOpen(row: RawRow, level: number, { opening }: SpecGroup) {
         // A group with an opening row shows it, also with no row under it
         if (opening) return true
+        // The rows of the last group of a pivot are in its columns
+        if (this.shape.pivot && level === this.shape.plan.groups.length) return false
         if (Number(row.cnt) === 0 && !this.shape.isFilled(level + 1)) return false
         return row.kid === undefined || row.kid === null || Number(row.kid) > 0
     }
@@ -300,6 +304,10 @@ class Assembly {
                 }
             }
             if (cell.tone && row[cell.tone] && column.tone) cells[`${id}@tone`] = column.tone.tone
+        }
+        const { cell } = shape.pivot?.plan ?? {}
+        for (const [i, { value }] of (cell ? (shape.levels[level]?.pivot ?? []) : []).entries()) {
+            if (cell) cells[pivotId(cell, i)] = row[value] ?? null
         }
         return cells
     }

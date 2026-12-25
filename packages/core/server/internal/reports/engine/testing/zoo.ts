@@ -62,7 +62,7 @@ export interface RecordedCase {
         expand?: unknown[][]
         collapse?: unknown[][]
     }
-    limits?: { foldCap?: number; maxPage?: number }
+    limits?: { foldCap?: number; maxPage?: number; rowCap?: number }
     cursor?: { area: string; case: string } | { text: string }
     hooks?: number
     result?: { page: unknown; rows: number[] } & Record<string, unknown>

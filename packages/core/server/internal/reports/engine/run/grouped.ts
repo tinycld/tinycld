@@ -98,7 +98,7 @@ export async function readOpenings(facts: RunFacts): Promise<Map<number, Opening
     return openings
 }
 
-const isTotal = (row: RawRow) => row[LEVEL] === 0
+export const isTotal = (row: RawRow) => row[LEVEL] === 0
 const isCounted = ({ row }: Entry) => row.kind !== 'total'
 
 class Grouped {
@@ -330,7 +330,7 @@ class Grouped {
     }
 }
 
-function checkValues({ keys }: PagePlan, values: readonly KeyValue[]) {
+export function checkValues({ keys }: PagePlan, values: readonly KeyValue[]) {
     const isRight =
         values.length === keys.length && values.every((value, i) => isKeyValue(value, keys[i]))
     if (!isRight) throw badCursor()

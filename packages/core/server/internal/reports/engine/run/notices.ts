@@ -1,4 +1,5 @@
 import type { ProbePlan } from '@tinycld/core/server/internal/reports/engine/compile/flat'
+import type { PivotColumns } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import type { RawRow } from '@tinycld/core/server/internal/reports/engine/run/result'
 import type { LoadedSpec } from '@tinycld/core/shared/internal/reports/definition/load'
 import type { ColumnPlan, Plan } from '@tinycld/core/shared/internal/reports/definition/plan'
@@ -81,6 +82,12 @@ function mixedNotice(plan: Plan, { apart, blank, conditions }: MixedAmounts): No
             ...(places.length > 0 && { conditions: places }),
         },
     ]
+}
+
+export function pivotNotices({ columns: { length }, leftOut }: PivotColumns): Notice[] {
+    if (leftOut === 0) return []
+    const message = `The pivot shows its first ${length} columns; ${leftOut} more are left out.`
+    return [{ code: 'pivotCap', message, leftOut }]
 }
 
 export function noticesOf({ aliased, plan }: LoadedSpec, mixed: MixedAmounts): Notice[] {

@@ -23,7 +23,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 
 // The recorded runs of the Go engine give the same results here. `docs/v1/reports-baseline.md` tells how they were made.
 
-const AREAS = ['flat', 'groups', 'formulas'] as const
+const AREAS = ['flat', 'groups', 'formulas', 'pivot'] as const
 
 /** What the engine gives in another way than the Go engine did, with the reason. The report of Task 7 has the list. */
 const CHANGED: Record<string, (recorded: Answer) => Answer> = {
@@ -115,6 +115,10 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
         )
         return { result: { ...others, rows: filled } }
     },
+    // Go did not count the total here, as it does where the report has rows: 3 rows with a notice of 2
+    'TestFillWithNoRowsIsInTheSourceCurrency/capped': withoutRow('g:["lnktinqmzy3gdie","GBP"]'),
+    // The schema of the definition has one text for each list of choices
+    'TestPivotOrderRefusals #2': withText('order is \\"spec\\"', 'order is spec'),
 }
 
 /** The answers of the hooks that Go did not call, because it left the cells of an empty total away. */
@@ -148,6 +152,13 @@ function withRowAfter(id: string, row: ResultRow) {
         const { rows, ...others } = result as RunResult
         const more = rows.flatMap(one => (one.id === id ? [one, row] : [one]))
         return { result: { ...others, rows: more } }
+    }
+}
+
+function withoutRow(id: string) {
+    return ({ result }: Answer & { result?: unknown }): Answer => {
+        const { rows, ...others } = result as RunResult
+        return { result: { ...others, rows: rows.filter(row => row.id !== id) } }
     }
 }
 
@@ -335,7 +346,11 @@ class Corpus {
                 collections: () => withRules(this.file, fixture, reading.collections()),
             },
             sources,
-            limits: { foldCap: one.limits?.foldCap, pageCap: one.limits?.maxPage },
+            limits: {
+                foldCap: one.limits?.foldCap,
+                pageCap: one.limits?.maxPage,
+                rowCap: one.limits?.rowCap,
+            },
         }
         try {
             return { result: await runReport(input) }

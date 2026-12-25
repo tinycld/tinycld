@@ -20,26 +20,40 @@ import {
     mixedColumns,
 } from '@tinycld/core/server/internal/reports/engine/run/assemble'
 import { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/facts'
-import { readGrouped, readOpenings } from '@tinycld/core/server/internal/reports/engine/run/grouped'
+import {
+    type GroupedInput,
+    readGrouped,
+    readOpenings,
+} from '@tinycld/core/server/internal/reports/engine/run/grouped'
 import {
     paramLines,
     readRunValues,
     shownValue,
     valueLines,
 } from '@tinycld/core/server/internal/reports/engine/run/header'
-import { markedPlaces, noticesOf } from '@tinycld/core/server/internal/reports/engine/run/notices'
-import { cursorOf, pageLimit } from '@tinycld/core/server/internal/reports/engine/run/paging'
+import {
+    markedPlaces,
+    noticesOf,
+    pivotNotices,
+} from '@tinycld/core/server/internal/reports/engine/run/notices'
+import {
+    badCursor,
+    cursorOf,
+    pageLimit,
+} from '@tinycld/core/server/internal/reports/engine/run/paging'
+import { readPivot } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import {
     blankColumns,
     detailRow,
     type Heading,
     type RawRow,
-    resultColumn,
+    resultColumns,
     type Shape,
     shownCells,
     wholesOf,
 } from '@tinycld/core/server/internal/reports/engine/run/result'
+import { readWhole } from '@tinycld/core/server/internal/reports/engine/run/whole'
 import type { BuiltSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
 import { isIsoDay } from '@tinycld/core/shared/internal/reports/dates'
@@ -73,6 +87,8 @@ export interface RunLimits {
     readonly timeoutMs?: number
     /** The most rows of one page. */
     readonly pageCap?: number
+    /** The most rows of the levels in a report with a pivot, a layout or child rows. It has all of them on each page. */
+    readonly rowCap?: number
     /** The most groups that a run opens or closes by their keys. */
     readonly foldCap?: number
     /** Stop with `PastRows` before the detail rows are read, when the answer has more rows than this. */
@@ -94,6 +110,7 @@ export interface RunInput {
 }
 
 const TIMEOUT_MS = 10_000
+const ROW_CAP = 5000
 const MOST_SORT_KEYS = 10
 const UTC: Zone = { name: 'UTC', changes: [] }
 const DAY_MS = 24 * 60 * 60_000
@@ -255,6 +272,7 @@ class ReportRun {
             totals,
             entries: ends,
             details: rows,
+            notices: [],
             conditions: [...markedPlaces(probes, totals), ...markedPlaces(page.probes, rows)],
             page: { size: rows.length, ...(next && { next }) },
         }
@@ -277,7 +295,8 @@ class ReportRun {
     async grouped(parts: RunParts) {
         const { facts, viewSort, limit, input } = this
         const openings = await readOpenings(facts)
-        const result = await readGrouped({
+        const pivot = await readPivot(facts)
+        const shared: GroupedInput = {
             facts,
             viewSort,
             limit,
@@ -289,9 +308,13 @@ class ReportRun {
                 ...this.#shape(page, { levels, currencies }, parts),
                 openings,
                 isFilled,
+                pivot,
             }),
-        })
-        return { ...result, details: [] }
+        }
+        if (!pivot) return { ...(await readGrouped(shared)), details: [], notices: [] }
+        const rowCap = input.limits?.rowCap ?? ROW_CAP
+        const result = await readWhole({ ...shared, pivot, rowCap })
+        return { ...result, notices: [...pivotNotices(pivot), ...result.notices], details: [] }
     }
 }
 
@@ -302,18 +325,16 @@ async function resultOf(input: RunInput, facts: RunFacts) {
     const parts = await readHeadings(facts)
     const shownSort = viewSort.filter(({ column }) => !parts.left.has(column.column.id))
     const report = new ReportRun(input, facts, shownSort, pageLimit(options.limit, limits?.pageCap))
-    const { shape, totals, entries, details, conditions, page } =
+    const { shape, totals, entries, details, conditions, page, notices } =
         plan.groups.length > 0 ? await report.grouped(parts) : await report.flat(parts)
     const lines = await valueLines(facts)
-    const apart = mixedColumns(shape, totals, shape.currencies)
+    const mixed = mixedColumns(shape, totals, shape.currencies)
     // A source tells its currency only when a part of the answer needs it
     const { columns, rows } = await withFacts(() => ({
-        columns: shownCells(shape).map(cell => ({
-            ...resultColumn(shape, cell),
-            ...(apart.includes(cell.plan.column.id) && { mixedCurrency: true }),
-        })),
+        columns: resultColumns(shape, mixed),
         rows: [...details.map(row => detailRow(shape, row)), ...entries.map(({ row }) => row)],
     }))
+    const apart = columns.filter(({ mixedCurrency }) => mixedCurrency).map(({ id }) => id)
     const isBlank = new Set([
         ...details.flatMap(row => blankColumns(shape, row)),
         ...entries.flatMap(entry => entry.mixed),
@@ -321,16 +342,15 @@ async function resultOf(input: RunInput, facts: RunFacts) {
     const blank = shownCells(shape).flatMap(({ plan: { column } }) =>
         isBlank.has(column.id) ? [column.id] : []
     )
-    const notices = noticesOf(spec, { apart, blank, conditions: new Set(conditions) })
-    return { columns, rows, notices, page, lines }
+    const ofAmounts = noticesOf(spec, { apart, blank, conditions: new Set(conditions) })
+    return { columns, rows, notices: [...ofAmounts, ...notices], page, lines }
 }
 
 async function run(input: RunInput): Promise<RunResult> {
     const { spec, reader, reading, sources, options, limits, signal } = input
     const { plan } = spec
-    if (plan.pivot || plan.nest.length > 0 || plan.spec.layout) {
-        throw new NotBuilt('pivot, child row or layout')
-    }
+    if (plan.nest.length > 0 || plan.spec.layout) throw new NotBuilt('child row or layout')
+    if (plan.pivot && options.cursor !== undefined) throw badCursor()
     for (const { key } of plan.usedSources) await sources.tables.get(key)?.entry.admit?.(reader)
     const defs = plan.spec.params ?? []
     const today = todayOf(options)

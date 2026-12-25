@@ -17,6 +17,10 @@ import {
     type RowKeys,
 } from '@tinycld/core/server/internal/reports/engine/compile/keys'
 import { numberOf } from '@tinycld/core/server/internal/reports/engine/compile/operators'
+import {
+    type PivotValue,
+    pivotKeyOf,
+} from '@tinycld/core/server/internal/reports/engine/compile/pivot'
 import { readPath, SqlPlace } from '@tinycld/core/server/internal/reports/engine/compile/place'
 import {
     aggregateSql,
@@ -96,10 +100,18 @@ export interface LevelCell {
     readonly mixed?: string
 }
 
+/** The names of the cell of one column of a pivot, and of its mark for amounts of two currencies. */
+export interface PivotCell {
+    readonly value: string
+    readonly mixed?: string
+}
+
 /** What a run reads in the rows of one level. */
 export interface LevelPlan {
     readonly order: readonly SortKey[]
     readonly cells: readonly LevelCell[]
+    /** One for each column of the pivot. */
+    readonly pivot: readonly PivotCell[]
     readonly opening: readonly LevelCell[]
     readonly label?: LabelPlan
 }
@@ -117,6 +129,15 @@ const ALWAYS = sql`1`
 const blankOf = ({ type, code }: SqlValue): SqlValue => ({ type, code, fragment: NOTHING })
 
 const isMoney = ({ type }: Value) => type === 'money'
+
+export interface LevelsInput {
+    /** Which groups are open. */
+    readonly expansion: Expansion
+    /** No row of the report gives a currency, so its totals and fills have those of the sources. */
+    readonly isEmpty: boolean
+    /** The columns of the pivot. */
+    readonly pivot?: readonly PivotValue[]
+}
 
 /** The levels of one statement. */
 export class Levels {
@@ -138,12 +159,7 @@ export class Levels {
 
     constructor(
         readonly rows: ReportRows,
-        readonly input: {
-            /** Which groups are open. */
-            readonly expansion: Expansion
-            /** No row of the report gives a currency, so its totals and fills have those of the sources. */
-            readonly isEmpty: boolean
-        }
+        readonly input: LevelsInput
     ) {
         this.plan = rows.plan
         this.keys = keysOf(rows)
@@ -208,6 +224,20 @@ export class Levels {
         return name
     }
 
+    /** The rows that a column of the pivot totals. */
+    pivotRows(index: number): RowsOfTotal {
+        const { pivot } = this.plan
+        const column = this.input.pivot?.[index]
+        if (!pivot || !column) throw new Error(`the pivot has no column ${index}`)
+        const { value, code } = pivotKeyOf(this.rows, pivot)
+        const tests = [sql`${alias(this.value('pivot', value.fragment))} IS ${column.key}`]
+        if (code) {
+            const currency = alias(this.value('pivotcode', code))
+            tests.push(sql`${currency} IS ${column.currency ?? null}`)
+        }
+        return { key: `pivot${index}`, test: sql.join(tests, ' AND ') }
+    }
+
     /** The currency on the rows of a level: a key has the same name on each. */
     codeOf(code: Code | undefined): Code | undefined {
         if (!code || !('id' in code)) return code
@@ -269,11 +299,18 @@ export class Levels {
     }
 }
 
+/** A total reads only the rows with this test. */
+interface RowsOfTotal {
+    readonly key: string
+    readonly test: Expression
+}
+
 interface Total {
     readonly name: string
     readonly aggregate: Plain
     /** The name of the value on each row. */
     readonly of: string
+    readonly only?: Expression
     /** The name of the parent whose rows count one time, on each row. */
     readonly parent?: string
 }
@@ -346,8 +383,13 @@ export class GroupLevel {
 
     // The totals of the rows
 
-    #total(key: string, aggregate: Plain, value: Expression, parent?: Expression): Expression {
-        const id = `${aggregate}:${key}`
+    #total(
+        key: string,
+        aggregate: Plain,
+        value: Expression,
+        { parent, only }: { parent?: Expression; only?: RowsOfTotal } = {}
+    ): Expression {
+        const id = `${aggregate}:${only?.key ?? ''}:${key}`
         const known = this.#totals.get(id)
         if (known) return sql`${alias(known.name)}`
         const name = `tot${this.#totals.size}`
@@ -355,24 +397,31 @@ export class GroupLevel {
             name,
             aggregate,
             of: this.all.value(key, value),
+            only: only?.test,
             parent: parent && this.all.value(`parent:${key}`, parent),
         })
         return sql`${alias(name)}`
     }
 
     /** True when the mark is true for one row of the group. */
-    totalOfMark(key: string, mark: Expression): Expression {
-        return this.#total(key, 'max', mark)
+    totalOfMark(key: string, mark: Expression, only?: RowsOfTotal): Expression {
+        return this.#total(key, 'max', mark, { only })
     }
 
-    /** The total of a value of each row of the group. */
-    totalOf(key: string, aggregate: Aggregate, read: SqlValue, scale: number): SqlValue {
+    /** The total of a value of each row of the group, or of those in `only`. */
+    totalOf(
+        key: string,
+        aggregate: Aggregate,
+        read: SqlValue,
+        scale: number,
+        only?: RowsOfTotal
+    ): SqlValue {
         const value = countedValue(aggregate, read)
         const { fragment, isMixed: mark } = value
         const type = aggregateType(aggregate, value.type, scale)
         const code = type === 'money' ? this.all.codeOf(value.code) : undefined
         // An amount that is blank for its currencies is missing in the total
-        const isMixed = mark && this.totalOfMark(`mark:${key}`, mark)
+        const isMixed = mark && this.totalOfMark(`mark:${key}`, mark, only)
         if (aggregate !== 'avg') {
             const isCount = aggregate === 'count' || aggregate === 'countDistinct'
             const name = isCount ? `counted:${key}` : key
@@ -380,12 +429,12 @@ export class GroupLevel {
                 type,
                 code,
                 isMixed,
-                fragment: this.#total(name, aggregate, fragment),
+                fragment: this.#total(name, aggregate, fragment, { only }),
             })
         }
-        return this.#computed.once(`avg:${scale}:${key}`, () => {
-            const sum = this.#total(key, 'sum', fragment)
-            const count = this.#total(key, 'count', fragment)
+        return this.#computed.once(`avg:${scale}:${only?.key ?? ''}:${key}`, () => {
+            const sum = this.#total(key, 'sum', fragment, { only })
+            const count = this.#total(key, 'count', fragment, { only })
             return withBlank({ type, code, isMixed, fragment: averageOf(sum, count, scale) })
         })
     }
@@ -407,7 +456,7 @@ export class GroupLevel {
         const { value, parent, sum, count } = rows.linkTotal(plan)
         const { type } = rows.checker.pathColumn(plan)
         const code = type === 'money' ? { source: plan.path.source } : undefined
-        const once = plan.totalHop > 0 ? sql`${parent}` : undefined
+        const once = { parent: plan.totalHop > 0 ? sql`${parent}` : undefined }
         const key = `link:${plan.column.id}`
         if (sum && count) {
             return this.#computed.once(`avg:${key}`, () => {
@@ -571,11 +620,19 @@ export class GroupLevel {
         if (this.index === this.plan.groups.length) {
             return this.totalOf(`col:${id}`, 'sum', added, 0)
         }
+        return this.#sumOfCells(added, (below, code) => below.export(plan, code))
+    }
+
+    /** `give` names the cell of each row below. */
+    #sumOfCells(
+        added: SqlValue,
+        give: (below: GroupLevel, code: Code | undefined) => PivotCell
+    ): SqlValue {
         const code = isMoney(added) ? this.all.codeOf(added.code) : undefined
         const { type } = added
         const isKnown = this.index > 0 || this.all.fills.hasCurrencies
         if (!isKnown) return { type, code, fragment: NOTHING }
-        const { value, mixed } = this.all.level(this.index + 1).export(plan, code)
+        const { value, mixed } = give(this.all.level(this.index + 1), code)
         const sum = this.#sumBelow(`sum${value}`, sql`sum(${alias(value)})`)
         if (!mixed) return { type, code, fragment: sql`coalesce(${sum}, 0)` }
         const isMixed = this.#sumBelow(`sum${mixed}`, sql`max(${alias(mixed)})`)
@@ -596,9 +653,11 @@ export class GroupLevel {
      * Gives the cell of a column to the level above, which adds it in the currency `to`. A rollup can have a currency of its
      * own on each row.
      */
-    export(plan: ColumnPlan, to: Code | undefined): { value: string; mixed?: string } {
-        const index = this.plan.columns.indexOf(plan)
-        const cell = this.cell(plan)
+    export(plan: ColumnPlan, to: Code | undefined): PivotCell {
+        return this.#give(String(this.plan.columns.indexOf(plan)), this.cell(plan), to)
+    }
+
+    #give(index: string, cell: SqlValue, to: Code | undefined): PivotCell {
         const { code, fragment } = cell
         const value = this.#before.add(`sub${index}`, fragment)
         let isMixed = cell.isMixed
@@ -608,6 +667,23 @@ export class GroupLevel {
             isMixed = isMixed ? sql`(${isMixed} OR ${isOther})` : isOther
         }
         return { value, mixed: isMixed && this.#before.add(`alien${index}`, isMixed) }
+    }
+
+    /** The cell of a column of the pivot: the total of its cell column over the rows with the value of the pivot column. */
+    pivotCell(index: number): SqlValue {
+        return this.#computed.keep(`pivot:${index}`, () => {
+            const { cell } = this.plan.pivot ?? {}
+            const { aggregate, id, total } = cell?.column ?? {}
+            if (!cell || !aggregate) throw new Error('the cell of a pivot has a total')
+            const read = this.all.rows.cell(cell)
+            if (total === 'rows' && this.index < this.plan.groups.length) {
+                return this.#sumOfCells(read, (below, code) =>
+                    below.#give(`p${index}`, below.pivotCell(index), code)
+                )
+            }
+            const only = this.all.pivotRows(index)
+            return this.totalOf(`col:${id}`, aggregate, read, cell.scale, only)
+        })
     }
 
     #codeText(code: Code): Expression {
@@ -735,6 +811,18 @@ export class GroupLevel {
         })
     }
 
+    #pivotCells(): PivotCell[] {
+        if (this.index === 0 && this.plan.spec.noTotal) return []
+        return (this.all.input.pivot ?? []).map((_, i) => {
+            const value = this.pivotCell(i)
+            const blank = blankFor(value)
+            return {
+                value: this.#select.add(`pivot${i}`, value.fragment),
+                mixed: blank && this.#select.add(`pivotother${i}`, blank),
+            }
+        })
+    }
+
     #openingCells(): LevelCell[] {
         const { group, at } = this.plan.groups[this.index - 1] ?? {}
         return Object.entries(group?.opening?.cells ?? {}).flatMap(([id, node]) => {
@@ -776,6 +864,7 @@ export class GroupLevel {
             order,
             label: label && labelPlanOf(select, label, 'lab'),
             cells: this.#shownCells(),
+            pivot: this.#pivotCells(),
             opening: this.#openingCells(),
         }
         if (index > 0) this.#giveMarks(select, this.shownName)
@@ -809,10 +898,11 @@ export class GroupLevel {
         const own = new Select()
         for (const key of keys) own.add(key, sql`${alias(key)}`)
         own.add('cnt', sql`count(${alias(ROW_ID)})`)
-        for (const { name, aggregate, of, parent } of totals) {
-            const each = parent
-                ? sql`CASE WHEN ${alias(parent)} IS NOT NULL AND ${alias(`first${parent}`)} THEN ${alias(of)} END`
-                : sql`${alias(of)}`
+        for (const { name, aggregate, of, parent, only } of totals) {
+            const isRead = parent
+                ? sql`${alias(parent)} IS NOT NULL AND ${alias(`first${parent}`)}`
+                : only
+            const each = isRead ? sql`CASE WHEN ${isRead} THEN ${alias(of)} END` : sql`${alias(of)}`
             own.add(name, aggregateSql(aggregate, each))
         }
         const grouped = keys.length > 0 ? sql`GROUP BY ${listOf(keys)}` : sql``

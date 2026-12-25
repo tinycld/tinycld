@@ -9,6 +9,7 @@ import {
     type GroupLevel,
     type LevelPlan,
     Levels,
+    type LevelsInput,
     type WholePlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/levels'
 import type { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
@@ -182,9 +183,9 @@ class GroupPage {
         ]
     }
 
-    /** One group more than the page has room for tells that there is a next page. */
-    statement(limit: number): Statement {
-        const { levels, currencies } = this.levels
+    /** The rows of all levels that show, with their positions. */
+    #placed() {
+        const { levels } = this.levels
         const { sources, steps } = this.levels.finish()
         const union = this.#union()
         const start = this.levels.rows.names.next('s')
@@ -198,15 +199,29 @@ class GroupPage {
             steps.push(...added)
             last = added.at(-1)?.name ?? last
         }
-        // The totals are last. A parent has no position on the levels below it, and a blank is first
-        const order = sql.join(
-            [
-                sql`(${column(LEVEL)} = 0)`,
-                ...(currencies > 0 ? [orderOf(this.#currencyKeys)] : []),
-                listOf(this.#positions),
-            ],
-            ', '
-        )
+        return { sources, steps, last }
+    }
+
+    #orderFrom(first: Expression): Expression {
+        const currencies = this.levels.currencies > 0 ? [orderOf(this.#currencyKeys)] : []
+        // A parent has no position on the levels below it, and a blank is first
+        const positions = this.#positions.length > 0 ? [listOf(this.#positions)] : []
+        return sql.join([first, ...currencies, ...positions], ', ')
+    }
+
+    /** All rows up to `cap`, those of the outer levels first. One row more tells that rows are left out. */
+    whole(cap: number): Statement {
+        const { sources, steps, last } = this.#placed()
+        const order = this.#orderFrom(column(LEVEL))
+        const rows = sql`SELECT * FROM ${last} ORDER BY ${order} LIMIT ${cap + 1}`
+        return statement(sources, rows, steps)
+    }
+
+    /** One group more than the page has room for tells that there is a next page. */
+    page(limit: number): Statement {
+        const { sources, steps, last } = this.#placed()
+        // The totals are last
+        const order = this.#orderFrom(sql`(${column(LEVEL)} = 0)`)
         const counted = sql`sum(${this.#isCounted()}) OVER (ORDER BY ${order} ROWS UNBOUNDED PRECEDING) AS seen`
         const page = sql`SELECT * FROM (SELECT *, ${counted} FROM ${last}) WHERE ${column(LEVEL)} = 0 OR seen <= ${limit + 1} ORDER BY ${order}`
         return statement(sources, page, steps)
@@ -224,23 +239,30 @@ class GroupPage {
     }
 }
 
+const planOf = (levels: Levels) => ({
+    levels: levels.levels.map(level => level.result),
+    currencies: levels.currencyIds,
+    wholes: levels.wholes,
+    probes: levels.probes,
+    isFilled: (level: number) => levels.fills.adds(level),
+})
+
 export function compileGroups(
     rows: ReportRows,
     { expansion, limit, isEmpty, readCursor }: GroupPageInput
 ): GroupPagePlan {
     const levels = new Levels(rows, { expansion, isEmpty })
-    const plans = levels.levels.map(level => level.result)
-    const cursor = readCursor(plans, levels.currencies)
+    const plan = planOf(levels)
+    const cursor = readCursor(plan.levels, levels.currencies)
     const page = new GroupPage(levels, expansion, cursor)
-    return {
-        cursor,
-        levels: plans,
-        currencies: levels.currencyIds,
-        wholes: levels.wholes,
-        probes: levels.probes,
-        isFilled: level => levels.fills.adds(level),
-        statement: page.statement(limit),
-    }
+    return { ...plan, cursor, statement: page.page(limit) }
+}
+
+/** The groups of a report that shows all of them on each page: up to `cap` rows, and one more when there are others. */
+export function compileWhole(rows: ReportRows, input: LevelsInput, cap: number): GroupPagePlan {
+    const levels = new Levels(rows, input)
+    const page = new GroupPage(levels, input.expansion, undefined)
+    return { ...planOf(levels), statement: page.whole(cap) }
 }
 
 /** The key of a group from a row of its level or of a level below it. */
