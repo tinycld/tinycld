@@ -25,6 +25,7 @@ hooks.before('formsstub/orders', 'update', orderHooks.update)
 const cents = (value: number) => Math.round(value * 100) / 100
 
 interface Line {
+    kind?: string | null
     item?: string | null
     qty?: number | null
     rate?: number | null
@@ -35,7 +36,8 @@ interface Line {
 function checkLine(record: Line) {
     record.amount = cents((record.qty ?? 0) * (record.rate ?? 0))
     const problem = hostRowProblem(order, 'lines', { ...record })
-    if (problem !== null) throw reject('invalid_line', problem, { field: 'item' })
+    const field = record.kind === 'text' ? 'note' : 'item'
+    if (problem !== null) throw reject('invalid_line', problem, { field })
 }
 
 hooks.before('formsstub/order_lines', 'create', ({ record }) => checkLine(record))

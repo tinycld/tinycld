@@ -4401,7 +4401,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `PickMenu` | Lane 1d. Done: `tests/e2e/rules.spec.ts`, but not for a menu that is open when its button goes off |
 | `PromptDialog` | Lane 1a |
 | The return of the focus after a dialog | Lane 1a. Done: `tests/e2e/labels.spec.ts` |
-| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes and the host cells of `client/ui/forms`: `tests/e2e/forms-*.spec.ts`. The row kinds of a table have no e2e: no fixture package has them |
+| The form inputs of `@tinycld/core/client/ui/form` | Lane 1b. Done for the inputs that a public form draws: `tests/e2e/web-forms*.spec.ts`. The record modes and the host cells of `client/ui/forms`: and the row kinds of a table: `tests/e2e/forms-*.spec.ts` |
 
 ## Text editor
 

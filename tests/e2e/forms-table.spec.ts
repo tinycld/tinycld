@@ -143,6 +143,54 @@ test.describe('forms table', () => {
         await expect.poll(async () => (await rowIds(page)).slice(0, 2)).toEqual([first, second])
     })
 
+    test('adds a row of each kind, by menu and by key, and keeps each after a reload', async ({
+        page,
+    }) => {
+        const name = uniqueRecord('Order')
+        await openRecords(page)
+        await startOrder(page, name)
+        const item = await addLine(page)
+        await pickItem(page, item, 'widget')
+        await cell(page, item, 'qty').fill('2')
+
+        await page.getByTestId('form-table-lines-add-more').click()
+        const menuItem = page.getByTestId('form-table-lines-add-text')
+        await expect(menuItem).toContainText('Text line')
+        await expect(menuItem).toContainText(/(⌥|Alt\+)T/)
+        await menuItem.click()
+        await expect.poll(async () => (await rowIds(page)).length).toBe(2)
+        const [, last = ''] = await rowIds(page)
+        // A text row has its one cell, and no cell of an item row
+        await expect(cell(page, last, 'note')).toBeFocused()
+        for (const column of ['qty', 'rate', 'amount'])
+            await expect(cell(page, last, column)).toHaveCount(0)
+        await expect(page.getByTestId(`formsstub-item-${last}-widget`)).toHaveCount(0)
+        await expect(cell(page, item, 'note')).toHaveCount(0)
+
+        // Its note is required
+        await page.getByTestId('formsstub-order-create').click()
+        await expect(page.getByText('Note is required').first()).toBeVisible()
+        await cell(page, last, 'note').fill('Delivery in May')
+
+        // The key adds a row of the kind below the row that has the focus
+        await cell(page, item, 'qty').click()
+        await page.keyboard.press('Alt+t')
+        await expect.poll(async () => (await rowIds(page)).length).toBe(3)
+        const [, middle = ''] = await rowIds(page)
+        await expect.poll(() => rowIds(page)).toEqual([item, middle, last])
+        await cell(page, middle, 'note').fill('Spare parts')
+
+        await createOrder(page)
+        await openOrder(page, name)
+        await reloadOrder(page, name)
+        await expect.poll(() => rowIds(page)).toEqual([item, middle, last])
+        await expect(cell(page, item, 'amount')).toHaveText('10.00')
+        await expect(cell(page, middle, 'note')).toHaveValue('Spare parts')
+        await expect(cell(page, last, 'note')).toHaveValue('Delivery in May')
+        await expect(cell(page, last, 'qty')).toHaveCount(0)
+        await expect(page.getByTestId('form-input-subtotal')).toHaveText('10.00')
+    })
+
     test('a required cell left empty blocks Create and names the column', async ({ page }) => {
         await openRecords(page)
         await startOrder(page, uniqueRecord('Order'))

@@ -67,6 +67,25 @@ export const orderHost: FormHostDefInput = {
                     decimals: 2,
                     expression: { mul: [{ var: 'qty' }, { var: 'rate' }] },
                 },
+                { key: 'note', label: 'Note', kind: 'text' },
+            ],
+            // An item line, and a line of text across the whole row
+            rowKinds: [
+                {
+                    key: 'line',
+                    label: 'Line',
+                    addLabel: 'Add line',
+                    columns: ['item', 'qty', 'rate', 'amount'],
+                },
+                {
+                    key: 'text',
+                    label: 'Text',
+                    addLabel: 'Text line',
+                    columns: ['note'],
+                    required: ['note'],
+                    span: true,
+                    shortcut: 'Alt+t',
+                },
             ],
         },
         {
