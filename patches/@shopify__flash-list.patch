@@ -1,0 +1,55 @@
+diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
+index 110790846144e12c5477e46a8462ccbf58ede6df..bbe218be32d27450ea087294d99c9b9d33414708 100644
+--- a/dist/recyclerview/RecyclerView.js
++++ b/dist/recyclerview/RecyclerView.js
+@@ -183,6 +183,8 @@ const RecyclerViewComponent = (props, ref) => {
+                     return;
+                 }
+                 recyclerViewManager.resetVelocityCompute();
++                // The list can be at another offset since the event of this timer, for example after a `scrollToIndex`
++                scrollOffset = recyclerViewManager.getAbsoluteLastScrollOffset();
+             }
+             // Update scroll position and trigger re-render if needed
+             if (recyclerViewManager.updateScrollOffset(scrollOffset, velocity)) {
+diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
+index 3647bccb81ab46256a94485fdc38562ab3e1ca6b..aaf5dd86271b62181d06710e2733ec4416c172ff 100644
+--- a/dist/recyclerview/hooks/useRecyclerViewController.js
++++ b/dist/recyclerview/hooks/useRecyclerViewController.js
+@@ -189,6 +189,10 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+             }
+             computeFirstVisibleIndexForOffsetCorrection();
+         }
++        else {
++            // The item of before can move while nothing holds it. A later enable would then scroll by its whole move
++            firstVisibleItemKey.current = undefined;
++        }
+         lastDataLengthRef.current = recyclerViewManager.getDataLength();
+         correctedDataRef.current = recyclerViewManager.props.data;
+     }, [
+diff --git a/src/recyclerview/RecyclerView.tsx b/src/recyclerview/RecyclerView.tsx
+index 0c194d3a209d12e192644da135d787b20e1d2799..0471b229b473505355f43fd43650dc9e6d7969e5 100644
+--- a/src/recyclerview/RecyclerView.tsx
++++ b/src/recyclerview/RecyclerView.tsx
+@@ -317,6 +317,8 @@ const RecyclerViewComponent = <T,>(
+               return;
+             }
+             recyclerViewManager.resetVelocityCompute();
++            // The list can be at another offset since the event of this timer, for example after a `scrollToIndex`
++            scrollOffset = recyclerViewManager.getAbsoluteLastScrollOffset();
+           }
+           // Update scroll position and trigger re-render if needed
+           if (recyclerViewManager.updateScrollOffset(scrollOffset, velocity)) {
+diff --git a/src/recyclerview/hooks/useRecyclerViewController.tsx b/src/recyclerview/hooks/useRecyclerViewController.tsx
+index e6fdd9208b1998d51992e4c1918db316a7679ed7..5a2c8a987fb66f541208545691036081712ae279 100644
+--- a/src/recyclerview/hooks/useRecyclerViewController.tsx
++++ b/src/recyclerview/hooks/useRecyclerViewController.tsx
+@@ -252,6 +252,9 @@ export function useRecyclerViewController<T>(
+       }
+
+       computeFirstVisibleIndexForOffsetCorrection();
++    } else {
++      // The item of before can move while nothing holds it. A later enable would then scroll by its whole move
++      firstVisibleItemKey.current = undefined;
+     }
+     lastDataLengthRef.current = recyclerViewManager.getDataLength();
+     correctedDataRef.current = recyclerViewManager.props.data;
