@@ -1,18 +1,21 @@
 import fs from 'node:fs'
-import { type Download, expect, type Locator, type Page, test } from '@playwright/test'
-import { authStorageKey } from './auth-key-helpers'
-import { openSettingsItem, skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { downloadReport, openExportMenu } from './report-view-helpers'
+import type { Download, Page } from '@playwright/test'
+import { expect, type TestServer, test } from './harness/test'
+import { openSettingsItem, TEST_USER_EMAIL } from './helpers'
+import {
+    cellOf,
+    downloadReport,
+    openExportMenu,
+    pressToolbar,
+    rowOf,
+    waitForTableFit,
+} from './report-view-helpers'
 import {
     CALENDAR_YEAR_TITLE,
-    cellOf,
-    cutRealtimeSubscriptions,
     holdRuns,
     loginAsShippedOwner,
     openDrilled,
     openTeamBalance,
-    pressToolbar,
-    rowOf,
     STUB_FLOOR_LINE,
     seedStub,
     setPeriod,
@@ -23,10 +26,11 @@ import {
 
 /**
  * Report exports (download): the Export button of a saved report's toolbar, its
- * menu's three downloads, "Preparing…", refusals as a toast, the states that
- * disable it, and its rows inside "⋯" on a phone. Each test signs in as the
- * shipped reports' owner (an admin, so Settings → Audit log opens) and adds one
- * sale with a rep (customer) no other test uses, through the stub's screen.
+ * menu's downloads, "Preparing…", refusals as a toast, the states that disable it,
+ * and its rows inside "⋯" on a phone. The menu offers CSV and Excel. Each test
+ * signs in as the shipped reports' owner (an admin, so Settings → Audit log opens)
+ * and adds one sale with a rep (customer) no other test uses, through the stub's
+ * screen.
  *
  * The report is the stub's shipped "Stub team balance" (owned by that admin): the
  * shipped "Stub larger side" has no period param, so it cannot take a period, and
@@ -48,8 +52,10 @@ const EMPTY_TO = '1902-01-31'
 /** 1 234.50 in cents: its raw CSV text is `1234.50`. */
 const SALE_AMOUNT = 123450
 const FILE_STEM = 'stub-team-balance'
-const PDF_LIMIT = 'This report has more than 5,000 rows. Narrow the period or download CSV.'
+const ROW_LIMIT = 'This report has more than 50,000 rows. Narrow the period.'
 const TOAST_TITLE = 'Could not create the file'
+const EXPORT_ROUTE = '**/api/salesstub/reports/export'
+const RUN_ROUTE = '**/api/salesstub/reports/run'
 
 /** Signs in, adds a team and one sale in the period, and returns the sale's rep. */
 async function seedSale(page: Page, prefix: string): Promise<string> {
@@ -77,7 +83,7 @@ async function holdExports(page: Page): Promise<() => void> {
     const held = new Promise<void>(resolve => {
         release = resolve
     })
-    await page.route('**/api/reports/export', async route => {
+    await page.route(EXPORT_ROUTE, async route => {
         await held
         await route.continue()
     })
@@ -88,44 +94,42 @@ async function fileBytes(download: Download): Promise<Buffer> {
     return fs.readFileSync(await download.path())
 }
 
-/**
- * The count of `report.export` audit rows of a CSV file of this report, read with
- * the signed-in admin's own token (a read only). The format is in the row's
- * metadata, which the Audit log screen does not show.
- */
-async function csvExportAuditRows(page: Page): Promise<number> {
-    const key = await authStorageKey(page)
-    const token = await page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').token, key)
-    const filter = `action = "report.export" && resource_label = "${TEAM_BALANCE_TITLE}" && metadata.format = "csv"`
-    const res = await page.request.get(
-        `/api/collections/audit_logs/records?perPage=1&filter=${encodeURIComponent(filter)}`,
-        { headers: { Authorization: token } }
-    )
-    expect(res.ok()).toBe(true)
-    return (await res.json()).totalItems as number
-}
+const hasByteOrderMark = (bytes: Buffer) =>
+    bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))
 
 /**
- * The Audit log screen's rows of a `report.export` of this report: the innermost
- * box that holds both the action badge and the report's title (its ancestors
- * hold both too).
+ * The count of `report.export` audit rows of a CSV file of this report, read as the
+ * admin (a read only). The format is in the row's metadata, which the Audit log
+ * screen does not show.
  */
-function auditRowsOf(page: Page) {
-    const both = (locator: Locator) =>
-        locator
-            .filter({ has: page.getByText('report.export', { exact: true }) })
-            .filter({ has: page.getByText(TEAM_BALANCE_TITLE, { exact: true }) })
-    return both(page.locator('div')).filter({ hasNot: both(page.locator('div')) })
+async function csvExportAuditRows(server: TestServer): Promise<number> {
+    const admin = await server.signInAs(TEST_USER_EMAIL)
+    const response = await admin.fetch('/api/ferrobase/v1/records/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            collection: 'core/audit_logs',
+            where: {
+                verb: { _eq: 'report.export' },
+                resource_label: { _eq: TEAM_BALANCE_TITLE },
+            },
+            limit: 1000,
+        }),
+    })
+    expect(response.ok).toBe(true)
+    const found: { records: { metadata?: { format?: string } }[] } = await response.json()
+    return found.records.filter(row => row.metadata?.format === 'csv').length
 }
 
 function isExportPost(url: string, method: string): boolean {
-    return method === 'POST' && url.includes('/api/reports/export')
+    return method === 'POST' && url.includes('/reports/export')
 }
 
 test.describe('report-exports: download', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-    test('Download CSV saves the view as it is, and writes an audit row', async ({ page }) => {
+    test('Download CSV saves the view as it is, and writes an audit row', async ({
+        page,
+        server,
+    }) => {
         const customer = await seedSale(page, 'Export csv')
         await openOnPeriod(page, customer)
 
@@ -158,21 +162,22 @@ test.describe('report-exports: download', () => {
             )
         ).toBe('toolbar-item-copy-link')
 
-        const auditRowsBefore = await csvExportAuditRows(page)
+        const auditRowsBefore = await csvExportAuditRows(server)
         const sent = page.waitForRequest(r => isExportPost(r.url(), r.method()))
         const download = await downloadReport(page, 'csv')
         const body = (await sent).postDataJSON()
         expect(body.format).toBe('csv')
         expect(body.options.sort).toEqual([{ col: 'amount', dir: 'asc' }])
         expect(body.options.display.hidden).toContain('cost')
-        expect(typeof body.options.timeZone).toBe('string')
+        expect(body.options.zone.name).not.toBe('')
+        expect(body.zoneWords).toMatch(/\S/)
         expect(typeof body.hour12).toBe('boolean')
 
         expect(download.suggestedFilename()).toBe(`${FILE_STEM}-${FROM}-to-${TO}.csv`)
         const bytes = await fileBytes(download)
-        expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+        expect(hasByteOrderMark(bytes)).toBe(true)
         const lines = bytes.subarray(3).toString('utf8').split('\r\n')
-        const headings = lines[0].split(',')
+        const headings = (lines[0] ?? '').split(',')
         expect(headings[0]).toBe('Customer')
         expect(headings).toContain('Amount')
         expect(headings).not.toContain('Cost')
@@ -184,17 +189,17 @@ test.describe('report-exports: download', () => {
         // This download wrote one audit row of its own: a CSV export of this report.
         // The file's tests run one after another in one worker, and no other spec
         // exports this report, so nothing else adds such a row meanwhile.
-        await expect.poll(() => csvExportAuditRows(page)).toBe(auditRowsBefore + 1)
-        await openSettingsItem(page, 'Audit Log')
-        await page.getByTestId('audit-search').fill('report.export')
-        await expect(auditRowsOf(page).first()).toBeVisible()
+        await expect.poll(() => csvExportAuditRows(server)).toBe(auditRowsBefore + 1)
+        await openSettingsItem(page, 'Audit log')
+        await page.getByRole('textbox', { name: 'Search the changes' }).fill(TEAM_BALANCE_TITLE)
+        await expect(
+            page.getByTestId('audit-row').filter({ hasText: TEAM_BALANCE_TITLE }).first()
+        ).toBeVisible()
     })
 
     test('while the file is prepared the button says so, and the report does not run again', async ({
         page,
     }) => {
-        // The run count below is about the export alone.
-        await cutRealtimeSubscriptions(page)
         const customer = await seedSale(page, 'Export held')
         await openOnPeriod(page, customer)
         const amountBefore = await (await cellOf(page, 'amount', customer)).textContent()
@@ -204,11 +209,11 @@ test.describe('report-exports: download', () => {
         const release = await holdExports(page)
         let runs = 0
         page.on('request', request => {
-            if (request.method() === 'POST' && request.url().includes('/api/reports/run')) runs++
+            if (request.method() === 'POST' && request.url().includes('/reports/run')) runs++
         })
         const downloaded = page.waitForEvent('download')
         await openExportMenu(page)
-        await page.getByTestId('report-export-pdf').click()
+        await page.getByTestId('report-export-csv').click()
 
         await expect(exportButton).toBeDisabled()
         await expect(exportButton).toHaveText('Preparing…')
@@ -223,8 +228,7 @@ test.describe('report-exports: download', () => {
         await expect(exportButton).toHaveText('Export')
         await expect(exportButton).toBeEnabled()
         await expect(page.getByTestId('report-preparing')).toHaveCount(0)
-        const bytes = await fileBytes(download)
-        expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-')
+        expect(hasByteOrderMark(await fileBytes(download))).toBe(true)
     })
 
     test('a refused export shows a toast and leaves the report as it was', async ({ page }) => {
@@ -238,16 +242,15 @@ test.describe('report-exports: download', () => {
         const exportButton = page.getByTestId('report-export-open')
         await expect(exportButton).toBeVisible()
 
-        await page.route('**/api/reports/export', route =>
+        await page.route(EXPORT_ROUTE, route =>
             route.fulfill({
                 status: 422,
-                contentType: 'application/json',
-                body: JSON.stringify({ status: 422, message: PDF_LIMIT, data: {} }),
+                json: { error: { code: 'too_many_rows', message: ROW_LIMIT } },
             })
         )
         await openExportMenu(page)
-        await page.getByTestId('report-export-pdf').click()
-        const limitToast = page.getByTestId('toast-card').filter({ hasText: PDF_LIMIT })
+        await page.getByTestId('report-export-csv').click()
+        const limitToast = page.getByTestId('toast-card').filter({ hasText: ROW_LIMIT })
         await expect(limitToast).toContainText(TOAST_TITLE)
         await expect(limitToast.getByTestId('toast-variant-error')).toBeVisible()
         await expect(rowOf(page, customer)).toBeVisible()
@@ -257,11 +260,11 @@ test.describe('report-exports: download', () => {
         await page.unrouteAll({ behavior: 'wait' })
 
         // A failure with no message of its own names the status.
-        await page.route('**/api/reports/export', route =>
+        await page.route(EXPORT_ROUTE, route =>
             route.fulfill({ status: 500, contentType: 'text/plain', body: '' })
         )
         await openExportMenu(page)
-        await page.getByTestId('report-export-pdf').click()
+        await page.getByTestId('report-export-csv').click()
         const failedToast = page
             .getByTestId('toast-card')
             .filter({ hasText: 'The server answered 500.' })
@@ -281,15 +284,12 @@ test.describe('report-exports: download', () => {
         const exportButton = page.getByTestId('report-export-open')
 
         // An invalid report (the run refused with 400).
-        await page.route('**/api/reports/run', route =>
+        await page.route(RUN_ROUTE, route =>
             route.fulfill({
                 status: 400,
-                contentType: 'application/json',
-                body: JSON.stringify({
-                    status: 400,
-                    message: 'The report is not valid.',
-                    data: {},
-                }),
+                json: {
+                    error: { code: 'invalid_request', message: 'The report is not valid.' },
+                },
             })
         )
         await openTeamBalance(page)
@@ -342,14 +342,14 @@ test.describe('report-exports: download', () => {
 
         await more.click()
         for (const [testId, label] of [
-            ['report-export-pdf', 'Download PDF'],
             ['report-export-xlsx', 'Download Excel'],
             ['report-export-csv', 'Download CSV'],
-        ]) {
+        ] as const) {
             const row = page.getByTestId(testId)
             await expect(row).toHaveAttribute('role', 'menuitem')
             await expect(row).toContainText(label)
         }
+        await expect(page.getByTestId('report-export-pdf')).toHaveCount(0)
         await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0)
         const downloaded = page.waitForEvent('download')
         await page.getByTestId('report-export-csv').click()
@@ -359,10 +359,10 @@ test.describe('report-exports: download', () => {
         const release = await holdExports(page)
         const second = page.waitForEvent('download')
         await more.click()
-        await page.getByTestId('report-export-pdf').click()
+        await page.getByTestId('report-export-xlsx').click()
         await expect(page.getByTestId('report-preparing')).toHaveText('Preparing…')
         await more.click()
-        for (const testId of ['report-export-pdf', 'report-export-xlsx', 'report-export-csv']) {
+        for (const testId of ['report-export-xlsx', 'report-export-csv']) {
             await expect(page.getByTestId(testId)).toBeDisabled()
         }
         await page.keyboard.press('Escape')
@@ -376,8 +376,6 @@ test.describe('report-exports: download', () => {
 // The shipped "Stub calendar year" prints its spec header line, the stub's one
 // floor row, which the run looks up (E2).
 test.describe('reports: header lines in the export', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('the Excel export prints the header line under the period', async ({ page }) => {
         await loginAsShippedOwner(page)
         const team = uniqueName('Header team')
