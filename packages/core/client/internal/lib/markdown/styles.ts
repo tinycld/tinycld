@@ -50,6 +50,10 @@ export function markdownStyles(
     const noRule: TextStyle = { borderBottomWidth: 0, paddingBottom: 0 }
     // In a comment, a small heading is only a word with weight, and gray would make it less than the text around it
     const small: TextStyle = purpose === 'documentation' ? { color: colors.muted } : {}
+    // The user edits such a text in its place, and a quote and a line must not move it then. The values of the editor:
+    // `EDITOR_CONTENT_STYLES`
+    const isEdited = purpose !== 'documentation'
+    const editorSpace = { marginTop: scale.paragraphSpacing, marginBottom: 0 }
 
     return {
         text: body,
@@ -94,12 +98,16 @@ export function markdownStyles(
         blockquote: {
             borderLeftWidth: 3,
             borderLeftColor: colors.border,
-            paddingLeft: 12,
-            marginVertical: 8,
+            paddingLeft: isEdited ? 16 : 12,
+            ...(isEdited ? editorSpace : { marginVertical: 8 }),
             // The library makes a quote paler, and a link in it is then hard to read
             opacity: 1,
         },
-        hr: { borderBottomColor: colors.border, borderBottomWidth: 1, marginVertical: 12 },
+        hr: {
+            borderBottomColor: colors.border,
+            borderBottomWidth: 1,
+            ...(isEdited ? editorSpace : { marginVertical: 12 }),
+        },
         // Only the text of an item, and no margin: the library also gives this to the marker
         li: body,
         // `MarkdownTable` draws the lines itself

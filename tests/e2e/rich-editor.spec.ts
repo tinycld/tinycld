@@ -1,6 +1,6 @@
 // The rich text editor on a page of a feature, with `routes/[id].tsx` of the fixture package `notestub`. The unit tests
 // beside `LazyEditor` have each rule of when an edit is saved. Here is what needs a real browser.
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { watchSaves } from './held-writes'
 import { loginAs, PHONE } from './helpers'
@@ -65,32 +65,38 @@ for (const { layout, viewport } of [
     })
 }
 
-// A paragraph, and a quote, which has a space of its own above it and in it. `marker-box.test.ts` has the other kinds
-for (const [kind, typed] of [
-    ['paragraph', 'The first text'],
-    ['quote', '> The first text'],
+// A paragraph, and a quote, which has a space of its own around it and in it. `marker-box.test.ts` has the other kinds of
+// a first block. The second Enter leaves the quote.
+for (const { kind, mark, enters } of [
+    { kind: 'paragraph', mark: '', enters: 1 },
+    { kind: 'quote', mark: '> ', enters: 2 },
 ]) {
     test(`the text does not move when the edit opens, ${kind}`, async ({ page, newMember }) => {
         const saves = watchSaves(page)
         await openNote(page, await newMember())
         await editBody(page)
-        await page.keyboard.type(typed ?? '')
+        await page.keyboard.type(`${mark}The first text`)
+        for (let enter = 0; enter < enters; enter += 1) await page.keyboard.press('Enter')
+        await page.keyboard.type('The next text')
         await page.keyboard.press('ControlOrMeta+Enter')
         await expect(bodyField(page)).toHaveCount(0)
-        await saved(saves, 'The first text')
+        await saved(saves, 'The next text')
         // The place of the letters, not of their element: the two views have other elements around the text
-        const topOfLetters = (element: Element) => {
+        const placeOfLetters = (element: Element) => {
             const range = document.createRange()
             range.selectNodeContents(element)
-            return range.getBoundingClientRect().y
+            const { x, y } = range.getBoundingClientRect()
+            return { x, y }
         }
-        const read = await bodyOf(page)
-            .getByText('The first text', { exact: true })
-            .evaluate(topOfLetters)
+        const texts = ['The first text', 'The next text']
+        const placesIn = (view: Locator) =>
+            Promise.all(
+                texts.map(text => view.getByText(text, { exact: true }).evaluate(placeOfLetters))
+            )
+        const read = await placesIn(bodyOf(page))
 
         await editBody(page)
-        const edited = await bodyField(page).locator('p').first().evaluate(topOfLetters)
-        expect(edited).toBe(read)
+        expect(await placesIn(bodyField(page))).toEqual(read)
     })
 }
 
