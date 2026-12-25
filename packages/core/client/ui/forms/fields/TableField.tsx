@@ -477,7 +477,15 @@ function CellSlot({
     const onFocus = Platform.OS === 'web' ? noteFocus : undefined
     const slotRef = table.refFor(cellKey(row.id, column.key))
     return (
-        <View ref={slotRef} onFocus={onFocus} className={className} style={style} testID={testID}>
+        <View
+            ref={slotRef}
+            // A card slot has no other reason for an Android view, and a focus target needs one
+            collapsable={false}
+            onFocus={onFocus}
+            className={className}
+            style={style}
+            testID={testID}
+        >
             {children}
         </View>
     )
@@ -861,7 +869,8 @@ function FirstKindButton({
     // props, not the host view it renders, so it cannot take the table's ref.
     const slotRef = table.refFor(ADD_BUTTON)
     return (
-        <View ref={slotRef}>
+        // Android makes no view for a plain box, and the cursor needs one
+        <View ref={slotRef} collapsable={false}>
             <FirstKindAction base={base} table={table} kind={kind} />
         </View>
     )
