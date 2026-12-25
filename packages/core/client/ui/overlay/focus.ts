@@ -22,7 +22,7 @@ interface UseFocusTrapOptions {
      * see null, and never come back.
      */
     container: HTMLElement | null
-    /** Focused on open instead of the first focusable. */
+    /** Focused on open instead of the first focusable. That one gets the focus when this one cannot take it. */
     initialFocusRef?: RefObject<{ focus: () => void } | null>
     /** Keep Tab inside the container. Off for a menu, whose focus is roving. */
     trap?: boolean
@@ -52,8 +52,8 @@ interface UseFocusTrapOptions {
      */
     onRestoreFocus?: () => void
     /**
-     * Native: the field that has the focus keeps it when the layer opens. For a layer that only shows something while the
-     * user types on, such as a tooltip.
+     * The field that has the focus keeps it when the layer opens, and the layer gives none back when it closes. For a
+     * layer that only shows something while the user types on, such as a tooltip.
      */
     leavesFocus?: boolean
 }
@@ -96,12 +96,13 @@ export function autoFocusDataSet({
 /**
  * Focus `initial` if given, else — unless the focus is already inside — the
  * input that asked for focus (`autoFocusDataSet`), else the container's first
- * focusable, else the container itself. Web only.
+ * focusable, else the container itself. The last three also when `initial`
+ * takes no focus, as a disabled button. Web only.
  */
 export function moveFocusIn(container: HTMLElement, initial?: { focus: () => void } | null) {
     if (Platform.OS !== 'web') return
-    if (initial) initial.focus()
-    else if (!container.contains(document.activeElement)) {
+    initial?.focus()
+    if (!container.contains(document.activeElement)) {
         const asked = container.querySelector<HTMLElement>(AUTOFOCUS_SELECTOR)
         const target = asked ?? focusables(container)[0]
         if (target) target.focus()
@@ -157,6 +158,10 @@ export function useLayerFocus({
     containerRef.current = container
     const leavesFocusRef = useRef(leavesFocus)
     leavesFocusRef.current = leavesFocus
+    const moveInRef = useRef(() => {})
+    moveInRef.current = () => {
+        if (container) moveFocusIn(container, initialFocusRef?.current)
+    }
 
     // On web, `restoreOnClose` does it. In development, StrictMode runs the
     // cleanup of a layer that opens, and the effect again at once: the layer is
@@ -193,7 +198,9 @@ export function useLayerFocus({
             containerRef,
             opener,
             below,
+            restoreRef,
             onRestoreFocusRef,
+            moveInRef,
             holdsFocus: !leavesFocusRef.current,
             isClosed: false,
             isAnswered: false,
@@ -204,14 +211,14 @@ export function useLayerFocus({
             layer.isClosed = true
             const surface = containerRef.current
             pageFocus?.layerCloses(surface)
-            if (restoreRef.current) restoreOnClose(layer, surface)
+            if (restoreRef.current && layer.holdsFocus) restoreOnClose(layer, surface)
             nextFrame(() => pageFocus?.layerClosed(surface))
         }
     }, [isActive])
 
     useEffect(() => {
         if (Platform.OS !== 'web' || !isActive || typeof document === 'undefined') return
-        if (!container) return
+        if (!container || leavesFocus) return
 
         const cancelMove = whenVisible(container, () =>
             moveFocusIn(container, initialFocusRef?.current)
@@ -243,7 +250,7 @@ export function useLayerFocus({
             cancelMove()
             container.removeEventListener('keydown', onKeyDown)
         }
-    }, [isActive, container, initialFocusRef, trap])
+    }, [isActive, container, initialFocusRef, trap, leavesFocus])
 }
 
 /** One open of a surface. */
@@ -256,7 +263,10 @@ interface Layer {
      * a lower layer that closed first can be gone, or in the copy that plays its exit.
      */
     below: Layer | undefined
+    restoreRef: RefObject<boolean>
     onRestoreFocusRef: RefObject<(() => void) | undefined>
+    /** Gives the focus to the element that takes it when the layer opens. */
+    moveInRef: RefObject<() => void>
     /** False for a tooltip. */
     holdsFocus: boolean
     isClosed: boolean
@@ -290,12 +300,17 @@ interface ClosingLayer {
 let closing: readonly ClosingLayer[] = []
 
 /** True until the frame after the close of the last layer: until then, the layer can give the focus back. */
-export const hasOpenLayer = (): boolean =>
-    closing.length > 0 || open.some(layer => layer.holdsFocus)
+export const hasOpenLayer = (): boolean => closing.length > 0 || isLayerOpen()
+
+/** False for a layer that closed in this frame. */
+export const isLayerOpen = (): boolean => topLayer() !== undefined
 
 /** What the focus after a change of page needs from the layers (`page-focus.ts`), so that only one of the two moves it. */
 interface PageFocus {
-    /** True when the page takes the focus in place of the opener of a layer. */
+    /**
+     * True when the page takes the focus in place of the opener of a layer. The opener can be gone (`canTakeFocus`). Null
+     * when nothing had the focus before the layer.
+     */
     takes: (opener: HTMLElement | null) => boolean
     /** Called at each close. The surface can stay in the document, as a sheet that slides out. */
     layerCloses: (surface: HTMLElement | null) => void
@@ -328,8 +343,10 @@ export const isInSameLayer = (one: HTMLElement, other: HTMLElement): boolean =>
 export function isUncovered(element: HTMLElement): boolean {
     const layer = openLayerAround(element)
     if (layer === undefined) return !hasOpenLayer()
-    return layer === open.findLast(({ holdsFocus }) => holdsFocus)
+    return layer === topLayer()
 }
+
+const topLayer = () => open.findLast(({ holdsFocus }) => holdsFocus)
 
 /** On web, Reanimated plays an exit on a copy that has the real children, and they go away with it. */
 function isInExitCopy(element: HTMLElement): boolean {
@@ -339,6 +356,14 @@ function isInExitCopy(element: HTMLElement): boolean {
 
 const isGone = (element: HTMLElement | null) =>
     element === null || element === document.body || !element.isConnected || isInExitCopy(element)
+
+/** False for an opener that is gone, hidden, inert or disabled. */
+export const canTakeFocus = (element: HTMLElement): boolean =>
+    !isGone(element) &&
+    !element.matches(':disabled') &&
+    element.closest('[inert], [aria-hidden="true"]') === null &&
+    // Safari before 17.4 does not have it
+    element.checkVisibility?.({ visibilityProperty: true }) !== false
 
 interface Origin {
     opener: HTMLElement | null
@@ -414,12 +439,43 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
     // inside it, so the re-check counts that as unclaimed too.
     nextFrame(() => {
         if (!isUnclaimed(container)) return
+        // The question above can stay longer than this layer, and it holds the page `inert`. It restores for both
+        if (hasOpenQuestion(layer)) return
         if (askOwner(layer)) return
         const { opener, outermost } = origin()
         if (outermost && askOwner(outermost)) return
-        const target = isGone(opener) ? null : opener
-        if (!pageFocus?.takes(target)) target?.focus()
+        // On `body`, nothing had the focus before the layer
+        const before = opener === document.body ? null : opener
+        if (pageFocus?.takes(before) || before === null) return
+        if (canTakeFocus(before)) before.focus()
+        else focusTopLayer()
     })
+}
+
+/**
+ * True when a layer that was opened from this one is still open, and gives the focus back at its own close. A layer that
+ * closed and opened again below this one looks the same by its `below`, but this one was opened from it.
+ */
+const hasOpenQuestion = (layer: Layer) =>
+    open.some(({ below, holdsFocus, restoreRef, containerRef }) => {
+        const surface = containerRef.current
+        if (!surface || !holdsFocus || !restoreRef.current) return false
+        return isOpenedFrom(below, layer) && !hasOpenerOf(layer, surface)
+    })
+
+/** `below` is of an open layer. The layers between that one and `layer` can be closed too. */
+const isOpenedFrom = (below: Layer | undefined, layer: Layer): boolean =>
+    below === layer || (below?.isClosed === true && isOpenedFrom(below.below, layer))
+
+/** True when `surface` has the opener of `layer`, or of a layer below it. */
+const hasOpenerOf = ({ opener, below }: Layer, surface: HTMLElement): boolean =>
+    surface.contains(opener) || (below !== undefined && hasOpenerOf(below, surface))
+
+/** For a layer that closed above it, and whose opener is gone. */
+function focusTopLayer() {
+    const top = topLayer()
+    // StrictMode closes a layer as it opens: that one has the focus already
+    if (top && !top.containerRef.current?.contains(document.activeElement)) top.moveInRef.current()
 }
 
 /** Calls the `onRestoreFocus` of the layer one time. False when it has none. */
