@@ -2,6 +2,8 @@
 
 import {
     escapedForUrl,
+    hasValue,
+    refusedParam,
     SkippedAction,
 } from '@tinycld/core/server/internal/automation/action-params'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
@@ -18,12 +20,14 @@ import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/saf
 const titleOf = (filled: string) => fitTitle(filled.trim()).trim() || '(no title)'
 
 // The delivery throws for these mistakes too, with a text for a developer
-function pathOf(filled: string) {
+function pathOf(filled: string, isOfValue: boolean) {
     const path = filled.trim()
     if (path === '') return undefined
-    if (path.length > MAX_PATH) throw new Error('The link of this notification is too long.')
+    if (path.length > MAX_PATH) {
+        throw refusedParam(isOfValue, 'The link of this notification is too long.')
+    }
     if (safePath(path) === null) {
-        throw new Error('The link of this notification is not a page of the app.')
+        throw refusedParam(isOfValue, 'The link of this notification is not a page of the app.')
     }
     return path
 }
@@ -64,7 +68,7 @@ export const notifyOwner: CoreSend = {
         // First, so that a record that is gone never counts as a failure of the rule
         const record = await subjectOf(step)
         const body = params.body?.trim()
-        const path = pathOf(params.url ?? '')
+        const path = pathOf(params.url ?? '', hasValue(step.action.params.url, step.fields))
         const request = {
             type: 'automation',
             title: titleOf(params.title ?? ''),

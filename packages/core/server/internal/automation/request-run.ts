@@ -11,12 +11,11 @@ import {
     evaluatedValues,
     isEvent,
     ownersOf,
-    recordOfRun,
     type Subject,
     storedRow,
-    tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { storeAnswer, storedAnswer } from '@tinycld/core/server/internal/automation/job-answers'
+import { enqueueNotices } from '@tinycld/core/server/internal/automation/notices'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import { headOf } from '@tinycld/core/server/internal/automation/rule-reads'
@@ -218,7 +217,16 @@ export async function startRequested(
     }
     // What can fail now is only the write
     await noteSlow()
-    let isWritten = false
+    const trigger = findTrigger(rule.trigger_ref)
+    /** For a run that ends here. The last attempt calls no function of a package. */
+    const tell = async () => {
+        if (isLast || evaluated.isRefused || trigger === undefined) return
+        const { collection, record_id: id } = run
+        const record = collection && id ? { collection, id, atEvent: null, gone: null } : null
+        const { matched, error } = evaluated
+        const notice = { rule, runId, matched, failed: error !== null, limitReached: false }
+        await enqueueNotices(trigger, record, [notice], server.jobs)
+    }
     await db.transaction(
         async tx => {
             // The rule can go away with its runs at each moment
@@ -228,13 +236,8 @@ export async function startRequested(
             await countFailedEvaluation(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
-            isWritten = true
+            else await tell()
         },
         { key: `start-run-${runId}` }
     )
-    const trigger = findTrigger(rule.trigger_ref)
-    if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
-    if (evaluated.isRefused) return
-    const outcome = { matched: evaluated.matched, failed: evaluated.error !== null }
-    await tellRunEnded(trigger, rule, outcome, () => recordOfRun(trigger, run, null), server)
 }
