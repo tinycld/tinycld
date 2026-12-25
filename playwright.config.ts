@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test'
+import { BROWSER_ARGS } from './tests/e2e/harness/browser-args'
 
 const APP_DIR = RegExp.escape(import.meta.dirname)
 const ALONE = 'tests/e2e/core-alone/**/*.spec.ts'
@@ -32,5 +33,6 @@ export default defineConfig({
     globalSetup: `${import.meta.dirname}/tests/e2e/harness/global-setup.ts`,
     fullyParallel: true,
     forbidOnly: Boolean(process.env.CI),
-    use: { trace: 'retain-on-failure' },
+    // Also for a browser that a spec starts itself. A `launchOptions` with `args` in a spec or a feature replaces these.
+    use: { trace: 'retain-on-failure', launchOptions: { args: BROWSER_ARGS } },
 })

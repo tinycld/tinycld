@@ -13,11 +13,8 @@ import {
     showRefusal,
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
-import {
-    type FormErrorHandler,
-    handleMutationErrorsWithForm,
-} from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 
 const useUserGroups = () => useFerrobaseCollection({ collection: ferrobaseSchema.user_groups })
@@ -91,30 +88,68 @@ export function useGroupsOfMember(userId: string) {
 // The name is the only unique field, and the error names it
 const NAME_IN_USE = 'Another group has this name'
 
-const CREATE_TEXTS = { rule_denied: 'You cannot make a group.', conflict: NAME_IN_USE }
+const CREATE_TEXTS = {
+    rule_denied: 'You cannot make a group.',
+    conflict: NAME_IN_USE,
+    // A save with a lost answer made the group, and another person deleted it
+    not_found: 'Another person deleted this group. Save again to make it.',
+}
 const UPDATE_TEXTS = { rule_denied: 'You cannot change this group.', conflict: NAME_IN_USE }
 const GONE_TEXTS = { not_found: 'This group does not exist now.' }
 
-/** Makes a group, or changes the group `groupId`. It gives the id. `form` gets the errors. */
-export function useSaveGroup(groupId: string | undefined, form: FormErrorHandler<GroupValues>) {
+/** The columns of the values that `changes` has. */
+const columnsOf = ({ name, description }: Partial<GroupValues>) => ({
+    ...(name !== undefined && { name }),
+    ...(description !== undefined && { description: description || null }),
+})
+
+type SentGroup = Partial<GroupValues>
+
+interface SaveOptions {
+    onSuccess: (groupId: string, changes: SentGroup) => void
+    onError: (error: unknown, changes: SentGroup) => void
+}
+
+/**
+ * Writes the changed values of the group `groupId`, or makes `record`, which comes from `useNewRecordId`. It gives the id.
+ */
+export function useSaveGroup(
+    groupId: string | undefined,
+    record: NewRecord,
+    { onSuccess, onError }: SaveOptions
+) {
     const groups = useUserGroups()
-    const operation = groupId === undefined ? 'groups.create' : 'groups.update'
     const texts = groupId === undefined ? CREATE_TEXTS : UPDATE_TEXTS
     return useMutation({
-        mutationFn: function* ({ name, description }: GroupValues) {
-            const values = { name, description: description || null }
-            const id = groupId ?? newId()
-            yield groupId === undefined
-                ? groups.insert({ id, ...values })
-                : groups.update(id, draft => {
-                      Object.assign(draft, values)
-                  })
+        mutationFn: async (changes: SentGroup) => {
+            if (groupId !== undefined) {
+                const update = groups.update(groupId, draft => {
+                    Object.assign(draft, columnsOf(changes))
+                })
+                await saved(update, () => false)
+                return groupId
+            }
+            // The record has another id after the save
+            const { id } = record.store.getState()
+            // All values, also the empty ones: a save with a lost answer can have stored a text that the user removed
+            const values = { name: '', description: null, ...columnsOf(changes) }
+            await saveNewRecord(groups, record, {
+                insert: () => groups.insert({ id, ...values }),
+                change: () =>
+                    groups.update(id, draft => {
+                        Object.assign(draft, values)
+                    }),
+            })
             return id
         },
-        onError: error => {
+        onSuccess,
+        onError: (error, changes) => {
             // The form goes away with the group, so the message must be outside it
-            if (isGone(error)) showRefusal(operation, GONE_TEXTS)(error)
-            else handleMutationErrorsWithForm({ ...form, operation })(explained(error, texts))
+            if (groupId !== undefined && isGone(error)) {
+                showRefusal('groups.update', GONE_TEXTS)(error)
+            } else {
+                onError(explained(error, texts), changes)
+            }
         },
     })
 }

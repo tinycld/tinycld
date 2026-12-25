@@ -4,6 +4,7 @@ import { seedRules } from '@tinycld/core/server/internal/automation/seed-rules'
 import { seedForms } from '@tinycld/core/server/internal/forms/seed-rows'
 import { seedNotifications } from '@tinycld/core/server/internal/notify/seed-rows'
 import { seedManyUsers, seedStorage } from '@tinycld/core/server/internal/quota/seed-rows'
+import { seedReports } from '@tinycld/core/server/internal/reports/seed-rows'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 
 // The e2e helpers and the unit tests sign in with these values. They are test data, not secrets.
@@ -65,11 +66,22 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-forms') await seedForms(ctx)
     if (ctx.env === 'test-automation') await seedAutomation(ctx)
     if (ctx.env === 'test-rules') await seedRules(ctx)
+    if (ctx.env === 'test-reports') await seedReports(ctx)
     if (ctx.env === 'test-avatar') await putAvatars(ctx)
     if (ctx.env === 'test-storage') await seedStorage(ctx)
     if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
     if (ctx.env === 'test-notifications') await seedNotifications(ctx)
+    if (ctx.env === 'test-many-labels') await seedManyLabels(ctx)
 })
+
+/** Shared labels, `Label 001` to `Label 300`: far more than one screen of the list shows. */
+async function seedManyLabels(ctx: SeedContext): Promise<void> {
+    for (let index = 1; index <= 300; index++) {
+        const name = `Label ${String(index).padStart(3, '0')}`
+        const id = ctx.id(name)
+        await ctx.put('core/labels', { id, name, color: '#4A86E8', scope: 'shared', user: null })
+    }
+}
 
 /**
  * Makes the row only when there is none, so a name that a person chose stays. Not with `ctx.put`: it sets a row of the

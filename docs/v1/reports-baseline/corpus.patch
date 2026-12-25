@@ -1,0 +1,1520 @@
+diff --git a/core/server/reports/apps_test.go b/core/server/reports/apps_test.go
+index 9b6b6132..c0d373d7 100644
+--- a/core/server/reports/apps_test.go
++++ b/core/server/reports/apps_test.go
+@@ -15,6 +15,7 @@ import (
+ func TestARefusalBelongsToTheAppThatWasChecked(t *testing.T) {
+ 	withZoo := newZoo(t)
+ 	bare := &zoo{app: rlstest.NewAssembledApp(t), recs: map[string]*core.Record{}}
++	corpusApp(bare.app)
+ 	bare.user(t, "ann")
+ 
+ 	if err := CheckSources(withZoo.app); err != nil {
+diff --git a/core/server/reports/corpus_test.go b/core/server/reports/corpus_test.go
+new file mode 100644
+index 00000000..040257a6
+--- /dev/null
++++ b/core/server/reports/corpus_test.go
+@@ -0,0 +1,1352 @@
++package reports
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/base32"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"iter"
++	"maps"
++	"math"
++	"math/big"
++	"os"
++	"path/filepath"
++	"reflect"
++	"regexp"
++	"runtime"
++	"slices"
++	"sort"
++	"strings"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
++	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
++	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
++)
++
++// The recorder of the corpus. REPORTS_CORPUS=<dir> turns it on:
++//
++//	REPORTS_CORPUS=<dir> go test -p 2 -parallel 4 -count 1 ./reports/
++//
++// z.try and z.runOn give each call to recordRun, and TestMain writes the
++// files. docs/v1/reports-baseline.md of the v1 branch describes the format.
++
++var corpusDir = os.Getenv("REPORTS_CORPUS")
++
++// corpusToday is the day of a run that names none, so no result reads the clock.
++const corpusToday = "2026-12-15"
++
++const (
++	corpusMaxRows   = 1000
++	corpusMaxInput  = 30_000
++	corpusMaxResult = 200_000
++)
++
++// corpusFuzzSeeds is how many seeds of FuzzRuleParity the corpus has: v1 ports
++// the fuzz test itself, with all its seeds.
++const corpusFuzzSeeds = 5
++
++type obj = map[string]any
++
++type rawCase struct {
++	files       map[string]bool
++	test        string
++	tests       map[string]bool // the top-level tests with an equal run
++	user        any
++	userID      string
++	spec        json.RawMessage
++	params      map[string]json.RawMessage
++	options     obj
++	cursor      string
++	limits      obj
++	hooks       obj
++	result      any
++	refusal     any
++	next        string
++	sources     map[string]string // key -> JSON
++	collections map[string]string // name -> JSON
++	refused     map[string]string
++	visible     obj
++	name        string
++	area        string
++}
++
++var (
++	corpusCases []*rawCase
++	corpusCalls = map[string]int{} // test file -> recorded calls
++	// corpusOldForms has the last run of the old SQL form of each (sub)test.
++	corpusOldForms = map[string]string{}
++	corpusSkipped  = map[string]map[string]bool{}
++	corpusBase     map[string]bool
++	corpusNotes    = map[string]bool{}
++	corpusLimits   = runLimits
++	corpusLedger   = map[string][]byte{}
++	corpusIndex    = obj{}
++)
++
++func corpusSkip(why, test string) {
++	if corpusSkipped[why] == nil {
++		corpusSkipped[why] = map[string]bool{}
++	}
++	corpusSkipped[why][test] = true
++}
++
++// corpusApp makes the ids and the creation times of a zoo's records the same
++// on each recording: an id is a hash of the collection and the record's number
++// in it, so ids do not sort in the order of creation (as random ids do not).
++func corpusApp(app core.App) {
++	if corpusDir == "" {
++		return
++	}
++	corpusBase = map[string]bool{}
++	cols, err := app.FindAllCollections()
++	if err != nil {
++		panic(err)
++	}
++	for _, c := range cols {
++		corpusBase[c.Name] = true
++	}
++	counts := map[string]int{}
++	app.OnRecordCreate().Bind(&hook.Handler[*core.RecordEvent]{
++		Id:       "corpus",
++		Priority: -10000,
++		Func: func(e *core.RecordEvent) error {
++			name := e.Record.Collection().Name
++			counts[name]++
++			if e.Record.Id == "" {
++				sum := sha256.Sum256(fmt.Appendf(nil, "%s/%d", name, counts[name]))
++				e.Record.Id = strings.ToLower(base32.StdEncoding.EncodeToString(sum[:]))[:15]
++			}
++			if !corpusBase[name] {
++				for _, f := range e.Record.Collection().Fields {
++					if a, ok := f.(*core.AutodateField); ok && a.OnCreate && e.Record.GetDateTime(a.Name).IsZero() {
++						at, _ := types.ParseDateTime(time.Date(2026, 4, 1, 0, 0, counts[name], 0, time.UTC))
++						e.Record.SetRaw(a.Name, at)
++					}
++				}
++			}
++			return e.Next()
++		},
++	})
++}
++
++// corpusCaller is the outermost *_test.go file of the running test.
++func corpusCaller(test string) string {
++	pcs := make([]uintptr, 64)
++	n := runtime.Callers(2, pcs)
++	frames := runtime.CallersFrames(pcs[:n])
++	top, _, _ := strings.Cut(test, "/")
++	file := ""
++	for {
++		f, more := frames.Next()
++		if strings.HasSuffix(f.File, "_test.go") {
++			file = filepath.Base(f.File)
++			if strings.Contains(f.Function, "."+top) {
++				return file
++			}
++		}
++		if !more {
++			return file
++		}
++	}
++}
++
++// callerFiles are the test files on the stack that call run, try or runOn:
++// the direct caller, and the file of the test itself.
++func callerFiles(test string) map[string]bool {
++	out := map[string]bool{corpusCaller(test): true}
++	pcs := make([]uintptr, 64)
++	n := runtime.Callers(2, pcs)
++	frames := runtime.CallersFrames(pcs[:n])
++	helper := false
++	for {
++		f, more := frames.Next()
++		is := strings.HasSuffix(f.Function, "(*zoo).run") || strings.HasSuffix(f.Function, "(*zoo).try") || strings.HasSuffix(f.Function, "(*zoo).runOn")
++		if helper && !is {
++			if strings.HasSuffix(f.File, "_test.go") {
++				out[filepath.Base(f.File)] = true
++			}
++			return out
++		}
++		helper = helper || is
++		if !more {
++			return out
++		}
++	}
++}
++
++func withCorpusToday(opts Options) Options {
++	if corpusDir != "" && opts.Today == "" {
++		opts.Today = corpusToday
++	}
++	return opts
++}
++
++// recordRun runs run and records it, with the state the run starts from.
++func recordRun(t *testing.T, app core.App, user string, auth *core.Record, raw string, given map[string]json.RawMessage, opts Options, run func() (*Result, error)) (*Result, error) {
++	t.Helper()
++	if corpusDir == "" {
++		return run()
++	}
++	test := t.Name()
++	var compact bytes.Buffer
++	if err := json.Compact(&compact, []byte(raw)); err != nil {
++		t.Fatal(err)
++	}
++	if !reflect.ValueOf(legacySQL).IsZero() {
++		corpusSkip("an old form of the SQL (legacy.go)", test)
++		corpusOldForms[test] = corpusRunKey(compact.Bytes(), user, given, corpusOptions(t, opts, test))
++		return run()
++	}
++	for _, value := range given {
++		if corpusLosesForm(value) {
++			corpusSkip("a number whose written form decides the answer (`1e3`): JSON.parse gives 1000", test)
++			return run()
++		}
++	}
++	if seed, ok := strings.CutPrefix(test, "FuzzRuleParity/seed#"); ok {
++		var n int
++		if _, err := fmt.Sscan(seed, &n); err != nil {
++			t.Fatal(err)
++		}
++		if n >= corpusFuzzSeeds {
++			corpusSkip(fmt.Sprintf("a fuzz seed after the first %d", corpusFuzzSeeds), "FuzzRuleParity")
++			return run()
++		}
++	}
++	c := &rawCase{files: callerFiles(test), test: test, params: given, hooks: obj{}, limits: obj{}}
++	if auth != nil {
++		c.user, c.userID = user, auth.Id
++	}
++	c.spec = compact.Bytes()
++	big := snapshotApp(t, app, auth, c)
++	for _, part := range append(slices.Collect(maps.Values(c.sources)), raw, corpusJSON(given), corpusJSON(opts)) {
++		if len(part) > corpusMaxInput {
++			corpusSkip(fmt.Sprintf("a source, definition, parameter or option of more than %d bytes", corpusMaxInput), test)
++			return run()
++		}
++	}
++	before := runLimits
++	res, err := runWatchingHooks(c, run)
++	if big {
++		corpusSkip(fmt.Sprintf("more than %d rows in the fixture", corpusMaxRows), test)
++		return res, err
++	}
++	if before != runLimits || errors.Is(err, ErrTimeout) {
++		corpusSkip("a time limit", test)
++		return res, err
++	}
++	if before.rowCap != corpusLimits.rowCap {
++		c.limits["rowCap"] = before.rowCap
++	}
++	if before.foldCap != corpusLimits.foldCap {
++		c.limits["foldCap"] = before.foldCap
++	}
++	if before.pageSize != corpusLimits.pageSize {
++		c.limits["pageSize"] = before.pageSize
++	}
++	if before.maxPage != corpusLimits.maxPage {
++		c.limits["maxPage"] = before.maxPage
++	}
++	if maxLookupColumns != 1000 {
++		c.limits["lookupColumns"] = maxLookupColumns
++	}
++	c.cursor = opts.Cursor
++	c.options = corpusOptions(t, opts, test)
++	if err != nil {
++		if c.refusal = corpusRefusal(t, err); c.refusal == nil {
++			corpusSkip("a fault that the test puts in the engine", test)
++			return res, err
++		}
++	} else {
++		if res.Page != nil {
++			c.next = res.Page.Next
++		}
++		c.result = corpusValue(t, res, test)
++		if c.next != "" {
++			c.result.(obj)["page"].(obj)["next"] = "<cursor>"
++		}
++		if n := len(corpusJSON(c.result)); n > corpusMaxResult {
++			corpusSkip(fmt.Sprintf("a result of more than %d bytes", corpusMaxResult), test)
++			return res, err
++		}
++	}
++	for f := range c.files {
++		corpusCalls[f]++
++	}
++	c.tests = map[string]bool{corpusTop(test): true}
++	corpusCases = append(corpusCases, c)
++	return res, err
++}
++
++func corpusTop(test string) string {
++	top, _, _ := strings.Cut(test, "/")
++	return top
++}
++
++// corpusRunKey names a run by its input, without its fixture.
++func corpusRunKey(spec json.RawMessage, user any, params map[string]json.RawMessage, options obj) string {
++	if len(params) == 0 {
++		params = nil
++	}
++	return corpusJSON([]any{spec, user, params, options})
++}
++
++// corpusLosesForm says that a whole number in value is not written as one
++// (1e3, 1.0): Go reads the text of the number, and JavaScript cannot.
++func corpusLosesForm(value json.RawMessage) bool {
++	dec := json.NewDecoder(bytes.NewReader(value))
++	dec.UseNumber()
++	for {
++		token, err := dec.Token()
++		if err != nil {
++			return false
++		}
++		n, ok := token.(json.Number)
++		if !ok || !strings.ContainsAny(string(n), ".eE") {
++			continue
++		}
++		if f, err := n.Float64(); err == nil && f == math.Trunc(f) {
++			return true
++		}
++	}
++}
++
++// corpusOptions keeps an empty expand and an empty collapse, which the JSON of
++// Options leaves out: with none, the levels marked open expand.
++func corpusOptions(t *testing.T, opts Options, test string) obj {
++	t.Helper()
++	opts.Cursor = ""
++	out := corpusValue(t, opts, test).(obj)
++	if opts.Expand != nil && len(opts.Expand) == 0 {
++		out["expand"] = []any{}
++	}
++	if opts.Collapse != nil && len(opts.Collapse) == 0 {
++		out["collapse"] = []any{}
++	}
++	return out
++}
++
++// corpusRefusal is the answer of the run route (runError) for err, nil for a fault.
++func corpusRefusal(t *testing.T, err error) any {
++	var specErr *SpecError
++	var refused *AdmitError
++	switch {
++	case errors.As(err, &specErr):
++		problems := obj{}
++		for at, p := range specErr.Problems {
++			problems[at] = obj{"code": p.Code(), "message": p.Error()}
++		}
++		status, message := specStatus(specErr)
++		return obj{"status": status, "message": message, "problems": problems}
++	case errors.As(err, &refused):
++		return obj{"status": refused.Status, "message": refused.Message, "problems": obj{}}
++	case errors.Is(err, ErrAmountTooLarge):
++		return obj{"status": 422, "message": "An amount is too large to total.", "problems": obj{
++			"spec": obj{"code": "amount_too_large", "message": "An amount in the report is too large to total."}}}
++	case errors.Is(err, ErrNoReader):
++		return obj{"status": 403, "message": "A report runs as a signed-in user.", "problems": obj{}}
++	}
++	return nil
++}
++
++// runWatchingHooks notes what each source hook gives while run runs.
++func runWatchingHooks(c *rawCase, run func() (*Result, error)) (*Result, error) {
++	note := func(source, hook string, value any) {
++		if c.hooks[source] == nil {
++			c.hooks[source] = obj{}
++		}
++		of := c.hooks[source].(obj)
++		if old, ok := of[hook]; ok && !reflect.DeepEqual(old, value) {
++			corpusNotes[fmt.Sprintf("%s: the hook %s of %s gives two values in one run", c.test, hook, source)] = true
++		}
++		of[hook] = value
++	}
++	mu.Lock()
++	saved := sources
++	sources = map[string]*Source{}
++	for key, src := range saved {
++		w := *src
++		if f := src.Currency; f != nil {
++			w.Currency = func(app core.App, r *core.RequestInfo) string {
++				v := f(app, r)
++				note(key, "currency", v)
++				return v
++			}
++		}
++		if f := src.FiscalStartMonth; f != nil {
++			w.FiscalStartMonth = func(app core.App, r *core.RequestInfo) int {
++				v := f(app, r)
++				note(key, "fiscalStartMonth", v)
++				return v
++			}
++		}
++		if f := src.Heading; f != nil {
++			w.Heading = func(app core.App, r *core.RequestInfo) string {
++				v := f(app, r)
++				note(key, "heading", v)
++				return v
++			}
++		}
++		if f := src.Admit; f != nil {
++			w.Admit = func(app core.App, r *core.RequestInfo) error {
++				err := f(app, r)
++				if err == nil {
++					note(key, "admit", true)
++				} else {
++					note(key, "admit", err.Error())
++				}
++				return err
++			}
++		}
++		sources[key] = &w
++	}
++	mu.Unlock()
++	defer func() {
++		mu.Lock()
++		sources = saved
++		mu.Unlock()
++	}()
++	return run()
++}
++
++// snapshotApp records the registered sources, the collections with their rows
++// and the ids the reader's list rules allow. It reports true for a fixture too
++// large to keep.
++func snapshotApp(t *testing.T, app core.App, auth *core.Record, c *rawCase) bool {
++	t.Helper()
++	c.sources, c.collections, c.visible = map[string]string{}, map[string]string{}, obj{}
++	c.refused = Refused(app)
++	mu.RLock()
++	for key, src := range sources {
++		c.sources[key] = corpusJSON(corpusSource(src))
++	}
++	mu.RUnlock()
++	cols, err := app.FindAllCollections()
++	if err != nil {
++		t.Fatal(err)
++	}
++	keep := map[string]bool{"users": true, reportsCollection: true, sharesCollection: true}
++	total := 0
++	for _, col := range cols {
++		if corpusBase[col.Name] && !keep[col.Name] {
++			continue
++		}
++		var n int
++		if err := app.DB().Select("count(*)").From(col.Name).Row(&n); err != nil {
++			t.Fatal(err)
++		}
++		if total += n; total > corpusMaxRows {
++			return true
++		}
++		if n == 0 && corpusBase[col.Name] {
++			continue
++		}
++		c.collections[col.Name] = corpusJSON(corpusCollection(t, app, col))
++		if auth != nil {
++			c.visible[col.Name] = corpusVisible(t, app, col, auth)
++		}
++	}
++	return false
++}
++
++// corpusVisible lists the ids col's list rule gives auth: the query of
++// PocketBase's list API (apis/record_crud.go, recordsList) with no filter.
++func corpusVisible(t *testing.T, app core.App, col *core.Collection, auth *core.Record) []string {
++	t.Helper()
++	ids := []string{}
++	if col.ListRule == nil {
++		return ids
++	}
++	query := app.RecordQuery(col)
++	if *col.ListRule != "" {
++		resolver := core.NewRecordFieldResolver(app, col, listRequestInfo(auth, nil, nil), true)
++		expr, err := search.FilterData(*col.ListRule).BuildExpr(resolver)
++		if err != nil {
++			t.Fatal(err)
++		}
++		query.AndWhere(expr)
++		if err := resolver.UpdateQuery(query); err != nil {
++			t.Fatal(err)
++		}
++	}
++	var records []*core.Record
++	if err := query.All(&records); err != nil {
++		t.Fatalf("visible %s: %v", col.Name, err)
++	}
++	for _, r := range records {
++		ids = append(ids, r.Id)
++	}
++	slices.Sort(ids)
++	return slices.Compact(ids)
++}
++
++func corpusSource(src *Source) obj {
++	out := obj{"key": src.Key, "label": src.Label}
++	if src.Collection != "" {
++		out["collection"] = src.Collection
++	}
++	if len(src.Parts) > 0 {
++		parts := []any{}
++		for _, p := range src.Parts {
++			part := obj{"collection": p.Collection, "columns": p.Columns}
++			if len(p.Values) > 0 {
++				part["values"] = p.Values
++			}
++			parts = append(parts, part)
++		}
++		out["parts"] = parts
++	}
++	fields := []any{}
++	for _, f := range src.Fields {
++		if reflect.DeepEqual(f, idField) {
++			continue
++		}
++		o := obj{"key": f.Key, "label": f.Label, "type": f.Type}
++		if f.Column != f.Key {
++			o["column"] = f.Column
++		}
++		if f.Aggregates != nil {
++			o["aggregates"] = f.Aggregates
++		}
++		if f.Currency != "" {
++			o["currency"] = f.Currency
++		}
++		if f.SameCurrencyAs != "" {
++			o["sameCurrencyAs"] = f.SameCurrencyAs
++		}
++		if len(f.Options) > 0 {
++			o["options"] = f.Options
++		}
++		if f.TextDay {
++			o["textDay"] = true
++		}
++		fields = append(fields, o)
++	}
++	out["fields"] = fields
++	links := []any{}
++	for _, l := range src.Links {
++		o := obj{"key": l.Key, "label": l.Label, "target": l.Target, "cardinality": l.Cardinality}
++		if l.Field != "" {
++			o["field"] = l.Field
++		}
++		if l.BackField != "" {
++			o["backField"] = l.BackField
++		}
++		links = append(links, o)
++	}
++	out["links"] = links
++	if len(src.Aliases) > 0 {
++		out["aliases"] = src.Aliases
++	}
++	if len(src.Watch) > 0 {
++		out["watch"] = src.Watch
++	}
++	if src.NotLive {
++		out["notLive"] = true
++	}
++	hooks := []string{}
++	for name, set := range map[string]bool{"currency": src.Currency != nil, "fiscalStartMonth": src.FiscalStartMonth != nil, "heading": src.Heading != nil, "admit": src.Admit != nil} {
++		if set {
++			hooks = append(hooks, name)
++		}
++	}
++	if len(hooks) > 0 {
++		slices.Sort(hooks)
++		out["hooks"] = hooks
++	}
++	return out
++}
++
++// corpusSecrets are the columns of users that are random or of the clock.
++var corpusSecrets = map[string]bool{"password": true, "tokenKey": true}
++
++func corpusCollection(t *testing.T, app core.App, col *core.Collection) obj {
++	t.Helper()
++	base := corpusBase[col.Name]
++	out := obj{"listRule": col.ListRule}
++	if col.IsView() {
++		out["view"] = col.ViewQuery
++	}
++	if masks := core.FieldMasksOf(app, col.Name); len(masks) > 0 {
++		corpusNotes["a field mask on "+col.Name] = true
++	}
++	query := app.DB().Select("*").From(col.Name)
++	if col.IsView() {
++		query.OrderBy("id")
++	} else {
++		query.OrderBy("_rowid_")
++	}
++	rows, err := query.Rows()
++	if err != nil {
++		t.Fatal(err)
++	}
++	read, err := scanRows(rows)
++	if err != nil {
++		t.Fatal(err)
++	}
++	list := make([]obj, len(read))
++	for i := range read {
++		list[i] = obj{}
++	}
++	fields := obj{}
++	for _, f := range col.Fields {
++		name, kind := f.GetName(), f.Type()
++		if base && (corpusSecrets[name] || kind == core.FieldTypeAutodate) {
++			continue
++		}
++		desc := kind
++		if r, ok := f.(*core.RelationField); ok {
++			target, err := app.FindCachedCollectionByNameOrId(r.CollectionId)
++			if err != nil {
++				t.Fatal(err)
++			}
++			desc = "relation " + target.Name
++			if r.MaxSelect > 1 {
++				desc = "relations " + target.Name
++			}
++		}
++		set := false
++		for i, row := range read {
++			v := corpusCell(t, col.Name, name, kind, row[name])
++			list[i][name] = v
++			set = set || (v != nil && v != "" && v != false && v != int64(0) && v != float64(0))
++		}
++		// A field of core's own collections that no row uses says nothing.
++		if base && !set {
++			for i := range list {
++				delete(list[i], name)
++			}
++			continue
++		}
++		fields[name] = desc
++	}
++	out["fields"] = fields
++	out["rows"] = list
++	return out
++}
++
++var pbInstant = regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}Z$`)
++var pbInstantInside = regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?Z?`)
++
++func corpusMillis(s string) (int64, bool) {
++	if !pbInstant.MatchString(s) {
++		return 0, false
++	}
++	at, err := time.Parse("2006-01-02 15:04:05.000Z", s)
++	return at.UnixMilli(), err == nil
++}
++
++// corpusCell is a stored value as v1 stores it: a date is milliseconds, a
++// blank date null, a yes/no a boolean.
++func corpusCell(t *testing.T, collection, name, kind string, v any) any {
++	switch kind {
++	case core.FieldTypeDate, core.FieldTypeAutodate:
++		s, ok := v.(string)
++		if v == nil || (ok && s == "") {
++			return nil
++		}
++		if at, instant := corpusMillis(s); instant {
++			return at
++		}
++		corpusNotes[fmt.Sprintf("%s.%s holds %v, which is not a date of PocketBase", collection, name, v)] = true
++	case core.FieldTypeBool:
++		switch x := v.(type) {
++		case int64:
++			return x != 0
++		case bool:
++			return x
++		}
++		corpusNotes[fmt.Sprintf("%s.%s holds %T %v, which is not a yes/no", collection, name, v, v)] = true
++	case core.FieldTypeJSON:
++		if s, ok := v.(string); ok && json.Valid([]byte(s)) {
++			return json.RawMessage(s)
++		}
++	}
++	if n, ok := v.(int64); ok && (n > 1<<53 || n < -(1<<53)) {
++		return obj{"$int": fmt.Sprint(n)}
++	}
++	return v
++}
++
++// corpusValue is v as JSON with each date of PocketBase in milliseconds and
++// each integer that a JavaScript number cannot hold as {"$int": text}.
++func corpusValue(t *testing.T, v any, test string) any {
++	t.Helper()
++	raw, err := json.Marshal(v)
++	if err != nil {
++		t.Fatal(err)
++	}
++	dec := json.NewDecoder(bytes.NewReader(raw))
++	dec.UseNumber()
++	var tree any
++	if err := dec.Decode(&tree); err != nil {
++		t.Fatal(err)
++	}
++	return corpusConvert(tree, test, "")
++}
++
++func corpusConvert(v any, test, at string) any {
++	switch x := v.(type) {
++	case map[string]any:
++		for k := range x {
++			x[k] = corpusConvert(x[k], test, at+"."+k)
++		}
++	case []any:
++		for i := range x {
++			x[i] = corpusConvert(x[i], test, at+"[]")
++		}
++	case json.Number:
++		if !strings.ContainsAny(string(x), ".eE") {
++			n, ok := new(big.Int).SetString(string(x), 10)
++			if ok && n.CmpAbs(big.NewInt(1<<53)) > 0 {
++				corpusNotes[fmt.Sprintf("a large integer %s at %s in %s", x, at, test)] = true
++				return obj{"$int": string(x)}
++			}
++		}
++	case string:
++		if ms, ok := corpusMillis(x); ok {
++			corpusNotes["converted: "+at] = true
++			if strings.HasSuffix(at, ".label") {
++				return fmt.Sprint(ms)
++			}
++			return ms
++		}
++		if pbInstantInside.MatchString(x) {
++			corpusNotes[fmt.Sprintf("a date inside a text at %s: %q in %s", at, x, test)] = true
++		}
++	}
++	return v
++}
++
++func corpusJSON(v any) string {
++	var b bytes.Buffer
++	enc := json.NewEncoder(&b)
++	enc.SetEscapeHTML(false)
++	if err := enc.Encode(v); err != nil {
++		panic(err)
++	}
++	return strings.TrimSuffix(b.String(), "\n")
++}
++
++var (
++	corpusFormulaKeys = []string{"formula", "labelFormula", "outer", "record", "subtotal", "groupKey", "pivotBound"}
++	// corpusFormulaOps compute a value. The tests of a filter (eq, in,
++	// exists, …) and the totals of a link (sum, count, …) are in no list: a
++	// flat report has them.
++	corpusFormulaOps = []string{"add", "sub", "mul", "div", "round", "concat", "upper", "lower", "natural", "year", "quarter", "month",
++		"fiscalYear", "fiscalPeriod", "addDays", "addMonths", "startOfMonth", "diffDays", "if", "case", "coalesce", "lookup",
++		"runningSum", "percentOfParent", "percentOfTotal", "percentOfSection"}
++)
++
++// corpusArea is the area of a spec: the last part of the engine it needs.
++func corpusArea(spec json.RawMessage) string {
++	var doc obj
++	dec := json.NewDecoder(bytes.NewReader(spec))
++	dec.UseNumber() // a test has the number 1e400
++	if err := dec.Decode(&doc); err != nil {
++		panic(err)
++	}
++	filled := func(v any) bool {
++		switch x := v.(type) {
++		case nil:
++			return false
++		case []any:
++			return len(x) > 0
++		case map[string]any:
++			return len(x) > 0
++		}
++		return true
++	}
++	// A drill, a nested link and a formula can be at any place of the spec: a
++	// sort key, a group's label, the label of an option.
++	drill, nest, formula := false, false, false
++	var walk func(v any)
++	walk = func(v any) {
++		switch x := v.(type) {
++		case []any:
++			for _, e := range x {
++				walk(e)
++			}
++		case map[string]any:
++			drill = drill || filled(x["drill"])
++			nest = nest || x["mode"] == "nest"
++			for _, key := range corpusFormulaKeys {
++				formula = formula || filled(x[key])
++			}
++			op, _ := x["op"].(string)
++			args, _ := x["args"].([]any)
++			formula = formula || slices.Contains(corpusFormulaOps, op) || ((op == "min" || op == "max") && len(args) > 1)
++			for _, e := range x {
++				walk(e)
++			}
++		}
++	}
++	walk(doc)
++	switch {
++	case drill:
++		return "drill"
++	case nest:
++		return "nest"
++	case filled(doc["layout"]):
++		return "layout"
++	case filled(doc["pivot"]):
++		return "pivot"
++	case formula:
++		return "formulas"
++	case filled(doc["groups"]):
++		return "groups"
++	}
++	return "flat"
++}
++
++func writeCorpus() error {
++	// Equal cases: the same fixture, reader, input and answer.
++	byKey := map[string]*rawCase{}
++	var cases []*rawCase
++	content := func(c *rawCase) string {
++		return corpusJSON([]any{c.sources, c.collections, c.refused, c.user, c.visible, c.spec, c.params, c.options, c.cursor, c.limits, c.hooks, c.result, c.refusal, c.next})
++	}
++	contents := map[*rawCase]string{}
++	inputs := map[string]*rawCase{}
++	for _, c := range corpusCases {
++		c.area = corpusArea(c.spec)
++		text := content(c)
++		if first := byKey[text]; first != nil {
++			maps.Copy(first.files, c.files)
++			maps.Copy(first.tests, c.tests)
++			if c.test < first.test {
++				first.test = c.test
++			}
++			continue
++		}
++		input := corpusJSON([]any{c.sources, c.collections, c.refused, c.user, c.visible, c.spec, c.params, c.options, c.cursor, c.limits})
++		if other := inputs[input]; other != nil {
++			corpusNotes[fmt.Sprintf("one input, two answers: %s and %s", other.test, c.test)] = true
++		}
++		inputs[input] = c
++		byKey[text], contents[c] = c, text
++		cases = append(cases, c)
++	}
++	sort.Slice(cases, func(i, j int) bool {
++		if cases[i].test != cases[j].test {
++			return cases[i].test < cases[j].test
++		}
++		return contents[cases[i]] < contents[cases[j]]
++	})
++	count := map[string]int{}
++	for _, c := range cases {
++		count[c.test]++
++		c.name = c.test
++		if count[c.test] > 1 {
++			c.name = fmt.Sprintf("%s #%d", c.test, count[c.test])
++		}
++	}
++	issuers := map[string][]*rawCase{}
++	for _, c := range cases {
++		if c.next != "" {
++			issuers[c.next] = append(issuers[c.next], c)
++		}
++	}
++	files := map[string]int{}
++	areas := map[string][]*rawCase{}
++	for _, c := range cases {
++		for f := range c.files {
++			files[f]++
++		}
++		areas[c.area] = append(areas[c.area], c)
++	}
++	names := map[string]int{}
++	for area, list := range areas {
++		if err := os.WriteFile(filepath.Join(corpusDir, area+".json"), []byte(corpusFile(list, issuers)), 0o644); err != nil {
++			return err
++		}
++		names[area] = len(list)
++	}
++	if err := os.MkdirAll(filepath.Join(corpusDir, "ledger"), 0o755); err != nil {
++		return err
++	}
++	for name, raw := range corpusLedger {
++		if err := os.WriteFile(filepath.Join(corpusDir, "ledger", name), raw, 0o644); err != nil {
++			return err
++		}
++	}
++	// own has the tests that name a case. equal has each other recorded test,
++	// with the cases that hold its runs.
++	own, equal, runs := map[string]bool{}, map[string][]string{}, map[string]bool{}
++	for _, c := range cases {
++		own[corpusTop(c.test)] = true
++		runs[corpusRunKey(c.spec, c.user, c.params, c.options)] = true
++	}
++	for _, c := range cases {
++		for test := range c.tests {
++			if !own[test] {
++				equal[test] = append(equal[test], c.area+": "+c.name)
++			}
++		}
++	}
++	for test, run := range corpusOldForms {
++		if !runs[run] {
++			corpusSkip("an old form of the SQL, with no case of the new form", test)
++		}
++	}
++	report := obj{"tests": own, "equal": equal, "calls": corpusCalls, "cases": files, "areas": names, "skipped": corpusSkipped, "notes": corpusNotes, "recorded": len(corpusCases), "kept": len(cases)}
++	raw, err := json.MarshalIndent(report, "", " ")
++	if err != nil {
++		return err
++	}
++	return os.WriteFile(filepath.Clean(corpusDir)+"-report.json", raw, 0o644)
++}
++
++// variants names each different value of a key: key, key~2, key~3.
++type variants struct {
++	ids  map[string]string
++	n    map[string]int
++	list []string // "name":json lines
++}
++
++// table numbers each different value.
++type table struct {
++	at   map[string]int
++	list []string
++}
++
++func (n *table) id(text string) int {
++	if n.at == nil {
++		n.at = map[string]int{}
++	}
++	i, ok := n.at[text]
++	if !ok {
++		i = len(n.list)
++		n.at[text] = i
++		n.list = append(n.list, text)
++	}
++	return i
++}
++
++func (n *table) text() string {
++	return "[\n" + strings.Join(n.list, ",\n") + "\n]"
++}
++
++// packed is a table of JSON objects with their property names one time: an
++// object is [n, value, …], and n is the number of its list of names in keys.
++// The cells of a row are packed too.
++type packed struct {
++	table
++	keys *table
++}
++
++func (p *packed) add(raw string) int {
++	names, values := splitObject(raw)
++	for i, name := range names {
++		if name == "cells" {
++			cellNames, cells := splitObject(values[i])
++			values[i] = p.pack(cellNames, cells)
++		}
++	}
++	return p.id(p.pack(names, values))
++}
++
++func (p *packed) pack(names, values []string) string {
++	return "[" + strings.Join(append([]string{fmt.Sprint(p.keys.id(corpusJSON(names)))}, values...), ",") + "]"
++}
++
++// unpack gives the JSON of object i again.
++func (p *packed) unpack(i int) string { return p.object(p.list[i], true) }
++
++func (p *packed) object(text string, row bool) string {
++	var parts []json.RawMessage
++	var n int
++	var names []string
++	for _, err := range []error{json.Unmarshal([]byte(text), &parts), json.Unmarshal(parts[0], &n), json.Unmarshal([]byte(p.keys.list[n]), &names)} {
++		if err != nil {
++			panic(err)
++		}
++	}
++	out := []string{}
++	for j, name := range names {
++		value := string(parts[j+1])
++		if row && name == "cells" {
++			value = p.object(value, false)
++		}
++		out = append(out, corpusJSON(name)+":"+value)
++	}
++	return "{" + strings.Join(out, ",") + "}"
++}
++
++// splitObject gives the names and the values of a compact JSON object, in its
++// order.
++func splitObject(raw string) (names, values []string) {
++	dec := json.NewDecoder(strings.NewReader(raw))
++	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
++		panic("not an object: " + raw)
++	}
++	names = []string{}
++	for dec.More() {
++		name, err := dec.Token()
++		if err != nil {
++			panic(err)
++		}
++		var value json.RawMessage
++		if err := dec.Decode(&value); err != nil {
++			panic(err)
++		}
++		names, values = append(names, name.(string)), append(values, string(value))
++	}
++	return names, values
++}
++
++// share puts the rows of a result in rows, and each other property but the
++// page in parts.
++func share(result any, rows *packed, parts *table) any {
++	out := obj{}
++	for _, k := range slices.Sorted(mapKeys(result.(obj))) {
++		v := result.(obj)[k]
++		switch k {
++		case "page":
++			out[k] = v
++		case "rows":
++			out[k] = rowIDs(v.([]any), rows)
++		default:
++			out[k] = parts.id(corpusJSON(v))
++		}
++	}
++	return out
++}
++
++func rowIDs(list []any, rows *packed) []int {
++	ids := []int{}
++	for _, row := range list {
++		text := corpusJSON(row)
++		id := rows.add(text)
++		if rows.unpack(id) != text {
++			panic("a packed row is not its row: " + text)
++		}
++		ids = append(ids, id)
++	}
++	return ids
++}
++
++// shareRecords puts the rows of a collection in records.
++func shareRecords(collection string, records *packed) string {
++	var c struct {
++		Fields   json.RawMessage   `json:"fields"`
++		ListRule *string           `json:"listRule"`
++		View     string            `json:"view"`
++		Rows     []json.RawMessage `json:"rows"`
++	}
++	if err := json.Unmarshal([]byte(collection), &c); err != nil {
++		panic(err)
++	}
++	ids := []int{}
++	for _, row := range c.Rows {
++		ids = append(ids, records.add(string(row)))
++	}
++	out := obj{"fields": c.Fields, "listRule": c.ListRule, "rows": ids}
++	if c.View != "" {
++		out["view"] = c.View
++	}
++	return corpusJSON(out)
++}
++
++func (v *variants) id(key, text string) string {
++	if v.ids == nil {
++		v.ids, v.n = map[string]string{}, map[string]int{}
++	}
++	if id, ok := v.ids[key+"\x00"+text]; ok {
++		return id
++	}
++	v.n[key]++
++	id := key
++	if v.n[key] > 1 {
++		id = fmt.Sprintf("%s~%d", key, v.n[key])
++	}
++	v.ids[key+"\x00"+text] = id
++	v.list = append(v.list, corpusJSON(id)+":"+text)
++	return id
++}
++
++func (v *variants) text() string {
++	return "{\n" + strings.Join(v.list, ",\n") + "\n}"
++}
++
++func corpusFile(cases []*rawCase, issuers map[string][]*rawCase) string {
++	var srcs, cols, seen, fixtures, specs variants
++	var keys, parts table
++	records, rows := packed{keys: &keys}, packed{keys: &keys}
++	var lines []string
++	// The people of a fixture are found first: fixtures are shared by content.
++	type fixture struct {
++		text    string
++		visible obj
++	}
++	built := map[string]*fixture{}
++	keyOf := func(c *rawCase) string {
++		sources, collections := []string{}, []string{}
++		for _, k := range slices.Sorted(mapKeys(c.sources)) {
++			sources = append(sources, srcs.id(k, c.sources[k]))
++		}
++		for _, k := range slices.Sorted(mapKeys(c.collections)) {
++			collections = append(collections, cols.id(k, shareRecords(c.collections[k], &records)))
++		}
++		f := obj{"sources": sources, "collections": collections}
++		if len(c.refused) > 0 {
++			f["refused"] = c.refused
++		}
++		return corpusJSON(f)
++	}
++	for _, c := range cases {
++		key := keyOf(c)
++		f := built[key]
++		if f == nil {
++			f = &fixture{text: key, visible: obj{}}
++			built[key] = f
++		}
++		if c.user != nil {
++			lists := []string{}
++			for _, k := range slices.Sorted(mapKeys(c.visible)) {
++				lists = append(lists, seen.id(k, corpusJSON(c.visible[k])))
++			}
++			visible := obj{"id": c.userID, "visible": lists}
++			if old, ok := f.visible[c.user.(string)]; ok && !reflect.DeepEqual(old, visible) {
++				corpusNotes["one fixture, two rights: "+c.test] = true
++			}
++			f.visible[c.user.(string)] = visible
++		}
++	}
++	for _, c := range cases {
++		f := built[keyOf(c)]
++		text := strings.TrimSuffix(f.text, "}") + `,"users":` + corpusJSON(f.visible) + "}"
++		o := obj{
++			"name": c.name, "fixture": fixtures.id("fixture", text),
++			"user": c.user, "spec": specs.id("spec", string(c.spec)), "options": c.options,
++		}
++		if len(c.params) > 0 {
++			o["params"] = c.params
++		}
++		if len(c.limits) > 0 {
++			o["limits"] = c.limits
++		}
++		if len(c.hooks) > 0 {
++			o["hooks"] = parts.id(corpusJSON(c.hooks))
++		}
++		if c.cursor != "" {
++			o["cursor"] = corpusCursor(c, issuers[c.cursor])
++		}
++		if c.refusal != nil {
++			o["refusal"] = c.refusal
++		} else {
++			o["result"] = share(c.result, &rows, &parts)
++		}
++		lines = append(lines, corpusJSON(o))
++	}
++	return "{\n\"sources\":" + srcs.text() + ",\n\"collections\":" + cols.text() + ",\n\"keys\":" + keys.text() + ",\n\"records\":" + records.text() + ",\n\"fixtures\":" + fixtures.text() +
++		",\n\"visible\":" + seen.text() + ",\n\"specs\":" + specs.text() + ",\n\"parts\":" + parts.text() + ",\n\"rows\":" + rows.text() + ",\n\"cases\":[\n" + strings.Join(lines, ",\n") + "\n]\n}\n"
++}
++
++// corpusCursor names the case whose page gave the cursor; a cursor that no
++// case gave stays as its text.
++func corpusCursor(c *rawCase, from []*rawCase) any {
++	if len(from) == 0 {
++		return obj{"text": c.cursor}
++	}
++	best := from[0]
++	score := -1
++	for _, f := range from {
++		s := 0
++		// The most important first: a page of another input can have the same cursor.
++		// A test that changes the rows between two pages has no page with equal
++		// rows, so a page of the same test comes before a page of another test.
++		for _, same := range []bool{corpusJSON(f.collections) == corpusJSON(c.collections), f.user == c.user, string(f.spec) == string(c.spec),
++			corpusJSON(f.params) == corpusJSON(c.params), corpusJSON(f.options) == corpusJSON(c.options), corpusJSON(f.limits) == corpusJSON(c.limits),
++			f.tests[corpusTop(c.test)], f.cursor == ""} {
++			s *= 2
++			if same {
++				s++
++			}
++		}
++		if s > score {
++			best, score = f, s
++		}
++	}
++	return obj{"area": best.area, "case": best.name}
++}
++
++// inOrder gives a map in the order of its keys, so a test that makes a record
++// for each key makes them in one order.
++func inOrder[V any](m map[string]V) iter.Seq2[string, V] {
++	return func(yield func(string, V) bool) {
++		for _, k := range slices.Sorted(maps.Keys(m)) {
++			if !yield(k, m[k]) {
++				return
++			}
++		}
++	}
++}
++
++func mapKeys[V any](m map[string]V) func(func(string) bool) {
++	return func(yield func(string) bool) {
++		for k := range m {
++			if !yield(k) {
++				return
++			}
++		}
++	}
++}
++
++// recordLedgerBase keeps the fixture of the ledger runs without the rows of
++// its writer, and the specs.
++func recordLedgerBase(t *testing.T, z *zoo) {
++	t.Helper()
++	if corpusDir == "" || corpusIndex["fixture"] != nil {
++		return
++	}
++	c := &rawCase{}
++	snapshotApp(t, z.app, z.recs["ann"], c)
++	sources, collections, keys := obj{}, obj{}, obj{}
++	for k, v := range c.sources {
++		sources[k] = json.RawMessage(v)
++	}
++	for k, v := range c.collections {
++		collections[k] = json.RawMessage(v)
++	}
++	for k, r := range z.recs {
++		keys[k] = r.Id
++	}
++	corpusIndex["fixture"] = obj{"sources": sources, "collections": collections, "keys": keys, "user": "ann"}
++}
++
++// ledgerFile is one fixture of the ledger: its runs share their rows.
++type ledgerFile struct {
++	writer        obj
++	keys, columns table
++	rows          packed
++	runs          []string
++}
++
++var ledgerFiles = map[string]*ledgerFile{}
++
++// recordLedger keeps the pages of a run. text is their canonical text
++// (ledgerCanonical); the file keeps the same bytes without the white space,
++// each row and each list of columns one time.
++func recordLedger(t *testing.T, name string, writer, entry obj, text string) {
++	t.Helper()
++	if corpusDir == "" {
++		return
++	}
++	group, run, _ := strings.Cut(name, "/")
++	f := ledgerFiles[group]
++	if f == nil {
++		f = &ledgerFile{writer: writer}
++		f.rows.keys = &f.keys
++		ledgerFiles[group] = f
++	}
++	type page struct {
++		Result struct {
++			Columns     json.RawMessage   `json:"columns"`
++			Rows        []json.RawMessage `json:"rows"`
++			Notices     json.RawMessage   `json:"notices"`
++			Topics      json.RawMessage   `json:"topics"`
++			Page        json.RawMessage   `json:"page"`
++			Params      json.RawMessage   `json:"params"`
++			HeaderLines json.RawMessage   `json:"headerLines"`
++		}
++		Cursor string
++	}
++	dec := json.NewDecoder(strings.NewReader(text))
++	dec.DisallowUnknownFields()
++	var pages []page
++	if err := dec.Decode(&pages); err != nil {
++		t.Fatal(err)
++	}
++	stored, whole := make([]string, len(pages)), make([]string, len(pages))
++	for i, p := range pages {
++		rows, ids := make([]string, len(p.Result.Rows)), make([]string, len(p.Result.Rows))
++		for j, row := range p.Result.Rows {
++			id := f.rows.add(string(compactJSON(string(row))))
++			rows[j], ids[j] = f.rows.unpack(id), fmt.Sprint(id)
++		}
++		columns := string(compactJSON(string(p.Result.Columns)))
++		write := func(columns, rows string) string {
++			return `{"Result":{"columns":` + columns + `,"rows":[` + rows + `],"notices":` + string(compactJSON(string(p.Result.Notices))) +
++				`,"topics":` + string(compactJSON(string(p.Result.Topics))) + `,"page":` + string(compactJSON(string(p.Result.Page))) +
++				`,"params":` + string(compactJSON(string(p.Result.Params))) + `,"headerLines":` + string(compactJSON(string(p.Result.HeaderLines))) +
++				`},"Cursor":` + cursorText(text, i) + `}`
++		}
++		stored[i] = write(fmt.Sprint(f.columns.id(columns)), strings.Join(ids, ","))
++		whole[i] = write(columns, strings.Join(rows, ","))
++	}
++	// The stored form gives the canonical text again, to the byte.
++	var again bytes.Buffer
++	if err := json.Indent(&again, []byte("["+strings.Join(whole, ",")+"]"), "", " "); err != nil {
++		t.Fatal(err)
++	}
++	if again.String() != text {
++		t.Fatalf("%s: the stored form does not give the canonical text", name)
++	}
++	sum := sha256.Sum256([]byte(text))
++	entry["name"], entry["sha256"] = run, hex.EncodeToString(sum[:])
++	head := strings.TrimSuffix(corpusJSON(entry), "}")
++	f.runs = append(f.runs, head+",\"pages\":["+strings.Join(stored, ",")+"]}")
++}
++
++// cursorText is the JSON of page i's cursor as text writes it: the record ids
++// in it were replaced after the escapes, so it is not encoded again.
++func cursorText(text string, i int) string {
++	const at = "\n  \"Cursor\": "
++	parts := strings.Split(text, at)
++	line, _, _ := strings.Cut(parts[i+1], "\n")
++	return line
++}
++
++func compactJSON(raw string) json.RawMessage {
++	var b bytes.Buffer
++	if err := json.Compact(&b, []byte(raw)); err != nil {
++		panic(err)
++	}
++	return b.Bytes()
++}
++
++// TestCorpusLayoutStatements records the three reports of
++// BenchmarkLayoutStatement at 300 lines.
++func TestCorpusLayoutStatements(t *testing.T) {
++	if corpusDir == "" {
++		t.Skip("REPORTS_CORPUS is not set")
++	}
++	z := newZoo(t)
++	withBalanceZoo(t, z)
++	recordLedgerBase(t, z)
++	withBenchLedger(t, z, 300)
++	for _, sc := range []struct{ name, spec string }{{"balanceSheet", benchBalanceSheet()}, {"balanceSheetLevels", benchLevelsOnly()}, {"trialBalance", benchTrialBalance()}} {
++		res, err := benchRun(z, sc.spec)
++		if err != nil {
++			t.Fatal(err)
++		}
++		recordLedger(t, "layout300/"+sc.name, obj{"name": "withBenchLedger", "lines": 300}, obj{
++			"spec":   compactJSON(sc.spec),
++			"params": obj{"asOf": json.RawMessage(benchAsOf)}, "options": obj{"today": "2026-07-15"},
++		}, ledgerCanonical(t, z, []*Result{res}))
++	}
++}
++
++func finishCorpus() error {
++	if corpusDir == "" {
++		return nil
++	}
++	if err := os.MkdirAll(corpusDir, 0o755); err != nil {
++		return err
++	}
++	for group, f := range ledgerFiles {
++		sort.Strings(f.runs)
++		corpusLedger[group+".json"] = []byte("{\n\"writer\":" + corpusJSON(f.writer) + ",\n\"columns\":" + f.columns.text() + ",\n\"keys\":" + f.keys.text() + ",\n\"rows\":" + f.rows.text() + ",\n\"runs\":[\n" + strings.Join(f.runs, ",\n") + "\n]\n}\n")
++	}
++	if len(ledgerFiles) > 0 {
++		corpusLedger["fixture.json"] = []byte("{\n\"fixture\":" + corpusJSON(corpusIndex["fixture"]) + ",\n\"spec\":" + corpusJSON(compactJSON(balanceSpec())) + "\n}\n")
++	}
++	return writeCorpus()
++}
+diff --git a/core/server/reports/leafblank_test.go b/core/server/reports/leafblank_test.go
+index 528bfb77..e7b95b35 100644
+--- a/core/server/reports/leafblank_test.go
++++ b/core/server/reports/leafblank_test.go
+@@ -41,7 +41,7 @@ func addZooChores(t *testing.T, z *zoo) {
+ 	)
+ 	z.save(t, chores)
+ 
+-	for key, warden := range map[string]string{"ha": "ann", "hb": "ann", "hc": "bob"} {
++	for key, warden := range inOrder(map[string]string{"ha": "ann", "hb": "ann", "hc": "bob"}) {
+ 		z.rec(t, key, "zoo_huts", map[string]any{"name": key, "warden": z.id(warden)})
+ 	}
+ 	for i, hut := range []string{"ha", "ha", "ha", "hb", "hb", "hb", "hc", "hc", "hc", ""} {
+diff --git a/core/server/reports/ledger_scale_test.go b/core/server/reports/ledger_scale_test.go
+index ab7cbef8..98532072 100644
+--- a/core/server/reports/ledger_scale_test.go
++++ b/core/server/reports/ledger_scale_test.go
+@@ -250,6 +250,7 @@ func TestABalanceShapedReportOverManyAccountsKeepsItsOutput(t *testing.T) {
+ 	}{{60, false}, {200, false}, {45, true}} {
+ 		z := newZoo(t)
+ 		withBalanceZoo(t, z)
++		recordLedgerBase(t, z)
+ 		withLedgerLines(t, z, set.n, set.mixed)
+ 		for _, r := range ledgerRuns() {
+ 			name := fmt.Sprintf("n%d/%s", set.n, r.name)
+@@ -258,6 +259,13 @@ func TestABalanceShapedReportOverManyAccountsKeepsItsOutput(t *testing.T) {
+ 			}
+ 			text := ledgerCanonical(t, z, ledgerPages(t, z, r))
+ 			sum := sha256.Sum256([]byte(text))
++			opts := r.opts
++			opts.Today = "2025-07-15"
++			params := obj{}
++			for k, v := range r.params {
++				params[k] = json.RawMessage(v)
++			}
++			recordLedger(t, name, obj{"name": "withLedgerLines", "accounts": set.n, "mixed": set.mixed}, obj{"params": params, "options": corpusOptions(t, opts, name)}, text)
+ 			got := hex.EncodeToString(sum[:])
+ 			if dump != "" {
+ 				file := filepath.Join(dump, strings.ReplaceAll(name, "/", "-")+".json")
+diff --git a/core/server/reports/lookupbounds_test.go b/core/server/reports/lookupbounds_test.go
+index a10699a5..65dba446 100644
+--- a/core/server/reports/lookupbounds_test.go
++++ b/core/server/reports/lookupbounds_test.go
+@@ -68,10 +68,10 @@ func addZooLineDays(t *testing.T, z *zoo) {
+ // time after it on the last day before the period, its first and its last.
+ func withEdgeDays(t *testing.T, z *zoo) {
+ 	t.Helper()
+-	for key, day := range map[string]string{
++	for key, day := range inOrder(map[string]string{
+ 		"edgeBlank": "", "edgeBefore": "2026-06-30 23:59:59.000Z",
+ 		"edgeFirst": "2026-07-01 00:00:00.000Z", "edgeLast": "2026-07-31 12:00:00.000Z",
+-	} {
++	}) {
+ 		z.rec(t, key, "zoo_ledger_lines", map[string]any{
+ 			"entry": z.id("J0"), "account": z.id("cash"), "date": day, "debit": 100, "currency": "USD", "posted": true, "position": 9,
+ 		})
+diff --git a/core/server/reports/natural_test.go b/core/server/reports/natural_test.go
+index 7da4b699..1e40b57f 100644
+--- a/core/server/reports/natural_test.go
++++ b/core/server/reports/natural_test.go
+@@ -49,7 +49,7 @@ const naturalSites = `{"version":4,"source":"zoo.sites","columns":[
+ 
+ func withNaturalSites(t *testing.T, z *zoo) {
+ 	t.Helper()
+-	for key, name := range map[string]string{"s10": "A-10", "s2": "A-2", "s3": "a-3", "b1": "B-1"} {
++	for key, name := range inOrder(map[string]string{"s10": "A-10", "s2": "A-2", "s3": "a-3", "b1": "B-1"}) {
+ 		z.rec(t, key, "zoo_sites", map[string]any{"name": name, "region": "north"})
+ 	}
+ }
+@@ -306,7 +306,7 @@ func TestABlankNaturalCellSortsWhereAHeadingSortPutsItToday(t *testing.T) {
+ 	z := newZoo(t)
+ 	withNaturalSites(t, z)
+ 	z.rec(t, "sb", "zoo_sites", map[string]any{"name": "", "region": "north"})
+-	for key, site := range map[string]string{"an": "s10", "bo": "s2", "cy": "sb"} {
++	for key, site := range inOrder(map[string]string{"an": "s10", "bo": "s2", "cy": "sb"}) {
+ 		z.rec(t, key, "zoo_animals", map[string]any{"name": key, "site": z.id(site), "owner": z.id("ann")})
+ 	}
+ 	// ann lists Leo (North), Zed (South), Kit (no site) and an, bo, cy.
+diff --git a/core/server/reports/readtx_test.go b/core/server/reports/readtx_test.go
+index de96ef57..32755f46 100644
+--- a/core/server/reports/readtx_test.go
++++ b/core/server/reports/readtx_test.go
+@@ -20,7 +20,10 @@ func (z *zoo) runOn(t *testing.T, app core.App, user, raw string, opts Options)
+ 	if err != nil {
+ 		t.Fatalf("Load: %v", err)
+ 	}
+-	return Run(context.Background(), app, Request{Spec: spec, Loaded: info, Params: map[string]json.RawMessage{}, Options: opts, Auth: z.recs[user]})
++	opts = withCorpusToday(opts)
++	return recordRun(t, app, user, z.recs[user], raw, nil, opts, func() (*Result, error) {
++		return Run(context.Background(), app, Request{Spec: spec, Loaded: info, Params: map[string]json.RawMessage{}, Options: opts, Auth: z.recs[user]})
++	})
+ }
+ 
+ // cents reads a money cell as a whole number.
+diff --git a/core/server/reports/run_test.go b/core/server/reports/run_test.go
+index a220c515..b91b993a 100644
+--- a/core/server/reports/run_test.go
++++ b/core/server/reports/run_test.go
+@@ -33,7 +33,10 @@ func (z *zoo) try(t *testing.T, user, raw string, opts Options, params map[strin
+ 	for k, v := range params {
+ 		given[k] = json.RawMessage(v)
+ 	}
+-	return Run(context.Background(), z.app, Request{Spec: spec, Loaded: info, Params: given, Options: opts, Auth: z.recs[user]})
++	opts = withCorpusToday(opts)
++	return recordRun(t, z.app, user, z.recs[user], raw, given, opts, func() (*Result, error) {
++		return Run(context.Background(), z.app, Request{Spec: spec, Loaded: info, Params: given, Options: opts, Auth: z.recs[user]})
++	})
+ }
+ 
+ // withLimits changes the run limits for one test.
+diff --git a/core/server/reports/saved_fixture_test.go b/core/server/reports/saved_fixture_test.go
+index 519b54f7..2a56a0a5 100644
+--- a/core/server/reports/saved_fixture_test.go
++++ b/core/server/reports/saved_fixture_test.go
+@@ -44,7 +44,7 @@ func newSavedZoo(t *testing.T) *savedZoo {
+ 	groups.BindHooks(z.app)
+ 	Register(z.app)
+ 
+-	for name, role := range map[string]string{"ed": "member", "vi": "member", "gm": "member", "ot": "member", "ad": "admin", "gu": "guest", "cy": "member"} {
++	for name, role := range inOrder(map[string]string{"ed": "member", "vi": "member", "gm": "member", "ot": "member", "ad": "admin", "gu": "guest", "cy": "member"}) {
+ 		z.person(t, name, role)
+ 	}
+ 	keepers := z.group(t, "keepers", "gm")
+diff --git a/core/server/reports/topics_check_test.go b/core/server/reports/topics_check_test.go
+index 5abc812d..e9c5811c 100644
+--- a/core/server/reports/topics_check_test.go
++++ b/core/server/reports/topics_check_test.go
+@@ -41,6 +41,10 @@ func TestMain(m *testing.M) {
+ 		}
+ 	}
+ 	code := m.Run()
++	if err := finishCorpus(); err != nil {
++		fmt.Fprintln(os.Stderr, "corpus:", err)
++		code = 1
++	}
+ 	if len(topicsMismatch) > 0 {
+ 		for _, msg := range topicsMismatch {
+ 			fmt.Fprintln(os.Stderr, msg)
+diff --git a/core/server/reports/zoo_test.go b/core/server/reports/zoo_test.go
+index 5e49394d..a304302b 100644
+--- a/core/server/reports/zoo_test.go
++++ b/core/server/reports/zoo_test.go
+@@ -46,6 +46,7 @@ func newZoo(t testing.TB) *zoo {
+ 	ResetForTesting()
+ 	t.Cleanup(ResetForTesting)
+ 	app := rlstest.NewAssembledApp(t)
++	corpusApp(app)
+ 	z := &zoo{app: app, recs: map[string]*core.Record{}}
+ 	users, err := app.FindCollectionByNameOrId("users")
+ 	if err != nil {

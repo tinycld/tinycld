@@ -1,0 +1,1715 @@
+diff --git a/go.work b/go.work
+new file mode 100644
+index 00000000..cbb92b6b
+--- /dev/null
++++ b/go.work
+@@ -0,0 +1,9 @@
++go 1.27.5
++
++use (
++	./server
++	../go-bench/core/server
++	../go-bench/core/server/backup/format
++)
++
++replace tinycld.org/core v0.0.0 => ../go-bench/core/server
+diff --git a/go.work.sum b/go.work.sum
+new file mode 100644
+index 00000000..0a76a8c6
+--- /dev/null
++++ b/go.work.sum
+@@ -0,0 +1,3 @@
++golang.org/x/net v0.62.0/go.mod h1:WgDCOTH8iwtB66T4/GfI94AHo/hhdb7Hah9NDseQfiI=
++golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR/KVLuo9CTRWd0pig=
++golang.org/x/text v0.42.0/go.mod h1:ojzP1Z+2QtioaF8DTtO8K5q7JWVVYwZKenzujK0Zd0E=
+diff --git a/server/baseline_books_test.go b/server/baseline_books_test.go
+new file mode 100644
+index 00000000..f5664233
+--- /dev/null
++++ b/server/baseline_books_test.go
+@@ -0,0 +1,186 @@
++package books
++
++import (
++	"context"
++	"fmt"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"github.com/pocketbase/dbx"
++)
++
++// In the smoke mode the S books are the small books of the plan checks.
++func init() {
++	if baselineSmoke() {
++		arS, apS = arSmall, apSmall
++		arS.name, apS.name = "S", "S"
++	}
++}
++
++// baselineRows is n, or the few rows of the smoke mode.
++func baselineRows(n int) int { return baselineInt("BASELINE_ROWS", n) }
++
++// arMedianOf is arMedian that writes each run. The tests give every SQL text
++// with its values to a log. The server does not do that, and the values of a
++// large statement take time to write, so the timed runs have no log.
++func arMedianOf(app core.App, report, size, run string, fn func()) time.Duration {
++	if !baselineOn() {
++		return arMedian(fn)
++	}
++	defer baselineNoLog(app)()
++	proof := report + "/" + size + "/" + run
++	if baselineData() {
++		baselineProve(proof, fn)
++		return 0
++	}
++	var times []time.Duration
++	baselineSeries("books/"+report+"/"+size+"/"+run, map[string]any{}, func() map[string]float64 {
++		if times == nil {
++			baselineHold(proof, fn)
++			times = append(times, 0)
++			return nil
++		}
++		started := time.Now()
++		fn()
++		took := time.Since(started)
++		times = append(times, took)
++		return map[string]float64{"total": baselineMS(took)}
++	})
++	// The first is the warm-up, which baselineHold holds to the proof of the data.
++	return arMedianTimes(times[1:])
++}
++
++func arMedianTimes(times []time.Duration) time.Duration {
++	sorted := append([]time.Duration{}, times...)
++	for i := range sorted {
++		for j := i; j > 0 && sorted[j] < sorted[j-1]; j-- {
++			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
++		}
++	}
++	return sorted[len(sorted)/2]
++}
++
++// baselineNoLog takes the log of the tests off the databases of app, and gives
++// the function that puts it back.
++func baselineNoLog(app core.App) func() {
++	var back []func()
++	for _, builder := range []dbx.Builder{app.ConcurrentDB(), app.NonconcurrentDB()} {
++		db := builder.(*dbx.DB)
++		query, exec := db.QueryLogFunc, db.ExecLogFunc
++		db.QueryLogFunc, db.ExecLogFunc = nil, nil
++		back = append(back, func() { db.QueryLogFunc, db.ExecLogFunc = query, exec })
++	}
++	return func() {
++		for _, f := range back {
++			f()
++		}
++	}
++}
++
++func baselineSheetRuns(b glScaleBook) map[string]stScaleRun {
++	out := map[string]stScaleRun{}
++	for _, r := range stScaleRuns(b) {
++		switch r.name {
++		case "BS 1 accrual, as of":
++			out["accrual"] = r
++		case "BS 2 cash, as of":
++			out["cash"] = r
++		}
++	}
++	return out
++}
++
++// baselineSaveBalanceSheet writes the statements of the Balance Sheet with
++// their values, and the book. It is a part of the preparation.
++func baselineSaveBalanceSheet(t *testing.T, b glScaleBook, size string) {
++	t.Helper()
++	if !baselineData() {
++		return
++	}
++	for _, name := range []string{"accrual", "cash"} {
++		run := baselineSheetRuns(b)[name]
++		statements := baselineStatements(func() {
++			if _, err := run.exec(t, b); err != nil {
++				t.Fatal(err)
++			}
++		})
++		largest := 0
++		for i, s := range statements {
++			if len(s.SQL) > len(statements[largest].SQL) {
++				largest = i
++			}
++		}
++		baselineSaved.state.Largest[name] = statements[largest]
++		baselineSave(t, b.app, "books-statements-"+size, map[string]any{"run": "balance-sheet-" + name, "lines": b.lines, "largest": largest}, statements)
++	}
++}
++
++// baselineTimeBalanceSheet times the prepare and the run of the largest
++// statement alone.
++func baselineTimeBalanceSheet(t *testing.T, b glScaleBook, size string) {
++	t.Helper()
++	if !baselineOn() {
++		return
++	}
++	for _, name := range []string{"accrual", "cash"} {
++		s := baselineSaved.state.Largest[name]
++		notes := map[string]any{"bytes": len(s.SQL), "values": len(s.Values)}
++		proof := "Balance Sheet, largest statement/" + size + "/" + name
++		run := func() map[string]float64 {
++			// After the save the data process has another app than b.
++			db := (*baselineSaved.app).ConcurrentDB().(*dbx.DB).DB()
++			started := time.Now()
++			prepared, err := db.PrepareContext(context.Background(), s.SQL)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer prepared.Close()
++			prepare := time.Since(started)
++			started = time.Now()
++			rows, err := prepared.Query(s.Values...)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer rows.Close()
++			n := 0
++			for rows.Next() {
++				n++
++			}
++			if err := rows.Err(); err != nil {
++				t.Fatal(err)
++			}
++			took := time.Since(started)
++			notes["rows"] = n
++			baselineNote(func() string { return fmt.Sprintf("statement: %d rows", n) })
++			return map[string]float64{"prepare": baselineMS(prepare), "sql": baselineMS(took)}
++		}
++		if baselineData() {
++			baselineProve(proof, func() { run() })
++			continue
++		}
++		held := false
++		baselineSeries("books/"+proof, notes, func() map[string]float64 {
++			if !held {
++				held = true
++				baselineHold(proof, func() { run() })
++				return nil
++			}
++			return run()
++		})
++	}
++	if baselineData() {
++		return
++	}
++	// The recorded results have the log of the tests in them: the same run with it.
++	for _, name := range []string{"accrual", "cash"} {
++		run := baselineSheetRuns(b)[name]
++		baselineSeries("books/Statements/"+size+"/"+run.name, map[string]any{}, func() map[string]float64 {
++			started := time.Now()
++			if _, err := run.exec(t, b); err != nil {
++				t.Fatal(err)
++			}
++			return map[string]float64{"totalWithLogOfTests": baselineMS(time.Since(started))}
++		})
++	}
++}
+diff --git a/server/baseline_gate_test.go b/server/baseline_gate_test.go
+new file mode 100644
+index 00000000..c82ae359
+--- /dev/null
++++ b/server/baseline_gate_test.go
+@@ -0,0 +1,218 @@
++package books
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"runtime/debug"
++	"slices"
++	"strconv"
++	"strings"
++	"syscall"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"github.com/pocketbase/dbx"
++
++	"tinycld.org/core/reports"
++)
++
++// Only in the scratch clones of the speed baseline; never committed.
++//
++// measure.sh starts one process for each case, one at a time. A process makes
++// its data (or opens it), tells that it is ready, does its timed runs and tells
++// `done`. measure.sh writes `go` and `end` before the start, so nothing waits.
++
++func baselineOn() bool    { return os.Getenv("BASELINE_DIR") != "" }
++func baselineSmoke() bool { return os.Getenv("BASELINE_SMOKE") != "" }
++
++func baselineInt(name string, or int) int {
++	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
++		return n
++	}
++	return or
++}
++
++func baselineGateFile(step string) string {
++	return filepath.Join(os.Getenv("BASELINE_DIR"), "gate", os.Getenv("BASELINE_ID")+"."+step)
++}
++
++func baselineTell(step string) {
++	if err := os.WriteFile(baselineGateFile(step), nil, 0o644); err != nil {
++		panic(err)
++	}
++}
++
++// baselineAwait waits for a step, and stops the process when the script that
++// started it is gone.
++func baselineAwait(step string) {
++	for {
++		if _, err := os.Stat(baselineGateFile(step)); err == nil {
++			return
++		}
++		if os.Getppid() == 1 {
++			fmt.Println("baseline: the script is gone")
++			os.Exit(3)
++		}
++		time.Sleep(200 * time.Millisecond)
++	}
++}
++
++var baselineReadyOnce bool
++
++// baselineReady waits, one time, for the turn.
++func baselineReady() {
++	if baselineReadyOnce {
++		return
++	}
++	baselineReadyOnce = true
++	debug.FreeOSMemory()
++	baselineTell("ready")
++	baselineAwait("go")
++}
++
++// baselineBeforeDone, when it is set, saves the data of the process.
++var baselineBeforeDone func(t *testing.T)
++
++// baselineDone ends the timed runs of the process. The rest of a scale test
++// (its query plans, its bars) does not run.
++func baselineDone(t *testing.T) {
++	t.Helper()
++	if !baselineOn() {
++		return
++	}
++	if baselineBeforeDone != nil {
++		baselineBeforeDone(t)
++	}
++	var usage syscall.Rusage
++	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
++		t.Fatal(err)
++	}
++	// macOS gives bytes.
++	if err := os.WriteFile(baselineGateFile("done"), []byte(fmt.Sprintf("%d MiB\n", usage.Maxrss>>20)), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	baselineAwait("end")
++	t.SkipNow()
++}
++
++func baselineLoad() []float64 {
++	raw, err := exec.Command("/usr/sbin/sysctl", "-n", "vm.loadavg").Output()
++	if err != nil {
++		panic(err)
++	}
++	var out []float64
++	for _, f := range strings.Fields(strings.Trim(strings.TrimSpace(string(raw)), "{}")) {
++		n, err := strconv.ParseFloat(f, 64)
++		if err != nil {
++			panic(err)
++		}
++		out = append(out, n)
++	}
++	return out
++}
++
++func baselineMS(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
++
++// baselineSeries runs fn one time to warm up and then BASELINE_RUNS times
++// (default 5). fn gives its times in milliseconds by name. Each name is one
++// line of results.jsonl, written before the next series starts.
++func baselineSeries(name string, notes map[string]any, fn func() map[string]float64) {
++	baselineReady()
++	n, warmup := baselineInt("BASELINE_RUNS", 5), baselineInt("BASELINE_WARMUP", 1)
++	before := baselineLoad()
++	for range warmup {
++		fn()
++	}
++	runs := map[string][]float64{}
++	for range n {
++		for k, v := range fn() {
++			runs[k] = append(runs[k], v)
++		}
++	}
++	after := baselineLoad()
++	var lines strings.Builder
++	for _, k := range slices.Sorted(mapsKeys(runs)) {
++		sorted := slices.Sorted(slices.Values(runs[k]))
++		raw, err := json.Marshal(map[string]any{
++			"mode": os.Getenv("BASELINE_MODE"), "process": os.Getenv("BASELINE_ID"), "case": name, "metric": k,
++			"runs": runs[k], "median": (sorted[(len(sorted)-1)/2] + sorted[len(sorted)/2]) / 2, "n": len(sorted), "warmup": warmup,
++			"loadBefore": before, "loadAfter": after, "at": time.Now().Format(time.DateTime), "notes": notes,
++		})
++		if err != nil {
++			panic(err)
++		}
++		lines.Write(append(raw, '\n'))
++	}
++	baselineAppend("results.jsonl", lines.String())
++}
++
++func mapsKeys(m map[string][]float64) func(func(string) bool) {
++	return func(yield func(string) bool) {
++		for k := range m {
++			if !yield(k) {
++				return
++			}
++		}
++	}
++}
++
++func baselineAppend(file, text string) {
++	f, err := os.OpenFile(filepath.Join(os.Getenv("BASELINE_DIR"), file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
++	if err != nil {
++		panic(err)
++	}
++	defer f.Close()
++	if _, err := f.WriteString(text); err != nil {
++		panic(err)
++	}
++}
++
++type baselineStatement struct {
++	SQL    string  `json:"sql"`
++	Values []any   `json:"values"`
++	Rows   int     `json:"rows"`
++	MS     float64 `json:"ms"`
++}
++
++// baselineSave writes the statements of a case with their bound values, and the
++// database that they read. It is a part of the preparation.
++func baselineSave(t *testing.T, app core.App, name string, notes map[string]any, statements []baselineStatement) {
++	t.Helper()
++	dir := os.Getenv("BASELINE_DIR")
++	db := filepath.Join(dir, "db", name+".db")
++	if _, err := os.Stat(db); err != nil {
++		if _, err := app.NonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute(); err != nil {
++			t.Fatal(err)
++		}
++		if out, err := exec.Command("/bin/cp", "-c", filepath.Join(app.DataDir(), "data.db"), db).CombinedOutput(); err != nil {
++			t.Fatalf("save the database: %v: %s", err, out)
++		}
++	}
++	raw, err := json.MarshalIndent(map[string]any{"database": name + ".db", "notes": notes, "statements": statements}, "", "    ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	file := name
++	if run, ok := notes["run"].(string); ok {
++		file += "-" + run
++	}
++	if err := os.WriteFile(filepath.Join(dir, "statements", file+".json"), append(raw, '\n'), 0o644); err != nil {
++		t.Fatal(err)
++	}
++}
++
++// baselineStatements are the statements of one run, in order.
++func baselineStatements(run func()) []baselineStatement {
++	out := []baselineStatement{}
++	reports.BaselineObserve(func(sql string, params dbx.Params) {
++		text, values := reports.BaselineRaw(sql, params)
++		out = append(out, baselineStatement{SQL: text, Values: values})
++	})
++	defer reports.BaselineObserve(nil)
++	run()
++	return out
++}
+diff --git a/server/baseline_state_test.go b/server/baseline_state_test.go
+new file mode 100644
+index 00000000..9bc3c1c0
+--- /dev/null
++++ b/server/baseline_state_test.go
+@@ -0,0 +1,544 @@
++package books
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"database/sql"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"maps"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"ganigeorgiev.com/pocketbase/pocketbase/tests"
++	"github.com/pocketbase/dbx"
++
++	"tinycld.org/core/reports"
++)
++
++// Only in the scratch clone of the speed baseline; never committed.
++//
++// The databases of the scale tests are made by one process (BASELINE_STEP=data)
++// and measured by another (BASELINE_STEP=timed), so no process waits with its
++// data in memory. The data process:
++//
++//  1. writes the book as the test does, and runs each report one time: what
++//     each statement and each run gives is the proof of the data;
++//  2. closes the app and moves its data directory to BASELINE_DATA/pb_data;
++//  3. opens that directory as the timed process does, and runs each report
++//     again: the answers must be the same;
++//  4. writes state.json: the proof, and what the runs need from the book.
++//
++// The timed process opens the directory and holds the warm-up run of each
++// report to the proof.
++
++func baselineData() bool  { return baselineOn() && os.Getenv("BASELINE_STEP") == "data" }
++func baselineTimed() bool { return baselineOn() && os.Getenv("BASELINE_STEP") == "timed" }
++
++type baselineProof struct {
++	Run     string   `json:"run"`
++	Results []string `json:"results"`
++}
++
++type baselineRecord struct {
++	Collection string `json:"collection"`
++	ID         string `json:"id"`
++}
++
++type baselineState struct {
++	// Source is the version: measure.sh looks for this line too.
++	Source string `json:"source"`
++	// Rows are the rows of the large tables; Lines and entries of the journal
++	// are two of them.
++	Rows map[string]int `json:"rows"`
++	// Settings are the SQLite settings of the test app that wrote the data, and
++	// a hash of its schema (the indexes are in it) and of its statistics.
++	Settings map[string]string            `json:"settings"`
++	Records  map[string]baselineRecord    `json:"records"`
++	Texts    map[string]string            `json:"texts"`
++	Lists    map[string][]string          `json:"lists"`
++	Keys     map[string][]any             `json:"keys"`
++	Lines    int                          `json:"lines"`
++	Largest  map[string]baselineStatement `json:"largest"`
++	Proofs   []baselineProof              `json:"proofs"`
++}
++
++type baselineHooks func(t *testing.T, app *tests.TestApp)
++
++// baselineSaved is the one book of the process.
++var baselineSaved struct {
++	t     *testing.T
++	app   **tests.TestApp
++	hooks baselineHooks
++	state baselineState
++	runs  []func()
++	// unserved is true for an opened app whose report routes are not bound yet.
++	unserved bool
++}
++
++// ---- What a run gives -----------------------------------------------------
++
++var baselineNotes *[]string
++
++// baselineNote adds a line to the results of the run that is watched, if one is.
++func baselineNote(what func() string) {
++	if baselineNotes != nil {
++		*baselineNotes = append(*baselineNotes, what())
++	}
++}
++
++func baselineWatch(fn func()) []string {
++	out := []string{}
++	baselineNotes = &out
++	reports.BaselineResults(func(what string) { out = append(out, what) })
++	defer func() {
++		reports.BaselineResults(nil)
++		baselineNotes = nil
++	}()
++	fn()
++	return out
++}
++
++// baselineProve is one run of the data process.
++func baselineProve(name string, fn func()) {
++	t := baselineSaved.t
++	t.Helper()
++	got := baselineWatch(fn)
++	if len(got) == 0 {
++		t.Fatalf("%s: the run gave nothing to prove the data with", name)
++	}
++	baselineSaved.state.Proofs = append(baselineSaved.state.Proofs, baselineProof{Run: name, Results: got})
++	baselineSaved.runs = append(baselineSaved.runs, fn)
++}
++
++// baselineHold holds a run on an opened book to the proof of the book.
++func baselineHold(name string, fn func()) {
++	t := baselineSaved.t
++	t.Helper()
++	i := slices.IndexFunc(baselineSaved.state.Proofs, func(p baselineProof) bool { return p.Run == name })
++	if i < 0 {
++		t.Fatalf("THE DATA IS NOT GOOD: %s: state.json has no proof of this run", name)
++	}
++	want, got := baselineSaved.state.Proofs[i].Results, baselineWatch(fn)
++	if !slices.Equal(want, got) {
++		t.Fatalf("THE DATA IS NOT GOOD: %s: the saved book gives\n%s\nthe book that was written gave\n%s",
++			name, strings.Join(got, "\n"), strings.Join(want, "\n"))
++	}
++}
++
++// ---- What a database is ---------------------------------------------------
++
++func baselineRowsOf(t *testing.T, app core.App) map[string]int {
++	t.Helper()
++	out := map[string]int{}
++	for name, query := range map[string]string{
++		"books_journal_lines":    "SELECT count(*) FROM books_journal_lines",
++		"books_journal_entries":  "SELECT count(*) FROM books_journal_entries",
++		"books_cash_basis_lines": "SELECT count(*) FROM books_cash_basis_lines",
++		"books_stock_moves":      "SELECT count(*) FROM books_stock_moves",
++		// The server writes one audit row for each export, so each run adds some.
++		"audit_logs": "SELECT count(*) FROM audit_logs WHERE action != 'report.export'",
++	} {
++		var n int
++		if err := app.DB().NewQuery(query).Row(&n); err != nil {
++			t.Fatalf("count %s: %v", name, err)
++		}
++		out[name] = n
++	}
++	return out
++}
++
++func baselineSettings(t *testing.T, app core.App) map[string]string {
++	t.Helper()
++	out := map[string]string{}
++	for pool, builder := range map[string]dbx.Builder{"read": app.ConcurrentDB(), "write": app.NonconcurrentDB()} {
++		db := builder.(*dbx.DB).DB()
++		out[pool+": most connections"] = fmt.Sprint(db.Stats().MaxOpenConnections)
++		for _, query := range []string{
++			"PRAGMA journal_mode", "PRAGMA synchronous", "PRAGMA cache_size", "PRAGMA mmap_size", "PRAGMA page_size",
++			"PRAGMA temp_store", "PRAGMA foreign_keys", "PRAGMA busy_timeout", "PRAGMA locking_mode",
++		} {
++			value := "no answer"
++			if err := db.QueryRow(query).Scan(&value); err != nil && !errors.Is(err, sql.ErrNoRows) {
++				t.Fatalf("%s: %v", query, err)
++			}
++			out[pool+": "+query] = value
++		}
++	}
++	hash := func(query string) string {
++		var rows []string
++		if err := app.DB().NewQuery(query).Column(&rows); err != nil {
++			t.Fatalf("%s: %v", query, err)
++		}
++		return fmt.Sprintf("%d rows, sha256 %x", len(rows), sha256.Sum256([]byte(strings.Join(rows, "\n"))))
++	}
++	out["schema"] = hash("SELECT type || ' ' || name || ' ' || coalesce(sql, '') FROM sqlite_master ORDER BY type, name")
++	out["statistics"] = "none"
++	var tables int
++	if err := app.DB().NewQuery("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat1'").Row(&tables); err != nil {
++		t.Fatal(err)
++	}
++	if tables > 0 {
++		out["statistics"] = hash("SELECT tbl || ' ' || coalesce(idx, '') || ' ' || coalesce(stat, '') FROM sqlite_stat1 ORDER BY 1")
++	}
++	return out
++}
++
++func baselineSameDatabase(t *testing.T, want baselineState, app core.App) {
++	t.Helper()
++	if got := baselineSettings(t, app); !maps.Equal(got, want.Settings) {
++		for _, name := range slices.Sorted(maps.Keys(want.Settings)) {
++			if got[name] != want.Settings[name] {
++				t.Errorf("THE DATA IS NOT GOOD: %s: the opened app has %q, the app that wrote it had %q", name, got[name], want.Settings[name])
++			}
++		}
++		t.FailNow()
++	}
++	if got := baselineRowsOf(t, app); !maps.Equal(got, want.Rows) {
++		t.Fatalf("THE DATA IS NOT GOOD: the saved book has the rows %v, want %v", got, want.Rows)
++	}
++}
++
++// ---- Open and save --------------------------------------------------------
++
++// baselineOpenApp is newBooksApp on a directory that has its data already.
++// tests.NewTestApp copies the directory and its Cleanup deletes the copy, so
++// this makes the TestApp itself, with the same config, and only closes it.
++func baselineOpenApp(t *testing.T, dir string, hooks baselineHooks) *tests.TestApp {
++	t.Helper()
++	if _, err := os.Stat(filepath.Join(dir, "data.db")); err != nil {
++		t.Fatalf("THE DATA IS NOT GOOD: %v", err)
++	}
++	base := core.NewBaseApp(core.BaseAppConfig{DataDir: dir, EncryptionEnv: "pb_test_env"})
++	if err := base.Bootstrap(); err != nil {
++		t.Fatalf("open %s: %v", dir, err)
++	}
++	t.Cleanup(func() {
++		if err := base.ClearBootstrap(); err != nil {
++			t.Errorf("close %s: %v", dir, err)
++		}
++	})
++	if err := base.RunAllMigrations(); err != nil {
++		t.Fatalf("open %s: %v", dir, err)
++	}
++	base.Settings().Logs.MaxDays = 0
++	app := &tests.TestApp{BaseApp: base, EventCalls: map[string]int{}, TestMailer: &tests.TestMailer{}}
++	installStatementLog(t, app)
++	registerBookScope(app)
++	registerBookLifecycle(app)
++	hooks(t, app)
++	baselineSaved.unserved = true
++	return app
++}
++
++// baselineServeOpened binds the report routes of an opened app before its first
++// export. The first export of a written app does that while it ships the report,
++// but an opened app has the shipped report in its data already.
++func baselineServeOpened(app core.App, shipped reports.Shipped) {
++	if !baselineSaved.unserved || app != core.App(*baselineSaved.app) {
++		return
++	}
++	baselineSaved.unserved = false
++	reports.Register(app)
++	reports.RegisterShipped(shipped)
++}
++
++// baselineKeep tells the data process which book to save. app is where the
++// closures of the test read the app, so the runs after the save read the opened one.
++func baselineKeep(t *testing.T, app **tests.TestApp, hooks baselineHooks, state baselineState) {
++	t.Helper()
++	if !baselineData() {
++		return
++	}
++	state.Source = os.Getenv("BASELINE_SOURCE")
++	state.Largest = map[string]baselineStatement{}
++	baselineSaved.t, baselineSaved.app, baselineSaved.hooks, baselineSaved.state = t, app, hooks, state
++	baselineBeforeDone = baselineFinish
++}
++
++// baselineFinish is steps 2 to 4 of the data process.
++func baselineFinish(t *testing.T) {
++	t.Helper()
++	s := &baselineSaved
++	if t.Failed() {
++		t.Fatal("the book is not saved: the test failed")
++	}
++	if len(s.state.Proofs) == 0 {
++		t.Fatal("the book is not saved: no run proves it")
++	}
++	written := *s.app
++	s.state.Rows, s.state.Settings = baselineRowsOf(t, written), baselineSettings(t, written)
++	from, to := written.DataDir(), filepath.Join(os.Getenv("BASELINE_DATA"), "pb_data")
++	// The close of the last connection writes the WAL into the database.
++	if err := written.ClearBootstrap(); err != nil {
++		t.Fatalf("close the written book: %v", err)
++	}
++	if info, err := os.Stat(filepath.Join(from, "data.db-wal")); err == nil && info.Size() > 0 {
++		t.Fatalf("the closed book has a WAL of %d bytes: a connection is still open", info.Size())
++	}
++	if err := os.Rename(from, to); err != nil {
++		t.Fatalf("save the book: %v", err)
++	}
++	opened := baselineOpenApp(t, to, s.hooks)
++	*s.app = opened
++	baselineSameDatabase(t, s.state, opened)
++	for i, run := range s.runs {
++		baselineHold(s.state.Proofs[i].Run, run)
++	}
++	raw, err := json.MarshalIndent(s.state, "", "    ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if t.Failed() {
++		t.FailNow()
++	}
++	if err := os.WriteFile(filepath.Join(os.Getenv("BASELINE_DATA"), "state.json"), append(raw, '\n'), 0o644); err != nil {
++		t.Fatal(err)
++	}
++}
++
++// baselineOpen opens the saved book of the timed process.
++func baselineOpen(t *testing.T, hooks baselineHooks) (*tests.TestApp, *baselineState) {
++	t.Helper()
++	dir := os.Getenv("BASELINE_DATA")
++	raw, err := os.ReadFile(filepath.Join(dir, "state.json"))
++	if err != nil {
++		t.Fatalf("no saved book: %v. First run: measure.sh books-data", err)
++	}
++	s := &baselineSaved
++	// Numbers keep their kind: a value that was a whole number stays one.
++	decoder := json.NewDecoder(bytes.NewReader(raw))
++	decoder.UseNumber()
++	if err := decoder.Decode(&s.state); err != nil {
++		t.Fatalf("read %s/state.json: %v", dir, err)
++	}
++	if source := os.Getenv("BASELINE_SOURCE"); source == "" || s.state.Source != source {
++		t.Fatalf("THE DATA IS OF ANOTHER VERSION: the saved book is of %q, this run is of %q. Run: measure.sh books-data", s.state.Source, source)
++	}
++	for _, key := range s.state.Keys {
++		baselineNumbers(t, key)
++	}
++	for _, statement := range s.state.Largest {
++		baselineNumbers(t, statement.Values)
++	}
++	app := baselineOpenApp(t, filepath.Join(dir, "pb_data"), hooks)
++	s.t, s.app, s.hooks = t, &app, hooks
++	baselineSameDatabase(t, s.state, app)
++	return app, &s.state
++}
++
++func baselineNumbers(t *testing.T, values []any) {
++	t.Helper()
++	for i, v := range values {
++		n, ok := v.(json.Number)
++		if !ok {
++			continue
++		}
++		if whole, err := n.Int64(); err == nil {
++			values[i] = whole
++			continue
++		}
++		f, err := n.Float64()
++		if err != nil {
++			t.Fatal(err)
++		}
++		values[i] = f
++	}
++}
++
++func baselineRecords(records map[string]*core.Record) map[string]baselineRecord {
++	out := map[string]baselineRecord{}
++	for name, r := range records {
++		out[name] = baselineRecord{Collection: r.Collection().Name, ID: r.Id}
++	}
++	return out
++}
++
++func (s *baselineState) record(t *testing.T, app core.App, name string) *core.Record {
++	t.Helper()
++	saved, ok := s.Records[name]
++	if !ok {
++		t.Fatalf("THE DATA IS NOT GOOD: state.json has no record %q", name)
++	}
++	r, err := app.FindRecordById(saved.Collection, saved.ID)
++	if err != nil {
++		t.Fatalf("THE DATA IS NOT GOOD: the %s record %s: %v", name, saved.ID, err)
++	}
++	return r
++}
++
++// ---- The books ------------------------------------------------------------
++
++// The hooks are those of the fixture that writes the book, in its order.
++
++// newARBook
++func baselineARHooks(t *testing.T, app *tests.TestApp) {
++	t.Helper()
++	registerLedger(app)
++	registerSalesDocGuards(app, invoiceKind)
++	registerSalesDocGuards(app, creditMemoKind)
++	registerPaymentGuards(app)
++	bindHostsByKey(t, app, invoiceKind.HostKey, creditMemoHostKey)
++	registerBooksSources(t)
++}
++
++func baselineARState(b arBook) baselineState {
++	return baselineState{Records: baselineRecords(map[string]*core.Record{
++		"reader": b.reader, "receivable": b.receivable, "income": b.income, "checking": b.docs.checking,
++	})}
++}
++
++func baselineOpenARBook(t *testing.T) (arBook, *baselineState) {
++	t.Helper()
++	app, s := baselineOpen(t, baselineARHooks)
++	b := arBook{
++		app: app, reader: s.record(t, app, "reader"),
++		receivable: s.record(t, app, "receivable"), income: s.record(t, app, "income"),
++		docs: &paymentEnv{ledgerEnv: &ledgerEnv{app: app, checking: s.record(t, app, "checking")}},
++	}
++	return b, s
++}
++
++func baselineKeepAR(t *testing.T, b *arBook, data arDataset) {
++	t.Helper()
++	s := baselineARState(*b)
++	s.Texts = map[string]string{"midDay": data.midDay, "lastDay": data.lastDay}
++	s.Lists = map[string][]string{"family": data.family}
++	s.Keys = map[string][]any{"customer": data.customerKey, "item": data.itemKey}
++	baselineKeep(t, &b.app, baselineARHooks, s)
++}
++
++func baselineOpenAR(t *testing.T) (arBook, arDataset) {
++	t.Helper()
++	b, s := baselineOpenARBook(t)
++	return b, arDataset{
++		midDay: s.Texts["midDay"], lastDay: s.Texts["lastDay"], family: s.Lists["family"],
++		customerKey: s.Keys["customer"], itemKey: s.Keys["item"],
++	}
++}
++
++func baselineKeepGL(t *testing.T, b *glScaleBook) {
++	t.Helper()
++	s := baselineARState(b.arBook)
++	// The runs read the first income account only.
++	s.Records["smallIncome"] = baselineRecord{Collection: b.incomes[0].Collection().Name, ID: b.incomes[0].Id}
++	s.Texts = map[string]string{"lastDay": b.lastDay}
++	s.Lines = b.lines
++	baselineKeep(t, &b.app, baselineARHooks, s)
++}
++
++func baselineOpenGL(t *testing.T) glScaleBook {
++	t.Helper()
++	b, s := baselineOpenARBook(t)
++	return glScaleBook{arBook: b, lastDay: s.Texts["lastDay"], lines: s.Lines, incomes: []*core.Record{s.record(t, b.app, "smallIncome")}}
++}
++
++// newAPBook: newApplyBook and newRefundEnv
++func baselineAPHooks(t *testing.T, app *tests.TestApp) {
++	t.Helper()
++	registerLedger(app)
++	registerSalesDocGuards(app, billKind)
++	registerSalesDocGuards(app, vendorCreditKind)
++	bindHostsByKey(t, app, billKind.HostKey, vendorCreditHostKey)
++	registerBillPaymentGuards(app)
++	registerVendorCreditApplications(app)
++	registerVendorRefundGuards(app)
++	registerBooksSources(t)
++}
++
++func baselineKeepAP(t *testing.T, b apBook, data apDataset) {
++	t.Helper()
++	baselineKeep(t, &b.app, baselineAPHooks, baselineState{
++		Records: baselineRecords(map[string]*core.Record{"reader": b.reader, "payable": b.payable, "expense": b.expense}),
++		Texts:   map[string]string{"firstDay": data.firstDay, "midDay": data.midDay, "lastDay": data.lastDay},
++		Lists:   map[string][]string{"picked": data.picked},
++		Keys:    map[string][]any{"vendor": data.vendorKey, "item": data.itemKey},
++	})
++}
++
++func baselineOpenAP(t *testing.T, size apSize) (apBook, apDataset) {
++	t.Helper()
++	app, s := baselineOpen(t, baselineAPHooks)
++	env := &ledgerEnv{app: app}
++	b := apBook{
++		refundEnv: &refundEnv{billPayEnv: &billPayEnv{expenseEnv: &expenseEnv{billEnv: &billEnv{ledgerEnv: env}}}},
++		reader:    s.record(t, app, "reader"), payable: s.record(t, app, "payable"), expense: s.record(t, app, "expense"),
++	}
++	return b, apDataset{
++		size: size, firstDay: s.Texts["firstDay"], midDay: s.Texts["midDay"], lastDay: s.Texts["lastDay"],
++		picked: s.Lists["picked"], vendorKey: s.Keys["vendor"], itemKey: s.Keys["item"],
++	}
++}
++
++// newAuditBook
++func baselineAuditHooks(t *testing.T, app *tests.TestApp) {
++	t.Helper()
++	registerLedger(app)
++	registerBooksSources(t)
++}
++
++func baselineKeepAudit(t *testing.T, b auditBook) {
++	t.Helper()
++	baselineKeep(t, &b.app, baselineAuditHooks, baselineState{
++		Records: baselineRecords(map[string]*core.Record{"bookkeeper": b.users.bookkeeper, "admin": b.users.admin}),
++	})
++}
++
++func baselineOpenAudit(t *testing.T) auditBook {
++	t.Helper()
++	app, s := baselineOpen(t, baselineAuditHooks)
++	users := levelUsers{bookkeeper: s.record(t, app, "bookkeeper"), admin: s.record(t, app, "admin")}
++	return auditBook{ledgerEnv: &ledgerEnv{app: app, users: users}}
++}
++
++// newIVBook: newBinStockEnv and newSBBEnv
++func baselineIVHooks(t *testing.T, app *tests.TestApp) {
++	t.Helper()
++	registerLedger(app)
++	registerSalesDocGuards(app, invoiceKind)
++	registerSalesDocGuards(app, billKind)
++	registerInventoryAdjustmentGuards(app)
++	registerBinGuards(app)
++	bindHostsByKey(t, app, invoiceKind.HostKey, billKind.HostKey)
++	registerBooksSources(t)
++	reports.RegisterShipped(inventoryValuationDetailReport())
++}
++
++func baselineKeepIV(t *testing.T, b *ivBook) {
++	t.Helper()
++	baselineKeep(t, &b.app, baselineIVHooks, baselineState{
++		Records: baselineRecords(map[string]*core.Record{"reader": b.users.readOnly}),
++	})
++}
++
++func baselineOpenIV(t *testing.T) *ivBook {
++	t.Helper()
++	app, s := baselineOpen(t, baselineIVHooks)
++	env := &ledgerEnv{app: app, users: levelUsers{readOnly: s.record(t, app, "reader")}}
++	return &ivBook{sbbBook: &sbbBook{binStockEnv: &binStockEnv{receiptEnv: &receiptEnv{ledgerEnv: env}}}}
++}
++
++// newRtEnv
++func baselineRtHooks(t *testing.T, app *tests.TestApp) {
++	t.Helper()
++	registerLedger(app)
++	registerReconcile(app)
++}
++
++func baselineKeepRt(t *testing.T, r *rtEnv) {
++	t.Helper()
++	baselineKeep(t, &r.app, baselineRtHooks, baselineState{
++		Records: baselineRecords(map[string]*core.Record{"savings": r.savings}),
++	})
++}
++
++func baselineOpenRt(t *testing.T) *rtEnv {
++	t.Helper()
++	app, s := baselineOpen(t, baselineRtHooks)
++	return &rtEnv{bankMatchEnv: &bankMatchEnv{app: app, savings: s.record(t, app, "savings")}}
++}
+diff --git a/server/reconcile_scale_test.go b/server/reconcile_scale_test.go
+index bfe2a464..88531e64 100644
+--- a/server/reconcile_scale_test.go
++++ b/server/reconcile_scale_test.go
+@@ -18,7 +18,18 @@ func TestReconcileLinesScale(t *testing.T) {
+ 	if os.Getenv("BOOKS_SCALE") != "1" {
+ 		t.Skip("set BOOKS_SCALE=1 to run the reconcile lines scale test")
+ 	}
+-	const n = 20000
++	n := baselineRows(20000)
++	if baselineTimed() {
++		rtScaleRuns(t, baselineOpenRt(t), n)
++		return
++	}
++	r := rtWriteScaleBook(t, n)
++	baselineKeepRt(t, r)
++	rtScaleRuns(t, r, n)
++}
++
++func rtWriteScaleBook(t *testing.T, n int) *rtEnv {
++	t.Helper()
+ 	r := newRtEnv(t)
+ 	// The rows are written past the hooks: the posting hooks would make the
+ 	// setup take minutes, and the test measures the read, not the post.
+@@ -62,7 +73,11 @@ func TestReconcileLinesScale(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatalf("write %d lines: %v", n, err)
+ 	}
++	return r
++}
+ 
++func rtScaleRuns(t *testing.T, r *rtEnv, n int) {
++	t.Helper()
+ 	params := dbx.Params{"a": r.savings.Id, "d": "2026-12-31"}
+ 	began := time.Now()
+ 	rows, err := r.app.FindRecordsByFilter(rtView, "account = {:a} && date <= {:d}", "date", 0, 0, params)
+@@ -76,5 +91,13 @@ func TestReconcileLinesScale(t *testing.T) {
+ 	if took > 2*time.Second {
+ 		t.Errorf("the lines query took %v, want under 2s", took)
+ 	}
++	arMedianOf(r.app, "Reconcile lines", fmt.Sprint(n), "the lines query", func() {
++		rows, err := r.app.FindRecordsByFilter(rtView, "account = {:a} && date <= {:d}", "date", 0, 0, params)
++		if err != nil {
++			t.Fatal(err)
++		}
++		baselineNote(func() string { return fmt.Sprintf("query: %d rows", len(rows)) })
++	})
++	baselineDone(t)
+ 	requireLinesSeekByAccount(t, planOf(t, r.app, rvScreenQuery, params))
+ }
+diff --git a/server/report_ap_aging_scale_test.go b/server/report_ap_aging_scale_test.go
+index 3bae694f..fe8f44e0 100644
+--- a/server/report_ap_aging_scale_test.go
++++ b/server/report_ap_aging_scale_test.go
+@@ -789,19 +789,29 @@ func TestAPAgingScale(t *testing.T) {
+ 
+ 	for _, size := range []apSize{apS, apL} {
+ 		t.Run(size.name, func(t *testing.T) {
+-			b := newAPBook(t)
+-			started := time.Now()
+-			data := writeAPAgingDataset(t, b, size)
+-			t.Logf("%s: wrote the dataset in %s", size.name, time.Since(started))
+-			counts[size.name] = apCountsOf(t, b, data)
+-			apRequireCounts(t, size.name, counts[size.name])
++			var b apBook
++			var data apDataset
++			if baselineTimed() {
++				b, data = baselineOpenAP(t, size)
++			} else {
++				b = newAPBook(t)
++				started := time.Now()
++				data = writeAPAgingDataset(t, b, size)
++				t.Logf("%s: wrote the dataset in %s", size.name, time.Since(started))
++				counts[size.name] = apCountsOf(t, b, data)
++				if !baselineSmoke() {
++					apRequireCounts(t, size.name, counts[size.name])
++				}
++				baselineKeepAP(t, b, data)
++			}
+ 
+ 			runs := apRuns(b, data)
+ 			medians[size.name] = map[string]time.Duration{}
+ 			for _, run := range runs {
+-				medians[size.name][run.name] = arMedian(func() { apExec(t, b, run) })
++				medians[size.name][run.name] = arMedianOf(b.app, "A/P Aging", size.name, run.name, func() { apExec(t, b, run) })
+ 				t.Logf("%s run %s: median %s", size.name, run.name, medians[size.name][run.name])
+ 			}
++			baselineDone(t)
+ 			if size.name != apL.name {
+ 				return
+ 			}
+diff --git a/server/report_ar_aging_scale_test.go b/server/report_ar_aging_scale_test.go
+index c0cae9d8..dc56b72c 100644
+--- a/server/report_ar_aging_scale_test.go
++++ b/server/report_ar_aging_scale_test.go
+@@ -1193,23 +1193,33 @@ func TestARAgingScale(t *testing.T) {
+ 
+ 	for _, size := range []arSize{arS, arL} {
+ 		t.Run(size.name, func(t *testing.T) {
+-			b := newARBook(t)
+-			arJournalPrefix(t, b)
+-			started := time.Now()
+-			data := writeARDataset(t, b, size)
+-			t.Logf("%s: wrote the dataset in %s", size.name, time.Since(started))
+-			counts[size.name] = arCountsOf(t, b, data)
+-			arRequireCounts(t, size.name, counts[size.name])
++			var b arBook
++			var data arDataset
++			if baselineTimed() {
++				b, data = baselineOpenAR(t)
++			} else {
++				b = newARBook(t)
++				arJournalPrefix(t, b)
++				started := time.Now()
++				data = writeARDataset(t, b, size)
++				t.Logf("%s: wrote the dataset in %s", size.name, time.Since(started))
++				counts[size.name] = arCountsOf(t, b, data)
++				if !baselineSmoke() {
++					arRequireCounts(t, size.name, counts[size.name])
++				}
++				baselineKeepAR(t, &b, data)
++			}
+ 
+ 			runs := arRuns(b, data)
+ 			medians[size.name] = map[string]time.Duration{}
+ 			for _, run := range runs {
+-				medians[size.name][run.name] = arMedian(func() { run.exec(t, b) })
++				medians[size.name][run.name] = arMedianOf(b.app, "A/R Aging", size.name, run.name, func() { run.exec(t, b) })
+ 				t.Logf("%s run %s: median %s", size.name, run.name, medians[size.name][run.name])
+ 			}
+-			cbTimes[size.name] = arMedian(func() {
++			cbTimes[size.name] = arMedianOf(b.app, "Customer Balance", size.name, "same day", func() {
+ 				runCB(t, b.app, b.reader, map[string]any{"asOf": data.lastDay}, reports.Options{Today: data.lastDay})
+ 			})
++			baselineDone(t)
+ 			if size.name != arL.name {
+ 				return
+ 			}
+diff --git a/server/report_audit_log_scale_test.go b/server/report_audit_log_scale_test.go
+index 130febb8..50b04660 100644
+--- a/server/report_audit_log_scale_test.go
++++ b/server/report_audit_log_scale_test.go
+@@ -188,15 +188,22 @@ func TestAuditLogScale(t *testing.T) {
+ 	if os.Getenv("BOOKS_SCALE") != "1" {
+ 		t.Skip("set BOOKS_SCALE=1 to run the Audit Log scale test")
+ 	}
+-	b := newAuditBook(t)
+-	seedAuditRows(t, b.app, auditScaleRows)
++	auditScaleRows := baselineRows(auditScaleRows)
++	var b auditBook
++	if baselineTimed() {
++		b = baselineOpenAudit(t)
++	} else {
++		b = newAuditBook(t)
++		seedAuditRows(t, b.app, auditScaleRows)
++		baselineKeepAudit(t, b)
++	}
+ 	for _, reader := range []struct {
+ 		name string
+ 		user *core.Record
+ 	}{{"bookkeeper", b.users.bookkeeper}, {"admin", b.users.admin}} {
+ 		checkAuditPlan(t, b, auditRunStatements(t, b, reader.user))
+ 		var rows int
+-		median := arMedian(func() {
++		median := arMedianOf(b.app, "Audit Log", fmt.Sprint(auditScaleRows), reader.name, func() {
+ 			res := runAudit(t, b.app, reader.user, nil, reports.Options{Today: auditToday})
+ 			rows = len(auditDetails(res))
+ 		})
+@@ -208,4 +215,5 @@ func TestAuditLogScale(t *testing.T) {
+ 			t.Errorf("a %s's run at %d audit rows takes %v (median), want at most %v", reader.name, auditScaleRows, median, auditScaleBar)
+ 		}
+ 	}
++	baselineDone(t)
+ }
+diff --git a/server/report_expenses_by_vendor_scale_test.go b/server/report_expenses_by_vendor_scale_test.go
+index 9e253722..c55e3634 100644
+--- a/server/report_expenses_by_vendor_scale_test.go
++++ b/server/report_expenses_by_vendor_scale_test.go
+@@ -178,7 +178,7 @@ func (f *ebvFailures) add(run, format string, args ...any) {
+ func ebvTimeRun(t *testing.T, b apBook, r arRun, refused bool, size string, fails *ebvFailures) time.Duration {
+ 	t.Helper()
+ 	var first error
+-	median := arMedian(func() {
++	median := arMedianOf(b.app, "Expenses by Vendor", size, r.name, func() {
+ 		if err := ebvExecErr(t, b, r, refused); err != nil && first == nil {
+ 			first = err
+ 		}
+@@ -1025,6 +1025,7 @@ func ebvScaleSize(t *testing.T, b apBook, data apDataset, size apSize, fails *eb
+ 		medians[run.name] = ebvTimeRun(t, b, run, refused, size.name, fails)
+ 		t.Logf("%s run %s: median %s", size.name, run.name, medians[run.name])
+ 	}
++	baselineDone(t)
+ 	if !refused {
+ 		export := runs[slices.IndexFunc(runs, func(r arRun) bool { return r.export })]
+ 		ebvCheckSExport(t, b, runs[0], export, medians[export.name], fails)
+@@ -1089,13 +1090,22 @@ func TestExpensesByVendorScale(t *testing.T) {
+ 	for _, size := range []apSize{apS, apL} {
+ 		t.Run(size.name, func(t *testing.T) {
+ 			fails.report = t.Errorf
+-			b := newAPBook(t)
+-			started := time.Now()
+-			data := writeEBVDataset(t, b, size)
+-			written[size.name] = time.Since(started)
+-			t.Logf("%s: wrote the dataset and its cash-basis rows in %s", size.name, written[size.name])
+-			counts[size.name] = apCountsOf(t, b, data)
+-			apRequireCounts(t, size.name, counts[size.name])
++			var b apBook
++			var data apDataset
++			if baselineTimed() {
++				b, data = baselineOpenAP(t, size)
++			} else {
++				b = newAPBook(t)
++				started := time.Now()
++				data = writeEBVDataset(t, b, size)
++				written[size.name] = time.Since(started)
++				t.Logf("%s: wrote the dataset and its cash-basis rows in %s", size.name, written[size.name])
++				counts[size.name] = apCountsOf(t, b, data)
++				if !baselineSmoke() {
++					apRequireCounts(t, size.name, counts[size.name])
++				}
++				baselineKeepAP(t, b, data)
++			}
+ 			var cashCount int
+ 			if err := b.app.DB().NewQuery("SELECT COUNT(*) FROM " + cashLinesCollection).Row(&cashCount); err != nil {
+ 				t.Fatalf("count the cash-basis rows: %v", err)
+diff --git a/server/report_export_helpers_test.go b/server/report_export_helpers_test.go
+index fcfdd1f1..72b4ab61 100644
+--- a/server/report_export_helpers_test.go
++++ b/server/report_export_helpers_test.go
+@@ -36,6 +36,7 @@ func exportShippedCSVErr(t testing.TB, app core.App, shipped reports.Shipped, ke
+ 			t.Fatalf("reconcileBooksReportShares: %v", err)
+ 		}
+ 	}
++	baselineServeOpened(app, shipped)
+ 	row, err := app.FindFirstRecordByFilter("reports", "shipped_key = {:k}", dbx.Params{"k": key})
+ 	if err != nil {
+ 		t.Fatalf("no reports row with shipped_key %s: %v", key, err)
+@@ -64,6 +65,12 @@ func exportShippedCSVErr(t testing.TB, app core.App, shipped reports.Shipped, ke
+ 		req.Header.Set("Authorization", tokenFor(t, reader))
+ 		rec := httptest.NewRecorder()
+ 		mux.ServeHTTP(rec, req)
++		baselineNote(func() string {
++			if rec.Code != http.StatusOK {
++				return fmt.Sprintf("export refused: status %d, %s", rec.Code, rec.Body.String())
++			}
++			return fmt.Sprintf("export: %d lines", bytes.Count(rec.Body.Bytes(), []byte("\n")))
++		})
+ 		if rec.Code != http.StatusOK {
+ 			return fmt.Errorf("export: status %d, want 200; body: %s", rec.Code, rec.Body.String())
+ 		}
+diff --git a/server/report_form_1099_scale_test.go b/server/report_form_1099_scale_test.go
+index 4b05144c..2f0c8c65 100644
+--- a/server/report_form_1099_scale_test.go
++++ b/server/report_form_1099_scale_test.go
+@@ -1105,11 +1105,18 @@ func TestForm1099Scale(t *testing.T) {
+ 	for _, size := range []apSize{apS, apL} {
+ 		t.Run(size.name, func(t *testing.T) {
+ 			fails.report = t.Errorf
+-			b := newAPBook(t)
+-			started := time.Now()
+-			data := writeForm1099Dataset(t, b, size)
+-			written[size.name] = time.Since(started)
+-			t.Logf("%s: wrote the dataset with the 1099 pass in %s", size.name, written[size.name])
++			var b apBook
++			var data apDataset
++			if baselineTimed() {
++				b, data = baselineOpenAP(t, size)
++			} else {
++				b = newAPBook(t)
++				started := time.Now()
++				data = writeForm1099Dataset(t, b, size)
++				written[size.name] = time.Since(started)
++				t.Logf("%s: wrote the dataset with the 1099 pass in %s", size.name, written[size.name])
++				baselineKeepAP(t, b, data)
++			}
+ 
+ 			isL := size.name == apL.name
+ 			runs := form1099Runs(b, data, f1099BusiestBoxKey(t, b, data))
+@@ -1119,7 +1126,7 @@ func TestForm1099Scale(t *testing.T) {
+ 				runNames = append(runNames, run.name)
+ 				exportRun[run.name] = run.export
+ 				var first error
+-				median := arMedian(func() {
++				median := arMedianOf(b.app, "1099", size.name, run.name, func() {
+ 					if err := f1099ExecErr(t, b, run, isL); err != nil && first == nil {
+ 						first = err
+ 					}
+@@ -1135,6 +1142,7 @@ func TestForm1099Scale(t *testing.T) {
+ 					t.Logf("L run %s: %s", run.name, exportAtL)
+ 				}
+ 			}
++			baselineDone(t)
+ 			if !isL {
+ 				// Run 8 at S: the CSV, its Total line run 1's, within the export bar.
+ 				export := runs[7]
+diff --git a/server/report_general_ledger_scale_test.go b/server/report_general_ledger_scale_test.go
+index 908b0993..e5d5734d 100644
+--- a/server/report_general_ledger_scale_test.go
++++ b/server/report_general_ledger_scale_test.go
+@@ -314,7 +314,13 @@ func TestGLScale(t *testing.T) {
+ 	for _, size := range glScaleSizes() {
+ 		t.Run(size.name, func(t *testing.T) {
+ 			started := time.Now()
+-			b := writeGLScaleBook(t, size)
++			var b glScaleBook
++			if baselineTimed() {
++				b = baselineOpenGL(t)
++			} else {
++				b = writeGLScaleBook(t, size)
++				baselineKeepGL(t, &b)
++			}
+ 			t.Logf("%s: wrote %d lines in %s", size.name, b.lines, time.Since(started).Round(time.Second))
+ 			last := size.name == "500k"
+ 			for _, run := range glScaleRuns(b) {
+@@ -322,6 +328,9 @@ func TestGLScale(t *testing.T) {
+ 				res, err := run.exec(t, b)
+ 				took := time.Since(began)
+ 				if err != nil {
++					if baselineOn() {
++						t.Fatalf("run %s at %s lines was refused after %s: %v", run.name, size.name, took, err)
++					}
+ 					fmt.Fprintf(&results, "| %d | %s | refused after %s: %v | n/a |\n", b.lines, run.name, took.Round(time.Millisecond), err)
+ 					t.Logf("%s run %s: refused after %s: %v", size.name, run.name, took.Round(time.Millisecond), err)
+ 					if last && run.bar > 0 {
+@@ -329,13 +338,14 @@ func TestGLScale(t *testing.T) {
+ 					}
+ 					continue
+ 				}
+-				median := arMedian(func() { _, _ = run.exec(t, b) })
++				median := arMedianOf(b.app, "General Ledger", size.name, run.name, func() { _, _ = run.exec(t, b) })
+ 				fmt.Fprintf(&results, "| %d | %s | %s | %d |\n", b.lines, run.name, median.Round(time.Millisecond), len(glSectionAccounts(res)))
+ 				t.Logf("%s run %s: median %s", size.name, run.name, median.Round(time.Millisecond))
+ 				if last && run.bar > 0 && median > run.bar {
+ 					t.Errorf("run %s at %s lines: median %s, want %s or less", run.name, size.name, median, run.bar)
+ 				}
+ 			}
++			baselineDone(t)
+ 			// Every size writes its plans, so a run of one size
+ 			// (-run 'TestGLScale$/100k$') records them too.
+ 			for _, run := range glScaleRuns(b) {
+diff --git a/server/report_inventory_valuation_test.go b/server/report_inventory_valuation_test.go
+index 33c78f6d..b6e98de2 100644
+--- a/server/report_inventory_valuation_test.go
++++ b/server/report_inventory_valuation_test.go
+@@ -1452,8 +1452,22 @@ func TestInventoryValuationScale(t *testing.T) {
+ 	if os.Getenv("BOOKS_SCALE") != "1" {
+ 		t.Skip("BOOKS_SCALE=1 runs the inventory valuation reports over 20,000 stock moves")
+ 	}
++	moveCount := baselineRows(20000)
++	if baselineTimed() {
++		ivScaleRuns(t, baselineOpenIV(t), moveCount)
++		return
++	}
++	b := ivWriteScaleBook(t, moveCount)
++	baselineKeepIV(t, b)
++	ivScaleRuns(t, b, moveCount)
++}
++
++const ivScaleItems = 200
++
++func ivWriteScaleBook(t *testing.T, moveCount int) *ivBook {
++	t.Helper()
+ 	b := newIVBook(t)
+-	const itemCount, moveCount = 200, 20000
++	const itemCount = ivScaleItems
+ 	items := make([]*core.Record, itemCount)
+ 	for i := range items {
+ 		items[i] = b.sbbItem(t, fmt.Sprintf("Scale item %03d", i), fmt.Sprintf("SC-%03d", i), "", 1000, 0)
+@@ -1501,7 +1515,12 @@ func TestInventoryValuationScale(t *testing.T) {
+ 		w.row(stockMovesCollection, values)
+ 	}
+ 	w.finish()
++	return b
++}
+ 
++func ivScaleRuns(t *testing.T, b *ivBook, moveCount int) {
++	t.Helper()
++	const itemCount = ivScaleItems
+ 	// Open every item row by the key core gave it in a first run.
+ 	first, err := ivRunErr(t, b.app, inventoryValuationSummaryReport(), b.users.readOnly, nil, reports.Options{}, 0)
+ 	if err != nil {
+@@ -1539,10 +1558,11 @@ func TestInventoryValuationScale(t *testing.T) {
+ 			t.Errorf("%s: %v", run.name, err)
+ 			continue
+ 		}
+-		median := arMedian(func() { _ = run.exec() })
++		median := arMedianOf(b.app, "Inventory Valuation", fmt.Sprint(moveCount), run.name, func() { _ = run.exec() })
+ 		t.Logf("%s: median %s over %d moves", run.name, median.Round(time.Millisecond), moveCount)
+ 		if median > ivScaleBar {
+ 			t.Errorf("%s: median %s, want at most %s", run.name, median.Round(time.Millisecond), ivScaleBar)
+ 		}
+ 	}
++	baselineDone(t)
+ }
+diff --git a/server/report_statements_scale_test.go b/server/report_statements_scale_test.go
+index 0b38e19f..d2d3f6c7 100644
+--- a/server/report_statements_scale_test.go
++++ b/server/report_statements_scale_test.go
+@@ -338,15 +338,22 @@ func TestStatementsScale(t *testing.T) {
+ 	for _, size := range glScaleSizes() {
+ 		t.Run(size.name, func(t *testing.T) {
+ 			started := time.Now()
+-			b := writeStatementsScaleBook(t, size)
++			var b glScaleBook
++			if baselineTimed() {
++				b = baselineOpenGL(t)
++			} else {
++				b = writeStatementsScaleBook(t, size)
++				baselineKeepGL(t, &b)
++			}
+ 			t.Logf("%s: wrote %d lines in %s", size.name, b.lines, time.Since(started).Round(time.Second))
+ 			last := size.name == "500k"
++			baselineSaveBalanceSheet(t, b, size.name)
+ 			refused := map[string]bool{}
+ 			for _, run := range stScaleRuns(b) {
+ 				began := time.Now()
+ 				res, err := run.exec(t, b)
+ 				took := time.Since(began)
+-				if err != nil && !errors.Is(err, reports.ErrTimeout) {
++				if err != nil && (baselineOn() || !errors.Is(err, reports.ErrTimeout)) {
+ 					t.Fatalf("run %s at %s lines: %v", run.name, size.name, err)
+ 				}
+ 				if err != nil {
+@@ -358,7 +365,7 @@ func TestStatementsScale(t *testing.T) {
+ 					}
+ 					continue
+ 				}
+-				median := arMedian(func() {
++				median := arMedianOf(b.app, "Statements", size.name, run.name, func() {
+ 					if _, err := run.exec(t, b); err != nil {
+ 						t.Fatalf("run %s at %s lines, repeated: %v", run.name, size.name, err)
+ 					}
+@@ -372,6 +379,8 @@ func TestStatementsScale(t *testing.T) {
+ 					t.Errorf("run %s at %s lines: median %s, want %s or less", run.name, size.name, median, run.bar)
+ 				}
+ 			}
++			baselineTimeBalanceSheet(t, b, size.name)
++			baselineDone(t)
+ 			// A refused run's statements would each take the time limit
+ 			// again: its plans are read with no time.
+ 			for _, run := range stScaleRuns(b) {
+diff --git a/server/report_vendor_balance_scale_test.go b/server/report_vendor_balance_scale_test.go
+index 59a6f003..7d631287 100644
+--- a/server/report_vendor_balance_scale_test.go
++++ b/server/report_vendor_balance_scale_test.go
+@@ -521,12 +521,21 @@ func TestVendorBalanceScale(t *testing.T) {
+ 
+ 	for _, size := range []apSize{apS, apL} {
+ 		t.Run(size.name, func(t *testing.T) {
+-			b := newAPBook(t)
+-			started := time.Now()
+-			data := writeAPDataset(t, b, size)
+-			t.Logf("%s: wrote the dataset in %s", size.name, time.Since(started))
+-			counts[size.name] = apCountsOf(t, b, data)
+-			apRequireCounts(t, size.name, counts[size.name])
++			var b apBook
++			var data apDataset
++			if baselineTimed() {
++				b, data = baselineOpenAP(t, size)
++			} else {
++				b = newAPBook(t)
++				started := time.Now()
++				data = writeAPDataset(t, b, size)
++				t.Logf("%s: wrote the dataset in %s", size.name, time.Since(started))
++				counts[size.name] = apCountsOf(t, b, data)
++				if !baselineSmoke() {
++					apRequireCounts(t, size.name, counts[size.name])
++				}
++				baselineKeepAP(t, b, data)
++			}
+ 
+ 			runs := vbRuns(b, data, vbVendorKeyOf(t, b, data, vbBusiestVendor(t, b)))
+ 			medians[size.name] = map[string]time.Duration{}
+@@ -535,9 +544,10 @@ func TestVendorBalanceScale(t *testing.T) {
+ 			// vbExportCap, and its median is the median of the refusals.
+ 			refused := size.name == apL.name
+ 			for _, run := range runs {
+-				medians[size.name][run.name] = arMedian(func() { vbExec(t, b, run, refused) })
++				medians[size.name][run.name] = arMedianOf(b.app, "Vendor Balance", size.name, run.name, func() { vbExec(t, b, run, refused) })
+ 				t.Logf("%s run %s: median %s", size.name, run.name, medians[size.name][run.name])
+ 			}
++			baselineDone(t)
+ 			if !refused {
+ 				export := runs[slices.IndexFunc(runs, func(r arRun) bool { return r.export })]
+ 				text, err := exportShippedCSVErr(t, b.app, vendorBalanceShipped(), vendorBalanceKey, export.opts.Today, b.reader, export.params)
+diff --git a/server/baseline_whole_test.go b/server/baseline_whole_test.go
+new file mode 100644
+--- /dev/null
++++ b/server/baseline_whole_test.go
+@@ -0,0 +1,235 @@
++package books
++
++import (
++	"bytes"
++	"encoding/json"
++	"fmt"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/apis"
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"github.com/pocketbase/dbx"
++
++	"tinycld.org/core/reports"
++)
++
++// Only for the speed baseline. Runs of TestGLScale (BASELINE_WHOLE=gl) and of
++// TestStatementsScale (sheet) on a copy of their saved book, beside the whole
++// call of a client through the real routes. The copy gets the shipped report.
++
++func TestBaselineWhole(t *testing.T) {
++	if !baselineTimed() {
++		t.Skip("whole.sh runs this")
++	}
++	b := baselineOpenGL(t)
++	defer baselineNoLog(b.app)()
++
++	type wholeRun struct {
++		name    string
++		shipped reports.Shipped
++		params  map[string]any
++		exec    func() (*reports.Result, error)
++	}
++	var runs []wholeRun
++	if os.Getenv("BASELINE_WHOLE") == "gl" {
++		for _, r := range glScaleRuns(b) {
++			if slices.Contains([]string{"2 all accounts, year", "3 busy account, month"}, r.name) {
++				runs = append(runs, wholeRun{"General Ledger/500k/" + r.name, generalLedgerShipped(), r.params, func() (*reports.Result, error) { return r.exec(t, b) }})
++			}
++		}
++	} else {
++		r := baselineSheetRuns(b)["cash"]
++		runs = append(runs, wholeRun{"Balance Sheet/500k/" + r.name, r.shipped(), r.params, func() (*reports.Result, error) { return r.exec(t, b) }})
++	}
++	if len(runs) == 0 {
++		t.Fatal("no run")
++	}
++
++	t.Cleanup(reports.ResetForTesting)
++	reports.Register(b.app)
++	reports.RegisterShipped(runs[0].shipped)
++	// Core stores a shipped report only when an owner or admin exists to own it.
++	if _, err := b.app.FindFirstRecordByFilter("users", "role = 'owner' || role = 'admin'"); err != nil {
++		mkUser(t, b.app, "owner")
++	}
++	if err := reports.ReconcileShipped(b.app); err != nil {
++		t.Fatal(err)
++	}
++	if err := reconcileBooksReportShares(b.app); err != nil {
++		t.Fatal(err)
++	}
++	row, err := b.app.FindFirstRecordByFilter("reports", "shipped_key = {:k}", dbx.Params{"k": runs[0].shipped.Key})
++	if err != nil {
++		t.Fatal(err)
++	}
++	routes, err := apis.NewRouter(b.app)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var mux http.Handler
++	if err := b.app.OnServe().Trigger(&core.ServeEvent{App: b.app, Router: routes}, func(e *core.ServeEvent) error {
++		var err error
++		mux, err = e.Router.BuildMux()
++		return err
++	}); err != nil {
++		t.Fatal(err)
++	}
++	server := httptest.NewServer(mux)
++	t.Cleanup(server.Close)
++	for _, r := range runs {
++		body := mustJSON(map[string]any{"reportId": row.Id, "params": r.params, "options": map[string]any{"today": b.lastDay}})
++		notes := map[string]any{}
++		wholeSeries(t, r.name, notes, func() (any, error) { return r.exec() },
++			wholeClient(server, "/api/reports/run", tokenFor(t, b.reader), body, notes), wholeSameRows(t, r.name))
++	}
++	baselineDone(t)
++}
++
++// wholeSeries times, for one case, the engine alone and the whole call of a
++// client, one after the other, in one process. The client is on a local TCP
++// connection that stays open, and reads to the last byte. same holds the two
++// answers of the warm-up run to each other.
++func wholeSeries(t *testing.T, name string, notes map[string]any, engine func() (any, error), call func() ([]byte, error), same func(any, []byte)) {
++	t.Helper()
++	turn := 0
++	baselineSeries("whole/"+name, notes, func() map[string]float64 {
++		var a any
++		var b []byte
++		out := map[string]float64{}
++		alone := func() {
++			started := time.Now()
++			var err error
++			if a, err = engine(); err != nil {
++				t.Fatal(err)
++			}
++			out["engine"] = baselineMS(time.Since(started))
++		}
++		whole := func() {
++			started := time.Now()
++			var err error
++			if b, err = call(); err != nil {
++				t.Fatal(err)
++			}
++			out["whole"] = baselineMS(time.Since(started))
++		}
++		// The order changes each time, so neither is always the second.
++		if turn%2 == 0 {
++			alone()
++			whole()
++		} else {
++			whole()
++			alone()
++		}
++		if turn == 0 {
++			same(a, b)
++		}
++		turn++
++		notes["answerBytes"] = len(b)
++		out["difference"] = out["whole"] - out["engine"]
++		return out
++	})
++}
++
++// wholeClient posts body to the server with the token of a signed-in user.
++func wholeClient(server *httptest.Server, path, token string, body []byte, notes map[string]any) func() ([]byte, error) {
++	return func() ([]byte, error) {
++		req, err := http.NewRequest(http.MethodPost, server.URL+path, bytes.NewReader(body))
++		if err != nil {
++			return nil, err
++		}
++		req.Header.Set("Content-Type", "application/json")
++		req.Header.Set("Authorization", token)
++		// As a browser does. The answer is counted as it comes on the wire.
++		req.Header.Set("Accept-Encoding", "gzip")
++		res, err := server.Client().Do(req)
++		if err != nil {
++			return nil, err
++		}
++		defer res.Body.Close()
++		raw, err := io.ReadAll(res.Body)
++		if err != nil {
++			return nil, err
++		}
++		if res.StatusCode != http.StatusOK {
++			return nil, fmt.Errorf("status %d: %s", res.StatusCode, raw)
++		}
++		notes["route"], notes["encoding"] = path, res.Header.Get("Content-Encoding")
++		return raw, nil
++	}
++}
++
++// wholeSameRows holds each value of the rows of the answer to those of the
++// engine. The server writes JSON with another encoder than json.Marshal: the
++// order of the keys is not the same, and a false or empty field is written.
++func wholeSameRows(t *testing.T, name string) func(any, []byte) {
++	return func(res any, answer []byte) {
++		t.Helper()
++		type page struct {
++			Rows []any `json:"rows"`
++		}
++		var a, b page
++		raw, err := json.Marshal(res)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := json.Unmarshal(raw, &a); err != nil {
++			t.Fatal(err)
++		}
++		if err := json.Unmarshal(answer, &b); err != nil {
++			t.Fatal(err)
++		}
++		if len(a.Rows) == 0 || !wholeSame(a.Rows, b.Rows) {
++			t.Fatalf("%s: the %d rows of the answer are not the %d rows of the engine", name, len(b.Rows), len(a.Rows))
++		}
++	}
++}
++
++// wholeSame is true for equal values; a field that is not there is an empty one.
++func wholeSame(a, b any) bool {
++	switch x := a.(type) {
++	case map[string]any:
++		y, ok := b.(map[string]any)
++		if !ok {
++			return b == nil && len(x) == 0
++		}
++		for k := range x {
++			if !wholeSame(x[k], y[k]) {
++				return false
++			}
++		}
++		for k := range y {
++			if _, ok := x[k]; !ok && !wholeEmpty(y[k]) {
++				return false
++			}
++		}
++		return true
++	case []any:
++		y, ok := b.([]any)
++		if !ok {
++			return b == nil && len(x) == 0
++		}
++		for i := range x {
++			if len(x) != len(y) || !wholeSame(x[i], y[i]) {
++				return false
++			}
++		}
++		return len(x) == len(y)
++	}
++	return a == b
++}
++
++func wholeEmpty(v any) bool {
++	switch x := v.(type) {
++	case map[string]any:
++		return len(x) == 0
++	case []any:
++		return len(x) == 0
++	}
++	return v == nil || v == false || v == "" || v == 0.0
++}

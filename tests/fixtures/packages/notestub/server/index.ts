@@ -87,3 +87,19 @@ hooks.offboard.before(async ({ user, to, self, db }) => {
     // The dialog leaves out a count that is zero
     return { keysHandedOver: keys, draftsClosed: 0 }
 })
+
+// Core has no screen that makes or shows a report yet. These two act for the caller, with the rules of that user.
+routes.post('/reports', async (request, { user, db }) => {
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const { title, published } = await request.json()
+    const spec = { source: 'notestub.notes' }
+    await db.create('core/reports', { owner: user.id, title, published, spec })
+    return Response.json(null)
+})
+
+/** The titles of the reports that the caller owns. */
+routes.get('/reports', async (_request, { user, db }) => {
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const reports = await db.find('core/reports', { where: { owner: { _eq: user.id } } })
+    return Response.json(reports.map(({ title }) => title))
+})
