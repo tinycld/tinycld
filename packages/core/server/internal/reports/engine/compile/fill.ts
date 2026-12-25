@@ -1,4 +1,8 @@
 import {
+    type ColumnBound,
+    hasTextsOf,
+} from '@tinycld/core/server/internal/reports/engine/compile/bounds'
+import {
     keyName,
     levelNames,
     listOf,
@@ -34,6 +38,7 @@ interface Fill {
     readonly level: number
     readonly rows: RowSet
     readonly where?: Expression
+    readonly bounds?: readonly ColumnBound[]
     /** The keys of the groups above as values of the record itself. */
     readonly parents?: readonly Expression[]
 }
@@ -107,6 +112,19 @@ export class Fills {
         return this.#fills.has(level)
     }
 
+    /** The bounds of a `fill` that the keys of the rows are inside too, because the filter of the report has the same ids. */
+    keyBounds(level: number): readonly ColumnBound[] {
+        const { keys, rows } = this.all
+        const { stored } = keys.groups[level - 1] ?? {}
+        if (!stored) return []
+        const ofKey = rows.rows.bounds.filter(
+            ({ key, isLink }) => key === stored.key && isLink === stored.isLink
+        )
+        return (this.#fills.get(level)?.bounds ?? []).filter(
+            bound => bound.key === 'id' && ofKey.some(one => hasTextsOf(bound, one))
+        )
+    }
+
     /** The groups of this level can have no row of the report. */
     adds(level: number) {
         return this.#fills.has(level) || (this.#own !== undefined && level < this.#own.level)
@@ -148,10 +166,10 @@ export class Fills {
         const inFill = new FillPlace(this.all, records, target, index, parents)
         const condition = evaluate<SqlValue>(inFill, where, `${group.at}.fill.where`)
         if (condition.isUnset) return fill
-        for (const bound of condition.bounds ?? []) records.bound(bound)
-        const { isUnknown, fragment } = condition
+        const { isUnknown, fragment, bounds = [] } = condition
+        for (const bound of bounds) records.bound(bound)
         if (isUnknown) inFill.probe(`${group.at}.fill.where`, isUnknown)
-        return { ...fill, where: fragment }
+        return { ...fill, where: fragment, bounds }
     }
 
     /**

@@ -204,6 +204,17 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         const isByIndex = (step: string) => /^SEARCH \S+ USING (COVERING )?INDEX /.test(step)
         expect(others.filter(step => !isByIndex(step))).toEqual([])
     })
+
+    // The beginning balance reads the lines of each account that a step has
+    test('a ledger of some accounts reads only those accounts', async () => {
+        const [one] = recorded.runs.filter(({ name: run }) => run === 'accounts')
+        if (!one) throw new Error('there is no such run')
+        seen.length = 0
+        await run(one)
+        const steps = seen.flatMap(statement => tableSteps(db, statement, 'zoo_ledger_accounts'))
+        expect(steps.length).toBeGreaterThan(0)
+        expect(steps.filter(step => step.startsWith('SCAN'))).toEqual([])
+    })
 })
 
 describe('the statements of a ledger of 300 lines', () => {

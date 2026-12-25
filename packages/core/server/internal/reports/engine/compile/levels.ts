@@ -304,23 +304,23 @@ export class Levels {
     }
 
     /**
-     * The records of a group: only those that its rows name. With a `fill`, that list saves no read, and SQLite would count
-     * the steps that make it one more time in the size of the statement.
+     * The records of a group: only those that its rows name. With a `fill`, SQLite would count the steps that make that list
+     * one more time in the size of the statement. Then the records have the bounds that all keys are inside, because a lookup
+     * can read many rows for each record.
      */
     records(index: number): RowSet {
         const known = this.#records.get(index)
         if (known) return known
         const { target } = this.key(index)
         if (!target) throw new Error(`the group ${index} has no record`)
+        const isFilled = this.fills.readsAll(index + 1)
         const parent = {
             name: this.level(index + 1).groupsName,
             ids: alias(keyName(index)),
             backField: 'id',
         }
-        const rows = this.rows.addRows(
-            target.key,
-            this.fills.readsAll(index + 1) ? undefined : parent
-        )
+        const rows = this.rows.addRows(target.key, isFilled ? undefined : parent)
+        for (const bound of this.fills.keyBounds(index + 1)) rows.bound(bound)
         rows.id([])
         this.#records.set(index, rows)
         return rows
