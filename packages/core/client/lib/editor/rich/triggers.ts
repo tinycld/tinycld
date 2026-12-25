@@ -259,6 +259,8 @@ export function createTriggerExtension(config: TriggerConfig): Extension {
                     allowSpaces: false,
                     items: ({ query: q }) => filterTriggerItems(config.allItems, q, config.limit),
                     command: ({ editor, range, props }) => {
+                        // A list can stay open while the text is locked, and a command changes a locked text too
+                        if (!editor.isEditable) return
                         const chain = editor.chain().focus().deleteRange(range)
                         if (config.insertsMentionNode) {
                             // A node plus the trailing space the template's
