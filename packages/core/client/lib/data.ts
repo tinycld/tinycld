@@ -1,10 +1,17 @@
 import { schemas } from 'ferrobase:packages/schemas'
-import { type Connection, connect, FerrobaseError, writeMutations } from '@ferrobase/client'
+import {
+    type Connection,
+    connect,
+    type FerrobaseCollection,
+    FerrobaseError,
+    writeMutations,
+} from '@ferrobase/client'
 import { createFerrobaseContext, type FerrobaseContextValue } from '@ferrobase/client/react'
 import { type CollectionHandle, ferrobaseSchema } from '@ferrobase/client/schema'
 import type { Collection, MutationFnParams } from '@tanstack/db'
 import type { QueryClient } from '@tanstack/react-query'
 import { clientBuild } from '@tinycld/core/client/internal/lib/client-build'
+import { watchLostWrites } from '@tinycld/core/client/internal/lib/lost-writes'
 import { createQueryClient } from '@tinycld/core/client/internal/lib/query-client'
 import { noteBatchError } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -75,6 +82,8 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
             log.warn('core.data.connection', 'the connection reported an error', { code }),
     })
     connection.onReady?.(() => recordServerResult(null))
+    const stores = new Map<string, FerrobaseCollection<CollectionHandle>>()
+    watchLostWrites(connection, address => stores.get(address))
 
     const queryClient = createQueryClient()
     const made = new Set<Collection>()
@@ -89,6 +98,7 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
             const address = options.package === undefined ? name : `${options.package}/${name}`
             const fields = new Set(Object.keys(compiled.fields))
             origins.set(store, { connection, address, fields })
+            stores.set(address, found as unknown as FerrobaseCollection<CollectionHandle>)
         }
         return found
     }

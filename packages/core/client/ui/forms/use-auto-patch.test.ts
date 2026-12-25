@@ -161,7 +161,7 @@ describe('useAutoPatch', () => {
         })
         expect(logged.mock.calls).toEqual([['[forms.auto-patch]', failure, { recordId: 'w1' }]])
         expect(markSaved).not.toHaveBeenCalled()
-        expect(markFailed.mock.calls).toEqual([[written]])
+        expect(markFailed.mock.calls).toEqual([[written, failure]])
         expect(hook.result.current.getFieldState('name').isDirty).toBe(true)
     })
 

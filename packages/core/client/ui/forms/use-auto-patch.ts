@@ -70,7 +70,7 @@ function watchRecord(
         } catch (err) {
             hasUnsent = true
             log.error('forms.auto-patch', err, { recordId: edit.recordId })
-            if (sent) edit.markFailed(sent)
+            if (sent) edit.markFailed(sent, err)
             refused = { edit, error: err }
             resend()
         }

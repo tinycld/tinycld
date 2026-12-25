@@ -134,10 +134,11 @@ export function useSaveGroup(
             // All values, also the empty ones: a save with a lost answer can have stored a text that the user removed
             const values = { name: '', description: null, ...columnsOf(changes) }
             await saveNewRecord(groups, record, {
+                values,
                 insert: () => groups.insert({ id, ...values }),
-                change: () =>
+                change: (_id, changed) =>
                     groups.update(id, draft => {
-                        Object.assign(draft, values)
+                        Object.assign(draft, changed)
                     }),
             })
             return id

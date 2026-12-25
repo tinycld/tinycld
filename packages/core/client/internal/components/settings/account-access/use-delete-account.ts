@@ -1,10 +1,10 @@
 import { isAnswerLost } from '@tinycld/core/client/internal/lib/answer-lost'
-import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { tellAtSignIn } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { isSessionEnd, sessionEnded } from '@tinycld/core/client/lib/errors'
-import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
+import { signOutOf } from '@tinycld/core/client/lib/session'
 import type { Reauth } from '@tinycld/core/client/lib/use-reauth'
 
 // `offboard_refused` has the text of the package, and only an owner can get `last_owner`
@@ -33,15 +33,6 @@ function explained(error: unknown): unknown {
 /** The answer of the server when it does not know the session any more. */
 const isGone = (error: unknown) => error instanceof SignInError && error.code === 'session_ended'
 
-/**
- * When the next sign-in is at work or done, nobody reads a notice now, and the next sign-out would show it. The app can
- * also show another server now, whose form must not tell about this account.
- */
-function tellAtSignIn({ auth }: Db, text: string): void {
-    if (currentSession()?.auth !== auth || auth.state !== 'signedOut') return
-    useSignInNoticeStore.getState().setNotice(text)
-}
-
 /** The sessions with a delete whose answer was lost. Not in the dialog: the user can close it and open it again. */
 const lost = new WeakSet<Db>()
 
@@ -52,7 +43,7 @@ function noteLostAnswer(db: Db): void {
     const tell = () => {
         // A sign-out of the user clears the id of the last user, and an end by the server keeps it
         const isEndedByServer = db.auth.lastUserId === db.userId
-        if (lost.has(db) && isEndedByServer) tellAtSignIn(db, PROBABLY_DELETED)
+        if (lost.has(db) && isEndedByServer) tellAtSignIn(db.auth, PROBABLY_DELETED)
     }
     if (db.isClosed) tell()
     else db.closed.addEventListener('abort', tell, { once: true })
@@ -63,7 +54,7 @@ async function leave(db: Db): Promise<void> {
     // Another user of this device can be signed in now
     if (db.isClosed) throw sessionEnded()
     await signOutOf(db.auth)
-    tellAtSignIn(db, PROBABLY_DELETED)
+    tellAtSignIn(db.auth, PROBABLY_DELETED)
 }
 
 /**
@@ -104,6 +95,6 @@ export function useDeleteAccount(withProof: Reauth['withProof']) {
             lost.delete(db)
             throw explained(error)
         }
-        tellAtSignIn(db, 'Your account is deleted.')
+        tellAtSignIn(db.auth, 'Your account is deleted.')
     }
 }

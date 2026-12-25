@@ -79,7 +79,7 @@ function useGroupForm({ group, onSaved }: Pick<GroupFormDialogProps, 'group' | '
         },
         onError: live.onError,
     })
-    const isSaving = saveGroup.isPending
+    const isSaving = saveGroup.isPending || live.isReading
     // The button disables itself; this also stops the Enter key
     const canSave = useWritesAvailable().available && !isSaving
     const saveChanges = async () => {
