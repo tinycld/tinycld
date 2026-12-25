@@ -1,4 +1,5 @@
 import { addressOf } from '@tinycld/core/client/internal/lib/page-moves'
+import { retryMissingAccess, useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
 import { stepIdToParam } from '@tinycld/core/client/internal/lib/setup/registry'
 import { useSetupSteps } from '@tinycld/core/client/internal/lib/setup/use-setup-steps'
 import { useSetupWizardState } from '@tinycld/core/client/internal/lib/setup/use-setup-wizard-state'
@@ -41,15 +42,23 @@ export function useSetup() {
     // With a row, the branding says nothing about the setup, so a failure of its read must not stop the steps
     const needsBranding = wizard.isReady && !wizard.hasRow
     const { state, hasRow } = wizard
+    const access = useAccessFacts()
+    // The steps are not ready without the access. After they were, a lost read takes no open step away.
+    const needsAccess = !steps.isReady && access.state !== 'ready'
+    const hasAccessFailed = needsAccess && access.state === 'failed'
+    const retry = () => {
+        if (hasAccessFailed) void retryMissingAccess()
+        else void (needsBranding ? branding.retry() : wizard.retry())
+    }
     return {
         steps,
         update: wizard.update,
         statuses,
         summary: summarizeWizard(statuses, state ?? NOTHING_DONE),
         /** False until `isOver` is known. */
-        isReady: wizard.isReady && (!needsBranding || branding.isReady),
-        isError: wizard.isError || (needsBranding && branding.isError),
-        retry: () => void (needsBranding ? branding.retry() : wizard.retry()),
+        isReady: wizard.isReady && (!needsBranding || branding.isReady) && !needsAccess,
+        isError: wizard.isError || (needsBranding && branding.isError) || hasAccessFailed,
+        retry,
         /** The setup ended here, or in another tab, or by another owner. Or this server needs none. */
         isOver: isSetupOver({ state, hasRow, hasBranding: branding.branding !== null }),
     }
