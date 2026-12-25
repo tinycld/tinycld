@@ -63,6 +63,55 @@ export function loadPage(address: string): Promise<boolean> | null {
     return loading?.then(() => isLoaded() || isIn(routerStore.preloadingLoader, address)) ?? null
 }
 
+interface PageState {
+    index?: number
+    routes: { name: string; state?: PageState }[]
+}
+type PageNode = NonNullable<(typeof routerStore)['routeNode']>
+
+/** The page of a state of One, in its tree of pages. The names of a state are those of the tree, one for each layout. */
+function nodeOf(state: PageState | undefined, parent: PageNode | null): PageNode | undefined {
+    const route = state?.routes[state.index ?? state.routes.length - 1]
+    if (!route) return
+    // One gives a layout the second name when a page in it has the same name
+    const node = parent?.children.find(
+        ({ route: name, contextKey }) =>
+            name === route.name || `__one_layout:${contextKey}` === route.name
+    )
+    return node && route.state ? nodeOf(route.state, node) : node
+}
+
+/**
+ * One itself matches the address. Its move then looks for the name of the page at each depth of the tree, and this only at
+ * the depth of the page: a layout that comes before and has a page with the same name can give the move another page.
+ */
+function nodeAt(address: string): PageNode | undefined {
+    const { linking } = routerStore.snapshot()
+    return nodeOf(linking?.getStateFromPath?.(address, linking.config), routerStore.routeNode)
+}
+
+const isPromise = (thrown: unknown): thrown is PromiseLike<unknown> =>
+    thrown instanceof Object && 'then' in thrown && typeof thrown.then === 'function'
+
+/**
+ * On native, loads the module of a page before a replace: One opens a page that did not load yet as the only page, and a
+ * Back then closes the app. Null when there is nothing to wait for. The promise gives true also when the module did not
+ * come: the user must not stay on the landing page. One then opens an empty page and writes the error to the console.
+ *
+ * Not in `loadPage`: a system Back does not end an `openPage` that waits.
+ */
+export function loadModule(address: string): Promise<boolean> | null {
+    if (Platform.OS === 'web' || !address.startsWith('/')) return null
+    const done = () => true
+    try {
+        nodeAt(address)?.loadRoute()
+    } catch (thrown) {
+        // The move of One throws any other error again
+        if (isPromise(thrown)) return Promise.resolve(thrown).then(done, done)
+    }
+    return null
+}
+
 const withoutHash = (address: string) => address.split('#', 1)[0]
 const addressOfOne = () => routerStore.routeInfo?.unstable_globalHref ?? ''
 const addressOfBrowser = () => location.pathname + location.search
