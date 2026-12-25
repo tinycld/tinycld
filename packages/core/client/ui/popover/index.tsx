@@ -598,10 +598,10 @@ function OpenPopoverLayer({
     // never shows.
     const isShown = Boolean(placed && size)
     useEffect(() => {
-        if (Platform.OS !== 'web' || !isShown) return
+        if (Platform.OS !== 'web' || !isShown || pointerTransparent) return
         const node = surfaceNode as unknown as HTMLElement | null
         if (node) moveFocusIn(node)
-    }, [isShown, surfaceNode])
+    }, [isShown, surfaceNode, pointerTransparent])
 
     useSurfaceKeys(surfaceNode, onKeyDown)
 

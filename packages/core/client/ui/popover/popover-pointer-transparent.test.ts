@@ -41,6 +41,23 @@ describe('Popover pointerTransparent', () => {
         expect(getComputedStyle(surface()).pointerEvents).toBe('none')
     })
 
+    it('leaves the focus in the field, so the user types on', () => {
+        const tooltip = (isOpen: boolean) =>
+            h(
+                Popover,
+                { anchor: { x: 10, y: 10 }, isOpen, testID: 'surf', pointerTransparent: true },
+                h(Text, null, 'who reacted')
+            )
+        const app = (isOpen: boolean) =>
+            h(OverlayProvider, null, h('input', { id: 'field' }), tooltip(isOpen))
+        const { rerender } = renderBare(app(false))
+        const field = document.getElementById('field')
+        field?.focus()
+        rerender(app(true))
+        expect(surface().contains(document.activeElement)).toBe(false)
+        expect(document.activeElement).toBe(field)
+    })
+
     it('captures presses by default, so a menu keeps its own', () => {
         render(
             h(
