@@ -2,7 +2,7 @@
 // element that opened it, or the next Tab starts at the top of the page.
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { login, openSettingsItem, PHONE } from './helpers'
+import { login, navigateToPackage, openSettingsItem, PHONE } from './helpers'
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
@@ -30,6 +30,36 @@ for (const [size, viewport] of [
     ['a desktop', { width: 1280, height: 800 }],
     ['a phone', PHONE],
 ] as const) {
+    test.describe(`on ${size}, a dialog above another one`, () => {
+        test.use({ viewport })
+
+        test('gives the lower one its first focus when it took its opener away', async ({
+            page,
+        }) => {
+            const stamps = dialog(page, 'Stamps')
+            const stamp = (name: string) => page.getByTestId(`stub-stamp-${name}`)
+            await login(page)
+            await navigateToPackage(page, 'shortcutstub')
+            await page.getByTestId('stub-open-desk').click()
+            await page.getByTestId('stub-open-stamps').click()
+            await expect(stamps.locator(':focus')).toHaveCount(1)
+            const first = await page.evaluateHandle(() => document.activeElement)
+            const isFirstFocused = () =>
+                page.evaluate(element => document.activeElement === element, first)
+
+            await stamp('green').click()
+            const question = dialog(page, 'Remove the stamp')
+            await question.getByRole('button', { name: 'Remove', exact: true }).click()
+            await expect(question).toHaveCount(0)
+            await expect(stamp('green')).toHaveCount(0)
+            await expect.poll(isFirstFocused).toBe(true)
+
+            await page.keyboard.press('Escape')
+            await expect(stamps).toHaveCount(0)
+            await expect(page.getByTestId('stub-open-stamps')).toBeFocused()
+        })
+    })
+
     test.describe(`on ${size}, a press on the backdrop gives the focus back`, () => {
         test.use({ viewport })
 
