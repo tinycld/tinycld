@@ -4,8 +4,9 @@
 // gives each place.
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { PreAuthScreen } from '@tinycld/core/client/internal/components/connect/PreAuthScreen'
 import { offsetBelowField } from '@tinycld/core/client/internal/components/reveal-below-field'
-import { createRef } from 'react'
+import { createRef, type ReactNode } from 'react'
 import { Keyboard, Platform, type ScrollViewInstance, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../tests/element'
@@ -15,6 +16,8 @@ type Listener = (event: { endCoordinates: { screenY: number }; duration: number 
 
 const webOS = Platform.OS
 const listeners = new Map<string, Listener>()
+const frames = new Map<number, FrameRequestCallback>()
+let frameId = 0
 const KEYBOARD_TOP = 500
 const FIELD = { y: 440, height: 48 }
 
@@ -33,6 +36,13 @@ beforeEach(() => {
         return this.tagName === 'INPUT' ? FIELD.height : 700
     })
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400)
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(run => {
+        frames.set(++frameId, run)
+        return frameId
+    })
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(id => {
+        frames.delete(Number(id))
+    })
     vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: Listener) => {
         listeners.set(name, listener)
         return { remove: () => listeners.delete(name) }
@@ -42,32 +52,103 @@ beforeEach(() => {
 afterEach(() => {
     cleanup()
     listeners.clear()
+    frames.clear()
     vi.restoreAllMocks()
     Platform.OS = webOS
 })
 
-async function openKeyboard(focused: 'inside' | 'outside', stickyHeaderIndices?: number[]) {
+const fields = [
+    h(TextInput, { key: 'first', testID: 'first' }),
+    h(TextInput, { key: 'inside', testID: 'inside' }),
+]
+
+const openKeyboard = (focused: 'inside' | 'outside', stickyHeaderIndices?: number[]) =>
+    openKeyboardOn(h(KeyboardScrollView, { stickyHeaderIndices }, ...fields), focused)
+
+async function openKeyboardOn(page: ReactNode, focused: 'inside' | 'outside') {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
-    const page = h(
-        KeyboardScrollView,
-        { stickyHeaderIndices },
-        h(TextInput, { key: 'first', testID: 'first' }),
-        h(TextInput, { key: 'inside', testID: 'inside' })
-    )
     render(h('div', null, page, h(TextInput, { testID: 'outside' })))
     act(() => screen.getByTestId(focused).focus())
     const show = listeners.get('keyboardDidShow')
     act(() => show?.({ endCoordinates: { screenY: KEYBOARD_TOP }, duration: 0 }))
-    // React Native Web gives each place one task later: of the page, then of the page and the field again
+    await places()
+    await nextFrame()
+    await nextFrame()
+    return scrolled
+}
+
+// React Native Web gives each place one task later: of the page, then of the page and the field again
+async function places() {
     for (let step = 0; step < 3; step++)
         await act(() => new Promise<void>(resolve => setTimeout(resolve, 5)))
-    return scrolled
+}
+
+const nextFrame = async () => {
+    act(() => {
+        const waiting = [...frames.values()]
+        frames.clear()
+        for (const run of waiting) run(0)
+    })
+    await places()
 }
 
 test('the page scrolls until the button below the field shows', async () => {
     const scrolled = await openKeyboard('inside')
     expect(scrolled).toHaveBeenCalledWith(
         expect.objectContaining({ top: FIELD.y + FIELD.height + 80 - KEYBOARD_TOP })
+    )
+})
+
+// On Android, a scroll that comes before the scroll view is smaller does not bring the button into view
+test('the page scrolls only after the frame in which its scroll view gets smaller', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
+    render(h(KeyboardScrollView, null, ...fields))
+    act(() => screen.getByTestId('inside').focus())
+    act(() =>
+        listeners.get('keyboardDidShow')?.({
+            endCoordinates: { screenY: KEYBOARD_TOP },
+            duration: 0,
+        })
+    )
+    await places()
+    await nextFrame()
+    expect(scrolled).not.toHaveBeenCalled()
+    await nextFrame()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+})
+
+test('the page scrolls again when the user goes to another field with the keyboard open', async () => {
+    const onFocus = vi.fn()
+    const scrolled = await openKeyboardOn(h(KeyboardScrollView, { onFocus }, ...fields), 'inside')
+    scrolled.mockClear()
+    act(() => screen.getByTestId('first').focus())
+    await places()
+    await nextFrame()
+    await nextFrame()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    expect(onFocus).toHaveBeenCalledTimes(2)
+})
+
+test('the page scrolls again when the user comes back to a field from one outside the page', async () => {
+    const scrolled = await openKeyboard('inside')
+    act(() => screen.getByTestId('outside').focus())
+    act(() => screen.getByTestId('first').focus())
+    act(() => screen.getByTestId('outside').focus())
+    await places()
+    await nextFrame()
+    await nextFrame()
+    scrolled.mockClear()
+    act(() => screen.getByTestId('first').focus())
+    await places()
+    await nextFrame()
+    await nextFrame()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+})
+
+test('a page before the sign-in shows the hint and the button below the field', async () => {
+    const scrolled = await openKeyboardOn(h(PreAuthScreen, null, ...fields), 'inside')
+    expect(scrolled).toHaveBeenCalledWith(
+        expect.objectContaining({ top: FIELD.y + FIELD.height + 140 - KEYBOARD_TOP })
     )
 })
 
@@ -93,7 +174,7 @@ test('the page stays when the field is not in it', async () => {
 })
 
 test('a field with room below it does not move, and a field stays in view', () => {
-    const view = { viewTop: 100, viewBottom: 500, offset: 10 }
+    const view = { below: 80, viewTop: 100, viewBottom: 500, offset: 10 }
     expect(offsetBelowField({ ...view, fieldTop: 300, fieldBottom: 348 })).toBeNull()
     // A field of many lines: only its top can stay
     expect(offsetBelowField({ ...view, fieldTop: 132, fieldBottom: 600 })).toBe(10 + 20)
