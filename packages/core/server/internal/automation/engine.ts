@@ -78,10 +78,10 @@ provideDryRun(dryRun)
 
 // With durable `after` hooks (G88), Ferrobase finds the function of a run that waits by a hash of its source. The build
 // makes the hash only for a call on the `hooks` that the same file imports. So the calls are here, and not in the
-// registry, which gets the `hooks` of a package.
+// registry, which gets the `hooks` of a package. The packages register later, so the hooks also run when no trigger needs
+// them, and then do nothing.
 hooks.after('users', 'create', context => onUserChange('create', context))
 hooks.after('users', 'update', context => onUserChange('update', context))
-hooks.after('users', 'delete', context => onUserChange('delete', context))
 
 jobs.define<DispatchPayload>(
     DISPATCH_JOB,

@@ -365,7 +365,7 @@ function chainsOf(changes: readonly Change[], marks: ReadonlyMap<string, Mark>) 
     return chains.values()
 }
 
-/** The body of each hook that the entries bind. `triggers` are those of one collection. */
+/** The body of each hook that starts rules. `triggers` are those of one collection. */
 export async function onChanges(
     triggers: readonly BoundTrigger[],
     { changes, user, db, commit }: ChangeContext,

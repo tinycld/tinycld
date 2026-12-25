@@ -113,25 +113,18 @@ async function onChange(collection: string, context: ChangeContext) {
 /** What an `after` hook of `users` gives. Only an update has `old`. */
 interface ChangedUser extends Pick<ChangeContext, 'user'> {
     record: Row
-    old?: Row
+    old?: Row | null
     seq: number
     db: ChangeContext['db'] & NonNullable<ChangeContext['commit']>['db']
 }
 
-/** Starts the rules of all packages for a change of a user. */
+/** Starts the rules of all packages for a change of a user. The row of a user is never deleted. */
 export const onUserChange = (
-    operation: RecordTriggerDef['on'],
-    { record, old, user, seq, db }: ChangedUser
+    operation: 'create' | 'update',
+    { record, old = null, user, seq, db }: ChangedUser
 ): Promise<void> =>
     onChange(COLLECTION_OF_SIGN_IN, {
-        changes: [
-            {
-                operation,
-                id: record.id,
-                record: operation === 'delete' ? null : record,
-                old: operation === 'delete' ? record : (old ?? null),
-            },
-        ],
+        changes: [{ operation, id: record.id, record, old }],
         user,
         db,
         commit: { seq, db },

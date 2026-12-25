@@ -267,7 +267,7 @@ describe('an entry that stops the load', () => {
         expect(() => provide(triggers({}), given('stub/boards'))).not.toThrow()
     })
 
-    test('a trigger that names what the schema does not have', () => {
+    test('a trigger that names what the schema does not have, or a delete that never comes', () => {
         for (const [values, message] of [
             [{ collection: 'stub/gone' }, /the schema has no collection 'stub\/gone'/],
             [{ fields: ['subject', 'gone'] }, /'stub\/cards' has no field 'gone'/],
@@ -277,6 +277,7 @@ describe('an entry that stops the load', () => {
             [{ on: 'update', watch: ['gone'] }, /'stub\/cards' has no field 'gone'/],
             [{ ownerField: 'gone' }, /'stub\/cards' has no field 'gone'/],
             [{ ownerField: 'board' }, /'board' is no relation to users/],
+            [{ collection: 'users', on: 'delete' }, /the delete of a user keeps the row/],
         ] as [Partial<CardTrigger>, RegExp][]) {
             expect(() => provide(triggers(values)), String(message)).toThrow(message)
         }
@@ -419,13 +420,11 @@ describe('the hooks', () => {
         const ofWrite = { user: null, seq: 7, db: {} as never }
         await registry.onUserChange('create', { record, ...ofWrite })
         await registry.onUserChange('update', { record, old, ...ofWrite })
-        await registry.onUserChange('delete', { record, ...ofWrite })
         const commit = { seq: 7, db: ofWrite.db }
         expect(start.mock.calls).toMatchObject(
             [
                 { operation: 'create', id: 'u', record, old: null },
                 { operation: 'update', id: 'u', record, old },
-                { operation: 'delete', id: 'u', record: null, old: record },
             ].map(change => [[{ ref: 'stub:came' }], { changes: [change], commit }])
         )
     })
