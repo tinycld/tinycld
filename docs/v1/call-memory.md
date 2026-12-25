@@ -7,7 +7,10 @@ A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). 
 | Code of `v1` | Free on a Mac (KiB) | Free on Linux x64, in CI (KiB) |
 |---|---|---|
 | `0cf18f2e0` | 10,223 | 9,563 |
-| `d3ebdcda4`: with the audit log and the retention of forms | 10,174 | not measured; about 9,510 expected |
+| `d3ebdcda4`: with the audit log and the retention of forms | 10,174 | not measured; about 9,509 expected |
+| `3fd2b3e91`: with the data layer of the reports | 10,118 | not measured; about 9,447 expected |
+
+The expected numbers use the ratio of the first line. There the code and the engine took 6,161 KiB on the Mac and 6,821 on Linux, so 1.107 times as much.
 
 "What a call pays for" and "By import" are from `d3ebdcda4`. The other tables are from the code before it.
 
@@ -164,6 +167,13 @@ The price:
 - **A lint rule can find a schema at the top level, but not a use at load.** The check finds both, but only when the number goes below the floor.
 
 A dynamic `import()` is the other way. It is parked for the same reason. A module that registers a route, a job or a hook must load at the start, so only the rest can go behind it. We did not measure a kept runtime that already has such a module.
+
+## What Ferrobase will change
+
+Both come after the pin `6fcd7676`, and we did not measure them:
+
+- **G125:** the code does not count against the memory of a call any more. A runtime that stays for the next call can have its loaded size and a growth of a quarter of the call memory.
+- **G105:** by default, each thread keeps 2 idle runtimes. So not each call loads the code again.
 
 ## When to open this again
 
