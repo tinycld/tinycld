@@ -1,8 +1,8 @@
+import { createListOffset } from '@tinycld/core/client/internal/lib/comments/list-reveal'
 import {
-    createListOffset,
-    offsetForPart,
-} from '@tinycld/core/client/internal/lib/comments/list-reveal'
-import type { CaretScroll } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
+    type CaretScroll,
+    offsetForCaret,
+} from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { useMemo, useRef, useState } from 'react'
 import type {
     LayoutChangeEvent,
@@ -32,7 +32,7 @@ export function useListReveal(scrollTo: (offset: number) => void, shownList: str
                 const top = await partTop()
                 if (top === null) return
                 hostRef.current?.measureInWindow((_x, viewTop, _width, viewHeight) => {
-                    const next = offsetForPart({
+                    const next = offsetForCaret({
                         top: top + part.top,
                         bottom: top + part.bottom,
                         viewTop,

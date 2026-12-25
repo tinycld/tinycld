@@ -23,9 +23,15 @@ interface CaretInView extends CaretPlace {
     offset: number
 }
 
-/** The new scroll offset, or null when the caret shows. All places are in the window. */
+/**
+ * The new scroll offset, or null when the caret shows. All places are in the window. A part that is higher than the view,
+ * as a comment field with its button can be, keeps its top in view: there the user types. Without that limit, the offset
+ * goes from one end of the part to the other at each layout.
+ */
 export function offsetForCaret(at: CaretInView): number | null {
-    const below = at.bottom + GAP_PX - at.viewBottom
+    const room = at.viewBottom - at.viewTop - 2 * GAP_PX
+    const bottom = room > 0 ? Math.min(at.bottom, at.top + room) : at.bottom
+    const below = bottom + GAP_PX - at.viewBottom
     if (below > 0) return at.offset + below
     const above = at.viewTop + GAP_PX - at.top
     return above > 0 && at.offset > 0 ? Math.max(0, at.offset - above) : null
