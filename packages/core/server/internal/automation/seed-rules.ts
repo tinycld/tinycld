@@ -90,7 +90,7 @@ export async function seedRules(ctx: SeedContext) {
         await run(`old-${day}`, `-${day}d`, { results: [{ ref: 'core:notify', status: 'ok' }] })
     }
     await run('org', '-1d', { rule: linked })
-    // As the server sends it after 20 failed runs
+    // Its address is that of the notification which the server sends after 20 failed runs
     await ctx.put('core/notifications', {
         id: ctx.id('rules-notification'),
         user: owner.id,

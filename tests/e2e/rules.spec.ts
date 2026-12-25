@@ -270,6 +270,11 @@ test.describe('Rules', () => {
         await close()
         await openNotification()
         await close()
+        await page.goBack()
+        await expect(page).toHaveURL(/\/a\/settings\/rules$/)
+        await expect(history(page)).toHaveCount(0)
+        await page.goBack()
+        await expect(about).toBeVisible()
     })
 
     // An admin who becomes a member still has the old notification

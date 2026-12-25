@@ -6,12 +6,10 @@ import { ListMessage } from '@tinycld/core/client/internal/components/settings/l
 import type { RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { selectedA11y } from '@tinycld/core/client/lib/a11y-state'
-import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
-import { useUrl } from '@tinycld/core/client/lib/use-url'
 import schema from '@tinycld/core/schema'
-import { useNavigation } from 'one'
+import { useIsFocused, useNavigation, useParams } from 'one'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
@@ -31,13 +29,12 @@ function RulesForRole() {
     return <Rules />
 }
 
-const RULES_HREF = appHref('settings/rules')
-
 /** The rule of the address `?rule=<id>`: the notification of a rule that failed opens it. */
 function useLinkedRule() {
-    const { pathname, params } = useUrl<{ rule?: string }>()
-    // On native, this page stays mounted below the next one, whose address can have a param with the same name
-    const linked = pathname === RULES_HREF ? params.rule : undefined
+    // Not `useUrl`: on native, this page stays mounted below the next one. That one can be this page again with a rule, and
+    // each of the two would then open a dialog
+    const { rule } = useParams<{ rule?: string }>()
+    const linked = useIsFocused() ? rule : undefined
     // The dialog still shows the rule while it slides out
     const [shown, setShown] = useState(linked)
     if (linked && linked !== shown) setShown(linked)
