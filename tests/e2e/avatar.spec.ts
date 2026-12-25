@@ -156,6 +156,9 @@ const sizeOf = (image: Locator) =>
 
 /** Moves the picture in the frame with the mouse. */
 async function drag(page: Page, x: number, y: number): Promise<void> {
+    // `hover` waits until the sheet, which still slides in, is at rest. Else the frame leaves the point before the press,
+    // and the drag is one of the sheet: it closes the dialog
+    await frame(page).hover()
     const box = await frame(page).boundingBox()
     if (box === null) throw new Error('no frame')
     const [startX, startY] = [box.x + box.width / 2, box.y + box.height / 2]
