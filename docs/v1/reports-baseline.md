@@ -859,6 +859,16 @@ With `count(*)`, SQLite can leave out work, because nobody reads the columns. So
 
 "A read rule that keeps the indexes" in `CONVERSION.md` has the two forms, the reason and the check.
 
+**A user's formula runs only behind two barriers.** The statements of this gate have no formula of a user beside the rule of the reader. A user's formula beside the rule can run on a hidden row, and its error then tells that the row exists. A trial in SQLite 3.53.4 on a copy of the test data showed this for a formula in `WHERE`. So each formula of a user reads only from `WITH v AS MATERIALIZED (… LIMIT -1)`, the rows that passed the rule ("A read rule that keeps the indexes" in `CONVERSION.md`). With both barriers, none of the 42 trials gave an error for the hidden row (14 forms, 3 sets of indexes). With the row made visible, all 14 forms gave it.
+
+The barriers did not make large reads slower. Only the SQL ran, in the SQLite of Python, on a busy machine: median of 9, all lines, equal answers. The gate with both barriers must run again on a quiet machine, in the server.
+
+| 500,000 lines, by account | Beside the rule, ms | Behind both barriers, ms |
+|---|---|---|
+| Two sums of fields | 402 | 160 |
+| One formula | 424 | 162 |
+| Five formulas with days | 559 | 304 |
+
 **Why the Balance Sheet is three times faster than in Go.** The SQL does not do less: both databases have the same numbers of rows, each part of the statement is there, and the 14 rows are equal. The page that Go assembles from 14 rows is not in our time (see above).
 
 **The parts below are an estimate.** The same statements ran on copies of the two databases, only the SQL, on a busy machine, two times. The times are the two medians with their prepare. "Go" is the SQLite of the Go engine, 3.53.3. "C" is the SQLite of Python, 3.53.4, and not that of the server, 3.50.2:
