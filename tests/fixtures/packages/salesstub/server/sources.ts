@@ -1,6 +1,10 @@
 // The sources of the specs of the reports: a link to one and a link to many, money, a number, a day, a day that a second
 // field reads, a date-time, selects, a heading, a union of two collections, and a source with one row.
-import type { ReportField, ReportSource } from '@tinycld/core/server/reports/registry'
+import {
+    ReaderRefused,
+    type ReportField,
+    type ReportSource,
+} from '@tinycld/core/server/reports/registry'
 
 type Aggregates = NonNullable<ReportField['aggregates']>
 
@@ -150,6 +154,10 @@ const floors: ReportSource = {
     ],
     links: [],
     heading,
+    // The one source that refuses a reader, for the spec of the refusal
+    admit: async ({ user }) => {
+        if (user.role === 'guest') throw new ReaderRefused(403, 'The floor list is for members.')
+    },
 }
 
 export const sources: readonly ReportSource[] = [sales, teams, activity, floors]

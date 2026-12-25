@@ -20,6 +20,8 @@ import {
     SHIPPED_TITLE,
     saveNewReport,
     seedGroup,
+    seedReports,
+    seedShares,
     seedStub,
     startReport,
     TEAMS_SOURCE,
@@ -176,6 +178,23 @@ test.describe('sharing reports', () => {
         } finally {
             await context.close()
         }
+    })
+
+    test('a source that does not serve the reader says why, with no Retry', async ({
+        page,
+        server,
+        newMember,
+    }) => {
+        const guest = await newMember('guest')
+        const title = uniqueName('Floors')
+        const [report = ''] = await seedReports(server, [{ title, source: FLOORS_SOURCE }])
+        await seedShares(server, [{ report, role: 'viewer', user: guest.id }])
+        await loginAs(page, guest.email, guest.password, { startAt: `/a/reports/${report}` })
+        await expect(page.getByTestId('report-refused')).toHaveText(
+            'The floor list is for members.'
+        )
+        await expect(page.getByTestId('report-retry')).toHaveCount(0)
+        await expect(page.getByTestId('report-no-access')).toHaveCount(0)
     })
 
     test('an admin publishes a report to every member, and unpublishes it from the hub', async ({
