@@ -61,15 +61,18 @@ function useMyShares() {
     }
 }
 
-function filterOf(
-    view: HubView,
-    input: { userId: string; packageName: string; sharedIds: readonly string[] }
-): HubFilter | null {
+function filterOf(view: HubView, input: { userId: string; packageName: string }): HubFilter {
     if (view === 'mine') return { kind: 'mine', userId: input.userId }
     if (view === 'published') return { kind: 'published' }
     if (view === 'package') return { kind: 'package', name: input.packageName }
-    if (input.sharedIds.length === 0) return null
-    return { kind: 'shared', userId: input.userId, ids: input.sharedIds }
+    return { kind: 'shared', userId: input.userId }
+}
+
+/** The list of the shared tab has each report of another user that the reader can open. */
+function ofView(view: HubView, reports: HubReport[], myShares: readonly { report: string }[]) {
+    if (view !== 'shared') return reports
+    const shared = new Set(myShares.map(share => share.report))
+    return reports.filter(report => shared.has(report.id))
 }
 
 export function useReportsHub() {
@@ -89,15 +92,13 @@ export function useReportsHub() {
     const startVisit = useReportUIStore(s => s.startVisit)
 
     const myShares = useMyShares()
-    const sharedIds = [...new Set(myShares.shares.map(share => share.report))].sort()
-    const list = useHubList(
-        filterOf(view, { userId: user.id, packageName: packageName ?? '', sharedIds })
-    )
+    const list = useHubList(filterOf(view, { userId: user.id, packageName: packageName ?? '' }))
     const roles = rolesByReport(
         myShares.shares.map(share => ({ report: share.report, role: share.role }))
     )
     const order = view === 'published' || view === 'package' ? 'title' : 'updated'
-    const rows: HubRow[] = hubRows(list.reports, order, closed).map(report => ({
+    const listed = ofView(view, list.reports, myShares.shares)
+    const rows: HubRow[] = hubRows(listed, order, closed).map(report => ({
         report,
         access: reportAccess({
             owner: report.owner,
