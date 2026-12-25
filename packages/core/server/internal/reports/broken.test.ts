@@ -31,7 +31,7 @@ let owner: SignedInClient
 let member: SignedInClient
 
 beforeAll(async () => {
-    world = await startBuildServer({ env: 'test' })
+    world = await startBuildServer({ fixture: 'salesstub', env: 'test' })
     owner = await world.clients.signIn('owner')
     member = await world.clients.signIn('member')
 })
@@ -214,7 +214,8 @@ const tooMany = (count: number) => ({
 const skipped = (id: string) => linesOf(world.logs, 'a report is not checked', id)
 
 test('a report whose check ends the memory of the call is skipped until it is saved again', async () => {
-    const dies = await create(member, 'Dies', tooMany(10_000))
+    // Almost all the parts that a definition can have
+    const dies = await create(member, 'Dies', tooMany(9_900))
     const later = await create(member, 'Later', GONE)
     // The check goes by id, so the other report is behind the one that ends the call
     expect(later > dies).toBe(true)
@@ -230,7 +231,7 @@ test('a report whose check ends the memory of the call is skipped until it is sa
     expect(skipped(dies)).toHaveLength(1)
 
     // A save makes another version, which the route checks again. Its cursor then passes the report
-    await probe('update', { id: dies, set: { spec: tooMany(10_001) } })
+    await probe('update', { id: dies, set: { spec: tooMany(9_901) } })
     await expect(validateAll()).rejects.toThrow()
     await validateAll()
     expect((await one(dies)).broken).toBeNull()

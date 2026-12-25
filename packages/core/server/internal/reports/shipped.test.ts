@@ -52,7 +52,11 @@ let admin: SignedInClient
 let owner: SignedInClient
 
 beforeAll(async () => {
-    world = await startBuildServer({ env: 'firstrun', packageCode: REFUSED })
+    world = await startBuildServer({
+        fixture: 'salesstub',
+        env: 'firstrun',
+        packageCode: REFUSED,
+    })
     member = await world.clients.signIn('member')
 })
 

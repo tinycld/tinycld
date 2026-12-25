@@ -1266,18 +1266,20 @@ describe('a user whose reports are too many or too large in all', () => {
         const leaver = await org.signIn('member')
         await reportsOf(leaver, WITH_OWNER)
         const published = await reportsOf(leaver, 5 * MIB)
-        for (const report of published) {
-            const share = { id: newId(), report, user: admin.id, role: 'editor' }
-            await insert(leaver, SHARES, share)
-            await update(admin, REPORTS, report, { published: true })
-            await remove(leaver, SHARES, share.id)
-        }
+        await Promise.all(
+            published.map(async report => {
+                const share = { id: newId(), report, user: admin.id, role: 'editor' }
+                await insert(leaver, SHARES, share)
+                await update(admin, REPORTS, report, { published: true })
+                await remove(leaver, SHARES, share.id)
+            })
+        )
         await isRefused(DELETES, leaver, heir)
         await isRefused(`${OTHER}Delete some of them, then try again.`, leaver)
         expect(await org.remove(leaver)).toMatchObject(
             refused(`${OWN}Delete some of them, then try again.`)
         )
-        for (const id of published.slice(0, 17)) await remove(by(), REPORTS, id)
+        await Promise.all(published.slice(0, 17).map(id => remove(by(), REPORTS, id)))
         // Still over the bound for a new owner, and the text now names the way that is open
         await isRefused(KEEPS, leaver, heir)
         expect(await org.remove(leaver, by())).toMatchObject(counted(23, 0, 0, 160))
