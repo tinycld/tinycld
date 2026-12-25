@@ -77,6 +77,15 @@ describe('no text from a variable makes a fragment', () => {
         expect(() => Reflect.construct(Fragment, [undefined, 'sql', {}])).toThrow('with a tag')
     })
 
+    test('the text of a fragment cannot change after its check', () => {
+        const list = storedSql.join([storedSql`1`, storedSql`2`], ', ')
+        const select = rowsSql`SELECT ${list}`
+        const before = plain(select)
+        expect(() => Object.assign(list.shape, { separator: ' FROM ' })).toThrow(TypeError)
+        expect(() => Object.assign(select.shape, { strings: ['SELECT 3'] })).toThrow(TypeError)
+        expect(plain(select)).toEqual(before)
+    })
+
     test.each([
         undefined,
         Number.NaN,

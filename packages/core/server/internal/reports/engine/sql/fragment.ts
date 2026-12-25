@@ -42,7 +42,8 @@ class Fragment<K extends Kind> {
     constructor(key: typeof MAKE, kind: K, shape: Shape) {
         if (key !== MAKE) throw new TypeError('a fragment is made with a tag')
         this.kind = kind
-        this.shape = shape
+        // Its text is checked one time only, so it cannot change after that
+        this.shape = Object.freeze(shape)
         Object.freeze(this)
     }
 
@@ -112,7 +113,10 @@ export function isSameText(a: Value | AnyFragment, b: Value | AnyFragment): bool
     return one.separator === other.separator && areSame(one.items, other.items)
 }
 
-/** Only the engine of JavaScript makes a frozen list with the field `raw`, for a template in the code. */
+/**
+ * A template in the code gives a frozen list with the field `raw`. Code can make such a list too, and `scripts/sql-text.mjs`
+ * looks for that. JSON cannot: its lists are not frozen and have no `raw`.
+ */
 function isTemplate(strings: unknown): strings is TemplateStringsArray {
     return Array.isArray(strings) && Object.isFrozen(strings) && Object.hasOwn(strings, 'raw')
 }
