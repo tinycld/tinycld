@@ -405,7 +405,7 @@ export default function WidgetsLayout() {
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
 - **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists. At its address the owner gets the terms in the place of the page, and each other user reads "Waiting for the owner to accept the terms of" with the name of the app. While the app does not know the state, the package stays closed with no limit of time, and "Try again" reads it again. The lists do not wait for it longer than for the hidden apps. When the app loses the state after it knew an acceptance, the page stays open with its text that is not saved.
-- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
+- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most. An app also stays out while the access of the user to it is not known, with no limit of time, and an app with `none` never comes. `useAreAppsKnown()` is false for at most the 2 seconds, so do not show an "empty" text in that time. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -544,7 +544,7 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 | Old | New | Lane |
 |---|---|---|
-| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The drawer draws `<SlotEntries name="core.memberDrawer" props={{ userId }} />` | 1a, with the drawers |
+| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The types are in `@tinycld/core/client/lib/members/member-panel`, `…/lib/groups/group-panel` and `…/lib/groups/removal-notice`. A part has a heading of its own. A part of `core.groupMemberRemoval` shows in the question about a removal: `userId` is null when the whole group is deleted, and the part draws nothing when nothing is lost | Done |
 | `slot="setup-team"` of core, with no props | The slot `core.setupTeam`, for a part above the invite form of the Team step. See "Setup step" | Done |
 | `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
 | `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
@@ -1856,6 +1856,29 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.LevelFor` | `packageAccessOf` |
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
+
+**In client code,** read the level of the signed-in user to hide what they cannot use. It is live: a change by an admin shows with no reload.
+
+```tsx
+import { usePkgAccess, usePkgAccessResult } from '@tinycld/core/client/lib/use-pkg-access'
+
+const canEdit = usePkgAccess('widgets') === 'full'
+
+// Before you say that the user has no access, wait: the level is `none` while it loads
+const { access, isReady } = usePkgAccessResult('widgets')
+```
+
+- The argument is the name of the package in its manifest.
+- With no signed-in user, as on a public page, the level is `none` and `isReady` is true.
+- **A package has no code for the level `none`.** The frame does it, as for a hidden app: the app is not in the lists that `useOpenPackages` gives (rail, tab bar, start page, search, settings, help, slots that are drawn), and at its address the user reads "You do not have access to" with the name of the app. An app that is hidden stays "turned off". A user with no access does not get the terms of the app.
+- So a `readonly` level is what a package handles: it hides or disables the controls that write.
+
+| Old | New |
+|---|---|
+| `usePkgAccess`, `usePkgAccessResult` of `lib/use-pkg-access` | The same names of `@tinycld/core/client/lib/use-pkg-access` |
+| `PackageAccessLevel` | `AccessLevel` |
+| `useAccessiblePackages` of `lib/use-accessible-packages` | `usePackages` to know if a peer is there, and `usePkgAccess` for the level of the user in it |
+| `PackageAccessDenied` | Nothing: the frame shows the page |
 
 ## Go route to route or RPC
 
@@ -4228,7 +4251,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
-- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it passed the 100 ms on a slow CI runner. The largest report of the old packages has 40 KB and 7,253 parts.
+- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it most probably passed the 100 ms on a slow CI runner. With 10,000, it passes with a limit of 14 ms on the M4 Pro. For the save of a rule, a CI runner needed at least 2.5 times the CPU time of such a laptop. The largest report of the old packages has 40 KB and 7,253 parts.
     - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
     - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
 - **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
@@ -4283,7 +4306,9 @@ pages.frameAncestors('/p/widgets/:token', async ({ params }, { admin }) => {
 3. Each path that the pattern matches shows only this screen, also for a wrong token.
 4. The list has only origins of other websites. A page on another subdomain of our own domain gets the session cookie.
 5. In production, the list has only `https` origins.
-6. A message goes to the origin of the host page (`location.ancestorOrigins[0]`, else the origin of `document.referrer`), never to `'*'`.
+6. A message can go to `'*'` only when it has a fixed type and at most a size or a public name, never a value of a person or of a record. The web forms of core send the height of the page and the `slug` of the form, which is a public name, so that a host page that sends no referrer still gets them in Firefox. Each other message goes to the origin of the host page (`location.ancestorOrigins[0]`, else the origin of `document.referrer`).
+
+**The limits of a web form** (`server/internal/forms/web/limits.ts`). Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and all of them then share the 5 submits of one network in 10 minutes. Many networks together, such as those of one IPv6 /48, can still use up the limits of a form.
 
 ### Another origin for the requests of the page
 
@@ -4645,6 +4670,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 
 | Item | When, and by whom |
 |---|---|
+| The list of sites of a web form (`allowed_domains`) does not refuse an origin of the same site as our server, or an `http` origin of an `https` server. The public page uses no session and asks nothing as a signed-in person (`tests/e2e/web-forms-embed.spec.ts`), so such a frame holds nothing of a user. The hook of `core/form_publications` then checks each origin with `isAllowedFrameOrigin` (G99, G113) | Lane 1b, after the pin has G99 and G113 |
+| An upload of a web form with a progress callback goes by `XMLHttpRequest`, and on web it carries the cookie of our own origin, also with `credentials: 'omit'`. No harm now: a public route never reads it | Lane 1b |
 | The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
@@ -4652,6 +4679,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
+| **The largest submit of a web form can end the memory of its call.** The server then answers with the status 500 and stores nothing. A call has some 10,015 KiB free (Mac, 2026-12-24). A table of 4,900 rows needs 6,687 KiB, and with a definition of 250,000 bytes 8,463 KiB. With a definition of 64 KB, 4,990 rows with 837 KB of text need 7,506 KiB. A form has at most 32 KB now, an interim limit until G120. One character outside of Latin-1 in a text, such as "€", doubles the memory of that text: 4,990 rows with 787 KB of such texts found no memory. The write takes the most: Ferrobase copies the row two times and gives the stored row back | When the pin has G125 and G118 (`FERROBASE-GAPS.md`): measure again |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |

@@ -342,7 +342,7 @@ test('a decline keeps the app closed, and an owner can accept after it', async (
     for (const { until } of [owner, admin]) {
         await until(({ entries }) => expect(entries).toMatchObject([{ isDeclined: true }]))
     }
-    expect(owner.result.current.gate).toBe('terms')
+    await owner.until(({ gate }) => expect(gate).toBe('terms'))
     await vi.waitFor(() => expect(owner.onDecided).toHaveBeenCalledExactlyOnceWith('declined'))
     // The rules hide a decline from a member, who does not ask for it
     expect(member.result.current.entries).toMatchObject([{ isDeclined: false }])
