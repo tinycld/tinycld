@@ -269,6 +269,16 @@ test('the end of an edit ends the need for the input at once, and a late word of
     expect(input.isWanted()).toBe(false)
 })
 
+test('a press of an edit that ends while the editor is measured gives no focus', async () => {
+    const { focus, give } = setup()
+    focus.show()
+    await settle()
+    focus.focus({ x: 30, y: 150 })
+    focus.setWritable(false)
+    await settle()
+    expect(give).not.toHaveBeenCalled()
+})
+
 test('the page gets the focus only when the device lets the hidden input take it', async () => {
     const { focus, input, give } = setup()
     input.note({ isWanted: false, isReady: false })

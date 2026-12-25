@@ -1065,7 +1065,18 @@ The other steps, with our code only:
 - The sheet is a view in the window of the app. Its `LayerFocusHolder` takes the focus of Android from the web view, and `useBlurOnClose` takes it from the holder at the close. On native, the kit gives the focus back to nothing (`useLayerFocus`).
 - The page tells the app that it lost the focus, and the editor does not ask for it again. The second focus after a menu is only for a menu that is a window.
 - The files of the kit and of the toolbar are the same on `v1`, and its editor does not ask again either. So `v1` probably has the fault too.
-- The "More" menu of `RichTextToolbar` is such a menu. After "Bold" there, the page probably does not have the focus: only the commands for a link and an image ask for it.
+- The "More" menu of `RichTextToolbar` is such a menu. After "Bold" there, the page probably did not have the focus: only the commands for a link and an image asked for it.
+
+**Corrected in the code, with unit tests only:** each command of the toolbar now asks for the focus when the page of an open edit does not have it (`focusAfterCommand` in `page-focus.ts`). Owed on Android:
+
+1. Open the trial page at phone width, and touch the text. The keyboard opens.
+2. Type `one two` and select `one` with a double touch.
+3. Press **More** in the toolbar of the text, and then **Bold**. When Bold is not in the menu, make the toolbar narrower on the trial page.
+4. Good: `one` is bold and still selected, the edit is open, the hidden input or the web view has the focus, and the keyboard is open.
+5. Type `M` with `adb`. Good: a bold `M` is in the place of `one`, and no other field has it.
+6. The same with the caret at the end and no selection. Good: a bold `M` at the end.
+7. **More**, **Bold**, and at once a touch on the field above the text, then `M`. Good: the field has the `M`, and the text does not take the focus back.
+8. **Link**, then **Cancel**. Good: the keyboard stays closed, as before.
 
 **The correction.** The sixth and the seventh turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
 
@@ -1083,6 +1094,7 @@ The other steps, with our code only:
 - A field that already has the focus keeps the keys until JS handles the press. It is where the user typed before. Android can also have given the focus to that field, for example after Enter opened the page. Enter in that moment can submit the field.
 - When the user goes to another input in the moment in which the app gives the focus to the hidden input or the page, JS does not know of it yet, and the text takes the focus.
 - A native `Modal` is another window. It has no hidden input of its own, so the first key can go into a field of that window.
+- On native, a menu that closes with no command of the editor (a press outside, or an own menu item) does not give the focus back to the text. The user touches the text again. With a hardware keyboard, the next letters are lost. An own item ran one time on Android, and the press outside is read. A screen that wants the focus back uses `onRestoreFocus`. `Dialog`, `Sheet` and `Drawer` have it, and `Menu` and `Popover` do not.
 
 **The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.
 

@@ -164,15 +164,33 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         if (wanted === null && measured === null && !isGiven) endHold()
     }
 
+    /** `hasInput`: an input of the app, as the one of a dialog, has the focus now. */
+    function focus(position: FocusPosition, hasInput = false) {
+        wanted = position
+        isFromInput = hasInput
+        inputAtRequest = input.otherFocused()
+        requests += 1
+        updateInput()
+        void run()
+    }
+
     return {
-        /** `hasInput`: an input of the app, as the one of a dialog, has the focus now. */
-        focus(position: FocusPosition, hasInput = false) {
-            wanted = position
-            isFromInput = hasInput
-            inputAtRequest = input.otherFocused()
-            requests += 1
-            updateInput()
-            void run()
+        focus,
+        /**
+         * The app changed the text. A menu takes the focus from the page, and nobody gives it back. A page that has the
+         * focus or waits for it keeps what it has, with the caret of that request. `isFromDialog`: the page can still say
+         * that it has the focus which the dialog took.
+         */
+        focusAfterCommand({
+            hasInput,
+            isFromDialog,
+        }: {
+            hasInput: boolean
+            isFromDialog: boolean
+        }) {
+            // The edit can end while the menu is open
+            if (!isWritable) return
+            if (isFromDialog || !(isNeeded() || wanted !== null)) focus('keep', hasInput)
         },
         /**
          * The page has a place on the screen. Returns the end of that. Call both in the commit that moves the page: the
@@ -233,7 +251,13 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
         endHold,
         /** False at the end of an edit: the hidden input then goes at once, and the keyboard closes. */
         setWritable(next: boolean) {
+            const isEnd = isWritable && !next
             isWritable = next
+            if (isEnd) {
+                // Else the page gets the focus later, when another editor enables the hidden input
+                wanted = null
+                requests += 1
+            }
             if (next) updateInput()
             else endHold()
         },

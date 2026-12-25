@@ -91,6 +91,9 @@ function shouldPostInit(last: PostedInit | null, generation: number, epoch: numb
     return last === null || generation > last.generation || epoch !== last.epoch
 }
 
+/** The value of these comes from a dialog or a file picker. */
+const DIALOG_COMMANDS = new Set(['set-link', 'insert-image'])
+
 let instances = 0
 
 /** The value of the first render. It stays the same object, also when React drops the values of a memo. */
@@ -313,27 +316,17 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         [pageFocus]
     )
     const commands = useMemo(() => {
-        const built = buildWebViewEditorCommands(post)
-        // The value comes from a dialog, and the text input of the dialog took the focus of the web view. That input loses
-        // the focus before the page gets it, and only now the app can see that it has the focus.
-        const keepFocus = () => {
-            pageFocus.focus('keep', TextInput.State.currentlyFocusedInput() != null)
-        }
-        return {
-            ...built,
-            setLink: (url: string) => {
-                built.setLink(url)
-                keepFocus()
-            },
-            removeLink: () => {
-                built.removeLink()
-                keepFocus()
-            },
-            insertImage: (src: string, alt?: string) => {
-                built.insertImage?.(src, alt)
-                keepFocus()
-            },
-        }
+        // Here and not in each command, so that a new command has it too
+        return buildWebViewEditorCommands(message => {
+            const isPosted = post(message)
+            // A dialog or a menu took the focus of the web view with an input of its own. That input loses the focus before
+            // the page gets it, and only now the app can see that it has the focus.
+            pageFocus.focusAfterCommand({
+                hasInput: TextInput.State.currentlyFocusedInput() != null,
+                isFromDialog: DIALOG_COMMANDS.has(message.type),
+            })
+            return isPosted
+        })
     }, [post, pageFocus])
     const EditorComponent = useMemo(
         () =>

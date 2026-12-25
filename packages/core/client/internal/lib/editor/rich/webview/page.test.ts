@@ -522,6 +522,34 @@ test('a focus blurs the text only after the web view lost the focus: it would st
     expect(blurs).toHaveBeenCalledOnce()
 })
 
+/** Bold from a menu that took the focus from the web view, and then the focus that the host gives back. */
+function boldFromMenu(from: number, to: number) {
+    start(1, markdown('one two'))
+    const editor = editorNow()
+    send(makeMessage('app', 'focus', 'end'))
+    editor.commands.setTextSelection({ from, to })
+    vi.runOnlyPendingTimers()
+    window.dispatchEvent(new Event('blur'))
+    send(makeMessage('format', 'toggle-bold', null))
+    send(makeMessage('app', 'focus', 'keep'))
+    vi.runOnlyPendingTimers()
+    return editor
+}
+
+test('a command from a menu changes the text that was selected before, and the selection stays', () => {
+    const editor = boldFromMenu(1, 4)
+    expect(editor.getHTML()).toContain('<strong>one</strong> two')
+    expect(editor.state.selection).toMatchObject({ from: 1, to: 4 })
+    expect(editor.isFocused).toBe(true)
+})
+
+test('Bold from a menu with no selection counts for the next letter', () => {
+    const editor = boldFromMenu(4, 4)
+    expect(editor.state.selection.from).toBe(4)
+    editor.view.dispatch(editor.state.tr.insertText('M'))
+    expect(editor.getHTML()).toContain('one<strong>M</strong> two')
+})
+
 describe('the keys that the host handles', () => {
     const press = (key: string, more: object = {}) => {
         const event = new KeyboardEvent('keydown', {
