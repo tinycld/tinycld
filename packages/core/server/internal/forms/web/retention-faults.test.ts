@@ -117,9 +117,10 @@ test('a row at which the server ends each run keeps no other row, and the admini
 test('a run that the server ends after some deletes leaves no row when it runs again', async () => {
     const admin = await clients.signIn('admin')
     const form = await publishForm(admin, { retention_days: 1 })
-    // 40 ms for each delete, and a run has a second: some runs, and fewer than a job has tries
+    // 40 ms for each delete, so 1.2 seconds of work, and a run has one second: the server ends one run at least. More rows
+    // can need more runs on a slow machine than the job has tries
     const created = (await now()) - 2 * DAY
-    await forms.submissions(form, { client: 'slow', count: 50, created })
+    await forms.submissions(form, { client: 'slow', count: 30, created })
     const cuts = () => forms.linesOf('job_attempt_failed', 'forms.retention.link').length
     const known = cuts()
     await forms.slow(HOUR)
