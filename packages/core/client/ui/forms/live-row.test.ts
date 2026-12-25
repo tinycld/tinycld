@@ -13,9 +13,9 @@ afterEach(() => {
     vi.useRealTimers()
 })
 
-const FIRST = { name: 'r1', values: { a: 'one', b: 'two', c: 'three', d: undefined } }
+const FIRST = { name: 'r1', values: { a: 'one', b: 'two', c: 'three', d: undefined, files: [] } }
 const LOADING = { name: 'r2', values: undefined }
-const NEXT = { name: 'r2', values: { a: 'four', b: 'five', c: 'six', d: undefined } }
+const NEXT = { name: 'r2', values: { a: 'four', b: 'five', c: 'six', d: undefined, files: [] } }
 
 type Props = Omit<RowPageProps, 'onRender'>
 

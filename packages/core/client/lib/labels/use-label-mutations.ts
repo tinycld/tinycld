@@ -128,8 +128,12 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
                 ? ({ scope: 'shared', user: null } as const)
                 : ({ scope: 'personal', user: userId } as const)
             return saveNewRecord(labels, record, {
+                values: { name, color },
                 insert: id => labels.insert({ id, name, color, ...kind }),
-                change: id => changeLabel({ id, name, color }),
+                change: (id, changed) =>
+                    labels.update(id, draft => {
+                        Object.assign(draft, changed)
+                    }),
             })
         },
         onError: showError('create'),
