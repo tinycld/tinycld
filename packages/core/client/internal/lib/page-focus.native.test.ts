@@ -2,6 +2,7 @@
 import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
 import { cleanup, render } from '@testing-library/react'
 import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
+import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { LayerScope } from '@tinycld/core/client/ui/overlay/escape'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import { markAsNoUserField } from '@tinycld/core/client/ui/overlay/user-field'
@@ -10,6 +11,7 @@ import {
     createElement,
     type ReactNode,
     type RefObject,
+    useEffect,
     useLayoutEffect,
 } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -128,6 +130,7 @@ it('leaves the cursor to a field that has the focus, also at the end of the anim
     goTo(screen('B'))
     input.focused = null
     goTo(screen('C'))
+    expect(sent()).toEqual([['C']])
     input.focused = {}
     ends.get('C')?.()
     expect(sent()).toEqual([['C']])
@@ -261,5 +264,56 @@ it('leaves the cursor when the heading stays', () => {
     Platform.OS = 'android'
     const goTo = start(screen('A'))
     goTo(screen('A'))
+    expect(sent()).toEqual([])
+})
+
+/** The order of native: the view takes the focus at its mount, and JavaScript hears of it some frames later. */
+function Field() {
+    useCoveredInputProps({ autoFocus: true })
+    useEffect(() => {
+        const field = {}
+        const later = (frames: number) =>
+            requestAnimationFrame(() => {
+                if (frames === 0) input.focused = field
+                else later(frames - 1)
+            })
+        later(3)
+    }, [])
+    return null
+}
+const field = () => h(Field, { key: 'field' })
+
+it.each(['before', 'after'])('leaves the cursor to an autoFocus field %s the heading', place => {
+    Platform.OS = 'android'
+    const first = { takesFocusOnMount: false }
+    const { rerender } = render(app(step(1, first)))
+    rerender(app(...(place === 'before' ? [field(), step(2)] : [step(2), field()])))
+    expect(sent()).toEqual([])
+    // The next step has no field, and its heading gets the cursor
+    input.focused = null
+    rerender(app(step(3)))
+    expect(sent()).toEqual([['Step 3']])
+})
+
+it('leaves the cursor to an autoFocus field that comes before the event goes out', () => {
+    const { rerender } = render(app())
+    rerender(app(step(1)))
+    rerender(app(step(1), field()))
+    expect(sent()).toEqual([])
+})
+
+it('leaves the cursor to an autoFocus field of a new page, and of new content under a layer', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    goTo(screen('B'), field())
+    ends.get('B')?.()
+    expect(sent()).toEqual([])
+    input.focused = null
+    goTo(screen('C'))
+    expect(sent()).toEqual([['C']])
+    cursor.mockClear()
+    const { rerender } = render(app(layer()))
+    rerender(app(layer(), step(1), field()))
+    rerender(app(step(1), field()))
     expect(sent()).toEqual([])
 })

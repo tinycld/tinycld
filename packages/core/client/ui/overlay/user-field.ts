@@ -9,3 +9,14 @@ export function markAsNoUserField(input: object | null): void {
 }
 
 export const isUserField = (input: object): boolean => !notOfUser.has(input)
+
+// On native, the view of a field with `autoFocus` takes the focus at its mount, and JavaScript hears of it only with the
+// later focus event. So each such field of the kit is counted at its commit. Another count after a change means that a
+// field asked for the focus in it. A count and no flag, so that nothing has to end it.
+let autoFocusFields = 0
+
+export function noteAutoFocusField(): void {
+    autoFocusFields++
+}
+
+export const autoFocusFieldCount = (): number => autoFocusFields
