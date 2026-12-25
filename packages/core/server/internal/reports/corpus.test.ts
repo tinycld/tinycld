@@ -1,0 +1,236 @@
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
+import { type RunInput, runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
+import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
+import {
+    fillZoo,
+    type HookAnswers,
+    isView,
+    type RecordedCase,
+    type RecordedFile,
+    recordedResult,
+    visibleTo,
+    withRules,
+    zooSources,
+} from '@tinycld/core/server/internal/reports/engine/testing/zoo'
+import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
+import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
+import type { RunResult } from '@tinycld/core/shared/internal/reports/types'
+import type { Zone } from '@tinycld/core/shared/internal/reports/zone'
+import { afterAll, describe, expect, test } from 'vitest'
+
+// The recorded runs of the Go engine give the same results here. `docs/v1/reports-baseline.md` tells how they were made.
+
+const AREAS = ['flat'] as const
+
+// The column of these reports has no total
+const NO_COST = { cost: null, 'cost@currency': 'USD', type: null }
+
+/** What the engine gives in another way than the Go engine did, with the reason. The report of Task 7 has the list. */
+const CHANGED: Record<string, (recorded: Answer) => Answer> = {
+    // Go gave no topics for the statements of the header lines, so an open report kept the old name of a picked option
+    TestAReadNamesTheWatchOfASourceWhoseHookRan: withTopics('zoo/animals', 'zoo/vault'),
+    TestARunNamesTheCollectionsItReadRowsFrom: withTopics('zoo/animals'),
+    TestClosedToScopes: withTopics('zoo/animals', 'zoo/vault'),
+    'TestClosedToScopes #2': withTopics('zoo/animals', 'zoo/vault'),
+    // Go left the cells of the total away when a source of more than one collection had no rows. With one collection it did not
+    TestAUnionReaderWithNoRowsSeesAnEmptyReport: withTotal({
+        cost: 0,
+        'cost@currency': 'USD',
+        grams: 0,
+        note: null,
+        type: null,
+    }),
+    'TestPartBoundsKeepTheResult #7': withTotal(NO_COST),
+    'TestPartBoundsKeepTheResult #11': withTotal(NO_COST),
+    'TestPartBoundsKeepTheResult #12': withTotal(NO_COST),
+    // No row of the collection `zoo/treats` can have this kind, so we do not read it
+    'TestASelectInAListOnOtherSourcesKeepsItsResult/a_select_of_a_union_source': ({
+        result,
+    }: Answer & { result?: unknown }) => {
+        const { topics, ...others } = result as RunResult
+        return { result: { ...others, topics: topics.filter(topic => topic !== 'zoo/treats') } }
+    },
+    // JavaScript cannot hold the amount 9007199254740993
+    TestRunTotalsMoneyExactly: () => ({
+        refusal: {
+            status: 422,
+            problems: {
+                spec: {
+                    code: 'amount_too_large',
+                    message: 'An amount in the report is too large to total.',
+                },
+            },
+        },
+    }),
+}
+
+function withTopics(...more: string[]) {
+    return ({ result }: Answer & { result?: unknown }): Answer => {
+        const { topics, ...others } = result as RunResult
+        return { result: { ...others, topics: [...new Set([...topics, ...more])].sort() } }
+    }
+}
+
+function withTotal(cells: RunResult['rows'][number]['cells']) {
+    return ({ result }: Answer & { result?: unknown }): Answer => {
+        const { rows, ...others } = result as RunResult
+        const total = rows.map(row => (row.kind === 'total' ? { ...row, cells } : row))
+        return { result: { ...others, rows: total } }
+    }
+}
+
+type Answer = { result: unknown } | { refusal: unknown }
+
+const readFile = (area: string): RecordedFile =>
+    JSON.parse(readFileSync(`${import.meta.dirname}/corpus/${area}.json`, 'utf8'))
+
+/** The changes of a clock from 2015 to 2035. Go read a name that is no zone as UTC. */
+function zoneOf(name = 'UTC'): Zone {
+    let clock: Intl.DateTimeFormat
+    try {
+        clock = new Intl.DateTimeFormat('en-US', { timeZone: name, timeZoneName: 'longOffset' })
+    } catch {
+        return { name: 'UTC', changes: [] }
+    }
+    const offsetAt = (ms: number) => {
+        const text = clock.formatToParts(ms).find(part => part.type === 'timeZoneName')?.value
+        const [, sign, hours, minutes] = /GMT([+-])(\d+):(\d+)/.exec(text ?? '') ?? []
+        return (sign === '-' ? -1 : 1) * (Number(hours ?? 0) * 60 + Number(minutes ?? 0))
+    }
+    const hour = 60 * 60_000
+    const changes: [number, number][] = [[Date.UTC(2015, 0, 1), offsetAt(Date.UTC(2015, 0, 1))]]
+    for (let day = Date.UTC(2015, 0, 2); day < Date.UTC(2035, 0, 1); day += 24 * hour) {
+        const last = changes.at(-1)?.[1]
+        if (offsetAt(day) === last) continue
+        let from = day - 24 * hour
+        while (offsetAt(from) === last) from += hour
+        changes.push([from, offsetAt(from)])
+    }
+    return { name, changes }
+}
+
+const zones = new Map<string | undefined, Zone>()
+function zoneNamed(name: string | undefined): Zone {
+    const known = zones.get(name) ?? zoneOf(name)
+    zones.set(name, known)
+    return known
+}
+
+class Corpus {
+    readonly file: RecordedFile
+    readonly #databases = new Map<string, DatabaseSync>()
+    readonly #answers = new Map<string, Promise<Answer>>()
+
+    constructor(area: string) {
+        this.file = readFile(area)
+    }
+
+    #database(fixture: string): DatabaseSync {
+        const known = this.#databases.get(fixture)
+        if (known) return known
+        const db = new DatabaseSync(':memory:')
+        fillZoo(db, this.file, fixture)
+        this.#databases.set(fixture, db)
+        return db
+    }
+
+    close() {
+        for (const db of this.#databases.values()) db.close()
+    }
+
+    /** A page after the first one starts where our own page before it ended. */
+    async #cursor({ cursor }: RecordedCase): Promise<string | undefined> {
+        if (!cursor || 'text' in cursor) return cursor?.text
+        const before = this.file.cases.find(one => one.name === cursor.case)
+        if (!before) throw new Error(`there is no case ${cursor.case}`)
+        const answer = await this.answer(before)
+        const next = 'result' in answer && (answer.result as RunResult).page?.next
+        if (!next) throw new Error(`the case ${cursor.case} has no next page`)
+        return next
+    }
+
+    answer(one: RecordedCase): Promise<Answer> {
+        const known = this.#answers.get(one.name) ?? this.#run(one)
+        this.#answers.set(one.name, known)
+        return known
+    }
+
+    async #run(one: RecordedCase): Promise<Answer> {
+        const { fixture, user, params = {}, options = {} } = one
+        const answers = (one.hooks === undefined ? {} : this.file.parts[one.hooks]) as HookAnswers
+        const sources = buildSources(zooSources(this.file, fixture, answers), null)
+        expect(sources.problems).toEqual({})
+        const loaded = loadSpec(this.file.specs[one.spec], sources.sources)
+        if ('refusal' in loaded) return { refusal: loaded.refusal }
+        const { timeZone, ...rest } = options
+        const reading = nodeRead(this.#database(fixture), visibleTo(this.file, fixture, user))
+        const input: RunInput = {
+            spec: loaded.spec,
+            params,
+            options: { ...rest, zone: zoneNamed(timeZone), cursor: await this.#cursor(one) },
+            reader: { query: {} } as ReportReader,
+            reading: {
+                ...reading,
+                // The server also names what the rules read
+                collections: () => withRules(this.file, fixture, reading.collections()),
+            },
+            sources,
+        }
+        try {
+            return { result: await runReport(input) }
+        } catch (error) {
+            if (error instanceof RunRefused) return { refusal: error.refusal }
+            throw error
+        }
+    }
+}
+
+/** The recording names no cursor, and its topics also have the collections that only a rule reads. */
+function comparable(answer: Answer, recorded: Answer): Answer {
+    if (!('result' in answer) || !('result' in recorded)) return answer
+    const result = answer.result as RunResult
+    const { next, ...page } = result.page ?? { size: 0 }
+    return { result: { ...result, page: { ...page, ...(next && { next: '<cursor>' }) } } }
+}
+
+/** The collections of the sources that the columns and the filter of the report read. */
+function ownTopics(file: RecordedFile, { fixture, spec }: RecordedCase): Set<string> {
+    const { sources, tables } = buildSources(zooSources(file, fixture, {}), null)
+    const loaded = loadSpec(file.specs[spec], sources)
+    if ('refusal' in loaded) return new Set()
+    const used = [...loaded.spec.plan.usedSources]
+    const parts = used.flatMap(({ key }) => tables.get(key)?.parts ?? [])
+    return new Set(parts.map(({ collection }) => collection))
+}
+
+function wantedOf(file: RecordedFile, one: RecordedCase, answer: Answer): Answer {
+    if (one.refusal) {
+        const { status, problems } = one.refusal
+        return { refusal: { status, problems } }
+    }
+    const result = recordedResult(file, one)
+    const found = 'result' in answer ? (answer.result as RunResult).topics : []
+    // PocketBase follows a rule through its relations too. What the report reads itself must be there
+    const own = ownTopics(file, one)
+    const topics = result?.topics.filter(topic => found.includes(topic) || own.has(topic))
+    // PocketBase named the tables of a view, and here the view has rows of its own
+    const views = found.filter(topic => isView(file, one.fixture, topic))
+    topics?.push(...views)
+    topics?.sort()
+    return { result: { ...result, topics } }
+}
+
+describe.each(AREAS)('%s', area => {
+    const corpus = new Corpus(area)
+    afterAll(() => corpus.close())
+
+    test.each(corpus.file.cases)('$name', async one => {
+        const answer = await corpus.answer(one)
+        const recorded = wantedOf(corpus.file, one, answer)
+        const wanted = CHANGED[one.name]?.(recorded) ?? recorded
+        expect(comparable(answer, wanted)).toEqual(wanted)
+    })
+})

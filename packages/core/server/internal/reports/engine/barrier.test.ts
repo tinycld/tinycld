@@ -1,0 +1,251 @@
+// A formula that fails must not tell a reader that a hidden row exists. The formulas run on the server here, because its
+// SQLite decides where a condition runs, and its read rules decide which rows are hidden.
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
+import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+// Three sets of indexes, because the plan of a statement depends on them. `covering` has the amount and not the company.
+const SCHEMA = `
+import { and, collection, defineSchema, eq, exists, int, relation, text, user } from '@ferrobase/client/schema'
+
+const grants = collection({
+    fields: { user: relation('users', { required: true, onDelete: 'cascade' }), company: text(), branch: text() },
+    indexes: [{ fields: ['user', 'company'] }],
+    rules: { create: () => and() },
+})
+const fields = {
+    company: text(), branch: text(), account: text(), date: text(), debit: int(),
+    entry: relation('entries', { onDelete: 'cascade' }),
+}
+const byCompany = row => exists(grants, grant => and(eq(grant.user, user.id), eq(grant.company, row.company)))
+const byBoth = row => exists(grants, grant =>
+    and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.branch, row.branch)))
+const plain = [{ fields: ['account', 'date'] }]
+const covering = [{ fields: ['account', 'date', 'debit'] }]
+const all = [...plain, { fields: ['company', 'account', 'date', 'debit'] }, { fields: ['entry'] }]
+const lines = (indexes, read) => collection({ fields, indexes, rules: { read, create: () => and() } })
+
+export default defineSchema({
+    grants,
+    entries: collection({
+        fields: { company: text(), size: int() },
+        rules: { read: byCompany, create: () => and() },
+    }),
+    all_one: lines(all, byCompany),
+    plain_one: lines(plain, byCompany),
+    covering_one: lines(covering, byCompany),
+    all_both: lines(all, byBoth),
+    plain_both: lines(plain, byBoth),
+    covering_both: lines(covering, byBoth),
+})
+`
+
+const SERVER = `
+import { routes } from 'ferrobase:server'
+import { rawForms, reports } from '@tinycld/core/server/barrier-probe'
+
+const LINES = ['all_one', 'plain_one', 'covering_one', 'all_both', 'plain_both', 'covering_both']
+
+routes.post('/rows', async (request, ctx) => {
+    const { company, id, value } = await request.json()
+    const entry = await ctx.db.create('widgets/entries', { company, size: value })
+    for (const name of LINES) {
+        await ctx.db.create('widgets/' + name, {
+            company, branch: 'b1', account: 'a1', date: '2026-03-0' + id, debit: value, entry: entry.id,
+        })
+    }
+    return new Response(null, { status: 204 })
+})
+routes.post('/grant', async (request, ctx) => {
+    await ctx.db.create('widgets/grants', { user: ctx.user.id, company: await request.text(), branch: 'b1' })
+    return new Response(null, { status: 204 })
+})
+routes.get('/forms', async (_request, ctx) => {
+    const answers = {}
+    for (const name of LINES) {
+        Object.assign(answers, await rawForms(ctx, 'widgets/' + name), await reports(ctx, name))
+    }
+    return Response.json(answers)
+})
+`
+
+const PROBE = `
+import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
+import { runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
+import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import { alias, field, rowsSql, sql, statement, table } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
+
+const answerOf = async run => {
+    try {
+        return JSON.stringify(await run())
+    } catch (error) {
+        return 'FAILS ' + (error.code ?? JSON.stringify(error.refusal) ?? error.message)
+    }
+}
+const all = (ctx, statement) => ctx.db.read(read => serverRead(read).all(statement, { timeoutMs: 5000 }))
+
+/** Each place that a formula can stand in, with one that fails for the amount of the hidden row only. */
+export async function rawForms(ctx, collection) {
+    const [v, e, t] = ['v', 'e', 't'].map(name => alias(name))
+    const f = name => rowsSql\`\${t}.\${field(collection, name)}\`
+    const rows = rowsSql\`SELECT \${f('account')} AS account, \${f('date')} AS day, \${f('debit')} AS debit, \${f('entry')} AS entry
+        FROM \${table(collection)} AS \${t} WHERE \${f('account')} = \${'a1'} AND \${f('date')} >= \${'2026-03-01'} AND \${f('date')} <= \${'2026-03-31'}\`
+    const entries = rowsSql\`SELECT \${field('widgets/entries', 'id')} AS entry_id, \${field('widgets/entries', 'size')} AS size
+        FROM \${table('widgets/entries')}\`
+    const bad = column => sql\`CASE WHEN \${column} = 424242 THEN abs(\${column} - 424242 - 9223372036854775807 - 1) ELSE 1 END\`
+    const debit = bad(sql\`debit\`)
+    const forms = {
+        select: sql\`SELECT \${debit} AS a FROM \${v}\`,
+        where: sql\`SELECT count(day) AS a FROM \${v} WHERE account = \${'a1'} AND \${debit} = 1\`,
+        'where, formula first': sql\`SELECT count(day) AS a FROM \${v} WHERE \${debit} = 1 AND account = \${'a1'}\`,
+        'one term': sql\`SELECT count(day) AS a FROM \${v} WHERE account = CASE WHEN \${debit} = 1 THEN \${'a1'} END\`,
+        sum: sql\`SELECT sum(\${debit}) AS a FROM \${v}\`,
+        order: sql\`SELECT day AS a FROM \${v} ORDER BY \${debit}, day\`,
+        group: sql\`SELECT count(day) AS a FROM \${v} GROUP BY \${debit}\`,
+        having: sql\`SELECT account AS a FROM \${v} GROUP BY account HAVING sum(\${debit}) > 0\`,
+        join: sql\`SELECT count(day) AS a FROM \${v} JOIN \${e} ON entry_id = entry WHERE \${debit} = 1\`,
+        link: sql\`SELECT count(day) AS a FROM \${v} LEFT JOIN \${e} ON entry_id = entry WHERE \${bad(sql\`size\`)} = 1\`,
+        lookup: sql\`SELECT (SELECT sum(\${bad(sql\`size\`)}) FROM \${e} WHERE entry_id = entry) AS a FROM \${v} ORDER BY day\`,
+    }
+    const answers = {}
+    for (const [name, select] of Object.entries(forms)) {
+        const text = statement([{ name: v, rows }, { name: e, rows: entries }], select)
+        answers[collection + ': ' + name] = await answerOf(() => all(ctx, text))
+    }
+    // The same formula beside the read rule
+    answers[collection + ': no barrier'] = await answerOf(() => ctx.db.read(read => {
+        const at = name => read.field(collection, name)
+        const amount = at('debit')
+        return read.all(read.sql\`SELECT count(*) AS a FROM \${read.table(collection)} WHERE \${at('account')} = \${'a1'}
+            AND CASE WHEN \${amount} = 424242 THEN abs(\${amount} - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
+    }))
+    return answers
+}
+
+const asField = (key, type, column) => ({ key, label: key, type, ...(column && { column }) })
+const square = path => ({ op: 'mul', args: [{ path }, { path }] })
+const debit = [{ field: 'debit' }]
+const size = [{ link: 'entry' }, { field: 'size' }]
+const day = { id: 'day', path: [{ field: 'day' }] }
+const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
+const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
+
+/** Whole reports. The square of the hidden amount is too large. */
+export async function reports(ctx, name) {
+    const lines = 'widgets.' + name
+    const sources = buildSources([
+        {
+            key: lines, label: 'Lines', reads: { collection: 'widgets/' + name },
+            fields: [asField('account', 'text'), asField('day', 'text', 'date'), asField('debit', 'number')],
+            links: [{ key: 'entry', label: 'Entry', target: 'widgets.entries', cardinality: 'toOne', field: 'entry' }],
+        },
+        {
+            key: 'widgets.entries', label: 'Entries', reads: { collection: 'widgets/entries' },
+            fields: [asField('size', 'number')],
+            links: [{ key: 'lines', label: 'Lines', target: lines, cardinality: 'toMany', backField: 'entry' }],
+        },
+    ], null)
+    const report = rest => ({ version: 4, source: lines, columns: [day], noTotal: true, ...rest })
+    const specs = {
+        'a column': report({ columns: [day, { id: 'square', formula: square(debit) }] }),
+        'a column of a link': report({ columns: [day, { id: 'square', formula: square(size) }] }),
+        'a filter': report({ filter: isPositive(square(debit)) }),
+        'a filter with an indexed field': report({ filter: { op: 'and', args: [onAccount, isPositive(square(debit))] } }),
+        'a filter on a link': report({ filter: { op: 'and', args: [onAccount, isPositive(square(size))] } }),
+        'a sort': report({ sort: [{ formula: square(debit) }] }),
+        'linked rows': {
+            version: 4, source: 'widgets.entries', columns: [{ id: 'size', path: [{ field: 'size' }] }], noTotal: true,
+            sort: [{ col: 'size' }],
+            filter: { op: 'exists', link: [{ link: 'lines' }], where: isPositive(square(debit)) },
+        },
+    }
+    const answers = {}
+    for (const [title, spec] of Object.entries(specs)) {
+        answers[name + ': ' + title] = await answerOf(async () => {
+            const loaded = loadSpec(spec, sources.sources)
+            if (loaded.refusal) throw new Error('refused ' + JSON.stringify(loaded.refusal))
+            const reader = { user: ctx.user, db: ctx.db, query: {} }
+            const result = await ctx.db.read(read =>
+                runReport({ spec: loaded.spec, params: {}, options: {}, reader, reading: serverRead(read), sources }))
+            return result.rows.map(row => row.cells)
+        })
+    }
+    return answers
+}
+`
+
+let app: ScratchApp
+let server: TestServer
+let ann: SignedIn
+let bob: SignedIn
+
+const post = async (who: SignedIn, path: string, body: string) => {
+    const answer = await who.fetch(`/api/widgets/${path}`, { method: 'POST', body })
+    expect(answer.status).toBe(204)
+}
+const addRow = (id: number, company: string, value: number) =>
+    post(ann, 'rows', JSON.stringify({ id, company, value }))
+
+async function answersOf(who: SignedIn): Promise<Record<string, string>> {
+    const answer = await who.fetch('/api/widgets/forms')
+    expect(answer.status).toBe(200)
+    return answer.json()
+}
+
+beforeAll(async () => {
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
+    // A package imports only a public file of core
+    writeFileSync(join(app.dir, 'packages/core/server/barrier-probe.ts'), PROBE)
+    addPage(app)
+    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })
+    ann = await server.signIn()
+    bob = await server.signIn()
+    await post(ann, 'grant', 'c1')
+    await post(bob, 'grant', 'c1')
+    await post(bob, 'grant', 'c2')
+    for (const id of [1, 2, 3]) await addRow(id, 'c1', id)
+})
+
+afterAll(async () => {
+    await server?.stop()
+    app?.remove()
+})
+
+describe('a formula that fails for a hidden row only', () => {
+    let before: Record<string, string>
+    let after: Record<string, string>
+    let whoSees: Record<string, string>
+
+    beforeAll(async () => {
+        before = await answersOf(ann)
+        // The raw forms fail for the first one, and the reports for the second one
+        await addRow(4, 'c2', 424_242)
+        await addRow(5, 'c2', 4_000_000_000)
+        after = await answersOf(ann)
+        whoSees = await answersOf(bob)
+    })
+    const named = (answers: Record<string, string>, hasBarrier: boolean) =>
+        Object.fromEntries(
+            Object.entries(answers).filter(([name]) => name.endsWith('no barrier') !== hasBarrier)
+        )
+
+    test('gives the same answer as before the row was there', () => {
+        const answers = named(after, true)
+        expect(Object.keys(answers)).toHaveLength(6 * 18)
+        expect(Object.values(answers).filter(answer => answer.startsWith('FAILS'))).toEqual([])
+        expect(answers).toEqual(named(before, true))
+    })
+
+    test('fails for a reader who sees the row', () => {
+        const answers = Object.entries(named(whoSees, true))
+        expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
+    })
+
+    test('fails without the barrier, so this test finds a leak', () => {
+        expect(Object.values(named(after, false))).toContainEqual(expect.stringMatching(/^FAILS/))
+    })
+})

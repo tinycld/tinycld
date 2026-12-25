@@ -1,0 +1,384 @@
+import { DatabaseSync } from 'node:sqlite'
+import { ReadFailure } from '@tinycld/core/server/internal/reports/engine/read'
+import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
+import { openPath } from '@tinycld/core/server/internal/reports/engine/run/result'
+import {
+    type RunInput,
+    type RunOptions,
+    runReport,
+} from '@tinycld/core/server/internal/reports/engine/run/run'
+import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import {
+    nodeRead,
+    plainStatement,
+    type Visible,
+} from '@tinycld/core/server/internal/reports/engine/testing/node-read'
+import {
+    observed,
+    planFaults,
+    queryPlan,
+} from '@tinycld/core/server/internal/reports/engine/testing/shape'
+import type { ReportReader, ReportSource } from '@tinycld/core/server/internal/reports/source-types'
+import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
+import { beforeAll, describe, expect, test } from 'vitest'
+
+// What the recorded runs of `corpus.test.ts` do not show: the form of the statements, the hidden rows, and the failures.
+
+const SCHEMA = `
+    CREATE TABLE zoo_pens (id TEXT PRIMARY KEY, name TEXT, size INTEGER) STRICT;
+    CREATE TABLE zoo_meals (id TEXT PRIMARY KEY, pen TEXT, day TEXT, at INTEGER, grams INTEGER, note TEXT) STRICT;
+    CREATE INDEX meals_pen_day ON zoo_meals (pen, day);
+    INSERT INTO zoo_pens VALUES ('p1', 'North', 1), ('p2', 'South', 2), ('p3', '', 3);
+    INSERT INTO zoo_meals VALUES ('m1', 'p1', '2026-03-01', 0, 10, 'a'), ('m2', 'p2', '2026-03-02', 0, 20, 'b'),
+        ('m3', NULL, '2026-03-03', 0, 30, 'c'), ('m4', 'p3', '2026-03-04', 0, 40, 'd');
+`
+
+const meals: ReportSource = {
+    key: 'zoo.meals',
+    label: 'Meals',
+    reads: { collection: 'zoo/meals' },
+    fields: [
+        { key: 'note', label: 'Note', type: 'text' },
+        { key: 'day', label: 'Day', type: 'date', textDay: true },
+        { key: 'at', label: 'At', type: 'datetime' },
+        {
+            key: 'grams',
+            label: 'Grams',
+            type: 'number',
+            aggregates: ['sum', 'avg', 'min', 'max', 'count', 'countDistinct'],
+        },
+    ],
+    links: [
+        {
+            key: 'pen',
+            label: 'Pen',
+            target: 'zoo.pens',
+            cardinality: 'toOne',
+            field: 'pen',
+        },
+    ],
+}
+const pens: ReportSource = {
+    key: 'zoo.pens',
+    label: 'Pens',
+    reads: { collection: 'zoo/pens' },
+    fields: [
+        { key: 'name', label: 'Name', type: 'text' },
+        { key: 'size', label: 'Size', type: 'number' },
+    ],
+    links: [
+        {
+            key: 'meals',
+            label: 'Meals',
+            target: 'zoo.meals',
+            cardinality: 'toMany',
+            backField: 'pen',
+        },
+    ],
+}
+
+const field = (name: string) => ({ path: [{ field: name }] })
+const ofPen = (name: string) => ({ path: [{ link: 'pen' }, { field: name }] })
+const note = { id: 'note', ...field('note') }
+const grams = { id: 'grams', ...field('grams'), aggregate: 'sum' }
+
+interface Setup {
+    db?: DatabaseSync
+    visible?: Visible
+    options?: RunOptions
+    input?: Partial<RunInput>
+    entries?: ReportSource[]
+}
+
+function setUp(spec: Record<string, unknown>, setup: Setup = {}) {
+    const { visible, options = {}, input, entries = [meals, pens] } = setup
+    const db = setup.db ?? makeDatabase()
+    const sources = buildSources(entries, null)
+    const loaded = loadSpec({ version: 4, source: 'zoo.meals', ...spec }, sources.sources)
+    if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
+    const { read: reading, seen } = observed(nodeRead(db, visible))
+    const run = () =>
+        runReport({
+            spec: loaded.spec,
+            params: {},
+            options: { today: '2026-03-15', ...options },
+            reader: { query: {} } as ReportReader,
+            reading,
+            sources,
+            ...input,
+        })
+    return { db, seen, run }
+}
+
+function makeDatabase(): DatabaseSync {
+    const db = new DatabaseSync(':memory:')
+    db.exec(SCHEMA)
+    return db
+}
+
+const cellsOf = async (spec: Record<string, unknown>, setup?: Setup) => {
+    const { rows } = await setUp(spec, setup).run()
+    return rows.filter(row => row.kind === 'detail').map(row => row.cells)
+}
+const refusalOf = async (run: Promise<unknown>) => {
+    const error = await run.then(
+        () => undefined,
+        thrown => thrown
+    )
+    return error instanceof RunRefused ? error.refusal : error
+}
+
+describe('the rows of the reader', () => {
+    test('a hidden row is in no cell and in no total', async () => {
+        const { rows } = await setUp(
+            { columns: [note, grams] },
+            { visible: { 'zoo/meals': ['m1', 'm4'] } }
+        ).run()
+        expect(rows.map(({ id }) => id)).toEqual(['d:m1', 'd:m4', 'total'])
+        expect(rows.at(-1)?.cells).toEqual({ note: null, grams: 50 })
+    })
+
+    test('a hidden linked record gives empty cells and the row stays', async () => {
+        const pen = { id: 'pen', path: [{ link: 'pen' }] }
+        const columns = [note, pen, { id: 'size', ...ofPen('size') }]
+        const cells = await cellsOf({ columns }, { visible: { 'zoo/pens': ['p1', 'p3'] } })
+        expect(cells).toEqual([
+            { note: 'a', pen: 'p1', 'pen@label': 'North', size: 1 },
+            { note: 'b', pen: null, 'pen@label': null, size: null },
+            { note: 'c', pen: null, 'pen@label': null, size: null },
+            { note: 'd', pen: 'p3', 'pen@label': '(no name)', size: 3 },
+        ])
+    })
+
+    test('a total over linked rows counts only the visible ones', async () => {
+        const columns = [
+            { id: 'name', ...field('name') },
+            {
+                id: 'grams',
+                path: [{ link: 'meals', mode: 'aggregate' }, { field: 'grams' }],
+                aggregate: 'sum',
+            },
+        ]
+        const cells = await cellsOf(
+            { source: 'zoo.pens', columns },
+            { visible: { 'zoo/meals': ['m2'] } }
+        )
+        expect(cells.map(cell => cell.grams)).toEqual([0, 20, 0])
+    })
+})
+
+describe('the statements', () => {
+    // Formulas in each place that a report with no groups has
+    const spec = {
+        columns: [
+            note,
+            grams,
+            { id: 'twice', formula: { op: 'mul', args: [field('grams'), { value: 2 }] } },
+        ],
+        noTotal: true,
+        filter: {
+            op: 'and',
+            args: [
+                { op: 'eq', args: [ofPen('id'), { value: 'p1' }] },
+                {
+                    op: 'between',
+                    args: [field('day'), { value: '2026-03-01' }, { value: '2026-03-31' }],
+                },
+                {
+                    op: 'gt',
+                    args: [{ op: 'mul', args: [field('grams'), field('grams')] }, { value: 0 }],
+                },
+            ],
+        },
+        sort: [{ formula: { op: 'sub', args: [{ value: 0 }, field('grams')] } }],
+    }
+
+    test('have both barriers around each read of a table', async () => {
+        const { db, seen, run } = setUp(spec)
+        await run()
+        expect(seen.length).toBeGreaterThan(0)
+        for (const statement of seen) {
+            const { text } = plainStatement(statement)
+            const [, ...sources] = text.split(/(?=AS\s+MATERIALIZED)/)
+            for (const source of sources) expect(source).toMatch(/LIMIT -1\s*\)/)
+            // No table is read outside a source
+            const last = sources.at(-1)?.replace(/^.*LIMIT -1\s*\)/s, '')
+            expect(last).not.toMatch(/zoo_/)
+            expect(queryPlan(db, statement)).toContainEqual(expect.stringMatching(/^MATERIALIZE/))
+        }
+    })
+
+    test('a formula of the filter is not in the rows behind the barrier', async () => {
+        const { seen, run } = setUp(spec)
+        await run()
+        for (const statement of seen) {
+            const [rows = ''] = plainStatement(statement).text.split('LIMIT -1')
+            expect(rows).toContain('zoo_meals')
+            expect(rows).not.toMatch(/\*|abs/)
+        }
+    })
+
+    describe.each(['no statistics', 'statistics'])('with %s', statistics => {
+        const db = makeDatabase()
+        beforeAll(() => {
+            const pen = db.prepare('INSERT INTO zoo_pens VALUES (?, ?, 1)')
+            const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, 0, 1, ?)')
+            db.exec('BEGIN')
+            for (let i = 0; i < 100; i += 1) pen.run(`pen${i}`, `Pen ${i}`)
+            for (let i = 0; i < 5000; i += 1) {
+                const day = `2026-0${1 + (i % 9)}-15`
+                meal.run(`meal${i}`, `pen${i % 100}`, day, `Meal ${i}`)
+            }
+            db.exec('COMMIT')
+            if (statistics === 'statistics') db.exec('ANALYZE')
+        })
+
+        test('a filter on a link and a day finds the rows by the index', async () => {
+            const { seen, run } = setUp(spec, { db })
+            await run()
+            for (const statement of seen) {
+                const plan = queryPlan(db, statement)
+                expect(plan).toContainEqual(
+                    expect.stringContaining('meals_pen_day (pen=? AND day>? AND day<?)')
+                )
+                expect(planFaults(plan, ['zoo_meals', 'zoo_pens'])).toEqual([])
+            }
+        })
+    })
+
+    test('a column that others read two times is computed one time', async () => {
+        // Each column adds the one before it to itself, so without steps the text doubles with each column
+        const columns = Array.from({ length: 8 }, (_, i) => ({
+            id: `c${i}`,
+            ...(i === 0
+                ? field('grams')
+                : { formula: { op: 'add', args: [{ col: `c${i - 1}` }, { col: `c${i - 1}` }] } }),
+        }))
+        const { seen, run } = setUp({ columns, noTotal: true })
+        const { rows } = await run()
+        expect(rows.map(row => row.cells.c7)).toEqual([1280, 2560, 3840, 5120])
+        for (const statement of seen) {
+            const reads = plainStatement(statement).text.match(/typeof/g) ?? []
+            expect(reads.length).toBeLessThan(8 * 10)
+        }
+    })
+})
+
+describe('the pages', () => {
+    test('rows with one sort value are each on one page', async () => {
+        const spec = { columns: [note], sort: [{ col: 'note' }], noTotal: true }
+        const db = makeDatabase()
+        db.exec("UPDATE zoo_meals SET note = 'same'")
+        const ids: string[] = []
+        let cursor: string | undefined
+        do {
+            const { rows, page } = await setUp(spec, { db, options: { limit: 1, cursor } }).run()
+            ids.push(...rows.map(row => row.id))
+            cursor = page?.next
+        } while (cursor)
+        expect(ids).toEqual(['d:m1', 'd:m2', 'd:m3', 'd:m4'])
+    })
+
+    test('a cursor of another order is refused', async () => {
+        const first = await setUp({ columns: [note] }, { options: { limit: 1 } }).run()
+        const options = { cursor: first.page?.next, sort: [{ col: 'note' }] }
+        const refusal = await refusalOf(setUp({ columns: [note] }, { options }).run())
+        expect(refusal).toEqual({
+            status: 400,
+            problems: {
+                'options.cursor': {
+                    code: 'invalid',
+                    message: 'the cursor is not one this report gave',
+                },
+            },
+        })
+    })
+})
+
+describe('the parts of a result', () => {
+    test('an old name of a field gives a notice', async () => {
+        const { notices } = await setUp(
+            { columns: [note, { id: 'mass', ...field('mass') }] },
+            { entries: [{ ...meals, aliases: { mass: 'grams' } }, pens] }
+        ).run()
+        expect(notices).toEqual([
+            expect.objectContaining({
+                code: 'aliased',
+                aliases: [expect.objectContaining({ from: 'mass', to: 'grams' })],
+            }),
+        ])
+    })
+
+    test('a record with no text field shows its first field', async () => {
+        const [name, size] = pens.fields
+        if (!name || !size) throw new Error('the source has two fields')
+        const { rows } = await setUp(
+            { columns: [{ id: 'pen', path: [{ link: 'pen' }] }] },
+            { entries: [meals, { ...pens, fields: [size] }] }
+        ).run()
+        expect(rows[0]).toMatchObject({ label: '1', labelType: 'number', labelValue: 1 })
+    })
+
+    test('a row opens only a page of its package', () => {
+        expect(openPath('zoo', 'zoo/meals/m1')).toBe('zoo/meals/m1')
+        for (const path of [
+            'zoo',
+            'zoo/',
+            'mail/m1',
+            'zoo//m1',
+            'zoo/m1/',
+            'zoo/../x',
+            'zoo/a?b',
+            '',
+        ])
+            expect(openPath('zoo', path)).toBeUndefined()
+    })
+
+    test('a reader whom the source does not admit gets no row', async () => {
+        const admit = async () => {
+            throw new Error('not you')
+        }
+        const { run, seen } = setUp({ columns: [note] }, { entries: [{ ...meals, admit }, pens] })
+        await expect(run()).rejects.toThrow('not you')
+        expect(seen).toEqual([])
+    })
+})
+
+describe('a failure', () => {
+    const square = { id: 'square', formula: { op: 'mul', args: [field('grams'), field('grams')] } }
+
+    test('of an amount that is too large refuses the run', async () => {
+        const db = makeDatabase()
+        db.exec("UPDATE zoo_meals SET grams = 9007199254740991 WHERE id = 'm1'")
+        const refusal = await refusalOf(
+            setUp({ columns: [note, square], noTotal: true }, { db }).run()
+        )
+        expect(refusal).toEqual({
+            status: 422,
+            problems: {
+                spec: {
+                    code: 'amount_too_large',
+                    message: 'An amount in the report is too large to total.',
+                },
+            },
+        })
+    })
+
+    test.each([
+        ['a statement that takes too long', new ReadFailure('too_slow', new Error('slow'))],
+        // The server ends a call with no memory left with null
+        ['no memory left', null],
+    ])('of %s gives no rows', async (_, failure) => {
+        const reading = {
+            ...nodeRead(makeDatabase()),
+            all: () => Promise.reject(failure),
+        }
+        const thrown = await setUp({ columns: [note] }, { input: { reading } })
+            .run()
+            .then(
+                () => 'rows',
+                error => error
+            )
+        expect(thrown).toBe(failure)
+    })
+})
