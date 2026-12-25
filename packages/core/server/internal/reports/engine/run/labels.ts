@@ -1,4 +1,5 @@
 import { NO_NAME } from '@tinycld/core/server/internal/reports/engine/compile/shown'
+import { formatDateTimeAt, type Zone } from '@tinycld/core/shared/internal/reports/date-time'
 import type { ResultType } from '@tinycld/core/shared/internal/reports/definition/plan'
 import { DEFAULT_DISPLAY, typedLabelText } from '@tinycld/core/shared/internal/reports/format'
 import { plainNumber } from '@tinycld/core/shared/internal/reports/money'
@@ -61,11 +62,21 @@ export function firstLabel(
 
 const FIGURES: readonly ResultType[] = ['number', 'money', 'percent']
 
+const UTC: Zone = { name: 'UTC', changes: [] }
+
+// The server has no Intl and a label has no reader's zone, so the text says that its time is in UTC
+function instantText(value: CellValue): string {
+    const at = typeof value === 'number' ? new Date(value) : null
+    const text = at ? at.toISOString() : String(value)
+    const shown = formatDateTimeAt(text, UTC, true)
+    return shown === text ? text : `${shown} UTC`
+}
+
 /** A label in a text of the engine, as a client shows it. */
 export function labelText(value: CellValue, type: ResultType, currency: string): string {
     if (value === null || value === '') return ''
-    // The text of an instant needs Intl, which the server does not have
-    if (type === '' || type === 'datetime') return String(value)
+    if (type === 'datetime') return instantText(value)
+    if (type === '') return String(value)
     // SQLite gives a truth as 0 or 1, and the label of an option as a text
     if (type === 'bool') return typedLabelText(type, Boolean(value), currency, DEFAULT_DISPLAY)
     const isFigure = FIGURES.includes(type) && Number.isFinite(Number(value))
