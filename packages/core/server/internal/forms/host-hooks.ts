@@ -4,15 +4,33 @@ import type { HookAuthority, log as serverLog, reject as serverReject, Tx } from
 import {
     type Checked,
     checkHostRecord,
+    fieldsOf,
+    own,
     type Row,
 } from '@tinycld/core/server/internal/forms/check-record'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
+import { areFilesOf } from '@tinycld/core/server/internal/forms/host-files'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import { fileFieldsOf, fileIdsOf } from '@tinycld/core/shared/internal/lib/forms/file-fields'
 import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 
 const SIBLING_PAGE = 10
+
+/** The ids that a write adds to each file field of the record. */
+function newFileIds(host: FormHostDef, definition: FormDefinition, record: Row, old: Row | null) {
+    return fileFieldsOf(host, definition).flatMap(({ key, isColumn }) => {
+        const valueIn = (row: Row | null) => {
+            if (row === null) return undefined
+            return isColumn ? row[key] : own(fieldsOf(host, row) ?? {}, key)
+        }
+        const before = new Set(fileIdsOf(valueIn(old)))
+        const ids = fileIdsOf(valueIn(record)).filter(id => !before.has(id))
+        if (ids.length === 0) return []
+        return { key, column: isColumn ? key : `${host.fieldsColumn}.${key}`, ids }
+    })
+}
 
 export interface HostHookDeps {
     reject: typeof serverReject
@@ -26,9 +44,20 @@ interface HookContext {
     db: Tx
 }
 
+interface CommitContext {
+    changes: readonly { record: Readonly<Row> | null; old: Readonly<Row> | null }[]
+    authority: HookAuthority
+    db: Tx
+}
+
 export interface HostHooks {
     create(context: HookContext): Promise<void>
     update(context: HookContext & { old: Readonly<Row> }): Promise<void>
+    /**
+     * For a host with `files`, bound with `hooks.beforeCommit`: each id that a client puts in a file field is of a row of
+     * this record and this field. At the commit, because the rows of a new record come after it in the same write.
+     */
+    commit(context: CommitContext): Promise<void>
 }
 
 /** The definition of a form of the host; `'unknown'` for no such form, `'unreadable'` for one the checks cannot read. */
@@ -165,8 +194,27 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
         }
     }
 
+    async function checkFileValues(db: Tx, record: Row, old: Row | null) {
+        const definition = await definitionOf(db, host, record[formColumn])
+        // The `before` hook refuses such a write; with no definition nothing says which fields hold files
+        if (typeof definition === 'string' || host.files === undefined) return
+        for (const { key, column, ids } of newFileIds(host, definition, record, old)) {
+            if (await areFilesOf(db, host.files, String(record.id), key, ids)) continue
+            const label = definition.fields.find(f => f.key === key)?.label ?? key
+            throw reject('invalid_file', `${label} names a file that is not of this record.`, {
+                field: column,
+            })
+        }
+    }
+
     return {
         create: context => check(context, null),
         update: context => check(context, context.old),
+        commit: async ({ changes, authority, db }) => {
+            if (authority === 'full') return
+            for (const { record, old } of changes) {
+                if (record !== null) await checkFileValues(db, record, old)
+            }
+        },
     }
 }

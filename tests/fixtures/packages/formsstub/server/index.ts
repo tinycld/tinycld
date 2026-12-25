@@ -16,6 +16,8 @@ guardPackageWrites({ hooks, reject }, 'formsstub', [
 const widget = formHostHooks({ reject, log }, provideFormHost(widgetHost))
 hooks.before('formsstub/widgets', 'create', widget.create)
 hooks.before('formsstub/widgets', 'update', widget.update)
+// A host with files
+hooks.beforeCommit('formsstub/widgets', widget.commit)
 
 const order = provideFormHost(orderHost)
 const orderHooks = formHostHooks({ reject, log }, order)

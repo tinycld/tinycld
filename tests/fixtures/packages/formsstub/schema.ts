@@ -1,6 +1,8 @@
 import {
+    and,
     collection,
     defineSchema,
+    eq,
     file,
     inList,
     int,
@@ -33,7 +35,7 @@ export default defineSchema({
         },
         rules: forEachButGuests,
     }),
-    // The columns that `files` of the host names. No screen writes a file yet, so no rule lets a client write one
+    // The columns that `files` of the host names. With no update rule, a row cannot move to another record or field
     widget_files: collection({
         fields: {
             widget: relation('widgets', { required: true, onDelete: 'cascade' }),
@@ -44,7 +46,11 @@ export default defineSchema({
             uploaded_by: relation('users', { onDelete: 'setNull' }),
         },
         indexes: [{ fields: ['widget'] }],
-        rules: { read: notGuest },
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
     }),
     orders: collection({
         fields: {

@@ -15,13 +15,42 @@ export interface HostFile {
 type FindByColumn = (
     collection: Address,
     query: {
-        where: Record<string, { _eq: string } | { _gt: string }>
+        where: Record<string, { _eq: string } | { _gt: string } | { _in: string[] }>
         orderBy: { field: 'id'; direction: 'asc' }[]
         limit: number
     }
 ) => Promise<Record<string, unknown>[]>
 
 const PAGE = 200
+
+// The most values of one `_in`
+const MOST_IN = 100
+
+/** True when each id is of a row of the files of this record and this field. */
+export async function areFilesOf(
+    db: ReadDb,
+    files: NonNullable<FormHostDef['files']>,
+    recordId: string,
+    field: string,
+    ids: string[]
+): Promise<boolean> {
+    const find = db.find.bind(db) as unknown as FindByColumn
+    const unique = [...new Set(ids)]
+    for (let start = 0; start < unique.length; start += MOST_IN) {
+        const part = unique.slice(start, start + MOST_IN)
+        const found = await find(files.collection as Address, {
+            where: {
+                id: { _in: part },
+                [files.recordColumn]: { _eq: recordId },
+                [files.fieldColumn]: { _eq: field },
+            },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            limit: part.length,
+        })
+        if (found.length < part.length) return false
+    }
+    return true
+}
 
 /** The files of a record of a host, with the rights of `db`, in the order of their ids. */
 export async function hostRecordFiles(

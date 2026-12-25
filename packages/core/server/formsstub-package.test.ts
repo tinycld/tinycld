@@ -169,6 +169,149 @@ test('a line with a required cell left empty is refused, and nothing of its orde
     expect(await rows(member, ORDERS)).toHaveLength(before)
 })
 
+const WIDGET_FILES = 'formsstub/widget_files'
+
+const PDF = { key: 'doc', kind: 'file', multiple: false, accept: [], maxSizeMb: 10 }
+
+const fileForm = (required = false) =>
+    createForm('formsstub:widget', field('doc', 'file', { ...PDF, label: 'Doc', required }))
+
+async function upload(client: SignedInClient, body = 'a note') {
+    const answer = await client.fetch('/api/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain', 'X-File-Name': 'note.txt' },
+        body,
+    })
+    expect(answer.ok, `upload: ${answer.status}`).toBe(true)
+    return String((await answer.json()).id)
+}
+
+/** The row of an uploaded file, with the id of the file, as the app writes it. */
+const fileRow = (client: SignedInClient, widget: string, file: string, set: Row = {}) => ({
+    id: file,
+    widget,
+    field: 'doc',
+    file,
+    name: 'note.txt',
+    size: 6,
+    uploaded_by: client.id,
+    ...set,
+})
+
+/** A widget of a form with a file field, and one file in it, in one write. */
+async function widgetWithFile(form: string, client = member) {
+    const id = newId()
+    const file = await upload(client)
+    await client.connection.write(
+        [
+            { op: 'insert', collection: WIDGETS, row: { id, name: 'w', form, fields: { doc: file } } },
+            { op: 'insert', collection: WIDGET_FILES, row: fileRow(client, id, file) },
+        ],
+        { jsonFields: new Set(['fields']) }
+    )
+    return { id, file }
+}
+
+const filesOf = async (widget: string) =>
+    (await rows(member, WIDGET_FILES)).filter(row => row.widget === widget).map(row => row.id)
+
+const sign = async (client: SignedInClient, id: string) => {
+    const answer = await client.fetch('/api/files/sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [id] }),
+    })
+    expect(answer.ok).toBe(true)
+    return Object.keys((await answer.json()).urls)
+}
+
+test('a required file field takes a new record with its file in one write', async () => {
+    const form = await fileForm(true)
+    const { id, file } = await widgetWithFile(form)
+    expect((await widgetOf(id))?.fields).toEqual({ doc: file })
+    expect(await filesOf(id)).toEqual([file])
+    await expect(createWidget({ form })).rejects.toMatchObject({
+        reason: 'invalid_record',
+        field: 'fields.doc',
+    })
+})
+
+test('a user reads the file of a record that they can read, and a guest does not', async () => {
+    const { file } = await widgetWithFile(await fileForm())
+    const guest = await clients.signIn('guest')
+    expect(await sign(owner, file)).toEqual([file])
+    expect(await sign(guest, file)).toEqual([])
+    expect((await guest.fetch(`/api/files/${file}`)).status).toBe(404)
+    await expect(remove(guest, WIDGET_FILES, file)).rejects.toThrow()
+    await expect(
+        insert(guest, WIDGET_FILES, fileRow(guest, newId(), newId()))
+    ).rejects.toThrow()
+})
+
+test('a file of another record cannot be put in a record', async () => {
+    const form = await fileForm()
+    const first = await widgetWithFile(form)
+    const second = await createWidget({ form })
+    // Its file is attached already
+    await expect(
+        insert(member, WIDGET_FILES, fileRow(member, second, first.file, { id: newId() }))
+    ).rejects.toMatchObject({ code: 'invalid_row' })
+    // Its row cannot move, to another record or another field
+    await expect(update(member, WIDGET_FILES, first.file, { widget: second })).rejects.toMatchObject(
+        denied
+    )
+    // The value of the field cannot name it
+    for (const doc of [first.file, newId()]) {
+        await expect(update(member, WIDGETS, second, { fields: { doc } })).rejects.toMatchObject({
+            reason: 'invalid_file',
+            field: 'fields.doc',
+        })
+        await expect(createWidget({ form, fields: { doc } })).rejects.toMatchObject({
+            reason: 'invalid_file',
+        })
+    }
+    expect(await filesOf(second)).toEqual([])
+    expect(await filesOf(first.id)).toEqual([first.file])
+})
+
+test('the upload of another user, or a row in the name of another user, is refused', async () => {
+    const id = await createWidget()
+    const theirs = await upload(owner)
+    await expect(insert(member, WIDGET_FILES, fileRow(member, id, theirs))).rejects.toMatchObject({
+        code: 'invalid_row',
+    })
+    const own = await upload(member)
+    await expect(
+        insert(member, WIDGET_FILES, fileRow(member, id, own, { uploaded_by: owner.id }))
+    ).rejects.toMatchObject(denied)
+    expect(await filesOf(id)).toEqual([])
+})
+
+test('a new file takes the place of the old one in one write, and a refused write keeps the old one', async () => {
+    const { id, file } = await widgetWithFile(await fileForm())
+    const next = await upload(member)
+    const replace = (row: Row) =>
+        member.connection.write(
+            [
+                { op: 'insert', collection: WIDGET_FILES, row },
+                { op: 'delete', collection: WIDGET_FILES, id: file },
+                { op: 'update', collection: WIDGETS, id, set: { fields: { doc: next } } },
+            ],
+            { jsonFields: new Set(['fields']) }
+        )
+    await expect(
+        replace(fileRow(member, id, next, { uploaded_by: owner.id }))
+    ).rejects.toMatchObject(denied)
+    expect(await filesOf(id)).toEqual([file])
+    expect((await widgetOf(id))?.fields).toEqual({ doc: file })
+
+    await replace(fileRow(member, id, next))
+    expect(await filesOf(id)).toEqual([next])
+    expect((await widgetOf(id))?.fields).toEqual({ doc: next })
+    await remove(member, WIDGETS, id)
+    expect(await filesOf(id)).toEqual([])
+})
+
 test('a guest writes nothing', async () => {
     const guest = await clients.signIn('guest')
     await expect(insert(guest, WIDGETS, { id: newId(), name: 'w' })).rejects.toThrow()
