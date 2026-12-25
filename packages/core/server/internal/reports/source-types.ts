@@ -57,7 +57,7 @@ export interface ReportSource {
     notLive?: boolean
     /** Why a slow read rule does no harm here, such as "it has less than 100 rows". Without it, `pnpm run check` fails. */
     slowRule?: string
-    /** Throws for a reader whom the package cannot serve. It runs before the report reads a row. */
+    /** Throws a `ReaderRefused` for a reader whom the package cannot serve. It runs before the report reads a row. */
     admit?(reader: ReportReader): Promise<void>
     /** The name above the title of a report that starts from this source. Without it, the name of the organization. */
     heading?(reader: ReportReader): Promise<string>

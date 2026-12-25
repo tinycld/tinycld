@@ -1857,6 +1857,7 @@ Example: `packages/core/server/internal/shell/public-config.ts`, with its test `
 
 - **A function** is for our own client. The answer comes after the changes of the call are in the live queries, so the screen needs no reload of its data.
 - **A route** is for a caller that is not our client, a page with no user, a file, a body that streams, or an answer larger than 1 MiB.
+- **A `POST` that only reads** is right when the question is too large for an address, such as the definition of a report. Read with `ctx.db`, check the body with a strict zod schema, and write nothing. The server cannot see that it only reads, so an API token needs `write` too. Example: `packages/core/server/internal/reports/run-route.ts`.
 
 `packages/widgets/server/index.ts`:
 
@@ -2475,7 +2476,7 @@ provideShippedReport({
 | `reports.RegisterSource` | `provideReportSource({ routes }, source)` |
 | `reports.RegisterShipped` | `provideShippedReport(report)`. `spec` is an object |
 | `Collection`, or `Parts` with `Columns` and `Values` | `reads: { collection }`, or `reads: { parts: [{ collection, columns, values }] }` |
-| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address |
+| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address. `reader` is the person who runs the report, never its owner. `admit` throws `new ReaderRefused(403, 'The text for this person.')` |
 | `FindViewableRecord` | `reader.db.get('widgets/teams', id)`. It gives null for a record that this person may not see |
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 

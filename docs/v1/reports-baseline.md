@@ -917,6 +917,12 @@ The parts overlap. The share of each part depends on the order in which they are
 
 **To repeat it:** check out commit `22eefb147`, the last one with the code of the gate (`docs/v1/reports-baseline/gate/` and `scripts/reports-gate.ts`). The scripts do not work with a later commit. `scratch/gate3` on the machine of the measurement has `turn.sh`, which takes the window, compares the answers and measures, and the scripts that make the statements. `scratch/gate3/spike` has a copy of all of it. The results are in `scratch/gate/turn-full-1224-095848`, and the output of the parts of the Balance Sheet in `scratch/gate3/why/output.txt`.
 
+### The speed of the real route
+
+`FERROBASE_BIN=<release build> node scripts/reports-speed.mjs` measures the route `reports/run` in a quiet window and prints the lines for the tables of this page. A time is the whole call at the client: the session, the check of the definition, the statements with the read rule, and the JSON. It is the median of 5 calls after one warm-up call. `packages/core/server/internal/reports/speed.test.ts` has the cases and their limits. Without the script, it does not measure: it holds the list, and it runs each definition on 3,000 lines.
+
+Not measured yet. The cases of `balanceSheet` need the layout of a statement, which the engine does not have yet.
+
 ### Make the data again
 
 `docs/v1/reports-baseline/` has all that is necessary (121 KB):
