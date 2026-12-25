@@ -203,6 +203,8 @@ test('Save opens the folded section that has an error', async ({ page }) => {
 
     // From the preview of a phone too, and for the title
     await page.setViewportSize(PHONE)
+    // The sheet takes the place of the drawer after the resize: a text typed before that goes with the drawer
+    await expect(page.getByTestId('report-builder-mode-design')).toBeVisible()
     await titleInput(page).fill('')
     await page.getByTestId('report-builder-section-details').click()
     await page.getByTestId('report-builder-mode-preview').click()
