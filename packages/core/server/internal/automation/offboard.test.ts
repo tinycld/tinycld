@@ -1,23 +1,33 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
+import { OFFBOARD_LIMITS, RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
 import { RULE_OFF } from '@tinycld/core/server/internal/automation/runs'
 import {
     insert,
+    remove,
     rows,
     type SignedInClient,
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    allowSql,
+    makeScratchApp,
+    removeSchedules,
+    type ScratchApp,
+    setOffboardClock,
+} from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import {
     settleJobs,
     startWithJobs,
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { LARGEST_SIZE, RULE_LIMITS } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
@@ -66,6 +76,10 @@ provideAutomation(
     }
 )
 
+hooks.before('core/rules', 'update', async ({ record }) => {
+    if ((await kv.get('stuck')) === record.id) throw new Error('the rule is stuck')
+})
+
 jobs.define('probe-update', async ({ payload: { id, set, as }, db }) => {
     const writer = as ? db.as(as) : db
     const answer = await writer.update('core/rules', id, set).then(() => 'written', error => error.reason ?? String(error))
@@ -79,10 +93,49 @@ jobs.define('probe-give', async ({ payload: { id, owner, as }, db }) => {
     await kv.set('answer', answer)
 })
 
-rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request, give }, ctx) => {
+/** Copies of a rule. The first part of an id is of its rule, so no two copies have the same id. */
+async function copyRule(id, count, first, secrets, tx) {
+    await tx.sql\`
+        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size)
+        WITH RECURSIVE copy(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM copy WHERE n < \${first + count - 1})
+        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size
+        FROM core_rules, copy WHERE id = \${id}\`
+    await tx.sql\`
+        INSERT INTO core_rule_secrets (id, rule, action_uid, value)
+        WITH RECURSIVE secret(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM secret WHERE n < \${secrets})
+        SELECT substr(id, 1, 18) || printf('%02d', n) || substr(id, 21), id, 'copy' || n, 's3cret' FROM core_rules, secret
+        WHERE id BETWEEN substr(\${id}, 1, 20) || printf('%06d', \${first})
+            AND substr(\${id}, 1, 20) || printf('%06d', \${first + count - 1})\`
+}
+
+rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, key, value, request, give, count, first, secrets }, ctx) => {
     if (op === 'give') return jobs.enqueue('probe-give', give)
     const db = ctx.admin.db
+    if (op === 'copy') return db.transaction(tx => copyRule(id, count, first, secrets, tx))
+    if (op === 'actions') return void (await db.sql\`
+        UPDATE core_rules SET size = \${value}, actions = (
+            WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${count})
+            SELECT json_group_array(json_object('uid', '' || n, 'ref', 'core:notify', 'params', json_object('title', 'x')))
+            FROM action
+        ) WHERE id = \${id}\`)
+    if (op === 'count') return db.sql\`
+        SELECT r.owner, r.scope, r.enabled, count(DISTINCT r.id) AS rules, count(s.id) AS secrets
+        FROM core_rules r LEFT JOIN core_rule_secrets s ON s.rule = r.id
+        WHERE r.owner IN (SELECT value FROM json_each(\${value})) GROUP BY 1, 2, 3 ORDER BY 1, 2, 3\`
     if (op === 'find') return db.find(collection, { where })
+    if (op === 'left') return db.transaction(async tx => {
+        await tx.sql\`UPDATE core_rules SET enabled = 1, next_run_at = 1 WHERE id = \${id}\`
+        // A rule of the organization keeps its own
+        const found = await tx.find('core/rule_secrets', { where: { rule: { _eq: id } } })
+        if (found.length === 0) await tx.create('core/rule_secrets', { rule: id, action_uid: 'a', value: 's3cret' })
+    })
+    if (op === 'label') return db.create('core/labels', { name: 'a label', color: 'red', scope: 'personal', user: value })
+    if (op === 'drop') return db.sql\`
+        DELETE FROM core_rules WHERE id IN (
+            SELECT id FROM core_rules WHERE owner IN (SELECT value FROM json_each(\${value})) LIMIT 500
+        ) RETURNING id\`
+    if (op === 'rename') return void (await db.update('users', id, { name: value }))
+    if (op === 'enqueue') return jobs.enqueue(key, value)
     if (op === 'admin') return void (await db.update('core/rules', id, set))
     if (op === 'job') return jobs.enqueue('probe-update', { id, set, as })
     if (op === 'get') return kv.get(key)
@@ -108,20 +161,37 @@ hooks.before('core/labels', 'create', async ({ record, db }) => {
 })
 `
 
+/** `OFFBOARD_LIMITS.org` in the copy of the app. It is more than the 1,000 groups of one aggregate. */
+const MOST_ORG = 1_100
+
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
+let logs: string
 
 beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': WIDGETS })
     addPage(app)
+    allowSql(app)
+    // The probe makes rules due. The test of the schedule starts the job itself
+    removeSchedules(app)
+    // This file checks what goes and what moves, and `deadline.test.ts` checks the limit of the time
+    setOffboardClock(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(directory, 'probe.ts'), PROBE)
+    // The real number takes more than a second, so a slow computer would come to the limit of the time
+    const limits = join(directory, 'internal/automation/limits.ts')
+    const text = readFileSync(limits, 'utf8')
+    expect(text).toContain('const MOST_ORG = 5_000\n')
+    writeFileSync(limits, text.replace('MOST_ORG = 5_000', `MOST_ORG = ${MOST_ORG}`))
+    // Beside the app, so `app.remove()` removes the log too
+    logs = join(app.dir, '../logs')
+    mkdirSync(logs)
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
     clients = testClients(server)
     boss = await clients.signIn('owner')
@@ -214,8 +284,7 @@ const counted = (counts: Record<string, number>) => ({
     body: {
         packages: {
             core: {
-                personalRulesOff: 0,
-                ruleSecretsDeleted: 0,
+                personalRulesStopped: 0,
                 orgRulesMoved: 0,
                 orgRulesOff: 0,
                 orgRulesNotMoved: 0,
@@ -233,8 +302,11 @@ describe('the rules of a user who is deleted', () => {
         const own = await make(heir, PERSONAL)
         const before = await ruleOf(ids.org)
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
-            counted({ personalRulesOff: 1, ruleSecretsDeleted: 2, orgRulesMoved: 2 })
+            counted({ personalRulesStopped: 1, orgRulesMoved: 2 })
         )
+        // The few secrets of almost each person go in the delete itself
+        for (const id of [ids.personal, ids.personalOff]) expect(await secretsOf(id)).toEqual([])
+        await settleJobs(server)
         expect(await ruleOf(ids.org)).toEqual({
             ...before,
             owner: heir.id,
@@ -253,8 +325,9 @@ describe('the rules of a user who is deleted', () => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
         expect(await removeUser(leaver)).toMatchObject(
-            counted({ personalRulesOff: 1, ruleSecretsDeleted: 2, orgRulesOff: 1 })
+            counted({ personalRulesStopped: 1, orgRulesOff: 1 })
         )
+        await settleJobs(server)
         for (const id of Object.values(ids)) {
             expect(await ruleOf(id)).toMatchObject({
                 owner: leaver.id,
@@ -275,22 +348,22 @@ describe('the rules of a user who is deleted', () => {
         const ids = await makeEach(leaver)
         leaver.connection.close()
         expect(await removal(leaver, 'me', {})).toMatchObject(
-            counted({ personalRulesOff: 1, ruleSecretsDeleted: 2, orgRulesOff: 1 })
+            counted({ personalRulesStopped: 1, orgRulesOff: 1 })
         )
+        await settleJobs(server)
+        expect(await ruleOf(ids.personal)).toMatchObject({ owner: leaver.id, enabled: false })
         expect(await ruleOf(ids.org)).toMatchObject({ owner: leaver.id, enabled: false })
         expect(await secretsOf(ids.org)).toEqual(['s3cret'])
         expect(await secretsOf(ids.personal)).toEqual([])
     })
 
-    // A guest gets nothing at all: `offboard/offboard.test.ts` has that
-    test('a member gets no rule of the organization', async () => {
+    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
-        const heir = await clients.signIn('member')
+        const heir = await clients.signIn(role)
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
             counted({
-                personalRulesOff: 1,
-                ruleSecretsDeleted: 2,
+                personalRulesStopped: 1,
                 orgRulesOff: 1,
                 orgRulesNotMoved: 2,
             })
@@ -330,6 +403,7 @@ describe('a delete that does not end', () => {
         const before = await state()
         for (const to of [heir, undefined]) {
             expect((await removeUser(leaver, { ...given, to })).status).toBe(status)
+            await settleJobs(server)
             expect(await state()).toEqual(before)
         }
     })
@@ -418,13 +492,197 @@ test('many rules go in one delete, and the new owner gets no personal rule', asy
     await makeMany(heir, most, { ...PERSONAL, actions: [stub('note')] })
 
     expect(await removeUser(leaver, { to: heir })).toMatchObject(
-        counted({ personalRulesOff: most, ruleSecretsDeleted: most, orgRulesMoved: 50 })
+        counted({ personalRulesStopped: most, orgRulesMoved: 50 })
     )
     const ofHeir = await find('core/rules', { owner: { _eq: heir.id } })
     expect(ofHeir.filter(({ scope }) => scope === 'personal')).toHaveLength(most)
     expect(ofHeir.filter(({ scope }) => scope === 'org')).toHaveLength(50)
     // The limit still holds for the new owner
     await expect(make(heir, PERSONAL)).rejects.toMatchObject({ reason: 'too_many_rules' })
+})
+
+// A new server gives a read 10,000 rows, and the hook 128 MiB of memory. Rules that are off, and rules of the
+// organization, have no limit of number.
+describe('many rules', () => {
+    /**
+     * Makes `count` rules in all, with the first one. Each copy has `secrets`. In small parts, because a transaction has 1 s
+     * also on a busy machine: 5,000 small rules at once, or 5 with 1 MiB, passed it there.
+     */
+    async function copy(id: string, count: number, { part = 500, secrets = 1 } = {}) {
+        for (let first = 1; first < count; first += part) {
+            const args = { op: 'copy', id, count: Math.min(part, count - first), first, secrets }
+            await withLog(server, () => probe(args))
+        }
+    }
+    /** In small parts too, for the same reason. */
+    async function dropRulesOf(owners: (string | undefined)[]) {
+        let dropped: Row[]
+        do {
+            dropped = await withLog(
+                server,
+                () => probe({ op: 'drop', value: owners }) as Promise<Row[]>
+            )
+        } while (dropped.length > 0)
+    }
+    /** The number of rules of the person, and of their secrets, for each scope and state. */
+    const numbersOf = async ({ id }: SignedInClient) => {
+        const found = (await withLog(server, () => probe({ op: 'count', value: [id] }))) as {
+            scope: string
+            enabled: number
+            rules: number
+            secrets: number
+        }[]
+        return Object.fromEntries(
+            found.map(({ scope, enabled, rules, secrets }) => [
+                `${scope} ${enabled ? 'on' : 'off'}`,
+                [rules, secrets],
+            ])
+        )
+    }
+
+    interface Many {
+        /** The actions of each rule. */
+        actions: number
+        personalOff: number
+        personalOn: number
+        org: number
+        /** The secrets of each personal rule that is on. */
+        secrets: number
+    }
+    // The first 100 personal rules have more secrets than the groups of one aggregate, and than the delete itself deletes
+    const MORE_THAN_A_READ = {
+        actions: 1,
+        personalOff: 20_001,
+        personalOn: 100,
+        org: MOST_ORG,
+        secrets: 11,
+    }
+    // Small values cost much more memory than one long text: one read of 20 of these rules fails
+    const MORE_THAN_THE_MEMORY = {
+        actions: 18_000,
+        personalOff: 20,
+        personalOn: 9,
+        org: 2,
+        secrets: 1,
+    }
+
+    test.each<[string, boolean, Many]>([
+        ['more than 20,000', true, MORE_THAN_A_READ],
+        ['more than 20,000', false, MORE_THAN_A_READ],
+        ['with 1 MiB of small actions', true, MORE_THAN_THE_MEMORY],
+        ['with 1 MiB of small actions', false, MORE_THAN_THE_MEMORY],
+    ])('%s, with a new owner: %s', async (_what, hasHeir, many) => {
+        const { actions, personalOff, personalOn, org } = many
+        const leaver = await clients.signIn('admin')
+        const to = hasHeir ? await clients.signIn('admin') : undefined
+        for (const [count, kind, secrets] of [
+            [personalOff, { ...PERSONAL, ...OFF }, 1],
+            [personalOn, PERSONAL, many.secrets],
+            [org, {}, 1],
+        ] as const) {
+            const id = await make(leaver, kind)
+            const areLarge = actions > 1
+            // The job turns off only what a save takes: `largest-rule.test.ts` has a rule above it. The others stay
+            // above it. The job must not read those that are off, and the delete itself writes those of the organization
+            const given =
+                kind === PERSONAL
+                    ? { count: RULE_LIMITS.actions, value: LARGEST_SIZE }
+                    : { count: actions, value: null }
+            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, ...given }))
+            await copy(id, count, { part: areLarge ? 1 : 500, secrets })
+        }
+        const before = await numbersOf(leaver)
+        const secretsLeft = before['org on'][1]
+
+        const answer = await withLog(server, async () => {
+            const given = await removeUser(leaver, { to })
+            expect(given.status, JSON.stringify(given.body)).toBe(200)
+            return given
+        })
+
+        expect(answer).toMatchObject(
+            counted({
+                personalRulesStopped: personalOn,
+                ...(hasHeir ? { orgRulesMoved: org } : { orgRulesOff: org }),
+            })
+        )
+        await settleJobs(server)
+        const personal = { 'personal off': [personalOff + personalOn, 0] }
+        const ofOrg = [org, secretsLeft]
+        expect(await numbersOf(leaver)).toEqual(
+            hasHeir ? personal : { ...personal, 'org off': ofOrg }
+        )
+        if (to !== undefined) expect(await numbersOf(to)).toEqual({ 'org on': ofOrg })
+        // The last tests of this file move the clock over the jobs of each day. These must pass the large rules, so the
+        // large ones stay. The many small ones would only take time there
+        if (actions === 1) await dropRulesOf([leaver.id, to?.id])
+    })
+
+    test('a member gets none of them', async () => {
+        const leaver = await clients.signIn('admin')
+        const to = await clients.signIn('member')
+        await copy(await make(leaver), 150)
+        await copy(await make(leaver, OFF), 150)
+        expect(await removeUser(leaver, { to })).toMatchObject(
+            counted({ orgRulesOff: 150, orgRulesNotMoved: 300 })
+        )
+        expect(await numbersOf(leaver)).toEqual({ 'org off': [300, 300] })
+        expect(await numbersOf(to)).toEqual({})
+    })
+
+    const { org, tooLarge } = OFFBOARD_LIMITS.texts
+    /** The number is that of the copy of the app. */
+    const inCopy = ({ own, other }: typeof org) => ({
+        own: own.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
+        other: other.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
+    })
+    // Near the most of one rule. The full row, with its other fields, has 150 to 600 characters more, so 131 rules are
+    // above `OFFBOARD_LIMITS.size` and 130 are not
+    const LONG_TEXT = {
+        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x'.repeat(60_850) } }],
+    }
+
+    test('personal rules of any size do not stop the delete', async () => {
+        const leaver = await clients.signIn('admin')
+        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL }), 90, { part: 10 })
+        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL, ...OFF }), 50, { part: 10 })
+        expect(await removeUser(leaver)).toMatchObject(counted({ personalRulesStopped: 90 }))
+        await settleJobs(server)
+        expect(await numbersOf(leaver)).toEqual({ 'personal off': [140, 0] })
+    })
+
+    // Who deletes a rule is the person that the text names
+    test.each([
+        ['rules of the organization', MOST_ORG, {}, inCopy(org)],
+        ['the size of all', 130, LONG_TEXT, tooLarge],
+    ] as const)('one above the limit is refused: %s', async (_what, most, values, texts) => {
+        const leaver = await clients.signIn('admin')
+        const id = await make(leaver, values)
+        await copy(id, most + 1, { part: 'actions' in values ? 10 : 500 })
+        const before = await numbersOf(leaver)
+        const path = `admin/users/${leaver.id}`
+        const refused = (message: string) => ({
+            status: 409,
+            body: {
+                error: {
+                    code: 'offboard_refused',
+                    detail: { package: 'core', reason: 'too_many_rules', message },
+                },
+            },
+        })
+        expect(await removal(boss, path, { dryRun: true })).toMatchObject(refused(texts.other))
+        expect(await removal(boss, path, {})).toMatchObject(refused(texts.other))
+        expect(await removal(leaver, 'me', {})).toMatchObject(refused(texts.own))
+        expect(await numbersOf(leaver)).toEqual(before)
+
+        await remove(boss, 'core/rules', id)
+        const answer = await withLog(server, async () => {
+            const given = await removeUser(leaver)
+            expect(given.status, JSON.stringify(given.body)).toBe(200)
+            return given
+        })
+        expect(answer).toMatchObject(counted({ orgRulesOff: most }))
+    })
 })
 
 describe('what is at work at the delete', () => {
@@ -461,6 +719,9 @@ describe('what is at work at the delete', () => {
         await addLabel(leaver)
         await untilPasses(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true))
         expect((await removeUser(leaver, { to })).status).toBe(200)
+        if (scope === 'personal') {
+            await untilPasses(async () => expect((await ruleOf(id)).enabled).toBe(false))
+        }
         await probe({ op: 'set', key: 'released', value: true })
         await settle()
         // The action that waited cannot write as the leaver, and the next one does not start
@@ -550,5 +811,211 @@ describe('what is at work at the delete', () => {
             ])
         }
         expect(await actedAs(leaver.id)).toEqual([])
+    })
+
+    // The job of the clean-up can come late. So these rules are on again and have a secret, as before the job. The delete
+    // itself turns off a rule of the organization. It is on again here, so that only `ruleActor` can refuse it
+    describe.each([
+        ['personal', 'The author of this rule cannot use rules any more.'],
+        ['org', NOT_ADMIN],
+    ])('a rule that is still on: %s', (scope, refusedWith) => {
+        const REFUSED = {
+            matched: false,
+            error: refusedWith,
+            results: [],
+            run_plan: null,
+            finished_at: expect.any(Number),
+        }
+        const asBeforeTheJob = (id: string) => probe({ op: 'left', id })
+        const makeLeft = async (values: Row) => {
+            const leaver = await clients.signIn('admin')
+            const id = await make(leaver, { scope, ...values })
+            expect((await removeUser(leaver)).status).toBe(200)
+            await settle()
+            await asBeforeTheJob(id)
+            expect(await ruleOf(id)).toMatchObject({ enabled: true, next_run_at: 1 })
+            expect(await secretsOf(id)).toEqual(['s3cret'])
+            return { leaver, id }
+        }
+        const NOTE = { actions: [stub('note')] }
+
+        test('does not run for an event', async () => {
+            const { leaver, id } = await makeLeft({ ...ON_LABEL, ...NOTE })
+            await probe({ op: 'label', value: leaver.id })
+            await settle()
+            expect(await actedAs(leaver.id)).toEqual([])
+            expect(await runsOf(id)).toMatchObject([REFUSED])
+            await probe({ op: 'admin', id, set: OFF })
+        })
+
+        test('does not run by its schedule', async () => {
+            const { leaver, id } = await makeLeft({ ...DAILY, ...NOTE })
+            await probe({ op: 'enqueue', key: 'automation-schedules', value: {} })
+            await settle()
+            expect(await actedAs(leaver.id)).toEqual([])
+            expect(await runsOf(id)).toMatchObject([REFUSED])
+        })
+
+        test('does not run by hand', async () => {
+            const { leaver, id } = await makeLeft(NOTE)
+            for (const evenIfOff of [false, true]) {
+                await probe({
+                    op: 'start',
+                    request: { ruleId: id, record: null, depth: 0, evenIfOff },
+                })
+                await settle()
+            }
+            expect(await actedAs(leaver.id)).toEqual([])
+            expect(await runsOf(id)).toMatchObject([REFUSED, REFUSED])
+        })
+
+        test('sends no webhook and does no other action of a run at work', async () => {
+            const leaver = await clients.signIn('admin')
+            const actions = [stub('late', 'b'), post('s3cret'), stub('note', 'c')]
+            const id = await make(leaver, { scope, ...ON_LABEL, actions })
+            await probe({ op: 'delete', key: 'held' })
+            await probe({ op: 'delete', key: 'released' })
+            await addLabel(leaver)
+            await untilPasses(async () =>
+                expect(await probe({ op: 'get', key: 'held' })).toBe(true)
+            )
+            expect((await removeUser(leaver)).status).toBe(200)
+            await untilPasses(async () => expect((await ruleOf(id)).enabled).toBe(false))
+            await asBeforeTheJob(id)
+            await probe({ op: 'set', key: 'released', value: true })
+            await settle()
+            expect(await actedAs(leaver.id)).toEqual([])
+            const { error } = REFUSED
+            expect(await runsOf(id)).toMatchObject([
+                {
+                    error,
+                    results: [{ ref: 'gadgets:late', status: 'error', message: error }],
+                    run_plan: null,
+                },
+            ])
+            await probe({ op: 'admin', id, set: OFF })
+        })
+
+        test('does not run in a new try of an event from before the delete', async () => {
+            const leaver = await clients.signIn('admin')
+            const id = await make(leaver, { scope, ...ON_LABEL, ...NOTE })
+            await probe({ op: 'set', key: 'closed', value: true })
+            await addLabel(leaver)
+            await server.hooks.settled()
+            await server.jobs.idle()
+            expect((await removeUser(leaver)).status).toBe(200)
+            await untilPasses(async () => expect((await ruleOf(id)).enabled).toBe(false))
+            await asBeforeTheJob(id)
+            await probe({ op: 'delete', key: 'closed' })
+            await settle()
+            expect(await actedAs(leaver.id)).toEqual([])
+            expect(await runsOf(id)).toMatchObject([REFUSED])
+            await probe({ op: 'admin', id, set: OFF })
+        })
+
+        // Each member reads a rule of the organization
+        if (scope !== 'personal') return
+        test('and its secret are hidden from each other person', async () => {
+            const { id } = await makeLeft({})
+            for (const role of ['owner', 'admin', 'member'] as const) {
+                const other = await clients.signIn(role)
+                expect((await rows(other, 'core/rules')).map(row => row.id)).not.toContain(id)
+                const secrets = await rows(other, 'core/rule_secrets').catch(() => [])
+                expect(secrets).toEqual([])
+                await expect(update(other, 'core/rules', id, { name: 'mine' })).rejects.toThrow()
+            }
+        })
+    })
+})
+
+// The last tests, because they move the clock of the server
+describe('the job that cleans up the personal rules', () => {
+    const JOB = 'automation-deleted-owner'
+    const HOUR = 60 * 60 * 1000
+    // Ferrobase puts the cause, which is the hook of the probe, only in its log
+    const STUCK = 'the server could not do this write'
+    const rename = (id: string, name: string) => probe({ op: 'rename', id, value: name })
+    const settle = () => settleJobs(server, { expected: STUCK })
+    const stateOf = async (id: string) => {
+        const { enabled, _version } = await ruleOf(id)
+        return { enabled, _version, secrets: await secretsOf(id) }
+    }
+    const toldOf = async (name: string) =>
+        (await find('core/notifications', { user: { _eq: boss.id } })).filter(({ body }) =>
+            String(body).includes(name)
+        )
+
+    test('runs again after a stop, and changes nothing two times', async () => {
+        const leaver = await clients.signIn('admin')
+        const first = await make(leaver, PERSONAL)
+        const stuck = await make(leaver, PERSONAL)
+        const last = await make(leaver, PERSONAL)
+        await probe({ op: 'set', key: 'stuck', value: stuck })
+        expect((await removeUser(leaver)).status).toBe(200)
+        await server.jobs.idle()
+        // One rule with a fault does not keep the others on, and no secret waits for it
+        const before = { first: await stateOf(first), last: await stateOf(last) }
+        for (const state of Object.values(before)) {
+            expect(state).toMatchObject({ enabled: false, secrets: [] })
+        }
+        expect(await stateOf(stuck)).toMatchObject({ enabled: true, secrets: [] })
+
+        await probe({ op: 'delete', key: 'stuck' })
+        await settle()
+        const end = await stateOf(stuck)
+        expect(end).toMatchObject({ enabled: false, secrets: [] })
+        await probe({ op: 'enqueue', key: JOB, value: { user: leaver.id } })
+        await settle()
+        expect(await stateOf(stuck)).toEqual(end)
+        expect({ first: await stateOf(first), last: await stateOf(last) }).toEqual(before)
+    })
+
+    test('does nothing to the rules of a person who is not deleted', async () => {
+        const person = await clients.signIn('member')
+        const id = await make(person, PERSONAL)
+        const before = await stateOf(id)
+        await probe({ op: 'enqueue', key: JOB, value: { user: person.id } })
+        await settle()
+        expect(await stateOf(id)).toEqual(before)
+    })
+
+    test('the owners and admins hear of a clean-up that failed, and the server tries again', async () => {
+        const leaver = await clients.signIn('admin')
+        const name = 'Ada of the stuck rule'
+        await rename(leaver.id, name)
+        const id = await make(leaver, PERSONAL)
+        await probe({ op: 'set', key: 'stuck', value: id })
+        expect((await removeUser(leaver)).status).toBe(200)
+        // All its tries fail
+        await settle()
+        expect(await stateOf(id)).toMatchObject({ enabled: true, secrets: [] })
+        expect(await toldOf(name)).toEqual([])
+
+        await server.clock.advance(HOUR)
+        await settle()
+        expect(await toldOf(name)).toMatchObject([{ type: 'automation_disabled', is_read: false }])
+        expect(linesOf(logs, 'are not cleaned up', leaver.id)).not.toEqual([])
+        expect(await stateOf(id)).toMatchObject({ enabled: true })
+
+        await probe({ op: 'delete', key: 'stuck' })
+        await server.clock.advance(24 * HOUR)
+        await settle()
+        expect(await stateOf(id)).toMatchObject({ enabled: false })
+        const told = (await toldOf(name)).length
+        await server.clock.advance(24 * HOUR)
+        await settle()
+        expect(await toldOf(name)).toHaveLength(told)
+    })
+
+    test('nobody hears of a clean-up that ended', async () => {
+        const leaver = await clients.signIn('admin')
+        const name = 'Eve with no fault'
+        await rename(leaver.id, name)
+        await make(leaver, PERSONAL)
+        expect((await removeUser(leaver)).status).toBe(200)
+        await settle()
+        await server.clock.advance(HOUR)
+        await settle()
+        expect(await toldOf(name)).toEqual([])
     })
 })
