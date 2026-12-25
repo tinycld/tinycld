@@ -14,8 +14,8 @@ const BATCH = 100
 /** For rows with a body of 1 MiB at most: the server holds each deleted row in its memory until the commit (G118). */
 const BODY_BATCH = 10
 /**
- * A run can hold the values of a record, and small JSON objects cost far more than a text. Runs with 1 MiB of them:
- * 3 took 0.3 s, 5 took 0.4 s and 260 MiB of the server, and 20 took 1.5 s (M4 Pro). A server can be much slower.
+ * The server holds the `json` of each deleted run as parsed values, and small objects then cost far more than a text
+ * (G134). Runs with 1 MiB of them, on a busy M4 Pro: 3 took 0.2 to 0.4 s and 260 MiB of the server, 5 took 0.3 to 1.3 s.
  */
 const RUN_BATCH = 3
 const DAY = 24 * 60 * 60 * 1000
