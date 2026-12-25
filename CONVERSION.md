@@ -405,7 +405,8 @@ export default function WidgetsLayout() {
 | `systemSettings: [{ slug: 'provider', … }]` | `system-provider` | `/a/settings/system/<name>/provider` | `/a/settings/<name>/system-provider` |
 
   - A guest sees a screen `account-…` only with access to the package: see "Package access". The old page showed it to each guest.
-  - All the screens of a package are in one group with the name of the package, below the groups of core. The old page had the screens of `accountSettings` in the group "Account".
+  - All the screens of a package are in one group with the name of the package, before the group "About". The old page had the screens of `accountSettings` in the group "Account" and those of `systemSettings` in the group "System". So correct each text that tells the user the way, such as "Settings → Account → Email" in a help topic.
+  - `keyPrefix` of `systemSettings` is gone. The owner always sees the screen.
   - **The old address of a screen for one user or for the owner is gone.** Core has no redirect: a bookmark, or a link in a mail or a notification that was sent before, shows "Not found" with a link to the start. A package can do nothing for these. It changes each link that it makes itself: in its screens, its help topics, its notifications and its mails. In a screen: `openPage(appHref('settings/<name>/account-github'))`.
   - `mail`, `boards` and `google-takeout-import` have `accountSettings`. `mail` and `google-takeout-import` also have the old address in their code.
 - **The owner can hide an app** (Settings → Apps). A hidden app is closed for each user, the owner too. The frame does all of this, and a package has no code for it:
