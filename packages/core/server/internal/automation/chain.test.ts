@@ -386,16 +386,17 @@ describe('the jobs', () => {
         expect(job?.changes).toMatchObject([{ id: 'c', snapshot: null }])
     })
 
-    test('a text of a deleted record is cut to 8 KiB, and not inside a character', async () => {
+    test('a text of a deleted record is cut to 8 KiB with a sign, and not inside a character', async () => {
         const triggers = [bound({ id: 'x', on: 'delete', fields: ['title'] })]
         const titleOf = async (title: string) => {
             const [job] = await run([deleted('c', { title })], { triggers })
             return job?.changes[0]?.snapshot?.title
         }
-        expect(await titleOf('x'.repeat(9000))).toBe('x'.repeat(8192))
+        expect(await titleOf('x'.repeat(9000))).toBe(`${'x'.repeat(8192)}…`)
         // Four bytes each, after one of one byte: the last one does not fit
-        expect(await titleOf(`x${'😀'.repeat(3000)}`)).toBe(`x${'😀'.repeat(2047)}`)
+        expect(await titleOf(`x${'😀'.repeat(3000)}`)).toBe(`x${'😀'.repeat(2047)}…`)
         expect(await titleOf('short')).toBe('short')
+        expect(await titleOf('x'.repeat(8192))).toBe('x'.repeat(8192))
     })
 
     test('a deleted record with many long texts still fits in one job', async () => {
@@ -477,7 +478,7 @@ describe('the jobs', () => {
             return payload?.changes[0]?.snapshot?.title
         }
         expect(await titleOf('€'.repeat(2730))).toBe('€'.repeat(2730))
-        expect(await titleOf('€'.repeat(2731))).toBe('€'.repeat(2730))
+        expect(await titleOf('€'.repeat(2731))).toBe(`${'€'.repeat(2730)}…`)
     })
 
     test('a mark is found for each id, in any order of the ids', async () => {

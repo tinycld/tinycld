@@ -1,4 +1,7 @@
-import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/template'
+import {
+    escapeForMarkdown,
+    renderTemplate,
+} from '@tinycld/core/shared/internal/lib/automation/template'
 import { describe, expect, it } from 'vitest'
 
 const values = new Map([
@@ -42,41 +45,29 @@ describe('renderTemplate', () => {
         expect(renderTemplate('{{x}}', () => "{{name}} $& $1 $'")).toBe("{{name}} $& $1 $'")
     })
 
-    it('escapes each value for markdown, and not the text of the rule', () => {
-        const image = () => '![x](http://a)'
-        expect(renderTemplate('{{ name }}', image, { markdown: true })).toBe(
-            '\\!\\[x\\]\\(http\\://a\\)'
-        )
-        expect(renderTemplate('**{{ name }}**', () => '*b*', { markdown: true })).toBe(
-            '**\\*b\\***'
-        )
-        expect(renderTemplate('{{ name }}', image)).toBe('![x](http://a)')
+    it('reads a long text with many open marks in time', () => {
+        const text = `{{${' '.repeat(50)}a`.repeat(5000)
+        expect(renderTemplate(text, valueFor)).toBe(text)
+    })
+})
+
+describe('escapeForMarkdown', () => {
+    const escaped = (key: string, value: string, isMarkdownField = (_key: string) => false) =>
+        escapeForMarkdown(key, isMarkdownField)?.(value) ?? value
+
+    it('makes a value read as the text it is', () => {
+        expect(escaped('name', '![x](http://a)')).toBe('\\!\\[x\\]\\(http\\://a\\)')
     })
 
     // A card description is markdown already: escaping would show its marks as characters
     it('copies a field that holds markdown', () => {
-        const body = new Map([
-            ['body', '**Steps:**\n- one'],
-            ['fields.answer', '*b*'],
-        ])
-        const result = renderTemplate('{{body}} / {{fields.answer}}', key => body.get(key) ?? '', {
-            markdown: true,
-            isMarkdownField: key => key === 'body',
-        })
-        expect(result).toBe('**Steps:**\n- one / \\*b\\*')
+        expect(escaped('body', '**Steps:**\n- one', key => key === 'body')).toBe(
+            '**Steps:**\n- one'
+        )
     })
 
     // Such a value is what a person typed into a form
     it('escapes a `fields.` value also when the caller says it holds markdown', () => {
-        const result = renderTemplate('{{fields.answer}}', () => '*b*', {
-            markdown: true,
-            isMarkdownField: () => true,
-        })
-        expect(result).toBe('\\*b\\*')
-    })
-
-    it('reads a long text with many open marks in time', () => {
-        const text = `{{${' '.repeat(50)}a`.repeat(5000)
-        expect(renderTemplate(text, valueFor)).toBe(text)
+        expect(escaped('fields.answer', '*b*', () => true)).toBe('\\*b\\*')
     })
 })

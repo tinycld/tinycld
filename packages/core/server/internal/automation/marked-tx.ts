@@ -64,6 +64,11 @@ interface MarkedWrite {
     /** The scope of the rule: it says who may run it. */
     scope: 'personal' | 'org'
     mark: Mark
+    /**
+     * The name of the transaction in the job of the step. Without one, Ferrobase knows it by its place among such calls:
+     * a job that runs again then gets the answer of another write at this place, and does not run this one.
+     */
+    key: string
     server: Pick<EngineServer, 'kv' | 'log'>
 }
 
@@ -78,17 +83,20 @@ interface MarkedWrite {
  * before it deletes them, they end by themselves.
  */
 export async function markedTransaction<T>(
-    { db, owner, scope, mark, server }: MarkedWrite,
+    { db, owner, scope, mark, key, server }: MarkedWrite,
     run: (marked: ActionTx, tx: Tx) => Promise<T>
 ): Promise<T> {
-    const keys = new Set<string>()
-    const answer = await db.transaction(async tx => {
-        const actor = await runActor(tx, { id: mark.ruleId, scope }, owner.id)
-        if ('refused' in actor) throw new Error(actor.refused)
-        return run(markedTx(tx.as(actor), server.kv, mark, keys), tx)
-    })
+    const markKeys = new Set<string>()
+    const answer = await db.transaction(
+        async tx => {
+            const actor = await runActor(tx, { id: mark.ruleId, scope }, owner.id)
+            if ('refused' in actor) throw new Error(actor.refused)
+            return run(markedTx(tx.as(actor), server.kv, mark, markKeys), tx)
+        },
+        { key }
+    )
     try {
-        for (const key of keys) await server.kv.delete(key)
+        for (const markKey of markKeys) await server.kv.delete(markKey)
     } catch (error) {
         // The write is there, so the action did its work
         server.log.warn('automation.marks', 'the marks of a write stay until they end', {

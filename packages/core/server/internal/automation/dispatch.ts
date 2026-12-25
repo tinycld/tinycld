@@ -292,6 +292,7 @@ async function subjectOf(
             owners: await withinTime(PACKAGE_TIME, () => ownersOf(trigger, record, ofPackage)),
             depth: payload.depth,
             evenIfOff: false,
+            cuts: new Map(),
         }
     } catch (error) {
         // The last attempt does not have the error
@@ -399,12 +400,11 @@ async function dispatchChange(
     }
     await db.transaction(write, { key: runsKey(index) })
     if (!isWritten || subject === null) return
-    const { record } = subject
+    const ofRecord = { record: subject.record, cutFields: [] }
     for (const { rule, run } of runs) {
         if (run.plan !== null) continue
-        const { matched, error } = run
-        const outcome = { matched, error, failed: error !== null, record }
-        await tellRunEnded(trigger, rule, outcome, server)
+        const outcome = { matched: run.matched, failed: run.error !== null }
+        await tellRunEnded(trigger, rule, outcome, () => ofRecord, server)
     }
 }
 

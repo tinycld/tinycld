@@ -191,10 +191,24 @@ the load of the server code, so you see it at the first start.
 
 ## What runs one time, and what can run again
 
-- **`write` happens one time.** The write and the result of the action are safe
-  against a stop of the server. Do all the writes of an action in one `write`.
+- **An action calls `write` one time.** Make all the writes of the action in its
+  callback. A second call is an error, also in a `Promise.all`.
+- **A call of `write` that failed counts too.** Do not catch its error and call
+  `write` again. When a record can exist already, catch the `conflict` in the
+  callback, or call `skip` after the error.
+- **`write` happens one time,** also when the step runs again after a stop of the
+  server. The callback does not run again then, and `write` gives its stored
+  answer. So the answer must be JSON.
 - **Other work in `run` can happen again,** such as a `fetch`. Make it safe to
   repeat.
+- **Give each `db.transaction` of your own a key** in an action, in `onRun`, in
+  `handle` of a webhook source and in `onResult` of a classifier source. They run
+  in a job. With no key, the server knows a transaction by its place among such
+  calls. When the job runs again, it gives the stored answer for that place and
+  does not run the callback. So a loop "find what is left, one transaction for
+  each" loses records with no error. The key must name exactly the ids that the
+  transaction writes: `{ key: 'close-order-' + order.id }`. It has 16 to 64
+  characters of `A-Z a-z 0-9 _ -`.
 - **`onRun` runs at most one time.** A stop of the server can lose it.
 - **An email or a webhook of core leaves at most one time.**
 - **Write all the records of one event in one transaction.** The rules start
@@ -213,6 +227,7 @@ the load of the server code, so you see it at the first start.
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
+| The long texts of one action together, with the fields of the record that it does not use | 625,000 characters. Above that, it gets the start of a text |
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | One rule, with the config of its trigger, its conditions and all its actions | 100 actions, 1,500 JSON values and 65,536 characters of JSON. Each action is 4 values, and each param one more |
 | The runs in the history of a rule | 200 |
@@ -248,6 +263,8 @@ address.
   A list, a name in front of the address and a line end are errors.
 - In the subject, each line end and each hidden character becomes a space. An
   empty subject becomes "(no subject)".
+- A text above 1 MiB of UTF-8 loses its end, with `…` there, and the email is
+  sent. It is no error, because another person can choose the size of a value.
 - Before the send, core asks `sendGuards.<address>` of each package that has
   one for the collection of the trigger record. A text is the reason why the
   email is skipped. When the function throws, or when the record is gone, the
