@@ -48,6 +48,6 @@ auditCollection({ hooks }, 'core/rules', {
     // Only its user reads a personal rule
     redactRecord: ({ scope }) =>
         scope === 'personal'
-            ? ['name', 'trigger_ref', 'trigger_config', 'conditions', 'actions']
+            ? ['name', 'trigger_ref', 'trigger_config', 'conditions', 'actions', 'size']
             : [],
 })

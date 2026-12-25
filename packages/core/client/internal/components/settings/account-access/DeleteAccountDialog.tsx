@@ -70,10 +70,11 @@ export function DeleteAccountDialog({ isOpen, onClose }: { isOpen: boolean; onCl
                 <Refusal message={error ?? undefined} />
                 <Text className="text-sm text-foreground">
                     This is final, also for your work: nobody can give the account or the work back
-                    to you. Your name and your picture stay on the work.
+                    to you. Your name and your picture stay on the work. Nobody can open or delete a
+                    report draft with no share.
                 </Text>
                 <Text className="text-sm text-foreground">
-                    Your rules go off, and also the rules of the organization that run as you. An
+                    Your rules stop, and also the rules of the organization that run as you. An
                     owner or an admin can turn on a rule of the organization again.
                 </Text>
                 <TextInput
