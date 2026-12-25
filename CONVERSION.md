@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -814,6 +814,8 @@ export function useCreateOrder(close: () => void) {
     - `values` has each field that the form can change, as the record has it. `change` gets those that the user changed since the lost save, and writes only these: another person can have changed the others. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
+    - **Rows that the user can change are values too.** Give each list of them in `values`, as whole rows with their ids and without the column of the record, and name its collection in `rows`: `values: { title, lines }`, `rows: { lines: { collection: orderLines, parent: 'parent', position: 'position' } }`. `position` is the column with the place of a row, the one that `positionOf` of your row mapper reads, or `null`. A row that only moved is not inserted again when another person removed it. After a lost answer that stored the record, core then writes the rows that the user changed, added or removed, in one `atomic` with the columns. `change` does not get the lists. A row that the user did not change stays as it is, also when another person changed or removed it. The collection of the rows needs an `update` rule and a `delete` rule for the person who creates. A list with no entry in `rows` that changed stops the save with an error. A list that is not in `values` is lost with no error, so put each one there.
+    - `change` must not call `atomic`: its writes go in the one of core.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
 
 | Old | New |
@@ -1916,7 +1918,12 @@ const signedIn = { read: () => and(), create: () => and(), update: () => and(), 
 
 export default defineSchema({
     orders: collection({
-        fields: { title: text({ required: true }), form: text(), fields: json() },
+        fields: {
+            title: text({ required: true }),
+            // A relation with `restrict`, so a form that an order uses cannot be deleted
+            form: relation('core/forms', { onDelete: 'restrict' }),
+            fields: json(),
+        },
         rules: signedIn,
     }),
     order_lines: collection({
@@ -2680,6 +2687,51 @@ provideTerms('widgets', terms)
 - **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
 
+**Form hosts.** A form host is a kind of record that a person fills with a form that an owner or an admin can change. The old `formHosts` of the manifest is now two calls with the same data. The example is `tests/fixtures/packages/formsstub`.
+
+1. Put the hosts in `packages/widgets/shared/hosts.ts`, as plain data of the type `FormHostDefInput` of `@tinycld/core/shared/lib/forms/host`. Both sides import this file. **In server code, import it by the npm name** (`@tinycld/widgets/shared/hosts`): a relative import makes it server code, and the build of the app then stops with `server_code_imported`.
+2. In the server code, call `provideFormHost` at the top level of a module, and bind `formHostHooks` to the collection of each host.
+3. In the client, give one entry to the slot `core.formHosts`. Its default export is a `FormHostContribution`: the hosts, and `ui`, which loads the components of the custom built-ins only when a form shows.
+
+```ts
+// packages/widgets/server/index.ts
+import { hooks, log, reject } from 'ferrobase:server'
+import { formHostHooks, provideFormHost } from '@tinycld/core/server/forms'
+import { orderHost } from '@tinycld/widgets/shared/hosts'
+
+const order = formHostHooks({ reject, log }, provideFormHost(orderHost))
+hooks.before('widgets/orders', 'create', order.create)
+hooks.before('widgets/orders', 'update', order.update)
+```
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
+client: { slots: { 'core.formHosts': 'client/form-slot' } },
+```
+
+```ts
+// packages/widgets/client/form-slot.ts
+import type { FormHostContribution } from '@tinycld/core/client/lib/forms/host-ui'
+import { orderHost } from '../shared/hosts'
+
+const contribution: FormHostContribution = { hosts: [orderHost], ui: () => import('./form-ui') }
+
+export default contribution
+```
+
+- **The hooks of core write nothing.** The record and the rows of its tables are written by your screen, in one `atomic`. See "Edit form of a form host".
+- **The collection of a table is yours, so its checks are yours.** In a `before` hook of the line collection, check each row with `hostRowProblem(host, table, row)` and compute the computed cells: a client can send anything. In a `beforeCommit` hook, compute a computed column over rows.
+- **Such a column needs a field rule,** and a test that a client write with a value that is not the default gets `rule_denied`. See "Computed field".
+- **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
+- **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady, isFailed, retry }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
+- **A new record with rows:** `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with the rows in `values` and in `rows`, and an `atomic` in `insert`. See "Form over a stored row".
+- **The form column is a relation,** `form: relation('core/forms', { onDelete: 'restrict' })`, beside `fields: json()`. With a text column, a form that records use can be deleted, and their custom fields then have no definition.
+- **`hostRowProblem` checks only the required cells and the kind of a row.** Check the options of a choice and the limits of a number in your `before` hook.
+- Guard the collections of your package with `guardPackageWrites` of `@tinycld/core/server/pkgaccess`, as `formsstub` does: see "Package access".
+- **The key of a host starts with the name of its package,** the one of its `collection`. The server refuses another key at its load.
+- **A file of a package that did not come:** `useFormHosts()` has the other hosts, with `isFailed` and `retry`. Show a load error with them, not "not found".
+
 **A source of reports, and a report that comes with a package.** Valid from the pull request of the report engine. `packages/widgets/server/reports.ts`, and `index.ts` has the line `import './reports'`:
 
 ```ts
@@ -3028,7 +3080,7 @@ const share_links = collection({
 `packages/widgets/server/share.ts`, which `server/index.ts` imports:
 
 ```ts
-import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { type Db, files, kv, log, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
 import {
     countDownload,
@@ -3048,6 +3100,7 @@ import {
     resolveShareLink,
     type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
+import { shareOwnerCanHold } from '@tinycld/core/server/sharing/owner'
 import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
@@ -3107,6 +3160,8 @@ const findIn =
             isActive: row.is_active,
             expiresAt: row.expires_at,
             target: row.photo,
+            // A link of a guest or of a disabled person is closed: see the points below
+            ownerCanHold: () => shareOwnerCanHold({ db, log }, row.owner, 'widgets.share'),
         }
     }
 
@@ -3295,7 +3350,15 @@ routes.get(
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **A link of a guest or of a disabled person is closed** (owner decision, 2026-12-24). Such a person can neither see nor close the link. Each package with links must give `ownerCanHold` with `shareOwnerCanHold` of `@tinycld/core/server/sharing/owner`, as `findIn` does in the example. **A package that does not use it has open links of disabled people.**
+  - The link is closed (410 `link_gone`) when the row has no owner, and when the owner is not there, is deleted, is disabled, is a guest or has an unknown role.
+  - A read of the owner that fails is not a closed link. `shareOwnerCanHold` writes the warning `share_owner_unreadable`, with the area that you give, and throws the error on. The visitor gets a server error with no data, which the page shows with "Try again".
+  - This is so for each request: the first opening, each request of an open session, each new address of a file, and each GET of an address that was signed before. A link that is closed or ended already costs no read of its owner.
+  - Nothing writes to the link. It opens again when a disabled member is enabled, or when a guest is a member again. For a guest, an enable is not enough.
+  - A route of a link is public, and has no signed-in user. So the read of `users` runs with full authority (`ctx.admin.db`), and the visitor gets nothing of the row: only the answer of a closed link.
+  - It is a read, and not a hook on `users`: the sign-in system writes a role or a disable with no `before` and no `beforeCommit` hook of `users`, and an `after` hook can be lost.
+  - To prove it in your package, give `suspendOwner` to `proveShareContract` (below). Also test that the first opening of the link is refused after a disable, and after a change to guest.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"). With no such code, `ownerCanHold` still keeps the link closed, but its row says that it is open, and it opens again when that guest becomes a member. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
@@ -3310,7 +3373,7 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
-  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
+  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, for good, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
   - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
   - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
@@ -3345,7 +3408,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
 - For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
-- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed, and after its owner is disabled or made a guest (`suspendOwner`). The package gives the changes. For each one but `suspendOwner`, it can give a sentence in place of the change, which says why it cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass. For `suspendOwner`, each call of `makeShare` needs an owner of its own.
 - `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
@@ -4401,7 +4464,7 @@ const notes = collection({
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
 
-**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. With no such code, a share link stays open to its visitors, and nobody can close it. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links".
+**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links". A package with share links has one more duty, also with no delete: its `findIn` gives `ownerCanHold` with `shareOwnerCanHold`. Without it, the links of disabled people and of guests stay open, and nobody can close them (see "A link of a guest or of a disabled person is closed" in "Share links").
 
 **The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
 

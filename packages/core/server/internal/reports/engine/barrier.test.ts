@@ -74,7 +74,7 @@ routes.post('/by-note', async (request, ctx) => {
     for (const [name, id] of lines) {
         await ctx.admin.db.update('widgets/' + name, id, { note })
         for (const isFile of [false, true]) {
-            Object.assign(answers, await reports(ctx, name, { isByNote: true, isFile }))
+            Object.assign(answers, await reports(ctx, name, { isFile }))
         }
     }
     return Response.json(answers)
@@ -86,11 +86,15 @@ routes.post('/grant', async (request, ctx) => {
 routes.get('/forms', async (request, ctx) => {
     const query = new URL(request.url).searchParams
     const name = query.get('lines')
-    if (query.has('file')) return Response.json(await reports(ctx, name, { isFile: true }))
-    return Response.json({ ...await rawForms(ctx, 'widgets/' + name), ...await reports(ctx, name, {}) })
+    const part = query.get('part')
+    if (part === 'raw') return Response.json(await rawForms(ctx, 'widgets/' + name))
+    return Response.json(await reports(ctx, name, { part: Number(part), isFile: query.has('file') }))
 })
 routes.get('/lines', () => Response.json(LINES))
 `
+
+/** The calls for the reports on one collection. A real call runs one report, and the memory of a call is not for all of them. */
+const PARTS = 6
 
 const PROBE = `
 import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
@@ -156,8 +160,11 @@ const account = { id: 'account', path: [{ field: 'account' }] }
 const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
 const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
 
-/** Whole reports, as a run or as a file, which has statements of its own. The square of the hidden amount is too large. */
-export async function reports(ctx, name, { isByNote = false, isFile = false }) {
+/**
+ * Whole reports: one of the parts, or the one by a note. Each one is a run or a file, which has statements of its own. The
+ * square of the hidden amount is too large.
+ */
+export async function reports(ctx, name, { part, isFile }) {
     const lines = 'widgets.' + name
     const sources = buildSources([
         {
@@ -311,7 +318,8 @@ export async function reports(ctx, name, { isByNote = false, isFile = false }) {
         sort: [{ col: 'day' }],
     }
     const answers = {}
-    for (const [title, spec] of Object.entries(isByNote ? { 'a lookup by a note': byNote } : specs)) {
+    const ofPart = Object.entries(specs).filter((_, i) => i % ${PARTS} === part)
+    for (const [title, spec] of part === undefined ? [['a lookup by a note', byNote]] : ofPart) {
         // The figures of a file open nothing
         if (isFile && title === 'a drill value') continue
         answers[name + (isFile ? ': a file with ' : ': ') + title] = await answerOf(async () => {
@@ -352,11 +360,14 @@ const addRow = (id: number, company: string, value: number, hasEntry = true) =>
 async function answersOf(who: SignedIn): Promise<Record<string, string>> {
     const lines: string[] = await (await who.fetch('/api/widgets/lines')).json()
     const answers = {}
-    // Two calls for each collection: all of them together are too much for one call
-    for (const query of lines.flatMap(name => [name, `${name}&file=1`])) {
-        const answer = await who.fetch(`/api/widgets/forms?lines=${query}`)
-        expect(answer.ok ? '' : await answer.text()).toBe('')
-        Object.assign(answers, await answer.json())
+    const parts = ['raw', ...Array(PARTS).keys()]
+    const ofFiles = [...Array(PARTS).keys()].map(part => `${part}&file=1`)
+    for (const name of lines) {
+        for (const part of [...parts, ...ofFiles]) {
+            const answer = await who.fetch(`/api/widgets/forms?lines=${name}&part=${part}`)
+            expect(answer.ok ? '' : `${name} ${part}: ${await answer.text()}`).toBe('')
+            Object.assign(answers, await answer.json())
+        }
     }
     return answers
 }

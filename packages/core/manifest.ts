@@ -24,6 +24,7 @@ export default defineManifest({
     client: {
         slotTypes: {
             ...sidebarSlots,
+            formHosts: 'client/lib/forms/host-ui#FormHostContribution',
             groupDrawer: 'client/lib/groups/group-panel#GroupDrawerPanel',
             groupMemberRemoval: 'client/lib/groups/removal-notice#GroupMemberRemovalNotice',
             issueAddress: 'client/lib/help/types#IssueAddress',

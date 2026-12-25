@@ -18,6 +18,7 @@ import {
     setOffboardClock,
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
@@ -181,10 +182,13 @@ async function start(directory?: string, memoryMb?: number) {
             .map(row => row.id)
             .sort()
     /** Each row, to see that nothing changed. */
-    const everything = async () =>
-        [...(await all(REPORTS)), ...(await all(SHARES))].sort((a, b) =>
+    const everything = async () => {
+        if (prober === undefined) throw new Error('call `probeAs` first')
+        await finishReportCheck(server, prober)
+        return [...(await all(REPORTS)), ...(await all(SHARES))].sort((a, b) =>
             String(a.id).localeCompare(String(b.id))
         )
+    }
 
     /** The delete of `leaver` as `by`, or of the own account with no `by`. */
     async function removeUser(

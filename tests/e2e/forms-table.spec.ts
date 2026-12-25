@@ -1,47 +1,47 @@
-import { expect, type Page, test } from '@playwright/test'
-import { login, navigateToPackage, skipWithoutFormsStub } from './helpers'
+// A record form with a table, against the Order host of the fixture package `formsstub`: lines with an Item cell that the
+// package draws (a choice sets the rate), Qty, Rate, a computed Amount and a computed Subtotal. A reload shows that the
+// rows reached the server, and not only the store of the page.
+import type { Page } from '@playwright/test'
+import {
+    addLine,
+    cell,
+    createOrder,
+    openOrder,
+    pickItem,
+    rowIds,
+    rowMenu,
+    saveOrder,
+    startOrder,
+    uniqueRecord,
+} from './forms-helpers'
+import { expect, test } from './harness/test'
+import { login, navigateToPackage } from './helpers'
 
-/**
- * A record form with a table built-in, end to end, against the forms-host
- * stub's "Order" host (tests/scripts/scaffold-forms-host-stub.ts): lines with
- * an Item cell the host draws (picking an item sets the rate), Qty, Rate and a
- * computed Amount, and a computed Subtotal. Everything is driven through the
- * UI. The reload at the end proves the rows reached the server, not only the
- * local store; it is not in-app navigation.
- */
-
-async function rowIds(page: Page): Promise<string[]> {
-    const ids = await page
-        .locator('[data-testid^="form-table-lines-row-"]')
-        .evaluateAll(els => els.map(el => el.getAttribute('data-testid') ?? ''))
-    return ids.map(id => id.replace('form-table-lines-row-', ''))
+async function openRecords(page: Page) {
+    await login(page)
+    await navigateToPackage(page, 'formsstub')
 }
 
-async function openOrder(page: Page, name: string) {
-    await page.getByTestId('forms-stub-order-list').getByText(name, { exact: true }).click()
-    await expect(page.getByTestId('form-input-lines')).toBeVisible()
+async function reloadOrder(page: Page, name: string) {
+    await page.reload()
+    await openOrder(page, name)
 }
 
 test.describe('forms table', () => {
-    test.skip(() => skipWithoutFormsStub(), 'forms-host-stub not scaffolded in this workspace')
-
     test('adds, fills, reorders by keyboard, removes and saves rows', async ({ page }) => {
-        const name = `Order ${Date.now()}`
-        await login(page)
-        await navigateToPackage(page, 'forms-stub')
+        const name = uniqueRecord('Order')
+        await openRecords(page)
 
-        await page.getByTestId('forms-stub-order-new').click()
-        await page.getByTestId('form-input-name').fill(name)
-        await page.getByTestId('form-table-lines-add').click()
-        await page.getByTestId('form-table-lines-add').click()
-        const [first, second] = await rowIds(page)
+        await startOrder(page, name)
+        const first = await addLine(page)
+        const second = await addLine(page)
 
-        await page.getByTestId(`forms-stub-item-${first}-widget`).click()
-        await page.getByTestId(`form-table-lines-${first}-qty`).fill('2')
-        await page.getByTestId(`forms-stub-item-${second}-gadget`).click()
-        await page.getByTestId(`form-table-lines-${second}-qty`).fill('1')
-        await expect(page.getByTestId(`form-table-lines-${first}-amount`)).toHaveText('10.00')
-        await expect(page.getByTestId(`form-table-lines-${second}-amount`)).toHaveText('7.50')
+        await pickItem(page, first, 'widget')
+        await cell(page, first, 'qty').fill('2')
+        await pickItem(page, second, 'gadget')
+        await cell(page, second, 'qty').fill('1')
+        await expect(cell(page, first, 'amount')).toHaveText('10.00')
+        await expect(cell(page, second, 'amount')).toHaveText('7.50')
         await expect(page.getByTestId('form-input-subtotal')).toHaveText('17.50')
 
         // The row menu button is the row's one Tab stop: open it from the keyboard.
@@ -52,87 +52,66 @@ test.describe('forms table', () => {
         // Focus stays on the moved row's menu button, so a keyboard user can move it again.
         await expect(page.getByTestId(`form-table-lines-menu-${second}`)).toBeFocused()
 
-        await page.getByTestId('forms-stub-order-create').click()
+        await createOrder(page)
         await openOrder(page, name)
         await expect.poll(() => rowIds(page)).toEqual([second, first])
         await expect(page.getByTestId('form-input-subtotal')).toHaveText('17.50')
 
-        await page.getByTestId(`form-table-lines-menu-${first}`).click()
-        await page.getByTestId('form-table-lines-menu-remove').click()
+        await rowMenu(page, first, 'remove')
         await expect(page.getByTestId('form-input-subtotal')).toHaveText('7.50')
-        await page.getByTestId('forms-stub-order-save').click()
-        await expect(page.getByTestId('forms-stub-order-saved')).toBeVisible()
+        await saveOrder(page)
 
-        await page.reload()
-        await navigateToPackage(page, 'forms-stub')
-        await openOrder(page, name)
+        await reloadOrder(page, name)
         await expect.poll(() => rowIds(page)).toEqual([second])
         await expect(page.getByTestId('form-input-subtotal')).toHaveText('7.50')
-        await expect(page.getByTestId(`form-table-lines-${second}-rate`)).toHaveValue('7.5')
+        await expect(cell(page, second, 'rate')).toHaveValue('7.5')
     })
 
     test('a second save right after adding a row updates that row, not a copy', async ({
         page,
     }) => {
-        const name = `Order ${Date.now()}`
-        await login(page)
-        await navigateToPackage(page, 'forms-stub')
-        await page.getByTestId('forms-stub-order-new').click()
-        await page.getByTestId('form-input-name').fill(name)
-        await page.getByTestId('forms-stub-order-create').click()
+        const name = uniqueRecord('Order')
+        await openRecords(page)
+        await startOrder(page, name)
+        await createOrder(page)
         await openOrder(page, name)
 
-        await page.getByTestId('form-table-lines-add').click()
-        const [row] = await rowIds(page)
-        await page.getByTestId(`forms-stub-item-${row}-widget`).click()
-        await page.getByTestId(`form-table-lines-${row}-qty`).fill('1')
-        await page.getByTestId('forms-stub-order-save').click()
-        await expect(page.getByTestId('forms-stub-order-saved')).toBeVisible()
+        const row = await addLine(page)
+        await pickItem(page, row, 'widget')
+        await cell(page, row, 'qty').fill('1')
+        await saveOrder(page)
 
-        // The second write must be an update of the row the first one inserted.
-        const updated = page.waitForResponse(
-            response =>
-                response.url().includes(`/api/collections/forms_stub_order_lines/records/${row}`) &&
-                response.request().method() === 'PATCH'
-        )
-        await page.getByTestId(`form-table-lines-${row}-qty`).fill('3')
-        await page.getByTestId('forms-stub-order-save').click()
-        expect((await updated).ok()).toBe(true)
+        // A second insert of the row would be refused, and a new row would be a second one below
+        await cell(page, row, 'qty').fill('3')
+        await expect(page.getByTestId('formsstub-order-saved')).toHaveCount(0)
+        await saveOrder(page)
 
-        await page.reload()
-        await navigateToPackage(page, 'forms-stub')
-        await openOrder(page, name)
+        await reloadOrder(page, name)
         await expect.poll(() => rowIds(page)).toEqual([row])
-        await expect(page.getByTestId(`form-table-lines-${row}-amount`)).toHaveText('15.00')
+        await expect(cell(page, row, 'amount')).toHaveText('15.00')
         await expect(page.getByTestId('form-input-subtotal')).toHaveText('15.00')
     })
 
     test('a required cell left empty blocks Create and names the column', async ({ page }) => {
-        await login(page)
-        await navigateToPackage(page, 'forms-stub')
-        await page.getByTestId('forms-stub-order-new').click()
-        await page.getByTestId('form-input-name').fill(`Order ${Date.now()}`)
-        await page.getByTestId('form-table-lines-add').click()
-        await page.getByTestId('forms-stub-order-create').click()
-        // Once in the error summary and once under the host-drawn Item cell.
+        await openRecords(page)
+        await startOrder(page, uniqueRecord('Order'))
+        await addLine(page)
+        await page.getByTestId('formsstub-order-create').click()
+        // Once in the error summary and once under the Item cell of the package
         await expect(page.getByText('Item is required')).toHaveCount(2)
-        await expect(page.getByTestId('forms-stub-order-create')).toBeVisible()
+        await expect(page.getByTestId('formsstub-order-create')).toBeVisible()
     })
 
-    // The stub host keeps a line whose Item is Gadget (its `canRemoveRow`), and
-    // its `lines` table has the row keys.
+    // The package keeps a line whose Item is Gadget (its `canRemoveRow`), and its `lines` table has the row keys
     test('a kept row offers no Duplicate or Remove, by menu or key; another row does', async ({
         page,
     }) => {
-        await login(page)
-        await navigateToPackage(page, 'forms-stub')
-        await page.getByTestId('forms-stub-order-new').click()
-        await page.getByTestId('form-input-name').fill(`Order ${Date.now()}`)
-        await page.getByTestId('form-table-lines-add').click()
-        await page.getByTestId('form-table-lines-add').click()
-        const [free, kept] = await rowIds(page)
-        await page.getByTestId(`forms-stub-item-${free}-widget`).click()
-        await page.getByTestId(`forms-stub-item-${kept}-gadget`).click()
+        await openRecords(page)
+        await startOrder(page, uniqueRecord('Order'))
+        const free = await addLine(page)
+        const kept = await addLine(page)
+        await pickItem(page, free, 'widget')
+        await pickItem(page, kept, 'gadget')
 
         await page.getByTestId(`form-table-lines-menu-${kept}`).click()
         for (const action of ['insert-above', 'insert-below', 'up', 'down'])
@@ -346,28 +325,22 @@ function cellsNotFitting(
 }
 
 test.describe('forms-table: column widths', () => {
-    test.skip(() => skipWithoutFormsStub(), 'forms-host-stub not scaffolded in this workspace')
-
     test('keeps column floors, gives free width to the weighted column and aligns the header with the rows', async ({
         page,
     }) => {
-        await login(page)
-        await navigateToPackage(page, 'forms-stub')
+        await openRecords(page)
         const height = page.viewportSize()?.height ?? 720
 
-        await page.getByTestId('forms-stub-order-new').click()
-        await page.getByTestId('form-input-name').fill(`Order ${Date.now()}`)
-        await page.getByTestId('form-table-lines-add').click()
-        await page.getByTestId('form-table-lines-add').click()
-        const ids = await rowIds(page)
-        expect(ids).toHaveLength(2)
-        const [first, second] = ids
+        await startOrder(page, uniqueRecord('Order'))
+        const first = await addLine(page)
+        const second = await addLine(page)
+        const ids = [first, second]
         const typed = {
             [first]: { qty: '1000', rate: '1890' },
             [second]: { qty: '250', rate: '1234' },
         }
-        await page.getByTestId(`forms-stub-item-${first}-widget`).click()
-        await page.getByTestId(`forms-stub-item-${second}-gadget`).click()
+        await pickItem(page, first, 'widget')
+        await pickItem(page, second, 'gadget')
         for (const id of ids) {
             await page.getByTestId(`form-table-lines-${id}-qty`).fill(typed[id].qty)
             await page.getByTestId(`form-table-lines-${id}-rate`).fill(typed[id].rate)

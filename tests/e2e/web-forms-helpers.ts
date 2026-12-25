@@ -12,9 +12,15 @@ export function watchErrors(page: Page): string[] {
     return errors
 }
 
-export async function openFormsSettings(page: Page): Promise<void> {
-    await openSettingsItem(page, 'Forms')
+/** From the list of hosts, which shows when the fixture package with hosts is there, to the forms of one. */
+export async function pickFormHost(page: Page, host = 'core:web_form'): Promise<void> {
+    await page.getByTestId(`forms-host-${host}`).click()
     await expect(page.getByTestId('forms-new')).toBeVisible()
+}
+
+export async function openFormsSettings(page: Page, host?: string): Promise<void> {
+    await openSettingsItem(page, 'Forms')
+    await pickFormHost(page, host)
 }
 
 export const formRow = (page: Page, name: string): Locator =>
