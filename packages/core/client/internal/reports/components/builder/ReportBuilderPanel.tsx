@@ -11,7 +11,7 @@ import {
     DrawerFooter,
     DrawerHeader,
 } from '@tinycld/core/client/ui/drawer'
-import { FormErrorSummary } from '@tinycld/core/client/ui/form'
+import { FormErrorSummary, useFormErrors } from '@tinycld/core/client/ui/form'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -78,11 +78,12 @@ function Sections({
     problems: Problem[]
     preview: ReportViewModel
 }) {
+    const errors = useFormErrors({ control: builder.form.control })
     return (
         <View>
             <FormErrorSummary
                 testID="report-builder-errors"
-                errors={builder.form.formState.errors}
+                errors={errors}
                 isEnabled={builder.reveal !== null}
                 showFieldNames={false}
             />

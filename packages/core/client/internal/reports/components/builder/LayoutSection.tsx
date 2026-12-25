@@ -4,6 +4,7 @@ import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { MAX_LAYOUT_ITEMS, nextColumnId } from '../../lib/builder/columns'
@@ -97,6 +98,7 @@ function RemoveRowFormula({
 // look values up (F16).
 function RowFormula({ builder, items, index }: ItemProps) {
     const item = items[index]
+    const refusal = useBuilderError(builder, `layout.${index}.formula`)
     if (item?.kind !== 'row') return null
     const setFormula = (formula: FormulaDraft | null) =>
         builder.setLayout(
@@ -108,12 +110,8 @@ function RowFormula({ builder, items, index }: ItemProps) {
     const removeFormula = () => setFormula(null)
     // Save's refusals of the row's formula (none and no column formula, or a
     // read of its own section) are drawn here, in both forms of the row.
-    const state = builder.form.getFieldState(`layout.${index}.formula`, builder.form.formState)
     const error = (
-        <FieldError
-            message={state.error?.message}
-            testID={`report-builder-layout-${index}-formula-error`}
-        />
+        <FieldError message={refusal} testID={`report-builder-layout-${index}-formula-error`} />
     )
     // A row with column formulas may have none for the other columns.
     if (item.formula === null) {
@@ -235,6 +233,7 @@ function CellRow({
     onChange: (formula: FormulaDraft | null) => void
 }) {
     const testID = `report-builder-layout-${index}-cell-${row.col}`
+    const error = useBuilderError(builder, `layout.${index}.cells.${row.col}`)
     const caption = `This column: ${row.label}`
     if (!row.formula) {
         return (
@@ -248,10 +247,6 @@ function CellRow({
             </Button>
         )
     }
-    const state = builder.form.getFieldState(
-        `layout.${index}.cells.${row.col}`,
-        builder.form.formState
-    )
     return (
         <View className="gap-1">
             <View className="flex-row items-center gap-2">
@@ -268,7 +263,7 @@ function CellRow({
                     <ButtonText>Remove</ButtonText>
                 </Button>
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
             <CellFormula
                 isVisible={!row.isStale}
                 builder={builder}

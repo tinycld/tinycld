@@ -1,5 +1,6 @@
 import { useWatch } from '@tinycld/core/client/ui/form'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { BuilderSection } from './BuilderSection'
 import { ConditionTree } from './ConditionTree'
@@ -14,7 +15,7 @@ export function FilterSection({
     problems: Problem[]
 }) {
     const root = useWatch({ control: builder.form.control, name: 'filter' })
-    const error = builder.form.getFieldState('filter', builder.form.formState).error?.message
+    const error = useBuilderError(builder, 'filter')
     return (
         <BuilderSection title="Filter" section="filter" problems={problems} reveal={builder.reveal}>
             <ConditionTree

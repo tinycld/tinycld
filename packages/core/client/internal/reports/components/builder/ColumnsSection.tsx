@@ -6,6 +6,7 @@ import type { ParamDef, SpecHop } from '@tinycld/core/shared/internal/reports/de
 import type { Aggregate, Problem, ResultColumn } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import {
@@ -341,11 +342,11 @@ const ROLLUP_FORMULA = 'A formula'
  */
 function ColumnRollup({ builder, columns, index }: Omit<ColumnPartProps, 'source'>) {
     const column = columns[index]
+    const error = useBuilderError(builder, `columns.${index}.rollup`)
     if (!column) return null
     const rollup = column.rollup ?? null
     if (column.total === 'rows' && rollup === null) return null
     const testID = `report-builder-column-${index}-rollup`
-    const state = builder.form.getFieldState(`columns.${index}.rollup`, builder.form.formState)
     const setRollup = (next: FormulaDraft | null) =>
         builder.setColumns(columns.map((c, i) => (i === index ? { ...c, rollup: next } : c)))
     const items: PickItem[] = [
@@ -377,7 +378,7 @@ function ColumnRollup({ builder, columns, index }: Omit<ColumnPartProps, 'source
                     testID={testID}
                 />
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
             <LevelFormula
                 isVisible={rollup !== null}
                 builder={builder}
@@ -433,12 +434,12 @@ function ColumnBlankAbove({ builder, columns, index }: Omit<ColumnPartProps, 'so
     const control = builder.form.control
     const groups = useWatch({ control, name: 'groups' })
     const pivot = useWatch({ control, name: 'pivot' })
+    const error = useBuilderError(builder, `columns.${index}.blankAbove`)
     const column = columns[index]
     const draft = { groups, columns, pivot }
     if (!column) return null
     if (column.blankAbove === undefined && !offersBlankAbove(draft, index)) return null
     const testID = `report-builder-column-${index}-blank-above`
-    const state = builder.form.getFieldState(`columns.${index}.blankAbove`, builder.form.formState)
     const choose = (group: string | undefined) =>
         builder.setColumns(withBlankAbove(columns, index, group))
     const items = blankAboveItems(draft, index, column.blankAbove, choose)
@@ -454,7 +455,7 @@ function ColumnBlankAbove({ builder, columns, index }: Omit<ColumnPartProps, 'so
                     testID={testID}
                 />
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </View>
     )
 }
@@ -578,10 +579,10 @@ function NaturalField({
     isOffered,
 }: Omit<ColumnPartProps, 'source'> & { isOffered: boolean }) {
     const column = columns[index]
+    const error = useBuilderError(builder, `columns.${index}.natural`)
     const isOn = column?.natural === true
     if (!column || (!isOffered && !isOn)) return null
     const testID = `report-builder-column-${index}-natural`
-    const state = builder.form.getFieldState(`columns.${index}.natural`, builder.form.formState)
     const setNatural = (natural: boolean) =>
         builder.setColumns(columns.map((c, i) => (i === index ? { ...c, natural } : c)))
     return (
@@ -595,7 +596,7 @@ function NaturalField({
                 />
                 <Text className="flex-1 text-sm text-foreground">{NATURAL_LABEL}</Text>
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </View>
     )
 }
@@ -643,9 +644,9 @@ function HiddenField({ builder, columns, index }: Omit<ColumnPartProps, 'source'
     const display = useWatch({ control, name: 'display' })
     const pivot = useWatch({ control, name: 'pivot' })
     const groups = useWatch({ control, name: 'groups' })
+    const error = useBuilderError(builder, `columns.${index}.hidden`)
     if (!showsHidden({ columns, display, pivot, groups }, index)) return null
     const testID = `report-builder-column-${index}-hidden`
-    const state = builder.form.getFieldState(`columns.${index}.hidden`, builder.form.formState)
     const setHidden = (hidden: boolean) =>
         builder.setColumns(columns.map((c, i) => (i === index ? { ...c, hidden } : c)))
     return (
@@ -659,7 +660,7 @@ function HiddenField({ builder, columns, index }: Omit<ColumnPartProps, 'source'
                 />
                 <Text className="flex-1 text-sm text-foreground">{HIDDEN_LABEL}</Text>
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </View>
     )
 }
@@ -726,12 +727,12 @@ function DetailLabelCard({ builder }: { builder: ReportBuilder }) {
     const control = builder.form.control
     const label = useWatch({ control, name: 'detailLabel' })
     const pivot = useWatch({ control, name: 'pivot' })
+    const error = useBuilderError(builder, 'detailLabel')
     if (!showsDetailLabel({ pivot, detailLabel: label })) return null
-    const error = builder.form.getFieldState('detailLabel', builder.form.formState).error
     const testID = 'report-builder-detail-label'
     return (
         <View testID={`${testID}-card`} className="gap-1.5 rounded-lg border border-border p-2">
-            <DetailLabelError message={error?.message} />
+            <DetailLabelError message={error} />
             <View className="flex-row items-center gap-2">
                 <Switch
                     value={label !== null}
@@ -776,13 +777,13 @@ function FormatField({
 // picked from menus, reading the other columns, fields, group records and params.
 function ColumnFormula({ builder, columns, index }: Omit<ColumnPartProps, 'source'>) {
     const column = columns[index]
+    const error = useBuilderError(builder, `columns.${index}.formula`)
     if (column?.kind !== 'formula') return null
     const setFormula = (formula: FormulaDraft) =>
         builder.setColumns(
             columns.map((c, i) => (i === index && c.kind === 'formula' ? { ...c, formula } : c))
         )
     const testID = `report-builder-column-${index}-formula`
-    const state = builder.form.getFieldState(`columns.${index}.formula`, builder.form.formState)
     return (
         <>
             <ReportFormula
@@ -792,7 +793,7 @@ function ColumnFormula({ builder, columns, index }: Omit<ColumnPartProps, 'sourc
                 onChange={setFormula}
                 testID={testID}
             />
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </>
     )
 }

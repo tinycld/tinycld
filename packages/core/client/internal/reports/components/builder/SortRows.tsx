@@ -2,6 +2,7 @@ import { ButtonGroup, useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { type Catalog, MAX_SORT_KEYS } from '../../lib/builder/columns'
 import type { BuilderDraft, FormulaDraft, SortDraft } from '../../lib/builder/draft'
@@ -91,6 +92,7 @@ interface SortRowProps {
 function SortRow({ builder, sort, index, offered }: SortRowProps) {
     const { control } = builder.form
     const key = sort[index]
+    const error = useBuilderError(builder, `sort.${index}.col`)
     if (!key) return null
     const testID = `report-builder-sort-${index}`
     const current = sortChoiceId(key)
@@ -110,7 +112,6 @@ function SortRow({ builder, sort, index, offered }: SortRowProps) {
     }))
     const isFormula = current === FORMULA_CHOICE
     const formula = key.kind === 'formula' ? key.formula : null
-    const error = builder.form.getFieldState(`sort.${index}.col`, builder.form.formState).error
     return (
         <View testID={testID} className="gap-1 rounded-lg border border-border p-2">
             <View className="flex-row items-center gap-2">
@@ -131,7 +132,7 @@ function SortRow({ builder, sort, index, offered }: SortRowProps) {
                     onPress={() => builder.setSort(sort.filter((_, i) => i !== index))}
                 />
             </View>
-            <FieldError message={error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
             <LevelFormula
                 isVisible={isFormula}
                 builder={builder}

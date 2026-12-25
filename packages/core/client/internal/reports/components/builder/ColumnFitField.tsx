@@ -2,6 +2,7 @@ import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import type { ColumnFit } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { X } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { type ColumnDraft, columnWithFit } from '../../lib/builder/draft'
 import { defaultFlexGrow } from '../../lib/column-measure'
@@ -49,6 +50,7 @@ function useColumnFit(
     isFigure: boolean
 ) {
     const column = columns[index]
+    const error = useBuilderError(builder, `columns.${index}.fit`)
     const fit = column?.fit ?? {}
     const setFit = (next: ColumnFit) =>
         builder.setColumns(columns.map((c, i) => (i === index ? columnWithFit(c, next) : c)))
@@ -89,7 +91,6 @@ function useColumnFit(
         onSelect: () =>
             setFit({ ...fit, flexGrow: item.grow === defaultGrow ? undefined : item.grow }),
     }))
-    const error = builder.form.getFieldState(`columns.${index}.fit`, builder.form.formState).error
     return {
         column,
         narrowest,
@@ -104,7 +105,7 @@ function useColumnFit(
             LONG_WORDS.find(item => item.overflowWrap === fit.overflowWrap)?.label ?? '',
         extraRoomLabel: EXTRA_ROOM.find(item => item.grow === grow)?.label ?? String(grow),
         hasFit: column?.fit !== undefined,
-        error: error?.message,
+        error,
         onClear: () => setFit({}),
     }
 }

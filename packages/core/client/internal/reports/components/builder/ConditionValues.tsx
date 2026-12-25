@@ -29,6 +29,7 @@ import {
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { X } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import { useParamOptionLabels } from '../../hooks/useParamOptions'
 import {
     avgScaleFor,
@@ -485,12 +486,11 @@ function OptionsGroupOrder({ ctx, item, path }: ValueProps) {
     const index = ctx.params.findIndex(p => p.id === item.param)
     const param = ctx.params[index]
     const from = param?.optionsFrom
+    const error = useBuilderError(ctx.builder, `params.${index}.optionsFrom.groupOrder`)
     if (!param || !from) return null
     const testID = `${itemTestId(ctx, path)}-options-order`
-    const field = `params.${index}.optionsFrom.groupOrder` as const
-    const error = ctx.builder.form.getFieldState(field, ctx.builder.form.formState).error
     if (!from.group?.length) {
-        return <FieldError message={error?.message} testID={`${testID}-error`} />
+        return <FieldError message={error} testID={`${testID}-error`} />
     }
     const current = from.groupOrder?.by ?? 'label'
     const setOrder = (groupOrder: GroupOrder | undefined) => {
@@ -523,7 +523,7 @@ function OptionsGroupOrder({ ctx, item, path }: ValueProps) {
                     onPick={orderPath => setOrder({ by: 'path', path: orderPath })}
                 />
             </View>
-            <FieldError message={error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </View>
     )
 }
@@ -537,9 +537,9 @@ function GroupPickField({ ctx, item, path }: ValueProps) {
     const isGrouped = (ctx.params[index]?.optionsFrom?.group?.length ?? 0) > 0
     const field = `params.${index}.optionsFrom.groupLabel` as const
     const testID = `${itemTestId(ctx, path)}-group-label`
+    const error = useBuilderError(ctx.builder, field)
     if (!isGrouped) {
-        const error = ctx.builder.form.getFieldState(field, ctx.builder.form.formState).error
-        return <FieldError message={error?.message} testID={`${testID}-error`} />
+        return <FieldError message={error} testID={`${testID}-error`} />
     }
     return (
         <View className="basis-full">
@@ -575,12 +575,11 @@ function OptionsNatural({ ctx, item, path }: ValueProps) {
     const index = ctx.params.findIndex(p => p.id === item.param)
     const param = ctx.params[index]
     const from = param?.optionsFrom
+    const error = useBuilderError(ctx.builder, `params.${index}.optionsFrom.natural`)
     if (!param || !from) return null
     const isOn = from.natural === true
     if (!isOn && !hasTextLabel(ctx, from)) return null
     const testID = `${itemTestId(ctx, path)}-options-natural`
-    const field = `params.${index}.optionsFrom.natural` as const
-    const error = ctx.builder.form.getFieldState(field, ctx.builder.form.formState).error
     const setNatural = (natural: boolean) => {
         const next = tidyParam({ ...param, optionsFrom: { ...from, natural } })
         ctx.builder.setParams(ctx.params.map(p => (p.id === param.id ? next : p)))
@@ -596,7 +595,7 @@ function OptionsNatural({ ctx, item, path }: ValueProps) {
                 />
                 <Text className="flex-1 text-sm text-foreground">{NATURAL_OPTIONS_LABEL}</Text>
             </View>
-            <FieldError message={error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </View>
     )
 }

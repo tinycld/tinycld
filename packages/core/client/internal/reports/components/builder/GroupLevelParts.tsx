@@ -6,6 +6,7 @@ import type { ParamDef, SpecNode } from '@tinycld/core/shared/internal/reports/d
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/useBuilderError'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { firstTextField } from '../../lib/builder/columns'
 import {
@@ -192,9 +193,9 @@ export function GroupFill({
     above,
 }: LevelPartProps & { above: readonly AboveChoice[] }) {
     const group = groups[index]
+    const error = useBuilderError(builder, `groups.${index}.fill`)
     if (!group || !target) return null
     const testID = `report-builder-group-${index}-fill`
-    const state = builder.form.getFieldState(`groups.${index}.fill`, builder.form.formState)
     const setFill = (fill: GroupLevelDraft['fill'], ...added: ParamDef[]) =>
         setLevel(builder, groups, index, { fill }, ...added)
     return (
@@ -217,7 +218,7 @@ export function GroupFill({
                 baseKey={target.key}
                 testID={testID}
                 above={above}
-                error={state.error?.message}
+                error={error}
                 onChange={(where, ...added) => setFill({ on: true, where }, ...added)}
             />
         </View>
@@ -291,10 +292,10 @@ function LevelCondition({
     const params = useWatch({ control, name: 'params' })
     const layout = useWatch({ control, name: 'layout' })
     const group = groups[index]
+    const error = useBuilderError(builder, `groups.${index}.${field}`)
     if (!group || !shows({ layout, groups }, index)) return null
     // Read with useWatch, so the condition menus follow other sections (F27).
     const level = levelScope({ source, columns, groups, params }, builder.catalog, index)
-    const state = builder.form.getFieldState(`groups.${index}.${field}`, builder.form.formState)
     const onChange = (root: GroupDraft, ...added: ParamDef[]) =>
         setLevel(builder, groups, index, { [field]: root }, ...added)
     return (
@@ -307,7 +308,7 @@ function LevelCondition({
                 testID={`report-builder-group-${index}-${field}`}
                 level={level}
                 group={group.id}
-                error={state.error?.message}
+                error={error}
                 onChange={onChange}
             />
         </View>
@@ -352,9 +353,9 @@ const HIDE_EMPTY_LABEL = 'Hide a group when every row in it is hidden'
 export function GroupHideEmpty({ builder, groups, index }: Omit<LevelPartProps, 'target'>) {
     const layout = useWatch({ control: builder.form.control, name: 'layout' })
     const group = groups[index]
+    const error = useBuilderError(builder, `groups.${index}.hideEmpty`)
     if (!group || !showsHideEmpty({ groups, layout }, index)) return null
     const testID = `report-builder-group-${index}-hide-empty`
-    const state = builder.form.getFieldState(`groups.${index}.hideEmpty`, builder.form.formState)
     return (
         <View className="gap-1">
             <View className="flex-row items-center gap-2">
@@ -366,7 +367,7 @@ export function GroupHideEmpty({ builder, groups, index }: Omit<LevelPartProps, 
                 />
                 <Text className="flex-1 text-sm text-foreground">{HIDE_EMPTY_LABEL}</Text>
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
         </View>
     )
 }
@@ -416,10 +417,7 @@ function openingCellCaption(row: OpeningCellRow, hasValue: boolean) {
 function OpeningCell({ builder, index, row, opening, onChange, testID }: OpeningCellProps) {
     const formula = opening.cells[row.col] ?? null
     const set = (next: FormulaDraft | null) => onChange(setOpeningCell(opening, row.col, next))
-    const state = builder.form.getFieldState(
-        `groups.${index}.opening.cells.${row.col}`,
-        builder.form.formState
-    )
+    const error = useBuilderError(builder, `groups.${index}.opening.cells.${row.col}`)
     return (
         <View testID={testID} className="gap-1">
             <View className="flex-row items-center gap-2">
@@ -441,7 +439,7 @@ function OpeningCell({ builder, index, row, opening, onChange, testID }: Opening
                     testID={`${testID}-remove`}
                 />
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
             <LevelFormula
                 isVisible={!row.isStale}
                 builder={builder}
@@ -486,10 +484,10 @@ function OpeningFields({ isVisible, builder, index, testID, cells }: OpeningFiel
 export function GroupOpening({ builder, groups, index }: Omit<LevelPartProps, 'target'>) {
     const columns = useWatch({ control: builder.form.control, name: 'columns' })
     const group = groups[index]
+    const error = useBuilderError(builder, `groups.${index}.opening`)
     if (!group) return null
     const testID = `report-builder-group-${index}-opening`
     const opening = group.opening ?? null
-    const state = builder.form.getFieldState(`groups.${index}.opening`, builder.form.formState)
     const setOpening = (next: OpeningDraft | null) =>
         setLevel(builder, groups, index, { opening: next })
     const cells = opening
@@ -516,7 +514,7 @@ export function GroupOpening({ builder, groups, index }: Omit<LevelPartProps, 't
                 />
                 <Text className="flex-1 text-sm text-foreground">Start each group with a row</Text>
             </View>
-            <FieldError message={state.error?.message} testID={`${testID}-error`} />
+            <FieldError message={error} testID={`${testID}-error`} />
             <OpeningFields
                 isVisible={opening !== null}
                 builder={builder}
