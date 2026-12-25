@@ -13,6 +13,7 @@ interface Refusal {
 interface Held {
     accept: () => void
     refuse: (refusal: Refusal) => void
+    answer: (value: unknown) => void
     loseAnswer: () => void
 }
 
@@ -26,8 +27,10 @@ const NO_ANSWER: Refusal = {
 /**
  * Holds each write of the page until `refuse` or `accept` answers it, for a refusal that no user can cause from the
  * screen, or for what a user does before the answer comes. Call it before the page loads the app.
+ *
+ * `call` is the name of a function of the server that writes: its calls are held too.
  */
-export async function holdWrites(page: Page) {
+export async function holdWrites(page: Page, { call }: { call?: string } = {}) {
     const held: Held[] = []
     let isHolding = false
     let count = 0
@@ -35,29 +38,33 @@ export async function holdWrites(page: Page) {
         const server = socket.connectToServer()
         /** The writes whose answer the page must not get. */
         const lost = new Set<string>()
-        const refuseWrite = (id: string, refusal: Refusal) => {
+        const refuseWrite = (t: string, id: string, refusal: Refusal) => {
             // As the server refuses a write. An `error` frame has no field.
             const error = { message: 'text of the server', ...refusal }
-            socket.send(JSON.stringify({ t: 'writeResult', id, ok: false, error }))
+            socket.send(JSON.stringify({ t, id, ok: false, error }))
         }
         server.onMessage(message => {
             // Without a lost answer there is nothing to read, and a frame can be large
             const { t, id, ok } = lost.size > 0 ? JSON.parse(String(message)) : {}
-            if (t !== 'writeResult' || !lost.delete(id)) socket.send(message)
-            else if (ok) refuseWrite(id, NO_ANSWER)
+            if ((t !== 'writeResult' && t !== 'callResult') || !lost.delete(id)) {
+                socket.send(message)
+            } else if (ok) refuseWrite(t, id, NO_ANSWER)
             // A test that loses the answer of a save needs a save
             else throw new Error(`the server refused the write: ${message}`)
         })
         socket.onMessage(message => {
-            const { t, id } = JSON.parse(String(message))
-            if (!isHolding || t !== 'write') {
+            const { t, id, name } = JSON.parse(String(message))
+            const isWrite = t === 'write' || (t === 'call' && name === call)
+            if (!isHolding || !isWrite) {
                 server.send(message)
                 return
             }
             count += 1
             held.push({
                 accept: () => server.send(message),
-                refuse: refusal => refuseWrite(id, refusal),
+                refuse: refusal => refuseWrite(`${t}Result`, id, refusal),
+                answer: value =>
+                    socket.send(JSON.stringify({ t: `${t}Result`, id, ok: true, value })),
                 loseAnswer: () => {
                     lost.add(id)
                     server.send(message)
@@ -81,6 +88,11 @@ export async function holdWrites(page: Page) {
         async refuse(refusal: string | Refusal) {
             await arrived()
             held.pop()?.refuse(typeof refusal === 'string' ? { code: refusal } : refusal)
+        },
+        /** For a held call: the page gets `value`, and the call does not get to the server. */
+        async answer(value: unknown) {
+            await arrived()
+            held.pop()?.answer(value)
         },
         /** Sends the write to the server. */
         async accept() {

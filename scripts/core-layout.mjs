@@ -61,7 +61,7 @@ const PACKAGES = {
 }
 // Of the server folder, but only Node loads them: the helpers of the server tests, and `load-env`
 const NODE_ONLY =
-    /^packages\/core\/server\/(internal\/(call-memory|schema-client|scratch-app|server-build|server-log|test-files|test-server|test-storage-rows|test-web-forms)|lib\/load-env)\.ts$/
+    /^packages\/core\/server\/(internal\/(automation\/test-rule-rows|call-memory|schema-client|scratch-app|server-build|server-log|test-files|test-server|test-storage-rows|test-web-forms)|lib\/load-env)\.ts$/
 const THROUGH_NODE_MODULES = /(^|\/)node_modules\/(.+\/)?@tinycld\//
 // `prove-imports.mjs` makes these files, and removes them
 const IMPORT_PROOF = /^(app\/import-proof\.tsx|tests\/e2e\/import-proof-\d+\.spec\.ts)$/
