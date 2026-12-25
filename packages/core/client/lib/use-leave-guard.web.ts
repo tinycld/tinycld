@@ -3,6 +3,7 @@
 // `proceed` changes the address without the move.
 import { type NavigationAction, useNavigation, usePreventRemove } from '@react-navigation/native'
 import { forgetBack } from '@tinycld/core/client/internal/lib/page-focus'
+import { guardBack } from '@tinycld/core/client/internal/lib/page-moves'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { type Href, useBlocker, useFocusEffect } from 'one'
 import { useCallback, useEffect, useState } from 'react'
@@ -106,7 +107,8 @@ function isElsewhere(href: string) {
     return new URL(href, window.location.href).href !== window.location.href
 }
 
-// A browser with no Navigation API cannot say where a move went: there Back and Forward ask nothing
+// A browser with no Navigation API cannot say where a move went: there the browser's own Back and Forward ask nothing.
+// The Back of the app asks in each browser, before it moves
 function useBrowserGuard(
     isArmed: boolean,
     navigation: { isFocused: () => boolean },
@@ -151,9 +153,16 @@ function useBrowserGuard(
         }
         const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
 
+        const unguardBack = guardBack(() => {
+            if (!navigation.isFocused()) return false
+            hold({ kind: 'browser', delta: -1 })
+            return true
+        })
+
         window.addEventListener('popstate', onPopState, { capture: true })
         window.addEventListener('beforeunload', onUnload)
         return () => {
+            unguardBack()
             window.removeEventListener('popstate', onPopState, { capture: true })
             window.removeEventListener('beforeunload', onUnload)
         }
