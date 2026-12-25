@@ -3988,14 +3988,19 @@ import { hooks } from 'ferrobase:server'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-hooks.offboard(async ({ user, to, db }) => {
+hooks.offboard(async ({ user, to, actor, self, db }) => {
+    // First: it can refuse the delete, so no other work is done for a delete that does not end
+    const reports = await offboardReports({ user, to, actor, self, db })
     await offboardNotifications({ user })
     await offboardAccount({ user, db })
-    return offboardRules({ user, to, db })
+    return { ...reports, ...(await offboardRules({ user, to, db })) }
 })
 ```
 
+- `offboardReports` gives the published and shipped reports to a new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
+- `checkTransfer` of the same file is in the `hooks.offboard.before` of core, beside the refusal of a guest. It refuses a new owner when the reports are too large, before the reassign moves them.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
@@ -4018,6 +4023,22 @@ hooks.offboard(async ({ user, to, db }) => {
 - `options` is an object of at most 4,096 bytes, only for the hooks and the log.
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
+- **Bounds for a leaver with many or large reports** (`offboard_refused`, with the reason `too_many_reports`). The dry run refuses in the same way. The bounds of the bytes are an interim for G118: they go away or rise at the pin that has the correction. They use the sum of `spec_size`, the bytes of each definition.
+    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts stay with the removed user and do not count. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
+    - On a slower server, the same refusal comes when the moves are not done after 3.5 s, and nothing moves. Only then, the log has the warning `reports.offboard` "the reports did not move in time", with `elapsedMs`, `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
+    - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
+    - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
+    - Nobody can delete a shipped report. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
+    - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
+    - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
+    - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
+- **The definition of a report** has at most 128 KiB and at most 16,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120: the hooks of a write have 100 ms, and the parts set the time, not the bytes. At these limits each write passes in 33 ms, so a server can be three times slower. The largest report of the old packages has 40 KB and 7,253 parts.
+    - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
+    - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
+- **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
+- A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
+- The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
+- To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
 
 | Code | Cause |
 |---|---|
