@@ -140,6 +140,20 @@ describe('the limits of one network on one form', () => {
         expect(await statuses(visit, OTHER, 1)).toEqual([200])
     })
 
+    test('a form takes 1,000 tries in an hour, of all networks together', async () => {
+        const visit = await opened()
+        const invalid = (address: string) =>
+            submit(visit, address, { ...bodyOf(visit), answers: { name: '' } })
+        await forms.fill('tries', visit.form, 999)
+        expect((await invalid(ONE)).status).toBe(400)
+        expect(await refusalOf(await invalid(OTHER))).toEqual({
+            status: 429,
+            retryAfter: '3600',
+            code: 'too_many_requests',
+            message: 'This form has received too many submissions. Try again in an hour.',
+        })
+    })
+
     test('store no more than 5 of the submissions that come at one time', async () => {
         const visit = await opened()
         const answers = await Promise.all(Array.from({ length: 12 }, () => submit(visit, ONE)))

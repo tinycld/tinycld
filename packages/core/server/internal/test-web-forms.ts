@@ -25,6 +25,7 @@ import {
     NETWORK_TRIES,
     NETWORK_UPLOADS,
     SUBMITS,
+    TRIES,
     UPLOAD_BYTES,
     UPLOADS,
 } from './internal/forms/web/limits'
@@ -167,6 +168,7 @@ const RULES = {
     uploads: UPLOADS,
     'network-uploads': NETWORK_UPLOADS,
     'network-tries': NETWORK_TRIES,
+    tries: TRIES,
 }
 const BYTE_RULES = { bytes: UPLOAD_BYTES, 'network-bytes': NETWORK_UPLOAD_BYTES }
 
@@ -234,7 +236,7 @@ routes.post('/probe/tickets', async request => {
 }, { public: true })
 `
 
-type Limit = 'submits' | 'uploads' | 'bytes' | 'network-uploads' | 'network-bytes' | 'network-tries'
+type Limit = 'submits' | 'uploads' | 'bytes' | 'network-uploads' | 'network-bytes' | 'network-tries' | 'tries'
 
 export interface FormsServer {
     server: TestServer

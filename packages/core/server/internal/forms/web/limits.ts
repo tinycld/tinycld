@@ -35,6 +35,8 @@ export const NETWORK_UPLOAD_BYTES: RateRule = {
 }
 
 export const SUBMITS: RateRule = { name: 'forms.submit', limit: 200, windowMs: HOUR_MS }
+// The tries of all networks together: without it, many networks could make the server check answers with no end
+export const TRIES: RateRule = { name: 'forms.try', limit: 1000, windowMs: HOUR_MS }
 export const UPLOADS: RateRule = { name: 'forms.upload', limit: 400, windowMs: HOUR_MS }
 export const UPLOAD_BYTES: RateRule = {
     name: 'forms.upload-bytes',

@@ -9,6 +9,7 @@ import {
     NETWORK_SUBMITS,
     NETWORK_TRIES,
     SUBMITS,
+    TRIES,
 } from '@tinycld/core/server/internal/forms/web/limits'
 import { checkProof } from '@tinycld/core/server/internal/forms/web/pow'
 import type { LivePublication } from '@tinycld/core/server/internal/forms/web/publications'
@@ -152,6 +153,9 @@ async function filesOf({ publication, definition }: LivePublication, body: Submi
 const networkFull = () =>
     tooMany(NETWORK_SUBMIT_MS, 'Too many submissions from your network. Try again in 10 minutes.')
 
+const formFull = () =>
+    tooMany(HOUR_MS, 'This form has received too many submissions. Try again in an hour.')
+
 /** A refusal inside the transaction, which must end with no write. */
 class Refused {
     constructor(readonly response: Response) {}
@@ -183,8 +187,7 @@ function save(ctx: RouteContext<true>, stored: Stored) {
             throw new Refused(networkFull())
         }
         if (!(await allowRequest({ db: ctx.admin.db, kv }, SUBMITS, publication.id))) {
-            const text = 'This form has received too many submissions. Try again in an hour.'
-            throw new Refused(tooMany(HOUR_MS, text))
+            throw new Refused(formFull())
         }
         const once = { ttl: POW_LIFE_MS, ifAbsent: true }
         if (proofKey !== null && !(await kv.set(`forms.pow:${proofKey}`, 1, once))) {
@@ -232,8 +235,10 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     if (stamp === 'too_fast') return tooFast()
     if (stamp === 'invalid') return invalidStamp()
     if (await isStored(ctx.admin.db, publication.id, body.clientId)) return accepted()
-    // Before the checks, which cost the most. The limits of the stored submissions are in the write
+    // Before the checks, which cost the most. The limits of the stored submissions are in the write. The network first, so
+    // that a refused network takes nothing of the tries of the form
     if (!(await allowNetwork(ctx, NETWORK_TRIES, publication.id))) return networkFull()
+    if (!(await allowRequest({ db: ctx.admin.db, kv }, TRIES, publication.id))) return formFull()
 
     const excess = tooManyFiles(definition, body.files)
     if (excess !== null) return refusal(400, 'invalid_submission', 'The form has errors', excess)
