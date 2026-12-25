@@ -44,7 +44,7 @@ When a rule is over a limit, a message shows the limit and what your rule has. T
 
 ## What you can always use
 
-Each app that is installed can add triggers and actions. While an app is turned off, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already. The list says so at each of these rules, and you can still change them. These triggers and actions are always there:
+Each app that is installed can add triggers and actions. While an app is turned off, or you do not have access to it, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already. The list says so at each of these rules, and you can still change them. These triggers and actions are always there:
 
 - **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.
 - **A web form is sent:** starts for each answer to one form. See [Web forms](help://core:web-forms).
@@ -87,8 +87,20 @@ Only an owner or an admin sees the runs of a rule of the organization.
 
 Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
 
-The history keeps the last 200 runs of a rule.
+The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use more than the history shows.
+
+When a text of an item is very long, an action reads it from the item when it runs. If the item was changed or deleted before that, or you may not see it now, the action uses only the start of the text, with **…** at the end.
+
+One action can use about 625,000 characters of long texts together. Each placeholder counts, also when you use the same one again. The other long texts of the item count too, also when the action does not use them. When there is no room, the action uses only the start of the text, with **…** at the end. A web address has only the start of each long text. The conditions always use the full text.
+
+An email has at most 1 MiB of text, about 350,000 Chinese characters. A longer text loses its end and gets **…** there, and the email is sent.
+
+When the actions of a rule and the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This does not count as a failure of the rule.
 
 ## A rule that goes off by itself
 
 A rule that fails 20 times in a row goes off, and its owner gets a notification. Read the run history, correct the cause, and turn the rule on again in the list.
+
+Many failures that a value of an item causes do not count. For example, a person types a wrong email address in a form, and the rule sends an answer to that address. The action is skipped, or the history shows an error that does not count. The server cannot always see that a value was the cause. A web address that answers with a server error counts, also when a value caused the error. A skipped run does not set the number of failures back to zero.
+
+Some errors are not the fault of the rule, and they do not count. For example, an item can be too large for the server. The run history says so, and the rule stays on.

@@ -1121,7 +1121,7 @@ resetOnUserChange(useDraftStore)
     - Core sends the user no more notifications, and deletes the unread ones.
 - **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name and the avatar of its person. The `metadata` of that row goes: core clears it.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
-    - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
+    - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields. The one exception (owner decision, 2026-12-24): a report draft with no share and no new owner is deleted, because nobody could open it.
     - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
     - Remove secrets and registered devices.
     - Never put a value in the `metadata` of the row in `users` that the UI needs to show who did something.
@@ -1605,10 +1605,12 @@ export default types
 - When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
+**The sound.** Core asks for the default sound of the phone, as the old server did.
+
 **A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `collapseKey`.
 
-- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
-- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel of the app decides about the sound.
+- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. The documents of Apple do not say if the device alerts again.
+- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel decides about the sound.
 
 **The state of the push.** Only the server writes `push_state`.
 
@@ -1664,8 +1666,41 @@ export default types
 | `notifications.events` of the manifest | The slot `core.notifyEvents` |
 | `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
 | `url` of `notify.emit` | `path` |
-| The channel `os` | Nothing yet |
+| The channel `os` | `showOsNotification`: see "Notification on the phone" |
 | `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Notification on the phone
+
+A push of `notifyUsers` needs no code in your package. For a reminder that the app plans itself, use `@tinycld/core/client/lib/notify/local`. It has the names of the old `@tinycld/core/lib/notifications`. Test: `packages/core/client/internal/lib/notify/device-notifications.test.ts`.
+
+```tsx
+import {
+    cancelNotification,
+    requestNotificationPermission,
+    scheduleNotification,
+} from '@tinycld/core/client/lib/notify/local'
+
+// In the press on "Remind me"
+const isAllowed = await requestNotificationPermission()
+
+// Anywhere
+await scheduleNotification({
+    title: event.title,
+    path: `/a/widgets/${event.id}`,
+    triggerAt: event.start,
+    identifier: `widgets-${event.id}`,
+})
+await cancelNotification(`widgets-${event.id}`)
+```
+
+- **Call `requestNotificationPermission` only from a press,** beside a text that says what the notifications are for. The system asks one time, and a refusal is final until the user changes it in the settings of the phone. The old `calendar` called it when it mounted: that must go. The other functions never ask, and with no permission they do nothing.
+- A notification belongs to the signed-in user on the server of the screen. A sign-out takes the planned ones away, and those that show. A press opens `path` only for that user.
+- `path` takes the place of the old `data`. The old `calendar` gave only the id of the event, so a press opened no page.
+- Do not cancel the planned ones when your component unmounts: they must come while the app is closed.
+- The same `identifier` replaces the notification that is planned. Put the name of your package in it: `cancelAllNotifications` cancels those of all packages.
+- iOS keeps the 64 next notifications of the app. Plan only the next days, and plan again when the app opens.
+- Android can show one some minutes late. The web shows one only while the page is open, and Chrome on Android shows none.
+- The time is a moment, not a time on the clock: it does not move with the time zone.
 
 ## Comments
 
@@ -2118,6 +2153,7 @@ Example: `packages/core/server/internal/shell/public-config.ts`, with its test `
 
 - **A function** is for our own client. The answer comes after the changes of the call are in the live queries, so the screen needs no reload of its data.
 - **A route** is for a caller that is not our client, a page with no user, a file, a body that streams, or an answer larger than 1 MiB.
+- **A `POST` that only reads** is right when the question is too large for an address, such as the definition of a report. Read with `ctx.db`, check the body with a strict zod schema, and write nothing. The server cannot see that it only reads, so an API token needs `write` too. Example: `packages/core/server/internal/reports/run-route.ts`.
 
 `packages/widgets/server/index.ts`:
 
@@ -2274,6 +2310,16 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
 - **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on. The end of the memory can come to that `catch` as `null` (G125), and the job would then end well with its work not done. So call `rethrowIfMemoryEnded(error)` of `packages/core/server/memory-ended.ts` first. When the rows after it must go first, keep the error and call it at the end of the job. Do not call it for an error of a function of a package: a package can throw `null`, or reject with no value, and that would stop the work of the others.
+- **A job that reads rows of more than one person** must not trust the size of a row. A person chooses the length of a `text` or `json` field. A job has 16 MiB, and `out_of_memory` ends the full job: no `catch` can help, and each later try ends the same way. So one person can stop the work for all others.
+    - **Never use `db.find` on such a collection**, also not with a small `limit`. It gives full rows, and it has no choice of fields.
+    - **First read the ids and the small fields.** `db.aggregate` with `groupBy: ['id']` and a `min` for each small field gives them. It takes no `json` field, gives at most 1,000 groups and has no pages. `idPartsOf` in `packages/core/server/internal/ids.ts` makes the parts. Give the collection an index with all these fields, also a field of a range in the filter and with `id` last: without one, the server reads each row that matches. `rule-lists.test.ts` shows how to prove it with `EXPLAIN QUERY PLAN`.
+    - **Then read ONE full row at a time**, and keep only what you need of it. The memory of the row before is free again.
+    - **Ask for the size before the full read.** Give the collection a number field for it, which a `before` hook sets at each save, over the value of a client. The same `aggregate` reads it. A small JSON object takes about 20 times its bytes in memory, so count the JSON values and not only the characters: `sizeOf` in `packages/core/shared/internal/lib/automation/rule-size.ts` does it. A row with no size is not a small one. Do not read the size with `db.as(...)` and a role that the person may not have.
+    - **A row that is too large fails alone:** hand it to a job of its own, which tells its owner. The write of this row can fail for its size too. Tell the owner in a transaction of its own, after that write: a notice that fails must not undo it.
+    - **Limit the sum of what the job keeps** until its transaction, and hand the rest to a next job. Count each text that a person can make long, also a name.
+    - **Find what is at fault before you count a failure.** When the server ends each attempt, the row can be the cause, or the record that it works on. Keep the size of the record with the note of the last try. A row within its limits is not at fault when the record is large. With a small record, count the failure: else a row that hangs each time never goes off.
+    - **A hook has the same problem.** To know if there is a row, count it and do not read it.
+    - Example: `rule-reads.ts` and `too-large.ts` in `packages/core/server/internal/automation`. Test it with the rows of ANOTHER person: they must have their result.
 - **A passing error gets a later round.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen, and that it can succeed later (a busy machine gives them). A busy machine stays busy for some time, so do not try again at once: try each row one time, go on, and keep in the payload that rows are left. At the end, enqueue a new round from the start with a `delay` in milliseconds: `jobs.enqueue(JOB, payload, { delay, key })`. The waits grow (1, 5, 15 and 60 minutes). After 4 more rounds, write one `log.error` with the count, and the rows wait for the next run of the schedule. Give a round and a continuation two different keys, so that one does not swallow the other. Each other error gets its log line at once, and no new round.
 - **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await settleJobs(server)` (see "Tests with jobs"). The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `settleJobs` does not wait for a job with a `delay`, such as a later round: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left. A job with no later rounds writes the error to its log only: then start the job again, as `prune.test.ts` does.
 
@@ -2400,11 +2446,31 @@ provideAutomation('widgets', definitions, {
 - **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.
 - **`files()`** calls the function `files.<address>` with the record as it is now. It gives no files when the record is gone, or when the owner of a personal rule may not see it now. For a personal rule, the function gets the record as the owner of the rule sees it: a field that this user may not see has no key. For a rule of the organization it gets all the fields. Its `db` has full authority. So when it reads other records, it must give only the files that the user `ownerId` may see. `ownerId` is null for a rule of the organization.
 - **`db` of the context of an action only reads. Each write goes through `write`,** which gives a `tx` with `get`, `find`, `create`, `update` and `delete`. The write of an action starts other rules, but not the rule of the action. A chain of rules ends at depth 3. A record that a hook of your package writes after that write has no mark: it starts rules at depth 0, also the rule of the action. So do not let such a hook write a record that can start the same rule.
-- **An action can run again** after a stop of the server. Its writes through `write` do not repeat, but a `fetch` can. For the two actions of core that send a message, `sendOnce` in `packages/core/server/internal/automation/budget.ts` prevents this: a mark in `kv` before the send, in a transaction with a new `key` for each attempt. Without a new `key`, the next attempt gets the stored answer of the first one.
+- **An action calls `write` one time.** All its writes go in that one callback, which is a transaction: it has 1 s, and its answer must be JSON. A second call is an error, also in a `Promise.all`, and also when the first call failed and wrote nothing: catch a `conflict` in the callback, or call `skip`. When the old action made one write for each record, put the loop in the callback.
+- **An own `db.transaction`** in an action, in `onRun`, in `handle` of a webhook source and in `onResult` of a classifier source needs a key that names exactly the ids that it writes: see "Jobs" above.
+- **An action can run again** after a stop of the server. Its write through `write` does not repeat, but a `fetch` can. For the two actions of core that send a message, `sendOnce` in `packages/core/server/internal/automation/budget.ts` prevents this: a mark in `kv` before the send, in a transaction with a new `key` for each attempt. Without a new `key`, the next attempt gets the stored answer of the first one.
 - **`sendGuards.<address>`** is asked only for `core:send-email`, not for a webhook. It gets the record as `files` gets it. When the record is gone, core skips the email and does not call the function. So a rule on a delete sends no email for a collection with a guard. The old code called the guard with the deleted record.
 - **An action must not send its secret.** A person who edits the rule keeps the stored secret, does not see it, and can enter a new address. Use the secret only to sign.
-- **`onRun` runs at most one time for a run.** A stop of the server can lose it. So put no data in it that must be complete.
+- **`onRun` runs at least one time for a run.** The transaction that ends the run makes a job for the call, and the job runs again after a stop of the server. So give each notification a key of its own, such as `` `my-package:run-failed:${outcome.runId}` ``, and write data that a second call does not change. An error that the function throws, or a call of more than 2 s, is logged, and no call follows. A run that the server ends without its normal work, such as one that it refused, lost or gave up, makes no notice. So a missing notice does not say that there was no run. `limitReached` is true when a limit of sends skipped an action.
+- **A value of the record must not turn a rule off.** When a filled param fails a check of an action of core, and the text of the rule has a placeholder of a field there, the action is `skipped`. A failure of another server that a value can cause is an error that does not count. For an email, that is each refused or failed send when `to`, `subject` or `body` has a placeholder. For a webhook of a run with a record, it is status 400, 413 and 422; 414 and 431 when the address has a placeholder; and 404, 409, 410 and a 3xx when its path has one. A 5xx counts, also when a value caused it. Only an action that succeeded sets the count of failures to 0.
 - **The text of an error of an action is for the user.** `throw new Error('…')`, `reject` and `skip` put their text in the history of the rule, and the owner of the rule reads it. So put no secret, no address and no answer of another server in it. For all other errors, the history says only that the action failed, and the log has the error.
+- **The row of a run has limits,** in `packages/core/server/internal/automation/run-bounds.ts`: a job has 16 MiB of memory, and code cannot catch `out_of_memory`.
+    - The values in the history: 500 characters for each text, and 8 KiB together. A cut has `…`.
+    - The texts of the results: 500 characters for each one, and about 64,000 together. A cut has `…`. Each action keeps its result.
+    - The plan, which has the values and the actions: a cost of 640 KiB of memory, in `memory-cost.ts` beside that file. Each value costs 100 bytes, and each character of a text costs 2 bytes. So the limit is about 300,000 characters, 1,000 small actions, or 1,000 answers of a form.
+- **A record with a long text starts its rules.** The conditions use the full text. The plan keeps the first 64 KiB of each text of the record, or less when the plan is still too large.
+    - `cutFields` of the context of the action names the fields of `record` that have only this start, with `…` at the end. The params and `row()` get the full text: the step reads the row again, for a personal rule as its owner. When the row is gone, its text changed, or the owner may not read it now, they get the start with `…`. The check is the length and the start, so a change with the same length after the start is not found. Then they get the text of now.
+    - `row()` gives the values of the event. For the row as it is now, read it with `ctx.db`.
+    - `onRun` gets the full row. When the row is gone, it gets the values of the plan, and `cutFields` names the cut ones.
+    - A deleted record has at most the first 8 KiB of each text, with `…` at the end. `cutFields` does not name these fields.
+    - One step gets at most 625,000 characters of text, `MAX_STEP_TEXT` in `field-values.ts`. The size is of the JSON in memory: two bytes for each character, also a Latin one, because one character that is not Latin gives two bytes to each other one in the JSON of all params. An escape has its full length, also one for markdown or for an address. Each placeholder is a copy and counts, also for a short text and for a value of the `fields` function. `row()` and the body of a webhook share the text that the step has, so there only a long text of the row counts.
+    - For a full text the step holds the full row, so the fields that the action does not use count too. `rowSize` of the plan has the size of the row, so the step knows it before the read.
+    - With no room for the full text, the action gets its start with `…`, and with no room for this, the first 500 characters. These short texts have their own room of 50,000 bytes beside the bound, `ROOM_OF_SHORT`, so a long text in one param does not remove a name from the next one. With no room there too, such as for 1,000 copies, the value is only `…`.
+    - `cutFields` names only the fields whose text is cut in `record`. A web address always gets the start. The bound is from a measurement: a job has 16 MiB, and texts that are not Latin filled it at 840,000 characters. It can rise when Ferrobase has G118 and G123.
+    - One row must fit in the memory of a job. This is also for the row as it is at the step, which another write can have made larger. On Linux, the start of a rule works with 2 million Latin characters and with 800,000 others, and 1 million others fail. A Mac has more room: 3.4 million Latin characters, 1.1 million others, and 1 million when only some are not Latin. Above that, the history says that the server could not finish the rule.
+    - One limit stays. When the actions and the values of the `fields` function, such as the answers of a form, are too large together, no row has them. The run ends with an error in the history, and no action runs. This does not count as a failure of the rule: another person chooses the size of the answers, and must not turn off the rule. The actions of a saved rule are never too large alone. Only a rule that was written past the server can have such actions, and then the run counts as a failure.
+- **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, does not call `onRun`, and starts the next run of the event. It counts as a failure of the rule when attempt 5 left the mark of its start and no error, as when the memory is full. After an error of the server, such as a full disk, it does not count.
+- **A job of each day that does not come to its end tells the administrators.** The prune of old runs and deliveries, and the job that ends runs with no end, count the days in `daily-work.ts`. After three days with no end, or with rows that they could not write, the owner and the admins get one notification, `core.repeated_work.no_end`, which nobody can switch off. One bad day gives none.
 - **These stop the load.** The old code showed such an action as not available, or ignored the error.
     - A native action with no `run`, or a record action with one.
     - A relation param with no `mayUseRecord`.
@@ -2447,7 +2513,7 @@ provideAutomation('widgets', definitions, {
         | 5,000, no rule | 20 ms | 16 ms | 6 ms | 6 ms |
 
         The limits in the test were 8, 12, 16, 20, 25, 30, 40, 50, 60, 75 and 90 ms on the CI. On the M4 Pro they were 4, 6, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75 and 90 ms, at a load of 50 to 65. Before the correction, 5,000 records with short texts took 40 to 50 ms on the M4 Pro, and failed at 100 ms on the CI. The rows with a rule and more than 2,000 records were measured with a higher bound. The tests of the bound are `large-write.test.ts` and `large-delete.test.ts` in `packages/core/server/internal/automation`. `large-write.test.ts` also passed on the M4 Pro at a load of 75 to 81, in one run.
-- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
+- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The first attempt cuts the rules of one user only when their plans take more than 3 MiB of memory (`PLANS_COST`), and one transaction writes 100 runs at most. So a save refuses too many rules of one user that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
@@ -2495,7 +2561,7 @@ provideWebhookSource('acme-orders', {
 - **A sender that signs in another way, or not at all,** cannot use this registry: give it a public route of the package.
 - **The mail lane gets its own public route for inbound mail, and does not use a webhook source,** for two reasons: Postmark does not sign its payload, and a mail with attachments can be larger than 1 MiB.
 - **Each delivery needs an id.** The old code took a delivery with none and never knew a repeat. Now the answer is 400.
-- **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body.
+- **The sender gets its answer before `handle` runs.** The old code gave a 500 when `Handle` failed, and then took the repeat of the sender as a duplicate, so the delivery was lost. Now the job runs `handle` again, at most 12 times in 3.4 hours. Then core writes one error to the log and deletes the body. When the last of these runs fills the memory of the job, one more run does this, and it does not call `handle`.
 - **`handle` can run two times for one delivery,** so it must be safe to repeat, with `id` as the key. One run has 8 s. As in each job, give a `db.transaction` that only some runs make a `key` of its own.
 - **An error of `handle`** goes to the log with its name and its `code` only, because its text can have a part of the body.
 - **The answers:** 404 for an unknown source, 413 for a body over 1 MiB, 403 for a bad signature, for a wrong time and for a source with no secret, 429 after 300 signed deliveries of the source in a minute, 400 for no id and for a body that is not UTF-8 text. A repeat gets 200 with `duplicate: true`.
@@ -2782,7 +2848,8 @@ provideShippedReport({
 | `reports.RegisterSource` | `provideReportSource({ routes }, source)` |
 | `reports.RegisterShipped` | `provideShippedReport(report)`. `spec` is an object |
 | `Collection`, or `Parts` with `Columns` and `Values` | `reads: { collection }`, or `reads: { parts: [{ collection, columns, values }] }` |
-| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address |
+| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address. `reader` is the person who runs the report, never its owner. `admit` throws `new ReaderRefused(403, 'The text for this person.')` |
+| A rule that reads the query of the request (`registerReportQuery`) | `scope(query)` of the source. It gives conditions such as `[{ field: 'branch', equals: query.branch }]`, and each read of the source has them, also by a link, in a lookup and for the options of a param. No condition, or an undefined or empty value, gives no row. `scope` only takes rows away: who may see a row is still the work of the read rule |
 | `FindViewableRecord` | `reader.db.get('widgets/teams', id)`. It gives null for a record that this person may not see |
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 
@@ -2794,6 +2861,10 @@ provideShippedReport({
 - **A field with a `read` rule can be in a source.** It is null for a person who may not read it.
 - **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). The other sources stay. `pnpm run check` finds the same errors. It also finds what the server cannot see: a collection, a field or a relation that the schema does not have, a field with the name of a table such as `users`, and a key that starts with the name of another package. Only a key that is not `<package>.<name>`, a key that is there two times and a call after the load stop the load.
 - **An amount of a summary and an amount of its lines** are in one currency for the engine only when the currency field of one has `sameCurrencyAs: '<source>.<field>'`.
+- **A shipped report is in the database after a job** (`core-reports-build`), which starts when the hub opens, and at most a minute after a start. It belongs to the oldest owner, or else the oldest admin. With neither, nothing ships.
+- **A higher `revision` replaces the title, the description and the definition,** also what a person changed. The owner, the publishing and the shares stay. With no higher revision, a change of the package has no effect.
+- **A report that the server would refuse is left out,** with a line in the log (`reports.shipped`). `pnpm run check` finds it.
+- **A shipped report cannot be deleted while it can run.** The same job marks each saved report that cannot run (`broken`), also a shipped one whose package is gone, and then it can be deleted. A change of the check of a definition needs a higher `CHECK_VERSION` in `internal/reports/build-hash.ts`, so that the job looks at each report again. A report whose check ends the memory of the call gets no mark: a note in `kv` makes each later check pass it, until a save gives it another version.
 
 **A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:
 
@@ -3054,7 +3125,7 @@ const share_links = collection({
 `packages/widgets/server/share.ts`, which `server/index.ts` imports:
 
 ```ts
-import { type Db, files, kv, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
+import { type Db, files, kv, log, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
 import {
     countDownload,
@@ -3074,6 +3145,7 @@ import {
     resolveShareLink,
     type ShareLinkKey,
 } from '@tinycld/core/server/sharing/link'
+import { shareOwnerCanHold } from '@tinycld/core/server/sharing/owner'
 import { answerShareRequest, answerTicketRequest } from '@tinycld/core/server/sharing/request'
 import {
     checkShareSession,
@@ -3133,6 +3205,8 @@ const findIn =
             isActive: row.is_active,
             expiresAt: row.expires_at,
             target: row.photo,
+            // A link of a guest or of a disabled person is closed: see the points below
+            ownerCanHold: () => shareOwnerCanHold({ db, log }, row.owner, 'widgets.share'),
         }
     }
 
@@ -3321,7 +3395,15 @@ routes.get(
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **A link of a guest or of a disabled person is closed** (owner decision, 2026-12-24). Such a person can neither see nor close the link. Each package with links must give `ownerCanHold` with `shareOwnerCanHold` of `@tinycld/core/server/sharing/owner`, as `findIn` does in the example. **A package that does not use it has open links of disabled people.**
+  - The link is closed (410 `link_gone`) when the row has no owner, and when the owner is not there, is deleted, is disabled, is a guest or has an unknown role.
+  - A read of the owner that fails is not a closed link. `shareOwnerCanHold` writes the warning `share_owner_unreadable`, with the area that you give, and throws the error on. The visitor gets a server error with no data, which the page shows with "Try again".
+  - This is so for each request: the first opening, each request of an open session, each new address of a file, and each GET of an address that was signed before. A link that is closed or ended already costs no read of its owner.
+  - Nothing writes to the link. It opens again when a disabled member is enabled, or when a guest is a member again. For a guest, an enable is not enough.
+  - A route of a link is public, and has no signed-in user. So the read of `users` runs with full authority (`ctx.admin.db`), and the visitor gets nothing of the row: only the answer of a closed link.
+  - It is a read, and not a hook on `users`: the sign-in system writes a role or a disable with no `before` and no `beforeCommit` hook of `users`, and an `after` hook can be lost.
+  - To prove it in your package, give `suspendOwner` to `proveShareContract` (below). Also test that the first opening of the link is refused after a disable, and after a change to guest.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"). With no such code, `ownerCanHold` still keeps the link closed, but its row says that it is open, and it opens again when that guest becomes a member. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
@@ -3336,7 +3418,7 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
-  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
+  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, for good, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
   - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
   - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
   - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
@@ -3371,7 +3453,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **A new token replaces the old one in the same row.** The old token must then find nothing, and an open session of the old token gets 404 `link_not_found`: test it.
 - When a package keeps a deleted record (a trash), `findIn` gives null for it. In the example, the link goes with the photo.
 - For a link to a folder, the request can name a file in it. `findFileIn` proves that this record is below `link.target`, for each signature and for each GET.
-- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed. The package gives the changes, or a sentence that says why one cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass.
+- **Each package with share links runs the contract of core in a test:** `proveShareContract` of `@tinycld/core/server/sharing/share-contract`. When `findFileIn` forgets its first line, all types are correct, and a visitor of one link reads each file of the package. The contract asks the routes for a record outside the link, and for one that was moved out, is in the trash or got another file. It also asks after the link is closed, ended or removed, and after its owner is disabled or made a guest (`suspendOwner`). The package gives the changes. For each one but `suspendOwner`, it can give a sentence in place of the change, which says why it cannot happen. Example: `makeShare` in `packages/core/server/sharing/recipe.test.ts`. For a link to a folder, `record` is a record in a subfolder, and a second run moves and deletes its parent folder. `moveOut` moves the record and does not change the link. A reviewer must read `makeShare`, because a wrong one can pass. For `suspendOwner`, each call of `makeShare` needs an owner of its own.
 - `findFileIn` can also give the `name` of the record. Give it when a user can rename the record, with the extension.
 - An editor (`ShareMountSession`) also needs `mimeType` in the answer of `/share/open`.
 - The share page has the address of its file from its own route. It does not call `useThumbnailUrl` or `useFileUrl`: they work only below `DataProvider`, and throw for a visitor.
@@ -4414,6 +4496,7 @@ routes.get('/orders/report', async (request, ctx) => {
 ```
 
 - Each `${value}` that is no part of `read` is a bound value. A name of a table or a field in the text comes only from `read.table`, `read.field` and `read.alias`. Join parts with `read.join(parts, separator)`.
+- **Your duty: no text of a user or of a stored record in the text of `db.read`.** Core cannot stop this, because a package can give `read.sql` any text. At this pin, a crafted text can read rows that the rules hide. So write each template in the code, bind each value, and use a name from a request or a record only to find an entry in a fixed list of your own.
 - In a job or an `after` hook: `db.as(user).read(…)`. There is no `read` with full authority (use `db.sql`), in a `guard`, a `before` or a `beforeCommit` hook, and in a `db.transaction`.
 - One `read` is one view of the data: each statement in it sees the same state.
 - `read.all` holds all rows in memory: too many give `too_many_rows`. For a long result, `read.stream(query, { batch })` gives at most 1,000 rows at a time. One stream can be open at a time.
@@ -4444,7 +4527,7 @@ const notes = collection({
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
 
-**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. With no such code, a share link stays open to its visitors, and nobody can close it. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links".
+**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links". A package with share links has one more duty, also with no delete: its `findIn` gives `ownerCanHold` with `shareOwnerCanHold`. Without it, the links of disabled people and of guests stay open, and nobody can close them (see "A link of a guest or of a disabled person is closed" in "Share links").
 
 **The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
 
@@ -4512,8 +4595,10 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 - **Each part gets `deadline`, and calls `deadline.check()` after each piece of its work:** each read, each write of a large row, each batch. A part has no start and no limit of time of its own. All parts of core have 3.5 s together, from the start of this hook, and the rest of the 5 s is for the packages. Two kinds of hooks run before this start and use the same 5 s: the `hooks.offboard.before` of every package, and the `hooks.offboard` of each package with a name before `core`. A package with a name after `core` gets what is left: 1.5 s when core uses all its time and no other hook used any. `check` refuses the delete with one text for all parts (`offboard_refused`, reason `too_much_work`). When a new part of core has rows that a person can delete, name them in that text. For work that can wait for a job, `deadline.left()` gives the time that is left, in ms: use only a part of it, as `startCleanUp` does.
 - **All checks of all parts come before the first write.** A part that can refuse the delete gives a function that does its writes, and refuses before that. Two refusals can still come after a write: the end of the time, and rules that have too many characters in all, which shows only at their writes. So the rules write before the reports. The rollback of the transaction protects both. `packages/core/server/internal/offboard/order.test.ts` proves the order.
 - `offboardReports` gives the published and shipped reports to an owner or an admin when there is no new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
+- **The drafts with no share are deleted** when there is no new owner (not published, not shipped, no row in `core/report_shares`). `packages/core/server/internal/reports/drafts.ts` has this work. The transaction of the delete takes at most 100 of them with 2 MiB of definitions, in at most half of the time that is left, so the time of this work never refuses the removal. A delete of a draft that fails in this transaction fails the whole removal, and nothing changes. The job `reports-removed-drafts` deletes the rest, one in each write, and checks each one again. The dry run counts all of them (`draftsRemoved`). The dialogs do not use it: they call `core.removalDrafts` (`removal-drafts.ts`), which needs no fresh sign-in and holds no writer. It answers for the own account, or for a person whom the caller can remove. The audit log has one entry for each, with the person who did the removal. There is no second job that looks if the work ended: a draft that is left holds no secret, and nobody can read it.
+- **An owner or an admin of the organization changes, unpublishes and deletes each published report,** also of another person. A shipped report is not deleted. An update rule of Ferrobase must pass on the stored row and on the new row, and an unpublish makes the new row a draft. So the rule asks for `published_by`: it is set exactly on a published report, a client cannot write it, and the server code that unpublishes clears it after the rules. `saved.ts` keeps this for each write, also of server code.
 - `checkTransfer` of the same file is in the `hooks.offboard.before` of core. It refuses a new owner when the reports are too large, before the reassign moves them.
-- **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report on this branch is only a definition, with no result in it. `packages/core/schema/reports.ts` says that each reader runs it with the own rights, but the code that runs a report is not there yet, so nothing here proves that. The lane that adds it must prove it, also for a guest.
+- **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report is only a definition, with no result in it. Each reader runs it with their own rights, and the owner of the report counts for nothing, also a guest as the owner: `packages/core/server/internal/reports/routes.test.ts` proves it.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
@@ -4548,11 +4633,11 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
 - **Bounds for a leaver with many or large reports** (`offboard_refused`, with the reason `too_many_reports`). The dry run refuses in the same way. The bounds of the bytes are an interim for G118: they go away or rise at the pin that has the correction. They use the sum of `spec_size`, the bytes of each definition.
-    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts stay with the removed user and do not count. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
+    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts do not count: a shared one stays with the removed user, and one with no share is deleted. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
     - On a slower server, or for a person who also owns many rules of the organization, the 3.5 s of all parts of core can end first. Then the refusal has the reason `too_much_work`, and nothing moves. When the time ends at the moves of the reports, the log has the warning `reports.offboard` "the reports did not move in time", with `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
     - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
     - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
-    - Nobody can delete a shipped report. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
+    - Nobody can delete a shipped report that can run. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
@@ -4560,8 +4645,8 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
     - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
 - **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
-- A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
-- The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
+- A seed that deletes a user deletes that user's shared report drafts first. A shared draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted. The same is true for more drafts with no share than the delete takes itself (see above): the seed removes the row before the job runs.
+- The same failure comes when a person deletes a seeded user who has such a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
 - To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
 
 | Code | Cause |
@@ -5011,11 +5096,13 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
+| Too many rules on ONE trigger. A job has the ids and the small fields of all of them in memory. Measured at `6fcd7676`: 10,000 rules of the organization pass, and 20,000 do not. Of the personal rules, only those of the people of the event count, together: 20,000 pass, and 50,000 do not, but an event for one person works also with 50,000 on the trigger. Above that, the event starts no rule. The administrators get the notice "Some rules do not run", at most one time a day, and its text blames the app of the trigger. The server log has the numbers of the rules. The history: with too many rules of the organization, no rule has a line for the event. With too many personal rules, each rule of the organization has "The server could not find out if this event is for this rule.", and no personal rule has a line. The way: read the rules of the organization in parts, in the order of their position and id, with an index that has both | When an organization comes near these numbers |
 | **Known state, which the owner accepts for now: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | Nothing to do before the next pin. The PR that raises the pin to a commit with the durable `after` hooks (G88) closes it: the rules then start after the commit, and the bound goes away |
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
-| Clean-up of the push registration at a sign-out | Lane 1e |
+| Push on a real phone, on iOS and on Android. The steps are in "Notifications of the phone" in `docs/v1/native-trial.md`. They need the credentials of Apple and Google | Before the switch, with the owner |
+| On Android, a press on a push opens the app and not the page, and an open app shows no push (G128). Old pushes can stay on the lock screen after a sign-out. The phone can stay registered after a sign-out with no network, a password change and other ends of a session (G129) | The pins that have G128 and G129: see "Next pin raise" in `FERROBASE-GAPS.md` |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The release build must refuse a linked fixture package, as the builds of `scripts/` do (`linksProblem` of `scripts/fixture-links.mjs`). A run that was killed leaves the links, and a release built then has the stubs in it. There is no production build script for v1 yet; the old `Dockerfile` builds the old stack | The switch |

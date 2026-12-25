@@ -67,8 +67,9 @@ const hasEditorShare = (reportId: ReportId): RuleExpr =>
         )
     )
 
-// The rules of the two collections name each other, so TypeScript needs one type
-const reports: CollectionDefinition<typeof reportFields> = collection({
+// The rules of the two collections name each other, so TypeScript needs one type. No field has a read rule: without the
+// `never`, the type says that each field can be absent, and an aggregate can name none
+const reports: CollectionDefinition<typeof reportFields, never, never, never> = collection({
     fields: reportFields,
     indexes: [{ fields: ['owner'] }, { fields: ['source'] }, { fields: ['published'] }],
     fieldRules: {
@@ -94,13 +95,20 @@ const reports: CollectionDefinition<typeof reportFields> = collection({
                 and(eq(row.published, true), notGuest())
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
-        update: row => and(or(eq(row.owner, user.id), hasEditorShare(row.id)), hasTitle(row)),
-        // A shipped report stays
-        delete: row =>
+        // Also an owner or an admin of the organization, on a published report. An update rule must pass on the stored row
+        // and on the new one, and an unpublish makes the new row a draft. `published_by` is set exactly on a published
+        // report (`saved.ts`), and the new row of a client still has it, so it says that the stored row is published
+        update: row =>
             and(
-                isNull(row.shipped_key),
-                or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin()))
+                or(
+                    eq(row.owner, user.id),
+                    hasEditorShare(row.id),
+                    and(not(isNull(row.published_by)), isOwnerOrAdmin())
+                ),
+                hasTitle(row)
             ),
+        // A hook keeps a shipped report that can run (`saved.ts`): a rule cannot read the json field `broken`
+        delete: row => or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin())),
     },
 })
 
@@ -122,7 +130,7 @@ const hasOneTarget = (row: Pick<RowProxy<typeof shareFields>, 'user' | 'group_id
 const isForOwner = (row: Pick<RowProxy<typeof shareFields>, 'report' | 'user'>) =>
     exists(reports, report => and(eq(report.id, row.report), eq(report.owner, row.user)))
 
-const report_shares: CollectionDefinition<typeof shareFields> = collection({
+const report_shares: CollectionDefinition<typeof shareFields, never, never, never> = collection({
     fields: shareFields,
     indexes: [
         { fields: ['report', 'user'], unique: true },

@@ -71,7 +71,7 @@ export function useResetMfa(userId: string, withProof: WithProof, onReset: () =>
             await withProof(() => step(auth => auth.admin.resetMfa(userId)))
             // Before the wait below, in which the user can make a new link
             onReset()
-            // The second factor is not live. The dialog stays until the screen has the new state.
+            // The second factor is not live. The dialog stays until the new state is here, which the screen can show later.
             await refreshStates()
         },
     })

@@ -2,10 +2,12 @@
 
 import type { Address, Db, Tx } from 'ferrobase:server'
 import {
+    AnswerToValue,
     checkRecords,
     type Escapes,
     type FoundAction,
     filledParams,
+    LimitReached,
     RecordRefused,
     SkippedAction,
 } from '@tinycld/core/server/internal/automation/action-params'
@@ -21,6 +23,7 @@ import { fieldValues } from '@tinycld/core/server/internal/automation/field-valu
 import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
+import { readAsOwner } from '@tinycld/core/server/internal/automation/owner-reads'
 import type {
     ActionContext,
     Row,
@@ -30,7 +33,11 @@ import {
     RECORD_EXISTS,
     runRecordAction,
 } from '@tinycld/core/server/internal/automation/record-action'
-import type { ActionResult, PlannedField } from '@tinycld/core/server/internal/automation/runs'
+import {
+    type ActionResult,
+    cutFieldsOf,
+    type PlannedField,
+} from '@tinycld/core/server/internal/automation/runs'
 import { secretOfAction, withoutText } from '@tinycld/core/server/internal/automation/stored-secret'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
 import type { z } from '@tinycld/core/shared/internal/lib/zod-config'
@@ -48,6 +55,8 @@ export interface PlannedStep {
     record: Row | null
     /** The values for the placeholders. Null for a run with no record. */
     fields: readonly PlannedField[] | null
+    /** As in the plan: how much memory the row of now takes, before the step reads it. */
+    rowSize: number
     depth: number
     /** The database of core with full authority, for the secret of the action. No action gets it. */
     db: Db
@@ -65,12 +74,16 @@ export interface PlannedStep {
     finish(tx: Tx, result: ActionResult): Promise<void>
 }
 
+export interface SendGiven extends Pick<ActionContext, 'params' | 'signal'> {
+    values: ReturnType<typeof fieldValues>
+}
+
 /**
  * An action of core that sends a message. It gets the step, which has full authority, so that it can count its sends and
  * send one time at most. An action of a package gets an `ActionContext`.
  */
 export interface CoreSend {
-    run(step: PlannedStep, given: Pick<ActionContext, 'params' | 'signal'>): Promise<void>
+    run(step: PlannedStep, given: SendGiven): Promise<void>
     /** What the history shows when the action comes to its time limit. */
     tooLate: string
     /** By param: the check of its text when a person saves the rule. The text still has its placeholders. */
@@ -81,7 +94,6 @@ export interface CoreSend {
 
 // A job has 10 s, and the result must still be written
 const ACTION_LIMIT_MS = 8_000
-const MAX_MESSAGE = 500
 
 /** Its message is for the history. */
 class ActionTimeLimit extends Error {}
@@ -105,18 +117,22 @@ function messageOf(error: unknown, secret: string | null): string | undefined {
     if (known !== undefined) return known
     const isOfAction = code === 'rejected' || (code === undefined && error.name === 'Error')
     if (!isOfAction) return undefined
-    // Before the cut, which could leave a part of the secret
+    // Before the cut of `boundedResult`, which could leave a part of the secret
     const [line = ''] = withoutText(error.message, secret).split('\n')
-    return line.slice(0, MAX_MESSAGE)
+    return line
 }
 
 /**
  * The trigger record as it is now, for a function of the package of `entry`. For a personal rule it is as the owner sees
  * it: else a member could send a file, or a name from a field, that the read rules hide from this member.
  */
-export async function currentRecord(
-    { trigger: { collection }, record, rule, owner }: PlannedStep,
-    entry: Entry
+export const currentRecord = (step: PlannedStep, entry: Entry): Promise<Row | null> =>
+    readAsOwner(step, owner => recordFor(step, entry, owner))
+
+async function recordFor(
+    { trigger: { collection }, record, rule }: PlannedStep,
+    entry: Entry,
+    owner: Actor
 ): Promise<Row | null> {
     if (record === null || collection === null) return null
     return rule.scope === 'personal'
@@ -124,9 +140,26 @@ export async function currentRecord(
         : await storedRow(entry, collection, record.id)
 }
 
+/** Whether `currentRecord` gives a record. It does not read the record, whose texts can fill the memory of the step. */
+export async function hasCurrentRecord(step: PlannedStep, { parts }: Entry): Promise<boolean> {
+    const { trigger, record, rule } = step
+    const { collection } = trigger
+    if (record === null || collection === null) return false
+    const { db } = parts.server
+    const found = await readAsOwner(step, owner => {
+        const reader = rule.scope === 'personal' ? db.as(owner) : db
+        return reader.aggregate(collection as Address, {
+            where: { id: { _eq: record.id } },
+            groupBy: ['id'],
+            measures: [{ fn: 'count', as: 'records' }],
+        })
+    })
+    return found.length > 0
+}
+
 /** The files of the record, for a rule that may see the record now. */
 async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
-    const { trigger, rule, owner } = step
+    const { trigger, rule } = step
     const found = findTrigger(trigger.ref)
     if (found === undefined || trigger.collection === null) return []
     const { entry } = found
@@ -134,41 +167,49 @@ async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
         entry.triggerParts.get(found.trigger.id)?.files ??
         ownValue(entry.parts.files, trigger.collection)
     if (give === undefined) return []
-    const row = await currentRecord(step, entry)
-    const ownerId = rule.scope === 'personal' ? owner.id : null
-    return row === null ? [] : give(row, { db: entry.parts.server.db, ownerId })
+    return readAsOwner(step, async owner => {
+        const row = await recordFor(step, entry, owner)
+        const ownerId = rule.scope === 'personal' ? owner.id : null
+        return row === null ? [] : await give(row, { db: entry.parts.server.db, ownerId })
+    })
 }
 
-interface Prepared {
-    params: ActionContext['params']
-    values: ReturnType<typeof fieldValues>
-    signal: AbortSignal
-}
+const SECOND_WRITE =
+    'This action called `write` more than one time. Only the first call can write, so records can be unchanged.'
 
-/** What an action gets. Nothing in it has full authority. */
+/** What an action gets, for one attempt of its step. Nothing in it has full authority. */
 export function makeActionContext(
     step: PlannedStep,
     { parts }: Entry,
-    { params, values, signal }: Prepared
+    { params, values, signal }: SendGiven
 ): ActionContext {
     const { rule, owner, trigger, record, depth, server } = step
-    const db = parts.server.db.as(owner)
+    let hasWritten = false
     return {
         rule,
         owner,
         trigger,
         params,
         record,
+        cutFields: cutFieldsOf(step.fields),
         db: {
-            get: (collection, id) => db.get(collection, id),
-            find: (collection, query) => db.find(collection, query),
+            get: (collection, id) =>
+                readAsOwner(step, actor => parts.server.db.as(actor).get(collection, id)),
+            find: (collection, query) =>
+                readAsOwner(step, actor => parts.server.db.as(actor).find(collection, query)),
         },
         signal,
         async write(run) {
             // After the limit, the run has its result, which says that the action did not end
             signal.throwIfAborted()
+            // Before the first `await`, so that two calls at the same time are two. A job that runs again gets the
+            // stored answer of the write: a loop "one write for each record that is left" would lose records with no
+            // error
+            if (hasWritten) throw new Error(SECOND_WRITE)
+            hasWritten = true
             const mark = { ruleId: rule.id, depth }
-            const write = { db: parts.server.db, owner, scope: rule.scope, mark, server }
+            const key = 'action-write-of-step'
+            const write = { db: parts.server.db, owner, scope: rule.scope, mark, key, server }
             return markedTransaction(write, async marked => {
                 const answer = await run(marked)
                 signal.throwIfAborted()
@@ -190,8 +231,11 @@ async function perform(
     signal: AbortSignal
 ) {
     const { entry, action } = found
-    const values = fieldValues(step)
     const triggerRef = step.trigger.ref
+    const values = fieldValues(step, async () => {
+        const trigger = findTrigger(triggerRef)
+        return trigger ? currentRecord(step, trigger.entry) : null
+    })
     const send = ownValue(entry.sends, action.id)
     const params = await filledParams(found, step.action.params, {
         triggerRef,
@@ -206,7 +250,7 @@ async function perform(
     } else {
         // Reading the params can take all the time, and then the run has its result
         signal.throwIfAborted()
-        if (send) await send.run(step, { params, signal })
+        if (send) await send.run(step, { params, values, signal })
         else await ownValue(entry.parts.actions, action.id)?.run?.(ctx)
     }
 }
@@ -244,8 +288,10 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
         return { ref, status: 'ok' }
     } catch (error) {
         const message = messageOf(error, secret)
-        const defect = message === undefined ? error : error instanceof RecordRefused && error.cause
-        if (defect) {
+        // Not by the value: the engine throws `null` or `undefined` when it has no memory for an error
+        const hasCause = error instanceof RecordRefused && 'cause' in error
+        const defect = hasCause ? error.cause : error
+        if (message === undefined || hasCause) {
             step.server.log.error('automation.action', 'an action failed', {
                 ruleId: step.rule.id,
                 action: ref,
@@ -258,6 +304,8 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
             ref,
             status: error instanceof SkippedAction ? 'skipped' : 'error',
             message: message ?? 'The action failed.',
+            ...(error instanceof LimitReached && { limitReached: true as const }),
+            ...(error instanceof AnswerToValue && { ofValue: true as const }),
         }
     } finally {
         clearTimeout(timer)

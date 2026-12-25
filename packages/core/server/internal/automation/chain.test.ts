@@ -85,7 +85,7 @@ function fakeServer({ hasRule = true } = {}) {
     const payloads: (Omit<DispatchPayload, 'changes' | 'facts'> & { changes: EventChange[] })[] = []
     /** The bytes of each payload. */
     const sizes: number[] = []
-    const find = vi.fn(async () => (hasRule ? [{ id: 'rule' }] : []))
+    const aggregate = vi.fn(async () => (hasRule ? [{ group: ['org'], values: { count: 1 } }] : []))
     const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
     const kv = {
         get: vi.fn(async (key: string) => store.get(key) ?? null),
@@ -121,8 +121,8 @@ function fakeServer({ hasRule = true } = {}) {
     const reject = (reason: string, message: string) =>
         Object.assign(new Error(message), { reason })
     const server = { kv, jobs, log, reject } as unknown as Parameters<typeof onChanges>[2]
-    const db = { find } as unknown as ChangeContext['db']
-    return { server, db, find, kv, log, store, payloads, sizes }
+    const db = { aggregate } as unknown as ChangeContext['db']
+    return { server, db, aggregate, kv, log, store, payloads, sizes }
 }
 
 async function run(
@@ -259,15 +259,15 @@ describe('the reads of the hook', () => {
         const watched = [bound({ id: 'x', on: 'update', watch: ['title'] })]
         const change = updated('c', { title: 'a', points: 1 }, { title: 'a', points: 2 })
         await run([change], { triggers: watched, fake })
-        expect(fake.find).not.toHaveBeenCalled()
+        expect(fake.aggregate).not.toHaveBeenCalled()
         expect(fake.payloads).toEqual([])
     })
 
     test('one when no rule waits', async () => {
         const fake = fakeServer({ hasRule: false })
         await run([created('b'), created('c')], { fake })
-        expect(fake.find).toHaveBeenCalledTimes(1)
-        expect(fake.find).toHaveBeenCalledWith('core/rules', expect.objectContaining({ limit: 1 }))
+        expect(fake.aggregate).toHaveBeenCalledTimes(1)
+        expect(fake.aggregate).toHaveBeenCalledWith('core/rules', expect.anything())
         expect(fake.kv.list).not.toHaveBeenCalled()
         expect(fake.payloads).toEqual([])
     })
@@ -386,16 +386,17 @@ describe('the jobs', () => {
         expect(job?.changes).toMatchObject([{ id: 'c', snapshot: null }])
     })
 
-    test('a text of a deleted record is cut to 8 KiB, and not inside a character', async () => {
+    test('a text of a deleted record is cut to 8 KiB with a sign, and not inside a character', async () => {
         const triggers = [bound({ id: 'x', on: 'delete', fields: ['title'] })]
         const titleOf = async (title: string) => {
             const [job] = await run([deleted('c', { title })], { triggers })
             return job?.changes[0]?.snapshot?.title
         }
-        expect(await titleOf('x'.repeat(9000))).toBe('x'.repeat(8192))
+        expect(await titleOf('x'.repeat(9000))).toBe(`${'x'.repeat(8192)}…`)
         // Four bytes each, after one of one byte: the last one does not fit
-        expect(await titleOf(`x${'😀'.repeat(3000)}`)).toBe(`x${'😀'.repeat(2047)}`)
+        expect(await titleOf(`x${'😀'.repeat(3000)}`)).toBe(`x${'😀'.repeat(2047)}…`)
         expect(await titleOf('short')).toBe('short')
+        expect(await titleOf('x'.repeat(8192))).toBe('x'.repeat(8192))
     })
 
     test('a deleted record with many long texts still fits in one job', async () => {
@@ -477,7 +478,7 @@ describe('the jobs', () => {
             return payload?.changes[0]?.snapshot?.title
         }
         expect(await titleOf('€'.repeat(2730))).toBe('€'.repeat(2730))
-        expect(await titleOf('€'.repeat(2731))).toBe('€'.repeat(2730))
+        expect(await titleOf('€'.repeat(2731))).toBe(`${'€'.repeat(2730)}…`)
     })
 
     test('a mark is found for each id, in any order of the ids', async () => {
@@ -510,6 +511,6 @@ describe('the jobs', () => {
         trigger.entry.waiting = new Set(['card-added'])
         const fake = fakeServer()
         await run([created('c')], { triggers: [trigger], fake })
-        expect(fake.find).not.toHaveBeenCalled()
+        expect(fake.aggregate).not.toHaveBeenCalled()
     })
 })

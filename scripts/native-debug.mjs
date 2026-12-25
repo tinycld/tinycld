@@ -112,7 +112,7 @@ export function buildAndStart({ platform, device, env, run, capture, remove, cop
     let buildError
     try {
         run('pnpm', ['exec', 'one', 'prebuild', '--platform', platform], {
-            env: { TINYCLD_RUNTIME_VERSION: version },
+            env: { TINYCLD_APS_ENVIRONMENT: 'development', TINYCLD_RUNTIME_VERSION: version },
         })
         if (platform === 'ios') buildIos({ run, remove })
         else buildAndroid({ run, remove, copy })

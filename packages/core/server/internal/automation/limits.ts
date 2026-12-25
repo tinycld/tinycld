@@ -2,6 +2,7 @@
 // change a limit, change its number here: its text and the tests follow.
 
 import type { Budget, Limit } from '@tinycld/core/server/internal/automation/budget'
+import { MAX_PLAN_COST } from '@tinycld/core/server/internal/automation/memory-cost'
 
 /** Each number is 1 to 4,000, for the reason in `budget.ts`. That of a person is not below that of a rule. */
 interface Counts {
@@ -65,6 +66,27 @@ export const RULES_OF_PERSON: Limit = {
     count: MOST_RULES,
     reached: `At most ${MOST_RULES} of your rules can be on for one trigger. Turn one off first.`,
 }
+
+/**
+ * The largest rule that the engine runs, as the bytes of memory that it takes in a job (`size` of the rule). It is above
+ * the largest one that a save takes, so only a write past the server can make a larger one. That one goes off
+ * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
+ * with G125 it gets nothing.
+ *
+ * It is the bound of a plan, because the runs of a larger rule can end as failures (`hasTooLargeActions`). The count of
+ * these failures writes the large rule in the transaction of the event, and that stopped the rules of all other people.
+ */
+export const RULE_COST = MAX_PLAN_COST
+
+/**
+ * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
+ * after them. The check counts the next rule before its read. What the read itself uses for a time comes on top, and all
+ * must fit in the memory that is free at the floor of `call-memory.test.ts`.
+ */
+export const PLANS_COST = 3 * 1024 * 1024
+
+/** A record above this (`sizeOf`) can be what ends the evaluation of a rule. Then no failure is counted. */
+export const LARGE_RECORD = 500_000
 
 const MOST_ORG = 5_000
 

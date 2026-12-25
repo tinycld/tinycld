@@ -94,12 +94,26 @@ hooks.offboard.before(async ({ user, to, self, db }) => {
     return { keysHandedOver: keys, draftsClosed: 0 }
 })
 
+// A guest can neither read nor change a note, so nobody could manage the notes of one. The manager who removes the
+// leaver gets them, also those that the guest has from an earlier time.
+hooks.offboard(async ({ to, actor, db }) => {
+    if (to?.role !== 'guest') return
+    if (actor === null) throw reject('no_manager', 'Give the notes to a member.')
+    const notes = await db.find('notestub/notes', { where: { owner: { _eq: to.id } } })
+    for (const { id } of notes) await db.update('notestub/notes', id, { owner: actor.id })
+    return { notesGivenToYou: notes.length }
+})
+
 // Core has no screen that makes or shows a report yet. These two act for the caller, with the rules of that user.
 routes.post('/reports', async (request, { user, db }) => {
     if (user === null) return new Response('Forbidden', { status: 403 })
-    const { title, published } = await request.json()
+    const { title, published, sharedWith } = await request.json()
     const spec = { source: 'notestub.notes' }
-    await db.create('core/reports', { owner: user.id, title, published, spec })
+    const report = await db.create('core/reports', { owner: user.id, title, published, spec })
+    if (sharedWith !== undefined) {
+        const share = { report: report.id, user: sharedWith, role: 'viewer' as const }
+        await db.create('core/report_shares', share)
+    }
     return Response.json(null)
 })
 

@@ -16,6 +16,8 @@ For your name and your email, see [Your name and email](help://core:profile).
 
 You stay signed in on this device. Each other device is signed out at once. Your [app passwords](help://core:security-app-passwords) continue to work.
 
+Your other phones can still show your notifications. To stop that, open **Settings → Notifications**, and select **Remove** beside each phone in **Your phones**.
+
 If you forgot your password, see [Signing in](help://core:signing-in).
 
 ## To see where you are signed in
@@ -31,7 +33,7 @@ A row with **An administrator, as you** is a person who manages the server and w
 3. Change your password if another person can know it.
 4. Revoke the app passwords that the device used. **Sign out everywhere** does not stop them.
 
-To sign out only one device that you know, for example a computer that you borrowed, select **Sign out** beside it.
+To sign out only one device that you know, for example a computer that you borrowed, select **Sign out** beside it. For a phone, also [stop its notifications](help://core:notifications).
 
 ## To delete your account
 
@@ -39,9 +41,10 @@ To sign out only one device that you know, for example a computer that you borro
 the account back.
 
 Your name, your picture and your work stay in the organization. Your published reports
-go to an owner or an admin. Nobody gets the rest of your work as its new owner. Only
-people with a share can open your report drafts, and nobody can open or delete a draft
-with no share. To take your picture away,
+go to an owner or an admin. Nobody gets the rest of your work as its new owner. A shared
+report draft stays, and only the people with a share can open it. **A report draft that
+is not shared is deleted.** The dialog shows the number of these drafts before you
+delete the account, or says that it cannot count them. To take your picture away,
 [remove it](help://core:personalizing-your-avatar) before you delete the account.
 
 To give your work to another person, do not delete the account. Ask somebody to

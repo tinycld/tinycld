@@ -11,7 +11,11 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
-import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
+import {
+    finishReportCheck,
+    settleJobs,
+    startWithJobs,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 // The order of the checks and the writes in the `hooks.offboard` of core. The rollback of a refusal hides each write, so
@@ -67,6 +71,7 @@ beforeAll(async () => {
     }
     clients = testClients(server)
     boss = await clients.signIn('owner')
+    await finishReportCheck(server, boss)
 })
 
 afterAll(async () => {
@@ -222,6 +227,19 @@ const NOTHING: Writes = { rules: 0, reports: 0, shares: 0 }
 test('too many rules are refused before each write', async () => {
     const started = await refuse({ rules: MOST_RULES + 1, reports: 2 }, 'too_many_rules')
     expect(started).toEqual([NOTHING, NOTHING])
+})
+
+test('exactly the most rules pass', async () => {
+    const leaver = await makeLeaver({ rules: MOST_RULES, reports: 0 })
+    await settleJobs(server)
+    leaver.connection.close()
+    const start = writes()
+    expect(await remove(leaver, false)).toMatchObject({
+        status: 200,
+        body: { packages: { core: { orgRulesOff: MOST_RULES } } },
+    })
+    expect(since(start).rules).toBe(MOST_RULES)
+    await settleJobs(server)
 })
 
 test('too many reports are refused before each write', async () => {

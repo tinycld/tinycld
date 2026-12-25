@@ -5,11 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import { endLostRuns } from '@tinycld/core/server/internal/automation/lost-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { startRequested } from '@tinycld/core/server/internal/automation/request-run'
 import { runStep } from '@tinycld/core/server/internal/automation/run-step'
-import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
@@ -151,14 +151,66 @@ describe('the time of the job', () => {
                 // As the server, which refuses another key
                 expect(key).toMatch(/^[\w-]{16,64}$/)
                 now += 6_000
-                return work({ find: async () => [], update: vi.fn() })
+                return work({ aggregate: async () => [{ values: { count: 0 } }], update: vi.fn() })
             },
         }
         const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
-        await endLostRuns({ afterRule: 'q' }, ...([db, server] as unknown as [never, never]))
+        await endLostRuns({ afterRule: 'q000' }, 1, ...([db, server] as unknown as [never, never]))
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
         })
+    })
+})
+
+describe('a job that runs again', () => {
+    /** With ids as long as the real ones: a key has at most 64 characters. */
+    const idOf = (index: number) => `R${String(index).padStart(25, '0')}`
+
+    // The stored answer of the first page must not be the one of a page that has another rule
+    test('looks at the runs of a rule that a delete moved to an earlier page', async () => {
+        // The job starts after the first rule. The next 100 are a page, and the last rule is alone on the second one
+        const rules = Array.from({ length: 102 }, (_, index) => idOf(index))
+        const answers = new Map<string, unknown>()
+        const asked = new Set<string>()
+        const stop = Promise.withResolvers<void>()
+        let hasStopped = false
+        interface Runs {
+            where: { rule: { _in: string[] } }
+        }
+        const db = {
+            aggregate: idsOfRules(rules),
+            async transaction(work: (tx: object) => unknown, { key }: { key: string }) {
+                expect(key).toMatch(/^[\w-]{16,64}$/)
+                if (answers.has(key)) return answers.get(key)
+                if (answers.size === 1 && !hasStopped) {
+                    hasStopped = true
+                    stop.resolve()
+                    return new Promise(() => {})
+                }
+                const answer = await work({
+                    async aggregate(_collection: string, { where }: Runs) {
+                        for (const id of where.rule._in) asked.add(id)
+                        return [{ values: { count: 0 } }]
+                    },
+                })
+                answers.set(key, answer)
+                return answer
+            },
+        }
+        const server = {
+            jobs: { enqueue: vi.fn() },
+            kv: { delete: vi.fn() },
+            log: { error: vi.fn() },
+        }
+        const run = () =>
+            endLostRuns({ afterRule: idOf(0) }, 1, ...([db, server] as unknown as [never, never]))
+        void run()
+        await stop.promise
+        expect(asked).not.toContain(idOf(101))
+        rules.splice(1, 1)
+        await run()
+        expect(asked).toContain(idOf(101))
+        expect(server.log.error).not.toHaveBeenCalled()
     })
 })
 
@@ -167,9 +219,18 @@ describe('an error of the job of each day', () => {
         vi.restoreAllMocks()
     })
 
+    /**
+     * The first query of `datedPartsOf`. A range of ids must not be in it: with it, SQLite reads each run of the table,
+     * also the young ones and their large texts, and not the index of the rule and the date.
+     */
     interface Query {
-        limit: number
-        where: { rule?: { _in: string[] }; id?: { _nin?: string[] } }
+        groupBy?: readonly string[]
+        where: {
+            rule: { _in: string[] }
+            fired_at: { _lt: number }
+            id?: { _nin: string[] }
+            _and?: undefined
+        }
     }
 
     /**
@@ -192,12 +253,15 @@ describe('an error of the job of each day', () => {
                 now += each
                 const written: string[] = []
                 const answer = await work({
-                    find: async (_collection: string, { where, limit }: Query) =>
-                        [...open]
-                            .filter(([, rule]) => where.rule?._in.includes(rule))
-                            .filter(([id]) => !ended.includes(id) && !where.id?._nin?.includes(id))
-                            .slice(0, limit)
-                            .map(([id]) => ({ id })),
+                    async aggregate(_collection: string, { where, groupBy }: Query) {
+                        expect(where._and).toBeUndefined()
+                        const { rule: rules, id: left } = where
+                        const found = [...open]
+                            .filter(([, rule]) => rules._in.includes(rule))
+                            .filter(([id]) => !ended.includes(id) && !left?._nin.includes(id))
+                        if (groupBy === undefined) return [{ values: { count: found.length } }]
+                        return found.map(([id], index) => ({ group: [index, id] }))
+                    },
                     async update(_collection: string, id: string) {
                         written.push(id)
                         if (id === bad || written.length > fits) throw new Error('too slow')
@@ -209,11 +273,38 @@ describe('an error of the job of each day', () => {
         }
         const log = { warn: vi.fn(), error: vi.fn() }
         const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
-        const server = { jobs: { enqueue }, log }
-        const run = (payload: object = {}) =>
-            endLostRuns(payload, ...([db, server] as unknown as [never, never]))
-        return { run, ended, enqueued, log, open }
+        const kv = { delete: vi.fn() }
+        const server = { jobs: { enqueue }, log, kv }
+        const run = (payload: object = {}, attempt = 1) =>
+            endLostRuns(payload, attempt, ...([db, server] as unknown as [never, never]))
+        return { run, ended, enqueued, log, open, kv }
     }
+
+    // A job whose memory is full can end with no error that code can catch
+    test.each([
+        { attempt: 1, payload: {}, runs: 50 },
+        { attempt: 2, payload: {}, runs: 12 },
+        { attempt: 3, payload: {}, runs: 3 },
+        { attempt: 5, payload: {}, runs: 1 },
+        // The job before it had smaller parts already
+        { attempt: 1, payload: { size: 12 }, runs: 12 },
+        { attempt: 2, payload: { size: 12 }, runs: 3 },
+    ])('attempt $attempt with $payload starts with a part of $runs runs', async given => {
+        const { run, ended, log, open } = fake({ total: 60 })
+        await run(given.payload, given.attempt)
+        expect(log.warn.mock.calls[0]?.[2]).toEqual({ runs: given.runs })
+        expect(ended.sort()).toEqual([...open.keys()].sort())
+    })
+
+    test('says that the work of the day has its end only when no run is left', async () => {
+        const good = fake({ total: 3 })
+        await good.run()
+        expect(good.kv.delete).toHaveBeenCalledExactlyOnceWith('automation.daily-work:lost-runs')
+        const bad = fake({ total: 3, bad: 'run-0', each: 6_000 })
+        await bad.run()
+        while (bad.enqueued.length > 0) await bad.run(bad.enqueued.shift())
+        expect(bad.kv.delete).not.toHaveBeenCalled()
+    })
 
     test('makes the parts smaller, so that all runs end', async () => {
         const { run, ended, log, open } = fake({ total: 120, fits: 10 })
@@ -256,11 +347,15 @@ describe('when the last attempt cannot write the end of a run', () => {
 
     function broken(run: typeof RUN) {
         const get = async (collection: string) => (collection === 'core/rules' ? RULE : run)
-        const aggregate = aggregateUsers(() => [{ id: RULE.owner, role: 'admin' }])
+        const reads = fakeRuleReads(
+            () => [RULE],
+            () => [{ id: RULE.owner, role: 'admin' }]
+        )
         const transaction = () => Promise.reject(new Error('the disk is full'))
         const log = { warn: vi.fn(), error: vi.fn() }
-        const db = { get, aggregate, transaction } as unknown as Db
-        const server = { log, checkOffRule: vi.fn() }
+        const db = { ...reads, get, transaction } as unknown as Db
+        const kv = { set: transaction }
+        const server = { log, kv, checkOffRule: vi.fn() }
         return { db, log, server: server as unknown as EngineServer & typeof server }
     }
 

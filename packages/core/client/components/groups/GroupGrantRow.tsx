@@ -11,6 +11,8 @@ interface GroupGrantRowProps<Role extends string> {
     grant: GroupGrant<Role>
     roles: readonly GroupRoleOption<Role>[]
     canManage: boolean
+    /** False shows the role as text to a user who can manage the grant and not change its role. */
+    canChangeRole?: boolean
     onRoleChange: (grantId: string, role: Role) => void
     onRemove: (grantId: string) => void
 }
@@ -18,6 +20,7 @@ interface GroupGrantRowProps<Role extends string> {
 /** A group with its role, in the share dialog of a package. */
 export function GroupGrantRow<Role extends string>(props: GroupGrantRowProps<Role>) {
     const { grant, roles, canManage, onRoleChange, onRemove } = props
+    const { canChangeRole = canManage } = props
     const { name, memberCount, isReady, isError } = useGroupSummary(grant.groupId)
     const iconColor = useThemeColor('muted-foreground')
     // A guest can read a grant, but no group
@@ -45,7 +48,7 @@ export function GroupGrantRow<Role extends string>(props: GroupGrantRowProps<Rol
                 name={nameInButtons}
                 roles={roles}
                 current={grant.role}
-                canManage={canManage}
+                canManage={canChangeRole}
                 onSelect={role => onRoleChange(grant.grantId, role)}
             />
             <RemoveButton

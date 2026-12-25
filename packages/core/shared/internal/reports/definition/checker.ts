@@ -1,5 +1,13 @@
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
-import { Context, countKinds, evaluate, isAggregate, isRunning, NODE_KINDS } from './context'
+import {
+    CheckContext,
+    type Context,
+    countKinds,
+    evaluate,
+    isAggregate,
+    isRunning,
+    NODE_KINDS,
+} from './context'
 import { amountCurrency, type Currency } from './currency'
 import { bindLinks, bindPath } from './paths'
 import { type BoundPath, type ColumnPlan, formulaAt, type Plan } from './plan'
@@ -222,7 +230,7 @@ export class Checker {
     }
 }
 
-const recordCurrencyId = (group: string, path: readonly SpecHop[]) =>
+export const recordCurrencyId = (group: string, path: readonly SpecHop[]) =>
     `record:${group}:${JSON.stringify(path)}`
 const isLookup = (value: unknown): value is SpecNode =>
     typeof value === 'object' && value !== null && 'op' in value && value.op === 'lookup'
@@ -235,7 +243,7 @@ export function formulaOf({ column, at }: ColumnPlan): SpecNode {
     throw new Refused(at, 'a column has a path or a formula')
 }
 
-export abstract class RowContext extends Context {
+export abstract class RowContext extends CheckContext {
     readonly isGrouped: boolean = false
 
     constructor(
@@ -315,7 +323,9 @@ function checkExists(linked: Context, { where }: SpecNode, at: string): Value {
 }
 
 export function checkWhere(context: Context, where: SpecNode, at: string) {
-    conditionAt(evaluate(context, where, at), at, 'where is a condition')
+    const value = evaluate(context, where, at)
+    conditionAt(value, at, 'where is a condition')
+    return value
 }
 
 /** As a group key, but it can read the records of the groups: the amounts of a record or a lookup in a total. */
@@ -442,7 +452,7 @@ export function totalArgument(
 }
 
 /** The rows of another source that a lookup reads. */
-class LookupContext extends Context {
+class LookupContext extends CheckContext {
     readonly isGrouped: boolean
 
     constructor(
@@ -548,8 +558,8 @@ function lookUp(checker: Checker, around: Context, node: SpecNode, at: string): 
     const place = `${around instanceof LookupContext ? around.place : ''}lookup ${source.key}`
     const context = new LookupContext(checker, around, source, place)
     const value = evaluate(context, read, `${at}.value`)
-    if (node.where) checkWhere(context, node.where, `${at}.where`)
-    const isRunningValue = value.isRunning
+    const where = node.where && checkWhere(context, node.where, `${at}.where`)
+    const isRunningValue = value.isRunning || where?.isRunning
     if (node.pick === 'count') return { type: 'number', isRunning: isRunningValue }
     if (node.pick === 'sum' && value.type !== 'number' && value.type !== 'money') {
         throw new Refused(`${at}.value`, 'pick sum adds numbers or amounts')

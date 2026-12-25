@@ -18,6 +18,7 @@ CREATE TABLE "sharestub_share_links" (
     "downloads" INTEGER NOT NULL DEFAULT 0 CONSTRAINT "ck_sharestub_share_links_downloads" CHECK ("downloads" BETWEEN -9007199254740991 AND 9007199254740991),
     "expires_at" INTEGER CONSTRAINT "ck_sharestub_share_links_expires_at" CHECK ("expires_at" BETWEEN -8640000000000000 AND 8640000000000000),
     "is_active" INTEGER NOT NULL CONSTRAINT "ck_sharestub_share_links_is_active" CHECK ("is_active" IN (0, 1)),
+    "owner" TEXT REFERENCES "users"("id") ON DELETE SET NULL,
     "role" TEXT NOT NULL CONSTRAINT "ck_sharestub_share_links_role" CHECK ("role" IN ('viewer', 'commentor', 'editor')),
     "token" TEXT NOT NULL,
     "_version" INTEGER NOT NULL DEFAULT 1,

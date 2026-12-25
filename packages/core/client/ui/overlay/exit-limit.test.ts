@@ -89,6 +89,20 @@ test('after an end in time, the limit does nothing', () => {
     expect(onEnd).toHaveBeenCalledOnce()
 })
 
+test('an exit that is over waits for its end event, which the browser sends in the next frame', () => {
+    const { copy, animation, onEnd, close } = openLayer()
+    close()
+    // The end comes just before the first look of the limit, and the event just after it
+    animation.playState = 'finished'
+    vi.advanceTimersByTime(1.5 * DURATION)
+    expect(onEnd).not.toHaveBeenCalled()
+    const end = new Event('animationend')
+    copy.dispatchEvent(end)
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith(end)
+    vi.advanceTimersByTime(10 * DURATION)
+    expect(onEnd).toHaveBeenCalledOnce()
+})
+
 // A test can end while a drawer slides out, and then its page has no `AnimationEvent` for the limit
 test('the limit ends with the page', async () => {
     vi.restoreAllMocks()

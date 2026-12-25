@@ -1,5 +1,7 @@
 import { useDeleteAccount } from '@tinycld/core/client/internal/components/settings/account-access/use-delete-account'
+import { DraftsNote } from '@tinycld/core/client/internal/components/settings/DraftsNote'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useRemovalDrafts } from '@tinycld/core/client/internal/lib/members/use-removal-drafts'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
@@ -10,7 +12,7 @@ import { useRef } from 'react'
 import { useFormState } from 'react-hook-form'
 import { Text, type TextInputInstance } from 'react-native'
 
-function useDeleteForm() {
+function useDeleteForm(isOpen: boolean) {
     const { user } = useAuth()
     // A user with only a username has no email
     const expected = user.email ?? user.name
@@ -20,6 +22,7 @@ function useDeleteForm() {
     }
     const { withProof, dialog: proofDialog } = useReauth({ onRestoreFocus: focusInput })
     const deleteAccount = useDeleteAccount(withProof)
+    const drafts = useRemovalDrafts(user.id, isOpen)
     const { available: canSend } = useWritesAvailable()
     const form = useAuthForm({
         schema: confirmTextSchema(expected, { ignoreCase: true }),
@@ -42,6 +45,7 @@ function useDeleteForm() {
         expected,
         input,
         proofDialog,
+        drafts,
         canDelete: isReady && !form.isBusy,
         // The button disables itself; this also stops the Enter key
         send: () => {
@@ -52,8 +56,8 @@ function useDeleteForm() {
 
 /** Give it a new `key` for each open. */
 export function DeleteAccountDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-    const { control, error, isBusy, expected, input, proofDialog, canDelete, send } =
-        useDeleteForm()
+    const { control, error, isBusy, expected, input, proofDialog, drafts, canDelete, send } =
+        useDeleteForm(isOpen)
     // A refusal shows in the form, so the form stays until the answer
     const close = () => {
         if (!isBusy) onClose()
@@ -70,9 +74,10 @@ export function DeleteAccountDialog({ isOpen, onClose }: { isOpen: boolean; onCl
                 <Refusal message={error ?? undefined} />
                 <Text className="text-sm text-foreground">
                     This is final, also for your work: nobody can give the account or the work back
-                    to you. Your name and your picture stay on the work. Nobody can open or delete a
-                    report draft with no share.
+                    to you. Your name and your picture stay on the work. Your report drafts that are
+                    not shared are deleted.
                 </Text>
+                <DraftsNote isVisible count={drafts} testID="account-delete-drafts" />
                 <Text className="text-sm text-foreground">
                     Your rules stop, and also the rules of the organization that run as you. An
                     owner or an admin can turn on a rule of the organization again.

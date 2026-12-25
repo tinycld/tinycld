@@ -228,7 +228,7 @@ You need a server that you can stop. `<data>` is its data directory, and `<platf
 
 **The iOS binary, for the simulator:**
 
-1. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform ios`.
+1. `TINYCLD_RUNTIME_VERSION=<fingerprint> pnpm exec one prebuild --platform ios`. The push service is then that of the stores. Only `TINYCLD_APS_ENVIRONMENT=development` gives the other one, and `native-debug.mjs` sets it.
 2. In `ios/`: `SKIP_BUNDLING=1 xcodebuild -workspace TinyCld.xcworkspace -scheme TinyCld -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build`. The app is in `build/dd/Build/Products/Release-iphonesimulator/TinyCld.app`.
 3. Delete `node_modules` and run `pnpm install --frozen-lockfile`, because the prebuild changed it.
 4. Copy `<dir-a>/bundle.hbc` to `main.jsbundle` in the `.app`, and `<dir-a>/assets` into the `.app`.
@@ -1978,13 +1978,56 @@ adb -s $S shell dumpsys input_method | grep mInputShown
 | "Download" of a file below 8 MB | the share sheet opens with the name of the file, and the link counts one download | owed | owed |
 | "Download" of a file above 8 MB | iOS: the share sheet. Android: "This file is too large to download on this device." | owed | owed |
 | Leave the page open for 11 minutes, then open another picture of the same link | it shows | owed | owed |
-| Close the link, put the app in the background, and open it again | "Link expired" in the place of the picture | owed | owed |
+| Close the link, put the app in the background, and open it again | "Link not available" in the place of the picture | owed | owed |
 | After that: airplane mode, then open the link again | the picture does not show from a store of the phone. Look also in the files of the app: the picture viewer can keep a picture on the disk | owed | owed |
 | Airplane mode with the picture open, then back to the app | the picture stays, and a line says that the server could not be asked | owed | owed |
 | Portrait and landscape | the name and "Download" are below the camera and beside it | owed | owed |
 | VoiceOver and TalkBack | the name is a heading, and the button reads "Download" and the name | owed | owed |
 
 And in Safari, on a Mac and on an iPhone: a video usually does not play, because the server gives no ranges (G63). The page must then show "Could not show this file." with "Download", and not an empty player.
+
+## Notifications of the phone
+
+**What each level can prove:**
+
+| Level | It proves | It cannot prove |
+|---|---|---|
+| Vitest, with real servers and a fake of `One.Notifications` | The registration and its order, the sign-out, two users, two servers, the rules for a press, the planned notifications | That the phone does what the fake does |
+| The simulator of iOS | The dialog, the settings, planned notifications, and a push that `simctl push` gives to the app | The way over Apple |
+| The emulator of Android | The dialog, the settings, planned notifications. With Google Play and a Firebase project, also a push | A push on Android 6 to 12 of a real maker |
+| A real phone, with credentials | All | - |
+
+For now, nobody tests a real push. The checks on the emulator and the simulator are sufficient for this change.
+
+**On the simulator and the emulator** (owed, all of them):
+
+| Step | Expected | iOS | Android |
+|---|---|---|---|
+| A push with the app stopped (`simctl push`). Press it | the app opens the page, one time. With the id of another user, it opens no page | owed | not possible (G128) |
+| A server that gives no answer: sign out, and close the app in 3 s | the sign-in shows at once, and also after the next start | owed | owed |
+| The permission is on, but the phone has no token | Settings → Notifications says that the phone is not registered, with "Try again" | owed | owed |
+| Sign in on two servers. Stop the first server, then select "Remove server" for it | the list shows "Removing…". In about 10 s or less, the server leaves the list. After you start it and add it again, sign-in works | owed | owed |
+| Plan a notification, sign out before its time | nothing shows | owed | owed |
+| Android 12 or older: sign in, then open the settings of the app | the channel "Notifications" is there | - | owed |
+| Sign in on a new installation | no dialog of the system | owed | owed |
+| Open the bell | "Get your notifications on this phone", with "Turn on" | owed | owed |
+| "Turn on", then allow | the dialog of the system one time, then the text goes away. Settings → Notifications says "This phone shows your notifications." | owed | owed |
+| A new installation: refuse | Settings → Notifications has "Open settings". It opens the settings of the app, and after the change there the text changes when the app comes back | owed | owed |
+| A push for the user while the app is open, in the background, and stopped. Press it | a banner. The press opens the page one time, also after a reload of the JavaScript | owed | not possible (G128) |
+| The same with the id of another user in `user` | no banner in the open app, and a press opens no page | owed | not possible (G128) |
+| Sign out, press an old notification, sign in as its user | the page opens after the sign-in. As another user, it does not | owed | owed, with a planned one |
+| Plan a notification for 1 minute, close the app, press it | it shows, and the press opens the page | owed | owed |
+
+**On a real phone** (owed). The server needs `FERROBASE_PUSH_TRANSPORT=send`, the three values `push.apns.*` with the secret `push.apns.key`, and the secret `push.fcm.serviceAccount`. The Android binary needs `google-services.json` of the same Firebase project.
+
+| Step | Expected | iOS | Android |
+|---|---|---|---|
+| Mention the user from a browser, with the phone locked | the push shows on the lock screen in some seconds | owed | owed |
+| The same, with the sound on | the phone makes its default sound | owed | owed |
+| Sign out on the phone, then mention the user | no push. "Your phones" in the browser has no row | owed | owed |
+| Airplane mode, sign out, network on, sign in as a second user, mention the first one | no push | owed | owed |
+| "Remove" beside the phone in the browser, then mention the user | no push, until the app starts again | owed | owed |
+| A build from Xcode and one from TestFlight | each gets its push: the two use two services of Apple | owed | - |
 
 ## Hardware keyboards in the search
 

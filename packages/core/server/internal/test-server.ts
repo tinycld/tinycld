@@ -21,6 +21,17 @@ export async function startCoreServer(env = 'test'): Promise<TestServer> {
     return startServer({ app, env, binary, prebuilt })
 }
 
+/**
+ * Ends the work that new server code does one time: the check of each saved report. A schedule starts it at the next full
+ * minute, so without this call it can mark a report as broken between two reads of a test. The server needs an owner or an
+ * admin, else the work does not start.
+ */
+export async function finishReportCheck(server: TestServer, reader: Pick<SignedIn, 'fetch'>) {
+    const answer = await reader.fetch('/api/core/reports/sources')
+    if (!answer.ok) throw new Error(`the check of the reports did not start: ${answer.status}`)
+    await server.jobs.idle()
+}
+
 /** The database of each server of `startWithJobs`, and the jobs that failed for good before the last `settleJobs`. */
 const databases = new WeakMap<TestServer, { path: string; failed: Set<string> }>()
 
@@ -59,6 +70,22 @@ export async function startWithJobs(start: () => Promise<TestServer>): Promise<T
     } finally {
         if (before === undefined) delete process.env.TMPDIR
         else process.env.TMPDIR = before
+    }
+}
+
+/** Opens the database file of a server of `startWithJobs`. A write there passes no rule, no hook and no limit of the server. */
+export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync) => T): T {
+    const known = databases.get(server)
+    if (known === undefined) throw new Error('withDatabase needs a server of startWithJobs')
+    const database = new DatabaseSync(known.path)
+    try {
+        database.exec('PRAGMA busy_timeout = 5000')
+        // The triggers of `users` ask the server with these if its sign-in system writes the row
+        database.function('ferrobase_auth_scope', () => 1)
+        database.function('ferrobase_owner_role', () => 'owner')
+        return run(database)
+    } finally {
+        database.close()
     }
 }
 
@@ -150,7 +177,7 @@ function delayedUntil(database: DatabaseSync, name = ''): number | undefined {
 const versionOf = (database: DatabaseSync) =>
     database.prepare('PRAGMA data_version').get()?.data_version
 
-/** Enough for some jobs that use all their tries. The most tries of a job are the 12 of a delivery of a webhook. */
+/** Enough for some jobs that use all their tries. The most tries of a job are the 13 of a delivery of a webhook. */
 const MOST_ROUNDS = 200
 
 /**

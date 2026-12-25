@@ -1,5 +1,6 @@
 // Finds a source of reports that does not fit the schema, and one whose read rule makes each report slow. The server cannot
-// do it: code of the server cannot import a schema. It leaves a source of a wrong form out, with a line in the log.
+// do it: code of the server cannot import a schema. It leaves a source of a wrong form out, with a line in the log. It also
+// finds a shipped report that the server would leave out, so that the author of a package sees it.
 //   node scripts/report-sources.mjs <package>...
 //
 // It loads the server entry of each package that calls `provideReportSource`, with a `ferrobase:server` that does nothing.
@@ -9,12 +10,15 @@ import { existsSync, globSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { transformSync } from 'esbuild'
 import { importedNames, inert } from './server-stub.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REPORTS = join(APP_DIR, 'packages/core/server')
+const SHARED_URL = pathToFileURL(join(APP_DIR, 'packages/core/shared/')).href
 const SERVER_MODULE = 'ferrobase:server'
 const PROVIDE = 'provideReportSource'
+const PROVIDE_SHIPPED = 'provideShippedReport'
 
 globalThis.reportSourcesServer = inert
 
@@ -42,6 +46,14 @@ registerHooks({
             : next(specifier, context)
     },
     load(url, context, next) {
+        // The check of a definition has syntax that Node cannot strip, such as `constructor(readonly path)`
+        if (url.startsWith(SHARED_URL) && url.endsWith('.ts')) {
+            const { code } = transformSync(readFileSync(fileURLToPath(url), 'utf8'), {
+                loader: 'ts',
+                format: 'esm',
+            })
+            return { source: code, format: 'module', shortCircuit: true }
+        }
         const [specifier, names] = url.split('?')
         if (specifier !== SERVER_MODULE) return next(url, context)
         const lines = names
@@ -54,9 +66,18 @@ registerHooks({
 
 const load = path => import(pathToFileURL(path).href)
 
-function givesSource(dir) {
+function namesInServerCode(dir, name) {
     const files = globSync('server/**/*.{ts,js,mjs}', { cwd: dir, exclude: ['**/node_modules'] })
-    return files.some(file => readFileSync(join(dir, file), 'utf8').includes(PROVIDE))
+    return files.some(file => readFileSync(join(dir, file), 'utf8').includes(name))
+}
+
+/** The problems of the reports that the packages ship: the server leaves each of these out. */
+async function shippedReportProblems(shipped, sources, reports) {
+    const { shippedParams, shippedProblems } = await load(join(reports, 'shipped-check.ts'))
+    const params = shippedParams(shipped)
+    return shipped.flatMap(report =>
+        shippedProblems(report, sources, params).map(problem => `${report.key}: ${problem}`)
+    )
 }
 
 /** The schema of each package that has one, by its name, and the built-in one of Ferrobase with the name null. */
@@ -101,7 +122,7 @@ async function loadEntries(dirs, sourceKeys) {
                 `${name}: it gives the source "${key}", and the key of each source of it starts with "${name}."`
             )
         }
-        if (others.length === added.length) {
+        if (others.length === added.length && namesInServerCode(dir, PROVIDE)) {
             problems.push(
                 `${name}: its server code names ${PROVIDE}, and the server entry gives no source with the key "${name}.…"`
             )
@@ -116,7 +137,9 @@ async function loadEntries(dirs, sourceKeys) {
  */
 export async function sourceProblems(dirs) {
     for (const dir of dirs) directories.set(basename(dir), dir)
-    const giving = dirs.filter(givesSource)
+    const giving = dirs.filter(
+        dir => namesInServerCode(dir, PROVIDE) || namesInServerCode(dir, PROVIDE_SHIPPED)
+    )
     if (giving.length === 0) return []
     const reports = join(REPORTS, 'internal/reports')
     const { providedReports, sourceKeys } = await load(join(reports, 'entries.ts'))
@@ -132,10 +155,11 @@ export async function sourceProblems(dirs) {
     // `users` also has the fields that the app adds
     const { users } = (await load(join(APP_DIR, 'users.ts'))).default
     infos.push(schemaInfoOf(null, { collections: { users: users.compiled } }))
-    const { sources } = providedReports()
+    const { sources, shipped } = providedReports()
     const built = buildSources(sources, Object.assign({}, ...infos))
     return [
         ...keyProblems,
+        ...(await shippedReportProblems(shipped, built.sources, reports)),
         ...sources.flatMap(source => {
             const problems =
                 built.problems[source.key] ??

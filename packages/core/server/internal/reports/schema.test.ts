@@ -12,12 +12,8 @@ import {
     unseen,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import {
-    connectAs,
-    startCoreServer,
-    type TestServer,
-} from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -37,8 +33,7 @@ let editor: SignedInClient
 let adminEditor: SignedInClient
 
 beforeAll(async () => {
-    // The seed has a shipped report, which no client can make
-    server = await startCoreServer('test-reports')
+    server = await startCoreServer()
     clients = testClients(server)
     const signIn = (role: Role) => clients.signIn(role)
     ;[author, publisher, boss, admin, member, guest, viewer, editor, adminEditor] =
@@ -168,12 +163,96 @@ describe('update the definition', () => {
         }
     })
 
-    test('a user with no share does not change a published report', async () => {
+    test('a member and a guest with no share do not change a published report', async () => {
         const { id } = await makeReport({ published: true })
-        for (const client of [boss, admin, member]) {
-            await expect(rename(client, id)).rejects.toMatchObject(denied)
-        }
+        await expect(rename(member, id)).rejects.toMatchObject(denied)
         await expect(rename(guest, id)).rejects.toMatchObject(unseen)
+    })
+})
+
+describe('a manager and the report of another person', () => {
+    type Kind = 'guest' | 'member' | 'removed person'
+    const KINDS: Kind[] = ['guest', 'member', 'removed person']
+    const managers = () => [boss, admin]
+
+    const publish = (client: Client, id: string, published: boolean) =>
+        update(client, REPORTS, id, { published })
+
+    /** A published report of a person of `kind`, with no share. */
+    async function publishedOf(kind: Kind) {
+        const owner = await clients.signIn(kind === 'guest' ? 'guest' : 'member')
+        await server.hooks.settled()
+        const { id } = await insert(owner, REPORTS, report(owner))
+        const { id: shareId } = await share(owner, id, { user: adminEditor.id }, 'editor')
+        if (kind === 'removed person') {
+            // The share keeps the draft. An admin with that share can publish it later
+            const answer = await boss.fetch(`/api/auth/admin/users/${owner.id}`, {
+                method: 'DELETE',
+                headers: { 'content-type': 'application/json' },
+                body: '{}',
+            })
+            expect(answer.status).toBe(200)
+        }
+        await publish(adminEditor, id, true)
+        await remove(adminEditor, SHARES, shareId)
+        return { id, ownerId: owner.id }
+    }
+
+    test.each(KINDS)('an owner or an admin changes and unpublishes one of a %s', async kind => {
+        for (const manager of managers()) {
+            const { id } = await publishedOf(kind)
+            await rename(manager, id)
+            expect(await titleOf(manager, id)).toBe('Changed')
+            await publish(manager, id, false)
+            // It is a draft now, and the manager has no right on it
+            expect(await reads(manager, id)).toBe(false)
+            await expect(rename(manager, id)).rejects.toMatchObject(unseen)
+            await expect(publish(manager, id, true)).rejects.toMatchObject(unseen)
+            await expect(remove(manager, REPORTS, id)).rejects.toMatchObject(unseen)
+        }
+    })
+
+    test.each(KINDS)('an owner or an admin deletes one of a %s', async kind => {
+        for (const manager of managers()) {
+            const { id } = await publishedOf(kind)
+            await remove(manager, REPORTS, id)
+            expect(await reads(manager, id)).toBe(false)
+        }
+    })
+
+    test.each(KINDS)('a member and a guest do nothing with one of a %s', async kind => {
+        const { id } = await publishedOf(kind)
+        for (const [client, refusal] of [
+            [member, denied],
+            [guest, unseen],
+        ] as const) {
+            await expect(rename(client, id)).rejects.toMatchObject(refusal)
+            await expect(publish(client, id, false)).rejects.toMatchObject(refusal)
+            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(refusal)
+        }
+        expect(await titleOf(boss, id)).toBe('Sales')
+    })
+
+    test('a manager does not get the owner or the shares of a published report', async () => {
+        const { id, viewerShare } = await makeReport({ published: true })
+        for (const manager of managers()) {
+            await expect(update(manager, REPORTS, id, { owner: manager.id })).rejects.toMatchObject(
+                denied
+            )
+            expect(await sharesOf(manager, id)).toEqual([])
+            await expect(share(manager, id, { user: member.id }, 'viewer')).rejects.toMatchObject(
+                denied
+            )
+            await expect(remove(manager, SHARES, viewerShare.id)).rejects.toMatchObject(unseen)
+        }
+    })
+
+    test('a manager with a viewer share gets no right on a draft', async () => {
+        const { id } = await makeReport()
+        await share(author, id, { user: admin.id }, 'viewer')
+        await expect(rename(admin, id)).rejects.toMatchObject(denied)
+        await expect(publish(admin, id, true)).rejects.toMatchObject(denied)
+        await expect(remove(admin, REPORTS, id)).rejects.toMatchObject(denied)
     })
 })
 
@@ -193,12 +272,10 @@ describe('publish', () => {
         expect(await reads(member, id)).toBe(true)
     })
 
-    test('another owner or admin with no share does not publish or unpublish', async () => {
+    test('another owner or admin with no share does not publish a draft', async () => {
         const draft = await makeReport()
-        const open = await makeReport({ published: true })
         for (const client of [boss, admin]) {
             await expect(publish(client, draft.id, true)).rejects.toMatchObject(unseen)
-            await expect(publish(client, open.id, false)).rejects.toMatchObject(denied)
         }
     })
 
@@ -325,21 +402,6 @@ describe('delete', () => {
         const { id } = await makeReport()
         expect(await reads(adminEditor, id)).toBe(true)
         await expect(remove(adminEditor, REPORTS, id)).rejects.toMatchObject(denied)
-    })
-
-    test('a shipped report is not deleted, not by its owner and not by an admin', async () => {
-        const { token } = await server.signInAs('user@tinycld.org')
-        const connection = await connectAs(server, { token })
-        onTestFinished(() => connection.close())
-        const found = await rows(admin, REPORTS)
-        const shipped = found.find(row => row.shipped_key === 'widgets.orders')
-        expect(shipped).toBeDefined()
-        const id = String(shipped?.id)
-        const owner = { id: String(shipped?.owner), connection }
-        for (const client of [owner, admin, boss]) {
-            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(denied)
-        }
-        expect(await reads(member, id)).toBe(true)
     })
 
     test('the shares of a deleted report go away', async () => {
@@ -612,7 +674,9 @@ describe('create and the owner', () => {
 })
 
 describe('a delete of the owner', () => {
-    async function deleteUser(id: string, query = '') {
+    async function deleteUser({ id, connection }: SignedInClient, query = '') {
+        // The end of the session is an error of an open connection
+        connection.close()
         const answer = await boss.fetch(`/api/auth/admin/users/${id}${query}`, {
             method: 'DELETE',
             headers: { 'content-type': 'application/json' },
@@ -634,13 +698,13 @@ describe('a delete of the owner', () => {
 
     test('with no new owner, the report stays', async () => {
         const { leaver, id } = await leaverWithReport()
-        await deleteUser(leaver.id)
+        await deleteUser(leaver)
         expect(await ownerOf(id)).toBe(leaver.id)
     })
 
     test('with a new owner, the report goes to that user', async () => {
         const { leaver, id } = await leaverWithReport()
-        await deleteUser(leaver.id, `?transferTo=${member.id}`)
+        await deleteUser(leaver, `?transferTo=${member.id}`)
         expect(await ownerOf(id)).toBe(member.id)
     })
 })

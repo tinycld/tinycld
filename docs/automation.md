@@ -179,6 +179,9 @@ the load of the server code, so you see it at the first start.
 - An action writes with the rules of the owner. Put each check in the `create`,
   `update` and `delete` rules of the collection. In `run`, use `db` and `write` of
   the context, not `db` of `ferrobase:server`: that one has full authority.
+- **Each read of the context asks for the owner again.** When the owner is
+  deleted, disabled or without the role during the action, `db.get`, `db.find`,
+  `files` and `write` throw, and the action ends with this reason.
 - **A rule of the organization sees each field that the trigger names,** also a
   field with a read rule. So name such a field only when a rule needs it. Its
   actions have the access of the owner or admin who has the rule.
@@ -188,11 +191,30 @@ the load of the server code, so you see it at the first start.
 
 ## What runs one time, and what can run again
 
-- **`write` happens one time.** The write and the result of the action are safe
-  against a stop of the server. Do all the writes of an action in one `write`.
+- **An action calls `write` one time.** Make all the writes of the action in its
+  callback. A second call is an error, also in a `Promise.all`.
+- **A call of `write` that failed counts too.** Do not catch its error and call
+  `write` again. When a record can exist already, catch the `conflict` in the
+  callback, or call `skip` after the error.
+- **`write` happens one time,** also when the step runs again after a stop of the
+  server. The callback does not run again then, and `write` gives its stored
+  answer. So the answer must be JSON.
 - **Other work in `run` can happen again,** such as a `fetch`. Make it safe to
   repeat.
-- **`onRun` runs at most one time.** A stop of the server can lose it.
+- **Give each `db.transaction` of your own a key** in an action, in `onRun`, in
+  `handle` of a webhook source and in `onResult` of a classifier source. They run
+  in a job. With no key, the server knows a transaction by its place among such
+  calls. When the job runs again, it gives the stored answer for that place and
+  does not run the callback. So a loop "find what is left, one transaction for
+  each" loses records with no error. The key must name exactly the ids that the
+  transaction writes: `{ key: 'close-order-' + order.id }`. It has 16 to 64
+  characters of `A-Z a-z 0-9 _ -`.
+- **`onRun` runs at least one time.** A job makes the call, and it runs again
+  after a stop of the server. So give each notification a key of its own, such as
+  one with `runId`. An error of the function, or a call of more than 2 s, is
+  logged, and no call follows. A run that the server ends without its normal
+  work, such as one that it refused, lost or gave up, makes no call. So a missing
+  call does not say that there was no run.
 - **An email or a webhook of core leaves at most one time.**
 - **Write all the records of one event in one transaction.** The rules start
   after its commit. With two transactions, an action can run between them, and
@@ -210,6 +232,7 @@ the load of the server code, so you see it at the first start.
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
+| The long texts of one action together, with the fields of the record that it does not use | 625,000 characters. Above that, it gets the start of a text |
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | One rule, with the config of its trigger, its conditions and all its actions | 100 actions, 1,500 JSON values and 65,536 characters of JSON. Each action is 4 values, and each param one more |
 | The runs in the history of a rule | 200 |
@@ -242,9 +265,15 @@ screen for the labels. See "The classifier" in `CONVERSION.md`, and
 address.
 
 - The recipient is one bare address after the placeholders have their values.
-  A list, a name in front of the address and a line end are errors.
+  A list, a name in front of the address and a line end are errors. When the
+  recipient has a placeholder of the record, the action is `skipped` instead.
+- A send that the mail server refuses, or that fails, is an error. It counts as a
+  failure of the rule only when `to`, `subject` and `body` have no placeholder of
+  the record.
 - In the subject, each line end and each hidden character becomes a space. An
   empty subject becomes "(no subject)".
+- A text above 1 MiB of UTF-8 loses its end, with `…` there, and the email is
+  sent. It is no error, because another person can choose the size of a value.
 - Before the send, core asks `sendGuards.<address>` of each package that has
   one for the collection of the trigger record. A text is the reason why the
   email is skipped. When the function throws, or when the record is gone, the
@@ -291,6 +320,13 @@ address.
   Each failure of the network has the text "The address did not
   answer.", and a status outside 2xx is an error with its number. The history
   never shows the answer.
+- An address that a value makes wrong, or whose path a value changes, is
+  `skipped`.
+- For a run with a record, some statuses are an error that does not count as a
+  failure of the rule: 400, 413 and 422; 414 and 431 when the address has a
+  placeholder of the record; and 404, 409, 410 and a 3xx when the path has one.
+  A placeholder only in the query or the fragment does not excuse the last four.
+  401, 403, 5xx, no answer and a time limit count.
 - The posts have the same two limits as the emails, with their own numbers.
 
 ### Check a post of a rule
@@ -374,14 +410,14 @@ yet. Each one gets the check when G10 closes.
   A rule of the organization sees each field that the trigger declares. The
   step sends nothing when the owner is disabled now, or may not use such a rule
   any more.
-- A title that is empty after the placeholders have their values is an error of
-  the step. A title or a text that is too long loses its end.
+- A title that is empty after the placeholders have their values becomes "(no
+  title)". A title or a text that is too long loses its end.
 - The link is optional. It is a page of the app, which starts with `/a/` or
   `/p/`. A placeholder can only be after that part, and its value is escaped
   with `encodeURIComponent`. The sign `%` of the rule itself must be `%25`. The
   save refuses each other text, and a link of more than 1,000 characters without
   its placeholders. When a value makes the link unsafe, such as `..` or a value
-  with a `/` in the path, or too long, the step is an error.
+  with a `/` in the path, or too long, the step is `skipped`.
 - The notification has the record of the event as its subject, so a package that
   takes the access away can withdraw it. After a delete there is no subject.
 - The step is skipped when the record is gone since the event. For a personal
@@ -399,7 +435,8 @@ yet. Each one gets the check when G10 closes.
 One job starts the rules for an event. It has five attempts, in about 150 s.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
-  job does the rest, and its size grows again when the writes are fast. The
+  job does the rest, and its size grows again when the writes are fast. It stays
+  below a size with which the server ended an attempt, as for its memory. The
   rules and their actions keep their order.
 - **A slow record does not stop the others.** After a failure, each record of the
   job gets a job of its own. This needs one record for which `accepts` and
@@ -407,8 +444,14 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   records end. The other records of the job get one more job, one time only.
 - **The last attempt evaluates no rule.** It starts the rules that come next.
   The rule at which the attempts ended gets an error in its history:
-  - "The server could not finish this rule in time." The evaluation of the rule
-    ended the attempts. This counts as a failure of the rule.
+  - "The server could not run this rule for this item. The item can be too large.
+    This does not count as a failure of the rule." The evaluation of the rule
+    ended the attempts, the rule is not larger than a save permits, and the record
+    takes more than about 500,000 bytes of memory (`LARGE_RECORD`). That is a text
+    of 250,000 characters, or a JSON value with about 2,000 numbers.
+  - "The server could not finish this rule in time." The same, for a larger rule
+    or a smaller record. For example, a function of the package does not end for
+    this rule. This counts as a failure of the rule.
   - "The server was too slow to run this rule. The rule did not cause this." The
     write of the run ended the attempts. This does not count.
 
@@ -422,6 +465,11 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   count. Each rule gets it one time in an hour at most.
   - A personal rule gets it only if `owners` works, and if its owner can read the
     record. If `owners` fails, only the log says it.
+  - One job at a time writes these errors, and a next job goes on where it
+    stopped. So each rule gets its error, also when very many people have a rule.
+    `owners` gets one call for each record, and not one in each job. When a job
+    can write no error in all its attempts, no next job comes, and the log says
+    where it stopped.
   - The owner and the admins of the organization get a notification of the type
     `automation_disabled`. It comes one time in a day at most for each trigger.
     It names the package and the trigger, and no record.
@@ -438,6 +486,22 @@ history of the rule. When a rule of the organization goes off, and its owner is
 disabled or is no owner or admin of the organization any more, each
 administrator gets the notification. A rule that goes off again later tells
 again.
+
+**A rule that is too large to run goes off at its first event.** No save takes
+such a rule, so only a write past the server can make one. The engine reads the
+field `size` of the rule before the rule itself, because a full rule can use all
+the memory of a job, and that ends the job for the rules of all people. The most
+is `RULE_COST` in `limits.ts`, and a rule with no `size` counts as too large. The
+rule gets one run with the reason and no record, and its owner gets the same
+notification. The owner can make it smaller or delete it. When the server cannot
+turn it off, because the write of the row takes too long, the rule stays on and
+does not run. Its owner hears it one time in a day at most. When the notification
+fails each time, the rule is off all the same: the history of the rule and a line
+in the log say it. A personal rule of a deleted person stays as it is, and no job
+tries to turn it off for its size. A save that turns such a rule on again gets the
+refusal `too_large`, if it does not also make the rule smaller. A save that turns
+it off is permitted, and so is its delete. But with more than about 10,000
+actions, these take longer than a hook has, and the server refuses them.
 
 ## Receiving webhooks
 

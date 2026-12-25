@@ -1,47 +1,19 @@
 import type { PackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
 import { isHostedSource } from '@tinycld/core/client/reports/lib/report-hosts'
 import { packageOfSource } from '@tinycld/core/shared/internal/reports/source-key'
-import { rolesByReport, type ShareRole } from './access'
 
-// How the Reports hub turns its live queries into one list. The queries read rows
-// under the reader's rules; these only merge, de-duplicate and order them.
+// What the Reports hub shows of the rows that its queries read, and in which order.
 
-interface HubRecord {
-    id: string
-    title: string
-    source: string
-    updated: string
-}
+/** The most characters of a title: the server refuses more. */
+export const MAX_TITLE = 200
 
-function byNewestChange(a: HubRecord, b: HubRecord): number {
-    return b.updated.localeCompare(a.updated) || a.id.localeCompare(b.id)
-}
-
-function byTitle(a: HubRecord, b: HubRecord): number {
-    return a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
+/** The server counts characters, and `slice` could cut an emoji in two. */
+export function copyTitle(title: string): string {
+    return Array.from(`Copy of ${title}`).slice(0, MAX_TITLE).join('')
 }
 
 /** The package of a catalog source. */
 export const slugOfSource = (source: { key: string }) => packageOfSource(source.key)
-
-/**
- * The package of a hub row: the package whose source its report reads. The
- * server writes `source` from the spec (the insert omits it), so a report
- * inserted on this device and not saved yet has only its spec's source.
- */
-export const slugOfHubRow = (row: {
-    report: { source: string | undefined; spec: { source: string } }
-}) => packageOfSource(row.report.source || row.report.spec.source)
-
-/**
- * The hub rows whose source no package hosts. A hosted source's reports open in
- * the package, inside what its route scopes, so the hub leaves them out.
- */
-export function withoutHosted<
-    R extends { report: { source: string | undefined; spec: { source: string } } },
->(rows: readonly R[]): R[] {
-    return rows.filter(row => !isHostedSource(row.report.source || row.report.spec.source))
-}
 
 /**
  * Whether a saved report may open, by the gate of the package that owns its source: a report of a package that is hidden
@@ -67,36 +39,30 @@ export function newReportStep(input: {
     return 'build'
 }
 
-const uniqueById = <R extends HubRecord>(reports: readonly R[]): R[] => [
-    ...new Map(reports.map(report => [report.id, report])).values(),
-]
+interface HubRecord {
+    id: string
+    title: string
+    source: string
+    updated: number
+}
 
-/**
- * The reports shared with the reader, from their share rows: one row each, newest
- * change first, with every role they hold on it (a report can reach a reader through
- * a direct and a group share). A share whose report the store has not filed (or the
- * reader can no longer read) has no report and is left out.
- */
-export function sharedReports<R extends HubRecord>(
-    rows: readonly { role: ShareRole; report: R | undefined }[]
-): { reports: R[]; roles: Map<string, ShareRole[]> } {
-    const shared = rows.flatMap(row => (row.report ? [{ report: row.report, role: row.role }] : []))
-    const roles = rolesByReport(shared.map(row => ({ report: row.report.id, role: row.role })))
-    const reports = uniqueById(shared.map(row => row.report)).sort(byNewestChange)
-    return { reports, roles }
+export type HubOrder = 'updated' | 'title'
+
+const ORDERS: Record<HubOrder, (a: HubRecord, b: HubRecord) => number> = {
+    updated: (a, b) => b.updated - a.updated || a.id.localeCompare(b.id),
+    title: (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id),
 }
 
 /**
- * Every report of one package the reader can open (their own, shared with them,
- * published), once each, by title. `prefix` is the package's source prefix, its name
- * and a dot: a report belongs to the package whose source it reads.
+ * The reports that the hub lists, in its order. Not those of a package that does not show, and not those of a hosted
+ * source: they open in their package, inside what its route scopes.
  */
-export function packageReports<R extends HubRecord>(input: {
-    prefix: string
-    mine: readonly R[]
-    shared: readonly R[]
-    published: readonly R[]
-}): R[] {
-    const all = [...input.mine, ...input.shared, ...input.published]
-    return uniqueById(all.filter(report => report.source.startsWith(input.prefix))).sort(byTitle)
+export function hubRows<R extends HubRecord>(
+    reports: readonly R[],
+    order: HubOrder,
+    closed: ReadonlySet<string>
+): R[] {
+    return reports
+        .filter(({ source }) => !closed.has(packageOfSource(source)) && !isHostedSource(source))
+        .sort(ORDERS[order])
 }
