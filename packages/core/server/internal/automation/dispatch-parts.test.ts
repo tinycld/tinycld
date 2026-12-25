@@ -93,6 +93,8 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         beforeTransaction: (_key: string, _attempt: number) => {},
         /** Called after each commit. An error in it is a stop of the server too. */
         afterTransaction: (_key: string, _attempt: number) => {},
+        /** Called before each read of a full rule. */
+        beforeRule: () => {},
         /** Called before each write in `kv`. */
         beforeNote: (_value: unknown): unknown => undefined,
         /** Called for each run that is written. */
@@ -157,7 +159,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                 return rules.map(({ owner }) => ({ id: owner, role: 'admin' }))
             }
         ),
-        get: async (_collection: string, id: string) => rules.find(rule => rule.id === id) ?? null,
+        async get(_collection: string, id: string) {
+            world.beforeRule()
+            return rules.find(rule => rule.id === id) ?? null
+        },
         async create(_collection: string, values: Omit<TestRun, 'id'>) {
             created += 1
             world.onCreate()
@@ -515,6 +520,22 @@ test('no job goes back to a number of rules with which the server ended an earli
     vi.spyOn(Date, 'now').mockImplementation(() => 0)
     world.beforeAttempt = () => {
         inAttempt = 0
+    }
+    expect(await runAll()).toEqual([2, 1, 1, 1])
+    expect(parted).toEqual([25, 25, 25, 25])
+    expect(ran()).toEqual(idsOf(ofAda(100)))
+})
+
+test('no job goes back to a number of rules with which the memory ended, also when a `catch` gets it as `null`', async () => {
+    const { world, runAll, parted, ran } = await start(ofAda(100))
+    vi.spyOn(Date, 'now').mockImplementation(() => 0)
+    let inAttempt = 0
+    world.beforeAttempt = () => {
+        inAttempt = 0
+    }
+    world.beforeRule = () => {
+        inAttempt += 1
+        if (inAttempt > 30) throw null
     }
     expect(await runAll()).toEqual([2, 1, 1, 1])
     expect(parted).toEqual([25, 25, 25, 25])

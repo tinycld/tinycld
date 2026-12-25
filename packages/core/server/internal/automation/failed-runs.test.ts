@@ -10,7 +10,7 @@ async function count(
     given: Partial<Rule> & { enabled: boolean; failed_runs: number },
     results: ActionResult[],
     owner: { id: string; role?: string } | null = { id: 'ada', role: 'admin' },
-    noticeError?: Error
+    noticeError?: Error | null
 ) {
     const rule = { id: 'r', name: 'My rule', scope: 'personal', owner: 'ada', ...given }
     const update = vi.fn(async (_collection: string, _id: string, set: object) => ({
@@ -21,7 +21,7 @@ async function count(
     const warn = vi.fn()
     const error = vi.fn()
     const notify = { notifyUsers: vi.fn(), notifyAdministrators: vi.fn() }
-    if (noticeError) notify.notifyUsers.mockRejectedValue(noticeError)
+    if (noticeError !== undefined) notify.notifyUsers.mockRejectedValue(noticeError)
     const aggregate = aggregateUsers(() => (owner === null ? [] : [owner]))
     const tx = { update, aggregate } as unknown as Tx
     await countFailure(tx, rule as Rule, results, {
@@ -89,6 +89,11 @@ test('a notice that fails keeps the rule off, and the log says it', async () => 
         ['automation.rule_off', 'nobody was told of a rule that went off', expect.any(Object)],
     ])
     expect(JSON.stringify(errors)).not.toContain('My rule')
+})
+
+// The transaction then rolls back, and the next attempt turns the rule off and tells it
+test('the end of the memory in the notice is an error of the write', async () => {
+    await expect(count(LAST, failed, undefined, null)).rejects.toBeNull()
 })
 
 test('a long name keeps the text that says what to do', async () => {

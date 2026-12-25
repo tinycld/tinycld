@@ -68,6 +68,7 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
+import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 import { LARGEST_SIZE, sizeOf } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 const MAX_CHANGES = 50
@@ -704,7 +705,9 @@ export async function dispatch(
                 ...kindOfError(error),
             })
         } else {
-            // Without it, the next jobs only stay smaller (`tooManyOf`)
+            // Not for the end of the memory: the next jobs must stay smaller then (`tooManyOf`)
+            rethrowIfMemoryEnded(error)
+            // Without it, the next jobs only stay smaller too
             await storeAnswer(db, errorKey(attempt), true).catch(() => {})
         }
         throw error
