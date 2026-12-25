@@ -2,14 +2,7 @@
 // `sign-out-everywhere.test.ts` of core has the push messages, the app passwords and each answer of the server.
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import {
-    appShell,
-    loginAs,
-    openAccountSecurity,
-    PHONE,
-    signInWith,
-    signOut,
-} from './helpers'
+import { appShell, loginAs, openAccountSecurity, PHONE, signInWith, signOut } from './helpers'
 
 const SIGN_OUT_ALL = '**/api/auth/sign-out-all'
 const ENDED = 'You are signed out on each device.'
