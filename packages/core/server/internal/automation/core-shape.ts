@@ -107,6 +107,10 @@ export const CORE_SHAPE: SchemaShape = {
             "deleted": {
                 "type": "boolean"
             },
+            "demo_package": {
+                "type": "text",
+                "hasReadRule": true
+            },
             "avatar": {
                 "type": "file",
                 "hasReadRule": true
