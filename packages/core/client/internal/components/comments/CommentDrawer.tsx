@@ -31,7 +31,15 @@ import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
 import { type ReactNode, type Ref, type RefObject, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View, type ViewInstance } from 'react-native'
+import {
+    Keyboard,
+    type LayoutChangeEvent,
+    Platform,
+    Pressable,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native'
 
 const TITLE = 'Comments'
 
@@ -139,16 +147,19 @@ function Content(props: ContentProps) {
         if (deleting) onDelete(deleting.comment.id)
         setDeleting(null)
     }
+    const { isLow, onLayout } = useIsLow()
     return (
-        <>
-            <Header closeButton={closeButton} onClose={onClose} />
-            <Chips
-                isVisible={!isError}
-                activeRef={activeChip}
-                groups={groups}
-                filter={filter}
-                onChange={setFilter}
-            />
+        <View onLayout={onLayout} className="min-h-0 flex-1">
+            <View className={isLow ? 'hidden' : ''}>
+                <Header closeButton={closeButton} onClose={onClose} />
+                <Chips
+                    isVisible={!isError}
+                    activeRef={activeChip}
+                    groups={groups}
+                    filter={filter}
+                    onChange={setFilter}
+                />
+            </View>
             <LostReplies threadIds={lostThreadIds} onDiscard={focusChip} />
             <CommentList
                 {...props}
@@ -168,8 +179,22 @@ function Content(props: ContentProps) {
                 // The button of the deleted comment is gone
                 onRestoreFocus={() => closeButton.current?.focus()}
             />
-        </>
+        </View>
     )
+}
+
+/** The title and the chips take about 100 dp, and a field with its buttons 130. */
+const LOW_HEIGHT = 240
+
+/**
+ * The keyboard leaves so little of a phone on its side that the title and the chips would take all of it, and the user
+ * would not see the field. They come back when the keyboard closes.
+ */
+function useIsLow() {
+    const [isLow, setIsLow] = useState(false)
+    const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) =>
+        setIsLow(Platform.OS !== 'web' && Keyboard.isVisible() && layout.height < LOW_HEIGHT)
+    return { isLow, onLayout }
 }
 
 function deletionText(replyCount: number): string {
