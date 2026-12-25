@@ -339,7 +339,10 @@ describe('definitionProblems', () => {
             label: 'l'.repeat(120),
             maxLength,
         })
-        const table = custom('lines', { kind: 'table', columns: [column('a', 10000), column('b', 1)] })
+        const table = custom('lines', {
+            kind: 'table',
+            columns: [column('a', 10000), column('b', 1)],
+        })
         expect(problemsOf(definitionWith([table]))).toEqual({})
     })
 
