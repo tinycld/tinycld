@@ -32,7 +32,7 @@ export interface Removal {
     userId: string
     /** The person, for a message. */
     name: string
-    /** Who gets the work, or null: then the work stays as it is. */
+    /** Who gets the work, or null: then the work stays, and only the published reports go to an owner or an admin. */
     heirId: string | null
 }
 

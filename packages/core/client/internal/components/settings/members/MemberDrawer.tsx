@@ -68,8 +68,9 @@ function OpenedMember(props: OpenedMemberProps) {
     return (
         <DrawerContent aria-label={memberName(member)}>
             <MemberHeader member={member} />
-            <DrawerBody className="flex-1" keyboardShouldPersistTaps="handled">
-                <View className="gap-6">
+            {/* The space at the sides: the body cuts the focus ring of a control that goes to its edge */}
+            <DrawerBody className="-mx-1 flex-1" keyboardShouldPersistTaps="handled">
+                <View className="gap-6 px-1">
                     <ActionsFailure isVisible={hasFailed && actions === null} onRetry={onRetry} />
                     <RoleSection
                         member={member}

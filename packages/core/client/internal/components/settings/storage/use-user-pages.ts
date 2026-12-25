@@ -2,13 +2,12 @@ import type { Connection } from '@ferrobase/client'
 import { useFerrobase } from '@ferrobase/client/react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useTotalUse } from '@tinycld/core/client/internal/components/settings/storage/use-storage'
-import { readAfterSignals } from '@tinycld/core/client/internal/lib/read-after-signals'
+import { createPageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import { watchUsers } from '@tinycld/core/client/internal/lib/watch-users'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import { usersOfPages } from '@tinycld/core/shared/internal/lib/quota/storage-use'
-import { createWorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 import { useFocusEffect } from 'one'
 import { useCallback, useEffect, useRef } from 'react'
 
@@ -16,11 +15,6 @@ type Page = Rpc['core.storageUseByUser']['result']
 export type UserUse = Page['users'][number]
 
 const USERS_ON_PAGE = 50
-
-/** Changes that come in this time give one new read. */
-const COLLECT_MS = 300
-/** Each open page is a call, and an app that stores many files changes the total many times. */
-const REST_MS = 2_000
 
 /** What did not load: the list, its next page, or the new read after a change. */
 export type LoadProblem = 'list' | 'next' | 'update'
@@ -33,59 +27,6 @@ const readPage = (connection: Connection<Rpc>, after: Page['next']): Promise<Pag
 
 /** One more try: then the screen says it, and the user has a button for the next one. */
 const shouldTryAgain = (failures: number, error: Error) => !isSessionEnd(error) && failures < 1
-
-interface Reads {
-    /** Reads all open pages again. Like `next`, it gives a failure in the state of the query and does not reject. */
-    all: () => Promise<unknown>
-    next: () => Promise<unknown>
-    /** Aborts at a sign-out. */
-    closed: AbortSignal
-}
-
-/**
- * Each read of the list, one at a time. In React Query a read stops the one that runs, so the next page or a change would
- * be lost.
- */
-function createReader({ all, next, closed }: Reads) {
-    const end = new AbortController()
-    const queue = createWorkQueue(1)
-
-    async function inTurn(work: () => Promise<unknown>) {
-        try {
-            await queue(end.signal, work)
-        } catch (error) {
-            // Work that waits at the end does not run
-            if (!end.signal.aborted) throw error
-        }
-    }
-
-    /** Has no effect while an earlier call waits or runs: the end of the list and a button can come many times. */
-    function once(work: () => Promise<unknown>) {
-        let isAsked = false
-        return async () => {
-            if (isAsked) return
-            isAsked = true
-            await inTurn(work)
-            isAsked = false
-        }
-    }
-
-    const { signal, stop } = readAfterSignals({
-        inTurn,
-        read: all,
-        collectMs: COLLECT_MS,
-        restMs: REST_MS,
-    })
-    function close() {
-        end.abort()
-        stop()
-        closed.removeEventListener('abort', close)
-    }
-    // The hook can stay for a moment after a sign-out
-    if (closed.aborted) close()
-    else closed.addEventListener('abort', close)
-    return { signal, close, readAll: once(all), readNext: once(next) }
-}
 
 /**
  * The users who are not deleted, with the largest use first, in pages. `loadMore` adds the next page.
@@ -118,10 +59,10 @@ export function useUserPages() {
     })
     const { data, error, hasNextPage, fetchNextPage, refetch } = query
 
-    const reader = useRef<ReturnType<typeof createReader>>(undefined)
+    const reader = useRef<ReturnType<typeof createPageReader>>(undefined)
     useEffect(() => {
         if (db === null) return
-        const made = createReader({
+        const made = createPageReader({
             all: () => refetch(),
             next: () => fetchNextPage(),
             closed: db.closed,

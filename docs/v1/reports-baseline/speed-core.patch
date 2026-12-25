@@ -1,0 +1,965 @@
+diff --git a/core/server/reports/baseline_core_test.go b/core/server/reports/baseline_core_test.go
+new file mode 100644
+index 00000000..ac383d72
+--- /dev/null
++++ b/core/server/reports/baseline_core_test.go
+@@ -0,0 +1,352 @@
++package reports
++
++import (
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"github.com/pocketbase/dbx"
++)
++
++// The cases of steps 7 and 7b of the speed baseline. TestMain checks the topics
++// of every statement with a second compile of it (checkTopics). The server does
++// not do that, so the cases turn it off.
++
++func baselineCore(t *testing.T) {
++	t.Helper()
++	if !baselineOn() {
++		t.Skip("measure.sh runs this")
++	}
++	timeout, check, export := runLimits.timeout, checkTopics, exportLimits
++	runLimits.timeout, exportLimits.timeout, checkTopics = 30*time.Minute, 30*time.Minute, nil
++	t.Cleanup(func() { runLimits.timeout, checkTopics, exportLimits = timeout, check, export })
++}
++
++func baselineTook(t *testing.T, fn func() error) float64 {
++	t.Helper()
++	started := time.Now()
++	if err := fn(); err != nil {
++		t.Fatal(err)
++	}
++	return baselineMS(time.Since(started))
++}
++
++func baselineReadPool(t *testing.T, z *zoo) *dbx.DB {
++	t.Helper()
++	pool, ok := z.app.ConcurrentDB().(*dbx.DB)
++	if !ok {
++		t.Fatalf("read pool is %T", z.app.ConcurrentDB())
++	}
++	return pool
++}
++
++// BenchmarkLayoutStatement, with each run on its own.
++func TestBaselineLayout(t *testing.T) {
++	topicCheck := checkTopics
++	baselineCore(t)
++	lines := baselineInt("BASELINE_LINES", 300)
++	z := newZoo(t)
++	withBalanceZoo(t, z)
++	withBenchLedger(t, z, lines)
++	for _, sc := range []struct{ name, spec string }{
++		{"balanceSheet", benchBalanceSheet()}, {"balanceSheetLevels", benchLevelsOnly()}, {"trialBalance", benchTrialBalance()},
++	} {
++		run := func() error { _, err := benchRun(z, sc.spec); return err }
++		name := fmt.Sprintf("layout/%s/lines=%d", sc.name, lines)
++		baselineReady()
++		m := measureRun(t, z, sc.spec)
++		notes := map[string]any{"lines": lines, "statementBytes": m.bytes, "allBytes": m.totalBytes, "statements": m.count, "ruleReads": m.ruleReads, "rows": m.rows}
++		baselineSeries(name, notes, func() map[string]float64 { return map[string]float64{"total": baselineTook(t, run)} })
++		baselineSeries(name, notes, func() map[string]float64 {
++			m := measureRun(t, z, sc.spec)
++			return map[string]float64{"goBeforeStatement": baselineMS(m.goBefore), "prepare": baselineMS(m.prepare), "sql": baselineMS(m.run)}
++		})
++		// The recorded numbers of the benchmark have this check in them.
++		checkTopics = topicCheck
++		baselineSeries(name, notes, func() map[string]float64 {
++			return map[string]float64{"totalWithTopicCheckOfTests": baselineTook(t, run)}
++		})
++		checkTopics = nil
++	}
++	baselineDone(t)
++}
++
++// BenchmarkLedgerRun, with each run on its own.
++func TestBaselineLedger(t *testing.T) {
++	baselineCore(t)
++	n := baselineInt("BASELINE_ACCOUNTS", 60)
++	z := newZoo(t)
++	withBalanceZoo(t, z)
++	withLedgerScale(t, z, n)
++	baselineSeries(fmt.Sprintf("ledger/accounts=%d", n), map[string]any{"accounts": n}, func() map[string]float64 {
++		return map[string]float64{"total": baselineTook(t, func() error {
++			_, err := runLedger(z, map[string]string{"period": ledgerPeriod}, Options{Today: "2025-07-15"})
++			return err
++		})}
++	})
++	baselineDone(t)
++}
++
++// BenchmarkDayComparison, with each run on its own: one database for each
++// index, as the benchmark has, and the three filters on it.
++func TestBaselineDays(t *testing.T) {
++	baselineCore(t)
++	lines := baselineInt("BASELINE_LINES", 300)
++	index := map[string]string{"none": "", "date": "date", "posted-date": "posted, date"}
++	columns, ok := index[os.Getenv("BASELINE_INDEX")]
++	if !ok {
++		t.Fatal("no such index")
++	}
++	z := newZoo(t)
++	withBalanceZoo(t, z)
++	withBenchLedger(t, z, lines)
++	if columns != "" {
++		for _, q := range []string{"CREATE INDEX idx_bench_lines_day ON zoo_ledger_lines (" + columns + ")", "ANALYZE"} {
++			if _, err := z.app.DB().NewQuery(q).Execute(); err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++	params := map[string]json.RawMessage{
++		"period": json.RawMessage(`{"from":"2025-03-01","to":"2025-03-31"}`), "asOf": json.RawMessage(`"2026-03-15"`),
++	}
++	for _, filter := range []string{"between", "lte", "gte"} {
++		var group benchStatement
++		observeRead = func(sql string, params dbx.Params) {
++			if strings.Contains(sql, "__level") && len(sql) > group.bytes {
++				group.bytes, group.sql, group.params = len(sql), sql, params
++			}
++		}
++		_, err := benchRunWith(z, benchPeriodReport(filter), params)
++		observeRead = nil
++		if err != nil {
++			t.Fatal(err)
++		}
++		raw, args := rawStatement(t, group.sql, group.params)
++		bare := sargableDays(raw)
++		if bare == raw {
++			t.Fatal("the statement has no day comparison to rewrite")
++		}
++		db := baselineReadPool(t, z).DB()
++		plan := strings.Join(queryPlan(t, db, bare, args), "\n")
++		notes := map[string]any{"lines": lines, "indexUsedByBareColumn": strings.Contains(plan, "idx_bench_lines_day")}
++		baselineSeries(fmt.Sprintf("days/lines=%d/filter=%s/index=%s", lines, filter, os.Getenv("BASELINE_INDEX")), notes, func() map[string]float64 {
++			_, substr, a := timeStatement(t, db, raw, args)
++			_, plain, b := timeStatement(t, db, bare, args)
++			if strings.Join(a, "\n") != strings.Join(b, "\n") {
++				t.Fatal("the two forms disagree")
++			}
++			notes["rows"] = len(a)
++			return map[string]float64{"substr": baselineMS(substr), "bareColumn": baselineMS(plain)}
++		})
++	}
++	baselineDone(t)
++}
++
++// baselineLedgerSpec is one group (the account, open, with a subtotal) and ten
++// columns: a link with a label, money with a currency, a tone, a running value.
++func baselineLedgerSpec(params, filter string) string {
++	net := `{"op":"sub","args":[{"path":[{"field":"debit"}]},{"path":[{"field":"credit"}]}]}`
++	return `{"version":4,"source":"zoo.ledger_lines",` + params + `
++	"columns":[
++		{"id":"account","label":"Account","path":[{"link":"account"}],"labelField":"full_name"},
++		{"id":"date","path":[{"field":"date"}]},
++		{"id":"entry","path":[{"link":"entry"}],"labelField":"number"},
++		{"id":"memo","path":[{"link":"entry"},{"field":"memo"}]},
++		{"id":"type","path":[{"link":"account"},{"field":"type"}]},
++		{"id":"position","path":[{"field":"position"}]},
++		{"id":"posted","path":[{"field":"posted"}]},
++		{"id":"debit","path":[{"field":"debit"}],"aggregate":"sum",
++			"tone":{"when":{"op":"gt","args":[{"path":[{"field":"debit"}]},{"value":2500}]},"tone":"warning"}},
++		{"id":"credit","path":[{"field":"credit"}],"aggregate":"sum"},
++		{"id":"balance","label":"Balance","formula":{"op":"runningSum","args":[` + net + `]},"rollup":{"op":"sum","args":[` + net + `]}}],
++	` + filter + `
++	"groups":[{"id":"byAccount","col":"account","open":true,"subtotals":true,"label":{"record":"byAccount","path":[{"field":"full_name"}]}}],
++	"sort":[{"formula":{"record":"byAccount","path":[{"field":"number"}]}},{"formula":{"path":[{"field":"date"}]}},{"formula":{"path":[{"field":"position"}]}}]}`
++}
++
++// baselineTimed runs fn and gives the time of each read statement beside the
++// whole time. "other" is the time outside the read statements.
++func baselineTimed(t *testing.T, whole string, fn func() error) map[string]float64 {
++	t.Helper()
++	out := map[string]float64{}
++	n, in := 0, 0.0
++	observeTimed = func(_ string, _ dbx.Params, topics, query time.Duration, _ int) {
++		n++
++		out[fmt.Sprintf("statement%d", n)] = baselineMS(query)
++		out["topicsOfAllStatements"] += baselineMS(topics)
++		in += baselineMS(query) + baselineMS(topics)
++	}
++	defer func() { observeTimed = nil }()
++	out[whole] = baselineTook(t, fn)
++	out["other"] = out[whole] - in
++	return out
++}
++
++func baselineSaveRun(t *testing.T, z *zoo, name string, notes map[string]any, run func() error) {
++	t.Helper()
++	statements := baselineStatements(func() {
++		if err := run(); err != nil {
++			t.Fatal(err)
++		}
++	})
++	n := 0
++	observeTimed = func(_ string, _ dbx.Params, _, query time.Duration, rows int) {
++		statements[n].Rows, statements[n].MS = rows, baselineMS(query)
++		n++
++	}
++	err := run()
++	observeTimed = nil
++	if err != nil || n != len(statements) {
++		t.Fatalf("%d of %d statements: %v", n, len(statements), err)
++	}
++	var sizes []string
++	for _, s := range statements {
++		sizes = append(sizes, fmt.Sprintf("%d bytes, %d values, %d rows", len(s.SQL), len(s.Values), s.Rows))
++	}
++	notes["statements"] = sizes
++	baselineSave(t, z.app, name, notes, statements)
++}
++
++// Step 7b, case 1: buildExport from the call to the last byte.
++func TestBaselineExport(t *testing.T) {
++	baselineCore(t)
++	lines := baselineInt("BASELINE_LINES", 48000)
++	z := newSavedZoo(t)
++	withBalanceZoo(t, z.zoo)
++	withBenchLedger(t, z.zoo, lines)
++	rep := z.saved(t, "baseline", "ann", "Baseline", baselineLedgerSpec("", ""), false)
++	build := func(format string) (*exportFile, error) {
++		var body exportBody
++		raw := fmt.Sprintf(`{"reportId":%q,"params":{},"options":{"today":"2026-11-16","timeZone":"UTC"},"format":%q,"hour12":false}`, rep.Id, format)
++		if err := json.Unmarshal([]byte(raw), &body); err != nil {
++			t.Fatal(err)
++		}
++		re := &core.RequestEvent{App: z.app, Auth: z.recs["ann"]}
++		re.Request = httptest.NewRequest(http.MethodPost, exportURL, nil)
++		re.Response = httptest.NewRecorder()
++		return buildExport(re, body)
++	}
++	formats := strings.Split(os.Getenv("BASELINE_FORMATS"), ",")
++	// The two formats run the same statements, so the CSV gives them for both.
++	if slices.Contains(formats, "csv") {
++		var file *exportFile
++		run := func() error {
++			var err error
++			file, err = build("csv")
++			return err
++		}
++		if err := run(); err != nil {
++			t.Fatal(err)
++		}
++		if lines == 48000 && (file.Rows < 48000 || file.Rows > 50000) {
++			t.Fatalf("the file has %d rows, want 48,000 to 50,000", file.Rows)
++		}
++		notes := map[string]any{"lines": lines, "fileRows": file.Rows, "fileBytes": len(file.Bytes), "columns": 10}
++		baselineSaveRun(t, z.zoo, fmt.Sprintf("export-%d", lines), notes, run)
++	}
++	// BASELINE_EXPORT_LIMIT is the time limit of an export in seconds; the server
++	// has 60. With it a refusal is the result.
++	limit := baselineInt("BASELINE_EXPORT_LIMIT", 0)
++	if limit > 0 {
++		exportLimits.timeout = time.Duration(limit) * time.Second
++	}
++	for _, format := range formats {
++		var file *exportFile
++		notes := map[string]any{"lines": lines, "columns": 10}
++		baselineSeries(fmt.Sprintf("export/%s/lines=%d", format, lines), notes, func() map[string]float64 {
++			out := baselineTimed(t, "total", func() error {
++				var err error
++				file, err = build(format)
++				if limit > 0 && err != nil && strings.Contains(err.Error(), strings.TrimSuffix(exportTooLong, ".")) {
++					notes["refused"], err = err.Error(), nil
++				}
++				return err
++			})
++			if file != nil {
++				notes["fileRows"], notes["fileBytes"] = file.Rows, len(file.Bytes)
++			}
++			return out
++		})
++	}
++	baselineDone(t)
++}
++
++// Step 7b, case 2: one page of 200 rows, all groups open.
++func TestBaselineScreen(t *testing.T) {
++	baselineCore(t)
++	lines, accounts := baselineInt("BASELINE_LINES", 50000), baselineInt("BASELINE_ACCOUNTS", 107)
++	z := newZoo(t)
++	withBalanceZoo(t, z)
++	withBenchLedgerOver(t, z, lines, accounts)
++	spec := baselineLedgerSpec(`"params":[{"id":"period","type":"dateRange","label":"Period"},
++		{"id":"accounts","type":"choice","label":"Accounts","multiple":true,
++			"optionsFrom":{"source":"zoo.ledger_accounts","value":[{"field":"id"}],"label":[{"field":"full_name"}]}}],`,
++		`"filter":{"op":"and","args":[{"op":"eq","args":[{"path":[{"field":"posted"}]},{"value":true}]},
++			{"op":"between","args":[{"path":[{"field":"date"}]},{"param":"period"}]},
++			{"op":"in","args":[{"col":"account"},{"param":"accounts"}]}]},`)
++	type screen struct {
++		name   string
++		params map[string]json.RawMessage
++		notes  map[string]any
++	}
++	// The writer of the lines puts none in many months; March 2025 has lines.
++	// The account is the one with the most lines in it.
++	var account string
++	if err := z.app.DB().NewQuery("SELECT account FROM zoo_ledger_lines WHERE posted IS true AND date >= '2025-03-01' AND date <= '2025-03-31' GROUP BY account ORDER BY count(*) DESC, account LIMIT 1").Row(&account); err != nil {
++		t.Fatal(err)
++	}
++	runs := []screen{
++		{"year", map[string]json.RawMessage{"period": json.RawMessage(`{"from":"2025-01-01","to":"2025-12-31"}`)}, map[string]any{}},
++		{"month-account", map[string]json.RawMessage{
++			"period": json.RawMessage(`{"from":"2025-03-01","to":"2025-03-31"}`), "accounts": json.RawMessage(fmt.Sprintf(`[%q]`, account)),
++		}, map[string]any{}},
++	}
++	for _, r := range runs {
++		r.notes["lines"], r.notes["accounts"], r.notes["columns"], r.notes["run"] = lines, accounts, 10, r.name
++		var res *Result
++		run := func() error {
++			var err error
++			res, err = benchRunWith(z, spec, r.params)
++			return err
++		}
++		if err := run(); err != nil {
++			t.Fatal(err)
++		}
++		details := 0
++		for _, row := range res.Rows {
++			if row.Kind == KindDetail {
++				details++
++			}
++		}
++		if details == 0 {
++			t.Fatalf("%s: the page has no detail row", r.name)
++		}
++		r.notes["pageRows"], r.notes["detailRows"], r.notes["hasNextPage"] = len(res.Rows), details, res.Page != nil && res.Page.Next != ""
++		baselineSaveRun(t, z, fmt.Sprintf("screen-%d-%d", lines, accounts), r.notes, run)
++	}
++	for _, r := range runs {
++		baselineSeries(fmt.Sprintf("screen/%s/lines=%d/accounts=%d", r.name, lines, accounts), r.notes, func() map[string]float64 {
++			var res *Result
++			out := baselineTimed(t, "run", func() error {
++				var err error
++				res, err = benchRunWith(z, spec, r.params)
++				return err
++			})
++			out["jsonOfAnswer"] = baselineTook(t, func() error {
++				raw, err := json.Marshal(res)
++				r.notes["answerBytes"] = len(raw)
++				return err
++			})
++			return out
++		})
++	}
++	baselineDone(t)
++}
+diff --git a/core/server/reports/baseline_gate_test.go b/core/server/reports/baseline_gate_test.go
+new file mode 100644
+index 00000000..c3a63beb
+--- /dev/null
++++ b/core/server/reports/baseline_gate_test.go
+@@ -0,0 +1,216 @@
++package reports
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"runtime/debug"
++	"slices"
++	"strconv"
++	"strings"
++	"syscall"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"github.com/pocketbase/dbx"
++)
++
++// Only in the scratch clones of the speed baseline; never committed.
++//
++// measure.sh starts one process for each case, one at a time. A process makes
++// its data (or opens it), tells that it is ready, does its timed runs and tells
++// `done`. measure.sh writes `go` and `end` before the start, so nothing waits.
++
++func baselineOn() bool    { return os.Getenv("BASELINE_DIR") != "" }
++func baselineSmoke() bool { return os.Getenv("BASELINE_SMOKE") != "" }
++
++func baselineInt(name string, or int) int {
++	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
++		return n
++	}
++	return or
++}
++
++func baselineGateFile(step string) string {
++	return filepath.Join(os.Getenv("BASELINE_DIR"), "gate", os.Getenv("BASELINE_ID")+"."+step)
++}
++
++func baselineTell(step string) {
++	if err := os.WriteFile(baselineGateFile(step), nil, 0o644); err != nil {
++		panic(err)
++	}
++}
++
++// baselineAwait waits for a step, and stops the process when the script that
++// started it is gone.
++func baselineAwait(step string) {
++	for {
++		if _, err := os.Stat(baselineGateFile(step)); err == nil {
++			return
++		}
++		if os.Getppid() == 1 {
++			fmt.Println("baseline: the script is gone")
++			os.Exit(3)
++		}
++		time.Sleep(200 * time.Millisecond)
++	}
++}
++
++var baselineReadyOnce bool
++
++// baselineReady waits, one time, for the turn.
++func baselineReady() {
++	if baselineReadyOnce {
++		return
++	}
++	baselineReadyOnce = true
++	debug.FreeOSMemory()
++	baselineTell("ready")
++	baselineAwait("go")
++}
++
++// baselineBeforeDone, when it is set, saves the data of the process.
++var baselineBeforeDone func(t *testing.T)
++
++// baselineDone ends the timed runs of the process. The rest of a scale test
++// (its query plans, its bars) does not run.
++func baselineDone(t *testing.T) {
++	t.Helper()
++	if !baselineOn() {
++		return
++	}
++	if baselineBeforeDone != nil {
++		baselineBeforeDone(t)
++	}
++	var usage syscall.Rusage
++	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
++		t.Fatal(err)
++	}
++	// macOS gives bytes.
++	if err := os.WriteFile(baselineGateFile("done"), []byte(fmt.Sprintf("%d MiB\n", usage.Maxrss>>20)), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	baselineAwait("end")
++	t.SkipNow()
++}
++
++func baselineLoad() []float64 {
++	raw, err := exec.Command("/usr/sbin/sysctl", "-n", "vm.loadavg").Output()
++	if err != nil {
++		panic(err)
++	}
++	var out []float64
++	for _, f := range strings.Fields(strings.Trim(strings.TrimSpace(string(raw)), "{}")) {
++		n, err := strconv.ParseFloat(f, 64)
++		if err != nil {
++			panic(err)
++		}
++		out = append(out, n)
++	}
++	return out
++}
++
++func baselineMS(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
++
++// baselineSeries runs fn one time to warm up and then BASELINE_RUNS times
++// (default 5). fn gives its times in milliseconds by name. Each name is one
++// line of results.jsonl, written before the next series starts.
++func baselineSeries(name string, notes map[string]any, fn func() map[string]float64) {
++	baselineReady()
++	n, warmup := baselineInt("BASELINE_RUNS", 5), baselineInt("BASELINE_WARMUP", 1)
++	before := baselineLoad()
++	for range warmup {
++		fn()
++	}
++	runs := map[string][]float64{}
++	for range n {
++		for k, v := range fn() {
++			runs[k] = append(runs[k], v)
++		}
++	}
++	after := baselineLoad()
++	var lines strings.Builder
++	for _, k := range slices.Sorted(mapsKeys(runs)) {
++		sorted := slices.Sorted(slices.Values(runs[k]))
++		raw, err := json.Marshal(map[string]any{
++			"mode": os.Getenv("BASELINE_MODE"), "process": os.Getenv("BASELINE_ID"), "case": name, "metric": k,
++			"runs": runs[k], "median": (sorted[(len(sorted)-1)/2] + sorted[len(sorted)/2]) / 2, "n": len(sorted), "warmup": warmup,
++			"loadBefore": before, "loadAfter": after, "at": time.Now().Format(time.DateTime), "notes": notes,
++		})
++		if err != nil {
++			panic(err)
++		}
++		lines.Write(append(raw, '\n'))
++	}
++	baselineAppend("results.jsonl", lines.String())
++}
++
++func mapsKeys(m map[string][]float64) func(func(string) bool) {
++	return func(yield func(string) bool) {
++		for k := range m {
++			if !yield(k) {
++				return
++			}
++		}
++	}
++}
++
++func baselineAppend(file, text string) {
++	f, err := os.OpenFile(filepath.Join(os.Getenv("BASELINE_DIR"), file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
++	if err != nil {
++		panic(err)
++	}
++	defer f.Close()
++	if _, err := f.WriteString(text); err != nil {
++		panic(err)
++	}
++}
++
++type baselineStatement struct {
++	SQL    string  `json:"sql"`
++	Values []any   `json:"values"`
++	Rows   int     `json:"rows"`
++	MS     float64 `json:"ms"`
++}
++
++// baselineSave writes the statements of a case with their bound values, and the
++// database that they read. It is a part of the preparation.
++func baselineSave(t *testing.T, app core.App, name string, notes map[string]any, statements []baselineStatement) {
++	t.Helper()
++	dir := os.Getenv("BASELINE_DIR")
++	db := filepath.Join(dir, "db", name+".db")
++	if _, err := os.Stat(db); err != nil {
++		if _, err := app.NonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute(); err != nil {
++			t.Fatal(err)
++		}
++		if out, err := exec.Command("/bin/cp", "-c", filepath.Join(app.DataDir(), "data.db"), db).CombinedOutput(); err != nil {
++			t.Fatalf("save the database: %v: %s", err, out)
++		}
++	}
++	raw, err := json.MarshalIndent(map[string]any{"database": name + ".db", "notes": notes, "statements": statements}, "", "    ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	file := name
++	if run, ok := notes["run"].(string); ok {
++		file += "-" + run
++	}
++	if err := os.WriteFile(filepath.Join(dir, "statements", file+".json"), append(raw, '\n'), 0o644); err != nil {
++		t.Fatal(err)
++	}
++}
++
++// baselineStatements are the statements of one run, in order.
++func baselineStatements(run func()) []baselineStatement {
++	out := []baselineStatement{}
++	BaselineObserve(func(sql string, params dbx.Params) {
++		text, values := BaselineRaw(sql, params)
++		out = append(out, baselineStatement{SQL: text, Values: values})
++	})
++	defer BaselineObserve(nil)
++	run()
++	return out
++}
+diff --git a/core/server/reports/baseline_observe.go b/core/server/reports/baseline_observe.go
+new file mode 100644
+index 00000000..b018ade4
+--- /dev/null
++++ b/core/server/reports/baseline_observe.go
+@@ -0,0 +1,61 @@
++package reports
++
++import (
++	"fmt"
++	"regexp"
++	"strings"
++	"time"
++
++	"github.com/pocketbase/dbx"
++)
++
++// Only in the scratch worktree of the speed baseline; never committed.
++
++// observeTimed, when a measurement sets it, receives each read statement of a
++// run after it ran: the time to find its topics, the time of the query with the
++// read of all its rows, and the number of rows.
++var observeTimed func(sql string, params dbx.Params, topics, query time.Duration, rows int)
++
++// observeResult, when a measurement sets it, receives what a run gave.
++var observeResult func(what string)
++
++// BaselineResults gives f the number of rows of each read statement and of each
++// run, and the text of a refusal; nil stops it.
++func BaselineResults(f func(what string)) {
++	observeResult, observeTimed = f, nil
++	if f != nil {
++		observeTimed = func(_ string, _ dbx.Params, _, _ time.Duration, rows int) { f(fmt.Sprintf("statement: %d rows", rows)) }
++	}
++}
++
++// BaselineObserve gives each read statement to f; nil stops it.
++func BaselineObserve(f func(sql string, params dbx.Params)) { observeRead = f }
++
++var baselineToken = regexp.MustCompile(`\{\{([\w\-. ]+)\}\}|\[\[([\w\-. ]+)\]\]|\{:(\w+)\}`)
++
++// BaselineRaw is a dbx statement as SQLite gets it: `?` for each value, and the
++// values in their order. A bool is 0 or 1, as SQLite stores it.
++func BaselineRaw(stmt string, params dbx.Params) (string, []any) {
++	args := []any{}
++	out := baselineToken.ReplaceAllStringFunc(stmt, func(tok string) string {
++		m := baselineToken.FindStringSubmatch(tok)
++		switch {
++		case m[1] != "":
++			return "`" + m[1] + "`"
++		case m[2] != "":
++			return "`" + strings.ReplaceAll(m[2], ".", "`.`") + "`"
++		}
++		v, ok := params[m[3]]
++		if !ok {
++			panic("no param " + m[3])
++		}
++		if b, ok := v.(bool); ok {
++			if v = 0; b {
++				v = 1
++			}
++		}
++		args = append(args, v)
++		return "?"
++	})
++	return out, args
++}
+diff --git a/core/server/reports/layout_bench_test.go b/core/server/reports/layout_bench_test.go
+index 85bd21be..18e29563 100644
+--- a/core/server/reports/layout_bench_test.go
++++ b/core/server/reports/layout_bench_test.go
+@@ -54,7 +54,13 @@ var benchPlacement = map[string][2]int{
+ // largest size sets up in seconds. Dates spread over 2024–2026.
+ func withBenchLedger(tb testing.TB, z *zoo, lines int) {
+ 	tb.Helper()
+-	accounts := 30 + lines/200
++	withBenchLedgerOver(tb, z, lines, 30+lines/200)
++}
++
++// withBenchLedgerOver is withBenchLedger with the number of accounts that the
++// lines are spread over.
++func withBenchLedgerOver(tb testing.TB, z *zoo, lines, accounts int) {
++	tb.Helper()
+ 	err := z.app.RunInTransaction(func(tx core.App) error {
+ 		db := tx.DB()
+ 		for i := range accounts {
+diff --git a/core/server/reports/run.go b/core/server/reports/run.go
+index 28f3c7d0..6e0a39fe 100644
+--- a/core/server/reports/run.go
++++ b/core/server/reports/run.go
+@@ -469,8 +469,14 @@ func Run(ctx context.Context, app core.App, req Request) (*Result, error) {
+ 	// (errPastRows). It comes with what the run read up to there and nothing
+ 	// else, to hold an OAuth token to it (refuseTokenReads).
+ 	if err := rn.run(); err != nil {
++		if observeResult != nil {
++			observeResult("run refused: " + err.Error())
++		}
+ 		return &Result{collections: c.collectionsRead()}, err
+ 	}
++	if observeResult != nil {
++		observeResult(fmt.Sprintf("run: %d rows", len(rn.res.Rows)))
++	}
+ 	rn.res.Params = resolvedParams(p.spec.Params, params)
+ 	if rn.res.HeaderLines, err = c.headerLines(ctx); err != nil {
+ 		return &Result{collections: c.collectionsRead()}, err
+@@ -737,6 +743,7 @@ func readRows(ctx context.Context, app core.App, db dbx.Builder, s *stmt, ctes [
+ 	ctx, cancel := context.WithTimeout(ctx, runLimits.timeout)
+ 	defer cancel()
+ 	var read []string
++	started := time.Now()
+ 	if topics != nil {
+ 		if read, err = s.topics(ctx, app, sql, topics); err != nil {
+ 			return nil, nil, mapRunError(err)
+@@ -745,6 +752,7 @@ func readRows(ctx context.Context, app core.App, db dbx.Builder, s *stmt, ctes [
+ 			checkTopics(ctx, app, sql, s.params, read)
+ 		}
+ 	}
++	queried := time.Now()
+ 	rows, err := db.NewQuery(sql).Bind(s.params).WithContext(ctx).Rows()
+ 	if err != nil {
+ 		return nil, nil, mapRunError(err)
+@@ -753,6 +761,9 @@ func readRows(ctx context.Context, app core.App, db dbx.Builder, s *stmt, ctes [
+ 	if err != nil {
+ 		return nil, nil, mapRunError(err)
+ 	}
++	if observeTimed != nil {
++		observeTimed(sql, s.params, queried.Sub(started), time.Since(queried), len(out))
++	}
+ 	return out, read, nil
+ }
+ 
+diff --git a/core/server/reports/baseline_whole_test.go b/core/server/reports/baseline_whole_test.go
+new file mode 100644
+--- /dev/null
++++ b/core/server/reports/baseline_whole_test.go
+@@ -0,0 +1,249 @@
++package reports
++
++import (
++	"bytes"
++	"encoding/json"
++	"fmt"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++	"ganigeorgiev.com/pocketbase/pocketbase/tests"
++
++	"tinycld.org/core/groups"
++)
++
++// Only for the speed baseline. The same cases as TestBaselineScreen and
++// TestBaselineExport on a copy of their saved database (BASELINE_DB), beside
++// the whole call of a client through the real routes.
++
++func TestBaselineWhole(t *testing.T) {
++	baselineCore(t)
++	// The small zoo registers the sources. Its app is replaced by the saved one.
++	z := newZoo(t)
++	withBalanceZoo(t, z)
++	dir := t.TempDir()
++	if out, err := exec.Command("/bin/cp", "-c", os.Getenv("BASELINE_DB"), filepath.Join(dir, "data.db")).CombinedOutput(); err != nil {
++		t.Fatalf("copy the database: %v: %s", err, out)
++	}
++	base := core.NewBaseApp(core.BaseAppConfig{DataDir: dir, EncryptionEnv: "pb_test_env"})
++	if err := base.Bootstrap(); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		if err := base.ClearBootstrap(); err != nil {
++			t.Error(err)
++		}
++	})
++	if err := base.RunAllMigrations(); err != nil {
++		t.Fatal(err)
++	}
++	base.Settings().Logs.MaxDays = 0
++	z.app = &tests.TestApp{BaseApp: base, EventCalls: map[string]int{}, TestMailer: &tests.TestMailer{}}
++	ann, err := z.app.FindAuthRecordByEmail("users", "ann@zoo.test")
++	if err != nil {
++		t.Fatal(err)
++	}
++	z.recs["ann"] = ann
++	RegisterSharing(z.app)
++	groups.BindHooks(z.app)
++	Register(z.app)
++	server := httptest.NewServer(z.mux(t))
++	t.Cleanup(server.Close)
++	token := z.token(t, "ann")
++
++	if os.Getenv("BASELINE_WHOLE") == "export" {
++		rep, err := z.app.FindFirstRecordByFilter("reports", "title = 'Baseline'")
++		if err != nil {
++			t.Fatal(err)
++		}
++		raw := []byte(fmt.Sprintf(`{"reportId":%q,"params":{},"options":{"today":"2026-11-16","timeZone":"UTC"},"format":"csv","hour12":false}`, rep.Id))
++		notes := map[string]any{}
++		wholeSeries(t, "export/csv/lines=48000", notes, func() (any, error) {
++			var body exportBody
++			if err := json.Unmarshal(raw, &body); err != nil {
++				return nil, err
++			}
++			re := &core.RequestEvent{App: z.app, Auth: ann}
++			re.Request = httptest.NewRequest(http.MethodPost, exportURL, nil)
++			re.Response = httptest.NewRecorder()
++			return buildExport(re, body)
++		}, wholeClient(server, exportURL, token, raw, notes), func(file any, answer []byte) {
++			if f := file.(*exportFile); f.Rows < 48000 || !bytes.Equal(f.Bytes, answer) {
++				t.Fatalf("the answer (%d bytes) is not the file (%d rows, %d bytes)", len(answer), f.Rows, len(f.Bytes))
++			}
++		})
++		baselineDone(t)
++	}
++
++	spec := baselineLedgerSpec(`"params":[{"id":"period","type":"dateRange","label":"Period"},
++		{"id":"accounts","type":"choice","label":"Accounts","multiple":true,
++			"optionsFrom":{"source":"zoo.ledger_accounts","value":[{"field":"id"}],"label":[{"field":"full_name"}]}}],`,
++		`"filter":{"op":"and","args":[{"op":"eq","args":[{"path":[{"field":"posted"}]},{"value":true}]},
++			{"op":"between","args":[{"path":[{"field":"date"}]},{"param":"period"}]},
++			{"op":"in","args":[{"col":"account"},{"param":"accounts"}]}]},`)
++	rep := z.saved(t, "whole", "ann", "Whole", spec, false)
++	for _, r := range []struct{ name, params string }{
++		{"year", `{"period":{"from":"2025-01-01","to":"2025-12-31"}}`},
++		{"month-account", `{"period":{"from":"2025-03-01","to":"2025-03-31"},"accounts":["bacc00000000054"]}`},
++	} {
++		var params map[string]json.RawMessage
++		if err := json.Unmarshal([]byte(r.params), &params); err != nil {
++			t.Fatal(err)
++		}
++		body := []byte(fmt.Sprintf(`{"reportId":%q,"params":%s,"options":{"today":"2026-07-15"}}`, rep.Id, r.params))
++		notes := map[string]any{}
++		wholeSeries(t, "screen/"+r.name+"/lines=500000", notes, func() (any, error) { return benchRunWith(z, spec, params) },
++			wholeClient(server, "/api/reports/run", token, body, notes), wholeSameRows(t, r.name))
++	}
++	baselineDone(t)
++}
++
++// wholeSeries times, for one case, the engine alone and the whole call of a
++// client, one after the other, in one process. The client is on a local TCP
++// connection that stays open, and reads to the last byte. same holds the two
++// answers of the warm-up run to each other.
++func wholeSeries(t *testing.T, name string, notes map[string]any, engine func() (any, error), call func() ([]byte, error), same func(any, []byte)) {
++	t.Helper()
++	turn := 0
++	baselineSeries("whole/"+name, notes, func() map[string]float64 {
++		var a any
++		var b []byte
++		out := map[string]float64{}
++		alone := func() {
++			started := time.Now()
++			var err error
++			if a, err = engine(); err != nil {
++				t.Fatal(err)
++			}
++			out["engine"] = baselineMS(time.Since(started))
++		}
++		whole := func() {
++			started := time.Now()
++			var err error
++			if b, err = call(); err != nil {
++				t.Fatal(err)
++			}
++			out["whole"] = baselineMS(time.Since(started))
++		}
++		// The order changes each time, so neither is always the second.
++		if turn%2 == 0 {
++			alone()
++			whole()
++		} else {
++			whole()
++			alone()
++		}
++		if turn == 0 {
++			same(a, b)
++		}
++		turn++
++		notes["answerBytes"] = len(b)
++		out["difference"] = out["whole"] - out["engine"]
++		return out
++	})
++}
++
++// wholeClient posts body to the server with the token of a signed-in user.
++func wholeClient(server *httptest.Server, path, token string, body []byte, notes map[string]any) func() ([]byte, error) {
++	return func() ([]byte, error) {
++		req, err := http.NewRequest(http.MethodPost, server.URL+path, bytes.NewReader(body))
++		if err != nil {
++			return nil, err
++		}
++		req.Header.Set("Content-Type", "application/json")
++		req.Header.Set("Authorization", token)
++		// As a browser does. The answer is counted as it comes on the wire.
++		req.Header.Set("Accept-Encoding", "gzip")
++		res, err := server.Client().Do(req)
++		if err != nil {
++			return nil, err
++		}
++		defer res.Body.Close()
++		raw, err := io.ReadAll(res.Body)
++		if err != nil {
++			return nil, err
++		}
++		if res.StatusCode != http.StatusOK {
++			return nil, fmt.Errorf("status %d: %s", res.StatusCode, raw)
++		}
++		notes["route"], notes["encoding"] = path, res.Header.Get("Content-Encoding")
++		return raw, nil
++	}
++}
++
++// wholeSameRows holds each value of the rows of the answer to those of the
++// engine. The server writes JSON with another encoder than json.Marshal: the
++// order of the keys is not the same, and a false or empty field is written.
++func wholeSameRows(t *testing.T, name string) func(any, []byte) {
++	return func(res any, answer []byte) {
++		t.Helper()
++		type page struct {
++			Rows []any `json:"rows"`
++		}
++		var a, b page
++		raw, err := json.Marshal(res)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := json.Unmarshal(raw, &a); err != nil {
++			t.Fatal(err)
++		}
++		if err := json.Unmarshal(answer, &b); err != nil {
++			t.Fatal(err)
++		}
++		if len(a.Rows) == 0 || !wholeSame(a.Rows, b.Rows) {
++			t.Fatalf("%s: the %d rows of the answer are not the %d rows of the engine", name, len(b.Rows), len(a.Rows))
++		}
++	}
++}
++
++// wholeSame is true for equal values; a field that is not there is an empty one.
++func wholeSame(a, b any) bool {
++	switch x := a.(type) {
++	case map[string]any:
++		y, ok := b.(map[string]any)
++		if !ok {
++			return b == nil && len(x) == 0
++		}
++		for k := range x {
++			if !wholeSame(x[k], y[k]) {
++				return false
++			}
++		}
++		for k := range y {
++			if _, ok := x[k]; !ok && !wholeEmpty(y[k]) {
++				return false
++			}
++		}
++		return true
++	case []any:
++		y, ok := b.([]any)
++		if !ok {
++			return b == nil && len(x) == 0
++		}
++		for i := range x {
++			if len(x) != len(y) || !wholeSame(x[i], y[i]) {
++				return false
++			}
++		}
++		return len(x) == len(y)
++	}
++	return a == b
++}
++
++func wholeEmpty(v any) bool {
++	switch x := v.(type) {
++	case map[string]any:
++		return len(x) == 0
++	case []any:
++		return len(x) == 0
++	}
++	return v == nil || v == false || v == "" || v == 0.0
++}
