@@ -1,8 +1,7 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
-import { expect, test } from './member-fixtures'
+import { expect, test } from './report-fixtures'
+import { cellOf, pressToolbar, rowOf } from './report-view-helpers'
 import {
-    cellOf,
     chooseOption,
     detailLabels,
     listScroller,
@@ -11,9 +10,7 @@ import {
     openPagedTeams,
     openReportsHub,
     openTeamBalance,
-    pressToolbar,
     rowIds,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     scrollRowTo,
@@ -26,16 +23,17 @@ import {
 
 /**
  * Report engine v3 (spec version 3). Most tests read the stub's
- * shipped "Stub team balance" (salesstub.team_balance, tests/scripts/reports-stub/
- * server/register.go.txt): a team's sales before the period open each team in an
+ * shipped "Stub team balance" (salesstub.team_balance, tests/fixtures/packages/
+ * salesstub/server/shipped.ts): a team's sales before the period open each team in an
  * opening row ("Before the period"), a running balance continues from it, the
  * team's Total row shows a rollup (opening + the period's sales), and "Same day"
  * counts the team's sales on the row's own day. A shipped report belongs to the
  * seed's admin and stub sales are read only by their owner, so those tests sign in
  * as that user, add their own team and sales, and show only their team through the
  * Teams filter. The period is this fiscal year (the stub's sources start it in
- * January); each team has one sale in December of last year. The last test builds
- * the same parts in the builder as an invited user.
+ * January); each team has one sale in December of last year. The paged tests use a
+ * year of their own instead. The last test builds the same parts in the builder as
+ * a new member.
  */
 
 const YEAR = new Date().getFullYear()
@@ -85,8 +83,8 @@ const occurrences = (ids: readonly string[], prefix: string) =>
  * rows page across its end. Then scrolls until the last team's Total row is
  * drawn: every page is merged then.
  */
-async function pagedTeams(page: Page, prefix: string, smallTeams = 0) {
-    const { firstSale, ...paged } = await openPagedTeams(page, prefix, { smallTeams })
+async function pagedTeams(page: Page, prefix: string, year: number, smallTeams = 0) {
+    const { firstSale, ...paged } = await openPagedTeams(page, prefix, { year, smallTeams })
     const scroller = await listScroller(firstSale)
     await expect
         .poll(async () => {
@@ -129,8 +127,6 @@ async function pickIn(page: Page, trigger: string, key: string) {
 }
 
 test.describe('general-ledger: report engine v3', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('an open group starts with its opening row, runs a balance from it and ends with its rollup', async ({
         page,
     }) => {
@@ -157,7 +153,7 @@ test.describe('general-ledger: report engine v3', () => {
     test('a grouped report scrolled past its first page keeps its running balance', async ({
         page,
     }) => {
-        const { stem, cursors } = await pagedTeams(page, 'BalPage')
+        const { stem, cursors } = await pagedTeams(page, 'BalPage', 2061)
         expect(cursors.length).toBeGreaterThan(0)
         // Each team's sixth sale: the running sum of six amounts, whichever page it is on.
         await expect(await cellOf(page, 'balance', `${stem}A 05`)).toHaveText('6.15')
@@ -193,6 +189,7 @@ test.describe('general-ledger: report engine v3', () => {
         // rollups (36,000.15 and 72,000.15) stay inside the measure's worst amount
         // (−99,999.99), and only the Total (108,000.30) is wider.
         const { teams, firstSale } = await openPagedTeams(page, 'BalEnd', {
+            year: 2062,
             nextPages,
             baseAmount: 600_000,
         })
@@ -246,7 +243,7 @@ test.describe('general-ledger: report engine v3', () => {
     test('folding a section that came on a later page keeps the reader at that section', async ({
         page,
     }) => {
-        const { stem, teams } = await pagedTeams(page, 'BalFold')
+        const { stem, teams } = await pagedTeams(page, 'BalFold', 2063)
         const ids = await rowIds(page)
         const groupB = ids.filter(id => id.startsWith('g:'))[1] ?? ''
         const teamARows = ids.slice(0, ids.indexOf(groupB)).filter(id => id.startsWith('d:'))
@@ -285,7 +282,7 @@ test.describe('general-ledger: report engine v3', () => {
     test('Expand all from closed groups keeps the reader at the group in view', async ({
         page,
     }) => {
-        const { stem, teams, sent } = await pagedTeams(page, 'BalExpand', 4)
+        const { stem, teams, sent } = await pagedTeams(page, 'BalExpand', 2064, 4)
         const foldAll = page.getByTestId('report-fold-all')
         await pressToolbar(page, 'report-fold-all', 'Collapse all')
         await expect(foldAll).toHaveText('Expand all')
@@ -336,11 +333,8 @@ test.describe('general-ledger: report engine v3', () => {
         // the next page (R3). Request 3 (the server's most: only team B's group row
         // is missing) starts with it. Before J1 the target counted detail rows only
         // (0 here), so request 2 already asked for the server's most.
-        // Only the requests that ask for every group open count. Each change to the
-        // rows the report read (another worker's stub sales or teams write: seedStub
-        // in most report specs) runs the report again in its earlier, collapsed state,
-        // and such a live rerun can reach the server just after the press. It is not
-        // the fold run.
+        // Only the requests that ask for every group open count: a run of the earlier,
+        // collapsed state that reaches the server after the press is not the fold run.
         expect(
             sent
                 .filter(run => run.expandAll)

@@ -417,8 +417,14 @@ export function detailLabels(page: Page) {
 
 // The page size of the client (RUN_PAGE_SIZE) and the most of the server, which a fold run asks for while it looks for
 // the group in view
-const USUAL_PAGE = 200
-const MAX_PAGE = 1000
+export const USUAL_PAGE = 200
+export const MAX_PAGE = 1000
+
+/**
+ * A run request as the client sent it, before the route of openPagedTeams shrinks its page. `expandAll` is the fold that
+ * the request asked for, so a test can tell an Expand all from a live run of an earlier fold.
+ */
+export type SentRun = { cursor?: string; limit?: number; expandAll: boolean }
 
 export interface PagedTeamsOptions {
     /** A year that no other test uses: the report then shows the sales of this test only. */
@@ -427,6 +433,8 @@ export interface PagedTeamsOptions {
     smallTeams?: number
     /** A next page (a request with a cursor) waits for it. */
     nextPages?: Promise<void>
+    /** Team n's sales start at baseAmount × n cents and go up a cent each (default 100). */
+    baseAmount?: number
     /** The rows that a page holds once the route shrinks the sizes of the client. */
     pageRows?: number
     /** Refuses (400) the first next page of the run of the year, once. */
@@ -449,7 +457,7 @@ const CURSOR_REFUSAL = {
  * opening, detail and subtotal rows, so team A alone is 9 rows and a small team 4.
  */
 export async function openPagedTeams(page: Page, prefix: string, opts: PagedTeamsOptions) {
-    const { year, smallTeams = 0, nextPages, pageRows = 5, height = 1600 } = opts
+    const { year, smallTeams = 0, nextPages, baseAmount = 100, pageRows = 5, height = 1600 } = opts
     let isRefusing = opts.refuseFirstNextPage === true
     await loginAsShippedOwner(page)
     const stem = uniqueName(prefix)
@@ -460,7 +468,7 @@ export async function openPagedTeams(page: Page, prefix: string, opts: PagedTeam
         Array.from({ length: i < 2 ? 6 : 1 }, (_, n) => ({
             team,
             customer: `${stem}${letters[i]} ${String(n).padStart(2, '0')}`,
-            amount: 100 * (i + 1) + n,
+            amount: baseAmount * (i + 1) + n,
             cost: 0,
             quantity: 1,
             day: `${year}-02-${String(n + 1).padStart(2, '0')}`,
@@ -468,12 +476,18 @@ export async function openPagedTeams(page: Page, prefix: string, opts: PagedTeam
     )
     await seedStub(page, { teams: teams.map(name => ({ name })), sales })
     const cursors: string[] = []
+    const sent: SentRun[] = []
     // Only the run of the year: the first run of the report has the default period
     const isYearRun = (body: { params?: { period?: unknown } }) =>
         JSON.stringify(body.params?.period ?? '').includes(String(year))
     await page.route('**/api/salesstub/reports/run', async route => {
         const body = route.request().postDataJSON()
         const cursor: string | undefined = body.options?.cursor
+        sent.push({
+            cursor,
+            limit: body.options?.limit,
+            expandAll: body.options?.expandAll === true,
+        })
         if (cursor && isRefusing && isYearRun(body)) {
             isRefusing = false
             await route.fulfill(CURSOR_REFUSAL)
@@ -502,7 +516,7 @@ export async function openPagedTeams(page: Page, prefix: string, opts: PagedTeam
     await expect(page.getByTestId('report-updating')).toHaveCount(0)
     const firstSale = rowOf(page, `${stem}A 00`)
     await expect(firstSale).toBeVisible()
-    return { stem, teams, cursors, firstSale }
+    return { stem, teams, cursors, sent, firstSale }
 }
 
 export async function chooseOption(page: Page, selectTestId: string, value: string) {

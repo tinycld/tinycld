@@ -320,7 +320,9 @@ test.describe('group levels', () => {
         await expect(await cellOf(p, 'team', `${stem} Cy`)).toHaveText('South')
     })
 
-    test("a column's link keeps or drops rows without it", async ({ freshMember }) => {
+    test("a column's link keeps or drops rows without it, and a to-many link turns into child rows", async ({
+        freshMember,
+    }) => {
         const p = freshMember.page
         const stem = uniqueName('Hop')
         await seedStub(p, {
@@ -352,6 +354,12 @@ test.describe('group levels', () => {
         await expect(p.getByTestId(`${c}-join-0`)).toHaveText('Only rows with Sales')
         await expect(rowOf(p, `${stem} B`)).toBeHidden()
         await expect(rowOf(p, `${stem} A`)).toBeVisible()
+
+        // Child rows show the sales there are: no join to choose.
+        await chooseOption(p, `${c}-mode-0`, 'nest')
+        await expect(p.getByTestId(c)).toContainText('Sales › Quantity · child rows')
+        await expect(p.getByTestId(`${c}-join-0`)).toHaveCount(0)
+        await expect(rowOf(p, `${stem} B`)).toBeVisible()
     })
 
     test('a deeper group shows every team of its region, even with no rows, under each region', async ({

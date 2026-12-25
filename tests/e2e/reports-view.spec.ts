@@ -435,6 +435,47 @@ test.describe('the report view', () => {
         await expect(p.getByTestId('report-fold-all')).toHaveText('Collapse all')
     })
 
+    test('a pivot over its column cap says how many values were left out', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        const team = uniqueName('Team')
+        await seedStub(p, {
+            teams: [{ name: team }],
+            sales: [
+                { team, customer: 'One', amount: 100, cost: 0, day: `${YEAR}-01-10` },
+                { team, customer: 'Two', amount: 100, cost: 0, day: `${YEAR}-02-10` },
+            ],
+        })
+        await openReportsHub(p)
+        await startReport(p, SALES_SOURCE)
+        await addColumn(p, ['status'])
+        await addColumn(p, ['amount'])
+        await chooseOption(p, 'report-builder-column-2-aggregate', 'sum')
+        await p.getByTestId('report-builder-section-group').click()
+        await p.getByTestId('report-builder-group-add').click()
+        await chooseOption(p, 'report-builder-group-0-col', 'status')
+        // The notices' live region is there, empty, before any notice, so the
+        // notice that appears in it is announced.
+        const region = p.getByTestId('report-notices-region')
+        await expect(region).toHaveAttribute('role', 'status')
+        await expect(region).toHaveAttribute('aria-live', 'polite')
+        await expect(region).toHaveText('')
+        await p.getByTestId('report-builder-section-pivot').click()
+        await p.getByTestId('report-builder-pivot-on').click()
+        await p.getByTestId('report-builder-pivot-field').click()
+        await p
+            .getByTestId('report-builder-picker')
+            .getByTestId('report-builder-pick-field-day')
+            .click()
+        await chooseOption(p, 'report-builder-pivot-bucket', 'month')
+        await chooseOption(p, 'report-builder-pivot-cell', 'amount')
+        await p.getByTestId('report-builder-pivot-max').fill('1')
+        await expect(region.getByTestId('report-notice-pivotCap')).toHaveText(
+            'The pivot shows its first 1 columns; 1 more are left out.'
+        )
+    })
+
     test('on a phone the chips open sheets and Customize is a sheet', async ({ p }) => {
         // A short title, which the phone header shows whole. No test finds a report
         // by its title in the hub, so it need not be unique.

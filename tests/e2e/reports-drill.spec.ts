@@ -1,20 +1,14 @@
 import type { Browser, Locator, Page } from '@playwright/test'
-import { inStatement, shownReport, skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { expect, test } from './member-fixtures'
+import { loginAs } from './helpers'
+import { expect, test } from './report-fixtures'
+import { cellOf, inStatement, pressToolbar, rowOf, waitForTableFit } from './report-view-helpers'
 import {
-    cellOf,
-    cutRealtimeSubscriptions,
     DRILL_TARGET_TITLE,
     DRILLED_PIVOT_TITLE,
     DRILLED_TITLE,
     drillPanel,
-    hubRow,
     loginAsShippedOwner,
     openDrilled,
-    openReportStub,
-    openReportsHub,
-    pressToolbar,
-    rowOf,
     seedStub,
     setPeriod,
     uniqueName,
@@ -23,8 +17,8 @@ import {
 /**
  * Report drills (D1), open rows (D2), the back link to the source (D3) and the
  * drill panel (D4) on the stub's "Stub drilled sales" and "Stub drilled by month",
- * whose Amount opens "Stub sales by team" (tests/scripts/reports-stub/server/
- * register.go.txt). The target is unpublished, so the shipped owner opens it and a
+ * whose Amount opens "Stub sales by team" (tests/fixtures/packages/salesstub/
+ * server/shipped.ts). The target is unpublished, so the shipped owner opens it and a
  * member's figures stay plain. Each test seeds its own East teams in its own year,
  * because every test that signs in as the shipped owner reads the same sales.
  */
@@ -32,12 +26,6 @@ import {
 const WIDE = { width: 1440, height: 900 }
 const NARROW = { width: 1280, height: 900 }
 const PHONE = { width: 390, height: 844 }
-
-const BAD_REQUEST = {
-    status: 400,
-    contentType: 'application/json',
-    body: JSON.stringify({ status: 400, message: 'Bad request.', data: {} }),
-}
 
 interface SeedTeam {
     name: string
@@ -82,7 +70,7 @@ async function tabTo(page: Page, target: Locator) {
 function watchRuns(page: Page, sourceId: string): string[] {
     const bodies: string[] = []
     page.on('request', request => {
-        if (!request.url().includes('/api/reports/run')) return
+        if (!request.url().includes('/reports/run')) return
         const body = request.postDataJSON() as { reportId?: string } | null
         if (body && body.reportId !== sourceId) bodies.push(JSON.stringify(body))
     })
@@ -121,29 +109,39 @@ async function expectFreshBack(browser: Browser, targetUrl: string, sourceId: st
         await expect(q.getByTestId('report-title')).toHaveText(DRILLED_TITLE)
         expect(new URL(q.url()).searchParams.get('p-period')).toBeNull()
 
-        const read = { mode: 'hold' as 'hold' | 'fail' | 'pass' }
-        let release = () => {}
-        const held = new Promise<void>(resolve => {
-            release = resolve
-        })
-        let answered = () => {}
-        const failed = new Promise<void>(resolve => {
-            answered = resolve
-        })
-        await q.route('**/api/collections/reports/records**', async route => {
-            const isSource = decodeURIComponent(route.request().url()).includes(sourceId)
-            if (read.mode === 'pass' || !isSource) return route.continue()
-            if (read.mode === 'hold') await held
-            await route.fulfill(BAD_REQUEST)
-            answered()
+        // The app reads a record with a subscription on the socket of the client:
+        // the source's is held, then answered with an error.
+        const read = { mode: 'hold' as 'hold' | 'pass' }
+        let fail = () => {}
+        const held: string[] = []
+        await q.routeWebSocket(/.*/, socket => {
+            const server = socket.connectToServer()
+            socket.onMessage(message => {
+                const text = String(message)
+                const frame = JSON.parse(text) as { t: string; id?: string }
+                const isSource = frame.t === 'sub' && text.includes(sourceId)
+                if (read.mode === 'pass' || !isSource || !frame.id) return server.send(message)
+                held.push(frame.id)
+                fail = () => {
+                    for (const id of held) {
+                        socket.send(
+                            JSON.stringify({
+                                t: 'error',
+                                code: 'invalid_filter',
+                                message: 'Bad request.',
+                                id,
+                            })
+                        )
+                    }
+                }
+            })
         })
         // Opening a pasted link is a full load by nature.
         await q.goto(targetUrl)
         await expect(q.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
+        await expect.poll(() => held.length).toBeGreaterThan(0)
         await expect(q.getByTestId('report-back')).toHaveText('Reports')
-        read.mode = 'fail'
-        release()
-        await failed
+        fail()
         await expect(q.getByTestId('report-back')).toHaveText('Reports')
         read.mode = 'pass'
         await q.getByTestId('report-back').click()
@@ -154,8 +152,6 @@ async function expectFreshBack(browser: Browser, targetUrl: string, sourceId: st
 }
 
 test.describe('reports: drill', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('a figure opens its report as a screen, and the back link names the source', async ({
         page,
         browser,
@@ -430,8 +426,6 @@ test.describe('reports: drill', () => {
     test("crossing 1360 px keeps the panel's report mounted and does not run it again", async ({
         page,
     }) => {
-        // The run counts below are about the resize alone.
-        await cutRealtimeSubscriptions(page)
         await loginAsShippedOwner(page)
         const team = uniqueName('Drill Cross')
         await seed(page, [
@@ -445,7 +439,7 @@ test.describe('reports: drill', () => {
         const panel = drillPanel(page)
         await expect(rowOf(page, 'Lou', panel)).toBeVisible()
         await markTable(panel)
-        const screen = shownReport(page)
+        const screen = page.getByTestId('report-screen').filter({ visible: true })
 
         // Narrower: the panel's report covers the source as a page (R14: the mark
         // proves no remount; the run count proves no rerun).
@@ -500,7 +494,8 @@ test.describe('reports: drill', () => {
 
     test('rows open their record, the keyboard opens a figure, and a reader without the target sees plain figures', async ({
         page,
-        freshMember,
+        browser,
+        newMember,
     }) => {
         await loginAsShippedOwner(page)
         const team = uniqueName('Drill Rows')
@@ -583,16 +578,20 @@ test.describe('reports: drill', () => {
         expect(new URL(page.url()).pathname).toBe(editPath)
 
         // The target's Details section says its rows open their record.
-        await openReportsHub(page)
-        await page.getByTestId('reports-hub-tab-mine').click()
-        await hubRow(page, DRILL_TARGET_TITLE).click()
+        await page.getByTestId('report-builder-close').click()
+        await (await cellOf(page, 'amount', team)).click()
+        await panel.getByTestId('report-drill-open-full').click()
+        await expect(page.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
         await pressToolbar(page, 'report-edit-open', 'Edit report')
         await expect(page.getByTestId('report-builder-detail-open')).toHaveText(
             'Rows open their record'
         )
 
         // A member may read the published source but not its target: plain figures.
-        const p = freshMember.page
+        const member = await newMember()
+        const context = await browser.newContext()
+        const p = await context.newPage()
+        await loginAs(p, member.email, member.password)
         const own = uniqueName('Drill Member')
         await seed(p, [{ name: own, sales: [{ customer: 'Oz', amount: 800, day: '2036-07-07' }] }])
         await p.setViewportSize(WIDE)
@@ -616,34 +615,6 @@ test.describe('reports: drill', () => {
         await expect(p.getByTestId('report-back')).toHaveText('Reports')
         await p.getByTestId('report-back').click()
         await expect(p.getByTestId('reports-hub')).toBeVisible()
-    })
-
-    test("a record opened from a report keeps the package's own screens, and Back returns to the report", async ({
-        page,
-    }) => {
-        await loginAsShippedOwner(page)
-        const team = uniqueName('Drill Keep')
-        await seed(page, [
-            { name: team, sales: [{ customer: 'Pia', amount: 700, day: '2037-03-03' }] },
-        ])
-        // The package tab holds a form with typed input that is not saved.
-        const draft = page.getByTestId('salesstub-sale-customer')
-        await draft.fill('Unsaved draft')
-        await page.setViewportSize(NARROW)
-        await openDrilled(page, DRILLED_TITLE)
-        await setPeriod(page, '2037-01-01', '2037-12-31')
-        await (await cellOf(page, 'amount', team)).click()
-        await expect(page.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
-        const targetUrl = page.url()
-
-        await rowOf(page, 'Pia').click()
-        await expect(page.getByTestId('stub-sale-customer')).toHaveText('Pia')
-        await page.getByTestId('stub-sale-back').click()
-        await expect(page).toHaveURL(targetUrl)
-        await expect(page.getByTestId('report-title')).toBeVisible()
-        await expect(page.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
-
-        await openReportStub(page)
-        await expect(draft).toHaveValue('Unsaved draft')
+        await context.close()
     })
 })

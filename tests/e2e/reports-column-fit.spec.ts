@@ -1,13 +1,16 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './report-fixtures'
-import { pressToolbar, waitForTableFit } from './report-view-helpers'
+import { cellOf, pressToolbar, rowOf, waitForTableFit } from './report-view-helpers'
 import {
     addColumn,
     chooseOption,
+    loginAsShippedOwner,
+    openDrilled,
     openReportsHub,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
+    setPeriod,
     startReport,
     uniqueName,
 } from './reports-helpers'
@@ -67,6 +70,79 @@ async function seedOneSale(p: Page, teamPrefix: string, customerPrefix: string) 
  * word unless it is set to.
  */
 test.describe('report column fit', () => {
+    test('one line from 1040, a tablet arrangement from 600, automatic lines on a phone', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        const team = uniqueName('Fit Team')
+        await seedStub(p, {
+            teams: [{ name: team }],
+            sales: [
+                {
+                    team,
+                    customer: 'Fitco 01',
+                    amount: 12345,
+                    cost: 100,
+                    day: '2026-01-05',
+                    status: 'paid',
+                },
+            ],
+        })
+        await openReportsHub(p)
+        await startReport(p, SALES_SOURCE)
+        await addColumn(p, ['amount'])
+        // An amount is never cut and never wraps: it offers its narrowest width (which
+        // only widens it) and Extra room, and no wrap settings.
+        await expect(p.getByTestId('report-builder-column-1-fit-never-cut')).toBeVisible()
+        await expect(p.getByTestId('report-builder-column-1-fit-min')).toBeVisible()
+        await expect(p.getByTestId('report-builder-column-1-fit-min')).toContainText('Automatic')
+        await expect(p.getByTestId('report-builder-column-1-fit-wrap')).toHaveCount(0)
+        await expect(p.getByTestId('report-builder-column-1-fit-grow')).toContainText('None')
+        // As the label column the amount takes a share of 1 (Normal), and None can be set.
+        await p.getByTestId('report-builder-column-1-up').click()
+        await expect(p.getByTestId('report-builder-column-0-fit-grow')).toContainText('Normal')
+        await chooseOption(p, 'report-builder-column-0-fit-grow', '0')
+        await expect(p.getByTestId('report-builder-column-0-fit-grow')).toContainText('None')
+        await chooseOption(p, 'report-builder-column-0-fit-grow', '1')
+        await p.getByTestId('report-builder-column-0-down').click()
+        // The amount's narrowest width is taken, not refused.
+        await chooseOption(p, 'report-builder-column-1-fit-min', '24')
+        await expect(p.getByTestId('report-builder-column-1-fit-min')).toContainText('24 letters')
+        await expect(p.getByTestId('report-builder-column-1-fit-problem')).toHaveCount(0)
+        await chooseOption(p, 'report-builder-column-0-fit-min', '12')
+        await expect(p.getByTestId('report-builder-column-0-fit-min')).toContainText('12 letters')
+        await p.getByTestId('report-builder-section-arrange').click()
+        await chooseOption(p, 'report-builder-arrange-one-line', '1040')
+        await p.getByTestId('report-builder-arrange-width-tablet').click()
+        await p.getByTestId('report-builder-arrange-on').click()
+        await chooseOption(p, 'report-builder-arrange-use-from', '600')
+        // Turning an arrangement on keeps the one-line width.
+        await expect(p.getByTestId('report-builder-arrange-one-line')).toContainText('1040 px')
+        await saveNewReport(p, uniqueName('Column fit'))
+
+        // Rows on /a/reports are the window less the 64 px rail: 1216 and 960.
+        await p.setViewportSize({ width: 1280, height: 800 })
+        expect(await waitForTableFit(p)).toBe('one-line')
+        // 24 letters hold the amount at about 206 px (about 105 px without the setting),
+        // and its whole value shows.
+        const amount = p.locator('[data-testid^="report-cell-amount-d:"]').first()
+        await expect
+            .poll(async () => (await amount.boundingBox())?.width ?? 0)
+            .toBeGreaterThanOrEqual(200)
+        await expect
+            .poll(() =>
+                amount
+                    .locator('div[dir="auto"]')
+                    .evaluate(element => element.scrollWidth - element.clientWidth)
+            )
+            .toBeLessThanOrEqual(0)
+        await p.setViewportSize({ width: 1024, height: 800 })
+        expect(await waitForTableFit(p)).toBe('tablet')
+        // A phone has no rail: 390 is under both gates.
+        await p.setViewportSize({ width: 390, height: 844 })
+        expect(await waitForTableFit(p)).toBe('auto')
+    })
+
     test('long text set to wrap takes two lines on a phone and one on a wide screen', async ({
         freshMember,
     }) => {
@@ -272,5 +348,127 @@ test.describe('report column fit', () => {
         await expect
             .poll(lines)
             .toEqual({ splitWords: [], colonWithWordBefore: true, afterOnNextLine: true })
+    })
+})
+
+/**
+ * A cell maxWidth caps a column in one arrangement only, on the stub's published
+ * "Stub cell cap" (tests/fixtures/packages/salesstub/server/shipped.ts): columns
+ * customer (the label), team (the team's name, wrapping to 2 lines with an ellipsis)
+ * and amount; one line from 1200 px; a desktop arrangement from 900 px, a tablet one
+ * from 600 px whose Team cell has `maxWidth: "93px"`, and a phone one with Team on
+ * its own line. Rows on /a/reports are the window less the 64 px rail: 1280 → 1216
+ * (one line), 1024 → 960 (desktop), 956 → 892 and 768 → about 704 (tablet); a phone
+ * has no rail. Each test adds its own team and one sale on 12 May 2042, a month no
+ * other spec uses.
+ */
+const CELL_CAP_TITLE = 'Stub cell cap'
+// The cap is the text room: the cell adds its 24 px of padding (column-measure CELL_PADDING).
+const CAPPED_CELL = 93 + 24
+
+/** Signs in, adds a team with a long name and one sale, and opens the report on May 2042. */
+async function openCellCap(page: Page, prefix: string) {
+    const named = uniqueName('Back stockroom top shelf by the loading door').split(' ')
+    // A wrapping column never narrows under its longest word, so the unique tag is cut
+    // into 4-character words, narrower than "stockroom" and the 93 px cap at any tag value.
+    const tag = named.pop() ?? ''
+    const team = [...named, ...(tag.match(/.{1,4}/g) ?? [])].join(' ')
+    const customer = uniqueName(prefix)
+    await loginAsShippedOwner(page)
+    await seedStub(page, {
+        teams: [{ name: team }],
+        sales: [{ team, customer, amount: 12345, cost: 100, day: '2042-05-12' }],
+    })
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await openDrilled(page, CELL_CAP_TITLE)
+    await setPeriod(page, '2042-05-01', '2042-05-31')
+    await expect(rowOf(page, customer)).toBeVisible()
+    return { team, customer }
+}
+
+/**
+ * The drawn width of the Team cell of `customer`'s row, whether its text is cut
+ * (clipped past its box), and the cut cells and sideways scroll of the rest.
+ */
+async function teamFit(page: Page, customer: string, width: number) {
+    const team = await cellOf(page, 'team', customer)
+    const amount = await cellOf(page, 'amount', customer)
+    const label = rowOf(page, customer).locator('div[dir="auto"]').first()
+    const cut = (locator: Locator) =>
+        locator.evaluate(
+            el => el.scrollWidth > el.clientWidth + 0.5 || el.scrollHeight > el.clientHeight + 0.5
+        )
+    return {
+        width: Math.round((await team.boundingBox())?.width ?? 0),
+        teamCut: await cut(team.locator('div[dir="auto"]')),
+        labelCut: await cut(label),
+        amountCut: await cut(amount.locator('div[dir="auto"]')),
+        scrollsSideways: (await page.evaluate(() => document.documentElement.scrollWidth)) > width,
+    }
+}
+
+test.describe('reports: a cell maxWidth caps its column in one arrangement only', () => {
+    test('the tablet arrangement holds Team at its cell maxWidth at 956 and 768', async ({
+        page,
+    }) => {
+        const { customer, team } = await openCellCap(page, 'Capco tablet')
+        for (const size of [
+            { width: 956, height: 800 },
+            { width: 768, height: 1024 },
+        ]) {
+            await page.setViewportSize(size)
+            expect(await waitForTableFit(page)).toBe('tablet')
+            await expect(rowOf(page, customer)).toBeVisible()
+            await expect
+                .poll(
+                    async () => {
+                        const { width, ...rest } = await teamFit(page, customer, size.width)
+                        return { isAtTheCap: Math.abs(width - CAPPED_CELL) <= 1, ...rest }
+                    },
+                    { message: `at ${size.width}` }
+                )
+                .toEqual({
+                    isAtTheCap: true,
+                    // The long name does not fit two lines of 93 px: the cap cuts it.
+                    teamCut: true,
+                    labelCut: false,
+                    amountCut: false,
+                    scrollsSideways: false,
+                })
+        }
+        // The cut name is still the whole name in the cell's text.
+        await expect((await cellOf(page, 'team', customer)).locator('div[dir="auto"]')).toHaveText(
+            team
+        )
+    })
+
+    test('Team keeps its whole name where the arrangement has no cap: 1280, 1024 and a phone', async ({
+        page,
+    }) => {
+        const { customer } = await openCellCap(page, 'Capco whole')
+        for (const [size, source] of [
+            [{ width: 1280, height: 900 }, 'one-line'],
+            [{ width: 1024, height: 800 }, 'desktop'],
+            [{ width: 390, height: 844 }, 'mobile'],
+        ] as const) {
+            await page.setViewportSize(size)
+            expect(await waitForTableFit(page)).toBe(source)
+            await expect(rowOf(page, customer)).toBeVisible()
+            await expect
+                .poll(
+                    async () => {
+                        const { width, ...rest } = await teamFit(page, customer, size.width)
+                        return { isWiderThanTheCap: width > CAPPED_CELL + 1, ...rest }
+                    },
+                    { message: `at ${size.width}` }
+                )
+                .toEqual({
+                    isWiderThanTheCap: true,
+                    teamCut: false,
+                    labelCut: false,
+                    amountCut: false,
+                    scrollsSideways: false,
+                })
+        }
     })
 })
