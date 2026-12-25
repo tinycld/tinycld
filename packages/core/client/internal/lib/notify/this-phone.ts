@@ -5,3 +5,6 @@ export const useThisPhoneId = (): string | null => null
 
 /** Removes a phone of the user. The native file also knows this phone. */
 export const removePhone = removeRow
+
+/** Tells this phone which rows work on the server: the user can remove it in a browser. */
+export const notePhoneRows = (_thisPhone: string | null, _ids: string[]): void => {}

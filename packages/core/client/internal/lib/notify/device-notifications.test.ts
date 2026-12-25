@@ -1,9 +1,9 @@
 // The phone and its notifications of the system, with two real servers. Only the native module is a fake.
-import { createAuth, memoryStorage } from '@ferrobase/client/auth'
+import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { createDeviceNotifications } from '@tinycld/core/client/internal/lib/notify/device-notifications'
 import type { DeviceNotificationsApi } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
-import { saveDevice } from '@tinycld/core/client/internal/lib/notify/saved-device'
-import { onBeforeSignOut, runSignOutSteps } from '@tinycld/core/client/internal/lib/sign-out-steps'
+import { savedDevice } from '@tinycld/core/client/internal/lib/notify/saved-device'
+import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { readServers, setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, forgetServer, signOutOf } from '@tinycld/core/client/lib/session'
@@ -12,7 +12,13 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+
+// The files of the phone: a test of this project takes those of the web
+vi.mock(
+    '@tinycld/core/client/internal/lib/session-fetch',
+    () => import('@tinycld/core/client/internal/lib/session-fetch.native')
+)
 
 const EMAIL = 'user@tinycld.org'
 const OTHER = 'collaborator@tinycld.org'
@@ -33,6 +39,9 @@ const phone = {
     planned: new Map<string, Shown>(),
     /** On the lock screen. */
     shown: new Map<string, Shown>(),
+    channels: [] as string[],
+    /** The phone does not take these away. */
+    stuck: new Set<string>(),
     /** The phone takes a planned notification only after it. */
     whenTaken: Promise.resolve(),
     handler: undefined as Parameters<DeviceNotificationsApi['setHandler']>[0] | undefined,
@@ -58,7 +67,10 @@ const trigger = { type: 'unknown' as const }
 const api: DeviceNotificationsApi = {
     getPermissions: async () => permissions(),
     requestPermissions: async () => permissions(),
-    setChannel: async () => null,
+    setChannel: async id => {
+        phone.channels.push(id)
+        return null
+    },
     // iOS tells the token in the event too, each time that the app asks for it
     getDevicePushToken: async () => {
         const token = {
@@ -85,7 +97,10 @@ const api: DeviceNotificationsApi = {
         place.set(id, request)
         return id
     },
-    cancelScheduled: async id => void phone.planned.delete(id),
+    cancelScheduled: async id => {
+        if (phone.stuck.has(id)) throw new Error('stuck')
+        phone.planned.delete(id)
+    },
     getAllScheduled: async () =>
         [...phone.planned].map(([identifier, request]) => ({
             identifier,
@@ -101,14 +116,36 @@ const api: DeviceNotificationsApi = {
     dismissAll: async () => phone.shown.clear(),
 }
 
+/** Each request of the app waits for it, or fails with it. */
+const network = { before: async (_request: string): Promise<void> => {} }
+const realFetch = globalThis.fetch
+const DEVICES = '/api/push/devices'
+
+/** The requests that `isHeld` names wait until the result is called. */
+function hold(isHeld: (request: string) => boolean): () => void {
+    const held = Promise.withResolvers<void>()
+    network.before = async request => {
+        if (isHeld(request)) await held.promise
+    }
+    return held.resolve
+}
+
 let servers: TestServer[]
 let toFront: () => void
 let device: ReturnType<typeof createDeviceNotifications>
 
 beforeAll(async () => {
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+        await network.before(`${init?.method} ${new URL(input).pathname}`)
+        return realFetch(input, init)
+    })
     servers = await Promise.all([startCoreServer(), startCoreServer()])
     phone.token = tokenOf('a')
-    device = createDeviceNotifications({
+    device = startApp()
+})
+
+const startApp = () =>
+    createDeviceNotifications({
         notifications: api,
         platform: 'ios',
         environment: 'sandbox',
@@ -116,15 +153,26 @@ beforeAll(async () => {
             toFront = listener
         },
     })
-})
 
 afterAll(async () => {
     setActiveServer(null)
     await Promise.all(servers.map(server => server.stop()))
+    vi.unstubAllGlobals()
 })
 
 beforeEach(async () => {
+    network.before = async () => {}
     await Promise.all(readServers().map(({ origin }) => forgetServer(origin)))
+    await device.idle()
+    await untilPasses(async () => {
+        for (const server of servers) {
+            for (const email of [EMAIL, OTHER]) {
+                const { push } = await readerOf(email, server)
+                expect(await push.devices()).toEqual([])
+            }
+        }
+    })
+    phone.stuck.clear()
     phone.isGranted = true
     phone.token = tokenOf('a')
     phone.readToken = undefined
@@ -143,14 +191,24 @@ async function signIn(email = EMAIL, server = servers[0]) {
     return { auth: session.auth, user }
 }
 
-/** What the server has for a user, seen from another device of that user. */
+/** Another device of a user. Its requests do not go over the network of the phone. */
+const readers = new Map<string, Promise<Auth>>()
+function readerOf(email = EMAIL, server = servers[0]): Promise<Auth> {
+    const key = `${server.url} ${email}`
+    const open = async () => {
+        const auth = createAuth({ url: server.url, storage: memoryStorage(), fetch: realFetch })
+        await auth.signIn(email, PASSWORD)
+        return auth
+    }
+    const reader = readers.get(key) ?? open()
+    readers.set(key, reader)
+    return reader
+}
+
+/** What the server has for a user. */
 async function devicesOf(email = EMAIL, server = servers[0]) {
-    const auth = createAuth({ url: server.url, storage: memoryStorage() })
-    await auth.signIn(email, PASSWORD)
-    onTestFinished(async () => {
-        await (await auth.signOut()).server
-    })
-    return () => auth.push.devices()
+    const { push } = await readerOf(email, server)
+    return () => push.devices()
 }
 type ReadDevices = Awaited<ReturnType<typeof devicesOf>>
 const hasCount = (devices: ReadDevices, count: number) =>
@@ -165,7 +223,7 @@ test('a sign-in registers the phone, and the sign-out removes it first', async (
     ])
     await signOutOf(auth)
     expect(auth.state).toBe('signedOut')
-    expect(await devices()).toEqual([])
+    await hasCount(devices, 0)
 })
 
 test('a phone with no permission registers nothing, and one that lost it is removed', async () => {
@@ -197,65 +255,190 @@ test('a new token takes the place of the old one', async () => {
     })
 })
 
+test('the row of an old token goes away later when its removal fails', async () => {
+    const devices = await devicesOf()
+    await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    network.before = async request => {
+        if (request.startsWith(`DELETE ${DEVICES}`)) throw new TypeError('no network')
+    }
+    phone.token = tokenOf('b')
+    phone.tellToken?.({ type: 'ios', data: tokenOf('b') })
+    await hasCount(devices, 2)
+    await device.idle()
+    expect(device.useThisPhone.getState().registration).toBe('registered')
+    network.before = async () => {}
+    toFront()
+    await hasCount(devices, 1)
+    await untilPasses(() => expect(savedDevice(servers[0].url)?.old).toEqual([]))
+})
+
 test('a sign-out during the registration leaves no phone behind', async () => {
     const devices = await devicesOf()
+    let isAsked = false
+    const release = hold(request => {
+        isAsked ||= request === `POST ${DEVICES}`
+        return request === `POST ${DEVICES}`
+    })
     const { auth } = await signIn()
-    // The request of the registration can be on its way now
+    await untilPasses(() => expect(isAsked).toBe(true))
     await signOutOf(auth)
+    release()
     await device.idle()
-    expect(await devices()).toEqual([])
-})
-
-test('the phone does not register again while the sign-out waits for another step', async () => {
-    const devices = await devicesOf()
-    const { auth } = await signIn()
-    await hasCount(devices, 1)
-    const other = Promise.withResolvers<void>()
-    onTestFinished(onBeforeSignOut(() => other.promise))
-    const signedOut = signOutOf(auth)
     await hasCount(devices, 0)
-    phone.tellToken?.({ type: 'ios', data: tokenOf('d') })
-    await device.idle()
-    expect(await devices()).toEqual([])
-    other.resolve()
-    await signedOut
 })
 
-test('a user who signs in while the sign-out waits stays signed in, and has the phone', async () => {
+test('the user is out at once, also when the removal gets no answer', async () => {
     const devices = await devicesOf()
+    const { auth, user } = await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    const sent: string[] = []
+    const held = Promise.withResolvers<void>()
+    network.before = async request => {
+        sent.push(request)
+        if (request.startsWith('DELETE')) await held.promise
+    }
+    await signOutOf(auth)
+    expect(auth.state).toBe('signedOut')
+    expect(currentDb()).toBeNull()
+    expect(savedDevice(servers[0].url)).toBeUndefined()
+    await untilPasses(() => expect(sent.some(one => one.startsWith('DELETE'))).toBe(true))
+    expect(sent).not.toContain('POST /api/auth/sign-out')
+
+    // The next user signs in while the removal waits
     const ofOther = await devicesOf(OTHER)
+    const { user: other } = await signIn(OTHER)
+    expect(other.id).not.toBe(user.id)
+    held.resolve()
+    await hasCount(ofOther, 1)
+    await device.idle()
+    expect(sent.filter(one => one === 'POST /api/auth/sign-out')).toHaveLength(1)
+    expect(await ofOther()).toHaveLength(1)
+    expect(await devices()).toEqual([])
+})
+
+test('a sign-out on each device does not wait behind a removal that gets no answer', async () => {
+    const other = createAuth({ url: servers[0].url, storage: memoryStorage(), fetch: realFetch })
+    await other.signIn(EMAIL, PASSWORD)
+    const devices = await devicesOf()
     const { auth } = await signIn()
     await hasCount(devices, 1)
-    const other = Promise.withResolvers<void>()
-    onTestFinished(onBeforeSignOut(() => other.promise))
-    const signedOut = signOutOf(auth)
-    await auth.signIn(OTHER, PASSWORD)
-    other.resolve()
-    await signedOut
-    expect(auth.state).toBe('signedIn')
-    await hasCount(ofOther, 1)
-    expect(await devices()).toEqual([])
+    await device.idle()
+    const release = hold(request => request.startsWith('DELETE'))
+    // At the same time: after the first one, `Auth` has no refresh token for the second
+    const [, { server }] = await Promise.all([signOutOf(auth), auth.signOutAll()])
+    expect(await server).toEqual({ serverEnded: true, error: null })
+    release()
+    await expect(other.listSessions()).rejects.toMatchObject({ code: 'session_ended' })
+    // It ended the session of the reader too
+    readers.delete(`${servers[0].url} ${EMAIL}`)
+    await hasCount(await devicesOf(), 0)
 })
 
-test('after a new start of the app, a server that did not answer yet still loses the phone', async () => {
-    const devices = await devicesOf()
-    const stores = { storage: memoryStorage(), plainStorage: memoryStorage() }
+test('a removal that comes late does not take the phone from its next user', async () => {
+    const [first, second] = [await readerOf(), await readerOf(OTHER)]
+    const phoneRow = {
+        platform: 'ios',
+        token: tokenOf('f'),
+        bundle: 'org.tinycld.app',
+        environment: 'sandbox',
+    } as const
+    const { id } = await first.push.registerDevice(phoneRow)
+    const { id: next } = await second.push.registerDevice(phoneRow)
+    await expect(first.push.removeDevice(id)).rejects.toMatchObject({ code: 'not_found' })
+    expect((await second.push.devices()).map(row => row.id)).toEqual([next])
+    await second.push.removeDevice(next)
+})
+
+test('with no access token the sign-out ends the session, and the phone stays on the server', async () => {
+    const reader = await readerOf()
     const { url } = servers[0]
+    const stores = { storage: memoryStorage(), plainStorage: memoryStorage(), fetch: sessionFetch }
     const before = createAuth({ url, ...stores })
     await before.signIn(EMAIL, PASSWORD)
-    const { user } = before
-    if (user === null) throw new Error('no user')
     const { id } = await before.push.registerDevice({
         platform: 'ios',
         token: tokenOf('e'),
         bundle: 'org.tinycld.app',
         environment: 'sandbox',
     })
-    saveDevice(url, { user: user.id, id })
-    const auth = createAuth({ url, ...stores })
-    expect(auth.state).toBe('unknown')
-    await runSignOutSteps(auth, url)
-    expect(await devices()).toEqual([])
+    const sessions = (await reader.listSessions()).length
+    // A new start of the app, with no answer yet
+    const { server } = await createAuth({ url, ...stores }).signOut()
+    expect(await server).toEqual({ serverEnded: true, error: null })
+    expect(await reader.listSessions()).toHaveLength(sessions - 1)
+    expect((await reader.push.devices()).map(row => row.id)).toEqual([id])
+    await reader.push.removeDevice(id)
+})
+
+test('a phone whose session the server ended registers again at the next sign-in', async () => {
+    const reader = await readerOf()
+    const { auth } = await signIn()
+    await untilPasses(() => expect(device.useThisPhone.getState().registration).toBe('registered'))
+    for (const { id, current } of await reader.listSessions()) {
+        if (!current) await reader.endSession(id)
+    }
+    await untilPasses(() => expect(auth.state).toBe('signedOut'))
+    expect(savedDevice(servers[0].url)).toBeUndefined()
+    await signIn()
+    await untilPasses(async () => {
+        const rows = await reader.push.devices()
+        expect(rows.map(({ id }) => id)).toEqual([device.useThisPhone.getState().id])
+    })
+})
+
+test('a phone that could not register says so, and tries again', async () => {
+    const devices = await devicesOf()
+    network.before = async request => {
+        if (request === `POST ${DEVICES}`) throw new TypeError('no network')
+    }
+    const registration = () => device.useThisPhone.getState().registration
+    await signIn()
+    await untilPasses(() => expect(registration()).toBe('failed'))
+    network.before = async () => {}
+    await device.turnOn()
+    await untilPasses(() => expect(registration()).toBe('registered'))
+    await hasCount(devices, 1)
+})
+
+test('a phone with no token says that it is not registered', async () => {
+    phone.readToken = () => Promise.reject(new Error('no push service'))
+    await signIn()
+    await untilPasses(() => expect(device.useThisPhone.getState().registration).toBe('failed'))
+})
+
+test('a phone that the user removed in a browser says so, and comes back with a new try', async () => {
+    const { push } = await readerOf()
+    const devices = await devicesOf()
+    await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    const { id } = device.useThisPhone.getState()
+    if (id === null) throw new Error('not registered')
+    device.noteRows(id, [id])
+    expect(device.useThisPhone.getState().registration).toBe('registered')
+    await push.removeDevice(id)
+    device.noteRows(id, [])
+    expect(device.useThisPhone.getState()).toEqual({ id: null, registration: 'failed' })
+    await device.turnOn()
+    await hasCount(devices, 1)
+})
+
+test('a start with no network does not say that the phone lost its place', async () => {
+    const devices = await devicesOf()
+    await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    phone.readToken = () => Promise.reject(new Error('no network'))
+    toFront()
+    await device.idle()
+    expect(device.useThisPhone.getState().registration).toBe('registered')
+})
+
+test('the channel of Android is there before any question', () => {
+    expect(phone.channels[0]).toBe('default')
 })
 
 test('a token that comes after the sign-out registers nothing', async () => {
@@ -288,7 +471,7 @@ test('each server has the phone, and a removed server that is not on the screen 
     await hasCount(atSecond, 1)
     expect(await atFirst()).toHaveLength(1)
     await forgetServer(servers[0].url)
-    expect(await atFirst()).toEqual([])
+    await hasCount(atFirst, 0)
     expect(await atSecond()).toHaveLength(1)
 })
 
@@ -299,14 +482,14 @@ test('a phone that its user removed stays away until the user wants it, or signs
     const [{ id }] = await devices()
     await untilPasses(() => expect(device.useThisPhone.getState().id).toBe(id))
     await device.removeDevice(auth, id)
-    expect(device.useThisPhone.getState()).toMatchObject({ id: null, isRemoved: true })
+    expect(device.useThisPhone.getState()).toEqual({ id: null, registration: 'removed' })
     toFront()
     await device.idle()
     expect(await devices()).toEqual([])
 
     expect(await device.turnOn()).toBe(true)
     await hasCount(devices, 1)
-    expect(device.useThisPhone.getState().isRemoved).toBe(false)
+    expect(device.useThisPhone.getState().registration).toBe('registered')
 
     await device.idle()
     await device.removeDevice(auth, (await devices())[0].id)
@@ -336,6 +519,19 @@ test('a sign-out takes the planned and the shown notifications of its user away,
     phone.shown.set('push', { content: { title: 'Secret' }, trigger: null })
     await forgetServer(servers[0].url)
     await untilPasses(() => expect(phone.planned.size + phone.shown.size).toBe(0))
+})
+
+test('a notification that the phone does not take away does not keep the others', async () => {
+    const { auth } = await signIn()
+    for (const identifier of ['r1', 'r2', 'r3']) {
+        await device.local.schedule({ title: identifier, identifier, triggerAt: LATER() })
+    }
+    await device.local.show({ title: 'Now' })
+    const [first] = phone.planned.keys()
+    phone.stuck.add(first)
+    await signOutOf(auth)
+    await untilPasses(() => expect([...phone.planned.keys()]).toEqual([first]))
+    await untilPasses(() => expect(phone.shown.size).toBe(0))
 })
 
 test('a reminder is planned again under its name, and goes away with it', async () => {
@@ -389,4 +585,21 @@ test('an open app shows only what is for a user who is signed in', async () => {
     await signOutOf(auth)
     expect(await isShown({ user: user.id })).toBe(false)
     expect(currentDb()).toBeNull()
+})
+
+// The last one: the first app stays open beside the second
+test('a phone that its user removed stays away after a new start of the app', async () => {
+    const devices = await devicesOf()
+    const { auth, user } = await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    await device.removeDevice(auth, (await devices())[0].id)
+    device = startApp()
+    await device.idle()
+    expect(device.useThisPhone.getState().registration).toBe('removed')
+    expect(await devices()).toEqual([])
+    expect(savedDevice(servers[0].url)).toEqual({ user: user.id, id: null })
+    await signOutOf(auth)
+    await signIn()
+    await hasCount(devices, 1)
 })

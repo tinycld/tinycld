@@ -152,4 +152,4 @@ Items 1 and 2 are decided by the plan (delegated by the owner). Item 3 is decide
 
 ### Not verified
 
-- The push environment on a real phone. No One function gives it, so two places must agree: `notifications.apsEnvironment` of the binary (`TINYCLD_APS_ENVIRONMENT` in `vite.config.ts`), and the value that the app sends to `registerDevice` (`apsEnvironment` in `packages/core/client/lib/core-config.ts`).
+- The push environment on a real phone. No One function gives it, so two places must agree: `notifications.apsEnvironment` of the binary (`TINYCLD_APS_ENVIRONMENT` in `vite.config.ts`), and the value that the app sends to `registerDevice`: `sandbox` from a development bundle, else `production` (`packages/core/client/internal/lib/notify/device-options.ts`). So a release bundle in a debug binary gets no push.

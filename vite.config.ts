@@ -8,7 +8,8 @@ import type { UserConfig } from 'vite'
 const runtimeVersion = process.env.TINYCLD_RUNTIME_VERSION ?? 'unset'
 
 // The push service of Apple that gives this binary its token. `development` is for a build from Xcode on an own phone and
-// for the simulator. The app tells the server the same one: `apsEnvironment` of `packages/core/client/lib/core-config.ts`.
+// for the simulator. The app cannot read it, and tells the server `sandbox` from a development bundle, else `production`
+// (`packages/core/client/internal/lib/notify/device-options.ts`). So a release bundle in such a binary gets no push.
 const apsEnvironment =
     process.env.TINYCLD_APS_ENVIRONMENT === 'development' ? 'development' : 'production'
 

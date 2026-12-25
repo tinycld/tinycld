@@ -1,13 +1,19 @@
 // The phone of the user: its registration for pushes, and the notifications that it shows. The native module comes in as
 // an argument, so the tests run it with real servers.
 import type { Auth } from '@ferrobase/client/auth'
-import type { DeviceNotificationsApi } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
+import { allOf } from '@tinycld/core/client/internal/lib/notify/all-of'
+import {
+    CHANNEL,
+    type DeviceNotificationsApi,
+} from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
 import { createDevicePermission } from '@tinycld/core/client/internal/lib/notify/device-permission'
 import { createLocalNotifications } from '@tinycld/core/client/internal/lib/notify/local-notifications'
+import type { Registration } from '@tinycld/core/client/internal/lib/notify/phone-step'
+import { removeDevicesBeforeSignOut } from '@tinycld/core/client/internal/lib/notify/remove-at-sign-out'
 import { removeRow } from '@tinycld/core/client/internal/lib/notify/remove-device'
 import {
     forgetDevice,
-    removeAtSignOut,
+    rowsOf,
     saveDevice,
     savedDevice,
 } from '@tinycld/core/client/internal/lib/notify/saved-device'
@@ -33,11 +39,13 @@ interface DeviceOptions {
 interface ThisPhone {
     /** Its row on the server. Null while it has none. */
     id: string | null
-    /** The user removed it in this run of the app, so it does not register again by itself. */
-    isRemoved: boolean
+    registration: Registration
 }
 
-const NO_PHONE: ThisPhone = { id: null, isRemoved: false }
+const NO_PHONE: ThisPhone = { id: null, registration: 'waiting' }
+
+/** Longer than a slow push service, and shorter than the patience of a user on the settings screen. */
+const TOKEN_MS = 20_000
 
 export function createDeviceNotifications(options: DeviceOptions) {
     const { notifications, platform, environment, onFront } = options
@@ -47,9 +55,10 @@ export function createDeviceNotifications(options: DeviceOptions) {
 
     /** What each server got in this run, as `<user> <token>`. Each start of the app registers again. */
     const registered = new Map<string, string>()
-    /** The servers whose user signs out now, and those whose user removed this phone. */
-    const leaving = new Set<string>()
-    const removed = new Set<string>()
+    /** The servers that have no row of this phone, because the last try did not work. */
+    const failed = new Set<string>()
+    /** The rows of the users who left. The request of their sign-out removes them (G129). */
+    const leaving = new Map<string, string[]>()
     const queues = new Map<string, Promise<void>>()
     const running = new Set<Promise<void>>()
     const users = new Map<string, string | null>()
@@ -78,39 +87,75 @@ export function createDeviceNotifications(options: DeviceOptions) {
         return next
     }
 
+    function registrationOn(url: string): Registration {
+        const saved = savedDevice(url)
+        if (saved?.id === null) return 'removed'
+        if (failed.has(url)) return 'failed'
+        return saved === undefined ? 'waiting' : 'registered'
+    }
+
     function showThisPhone(): void {
         const url = currentDb()?.url
         const phone =
             url === undefined
                 ? NO_PHONE
-                : { id: savedDevice(url)?.id ?? null, isRemoved: removed.has(url) }
+                : { id: savedDevice(url)?.id ?? null, registration: registrationOn(url) }
         useThisPhone.setState(phone)
+    }
+
+    function leave(url: string, rows: string[]): void {
+        leaving.set(url, [...(leaving.get(url) ?? []), ...rows])
     }
 
     async function register({ url, userId, auth }: Db, token: string): Promise<void> {
         const isGone = () => auth.state !== 'signedIn' || auth.user?.id !== userId
         const mark = `${userId} ${token}`
-        if (isGone() || leaving.has(url) || removed.has(url)) return
-        if (registered.get(url) === mark) return
-        const device = { platform, token, bundle: BUNDLE, environment }
-        const { id } = await auth.push.registerDevice(device)
-        // The sign-out did not wait so long. Its user has no more calls, so the row stays (G129)
-        if (isGone()) return
-        const before = savedDevice(url)
-        saveDevice(url, { user: userId, id })
-        registered.set(url, mark)
+        if (isGone() || savedDevice(url)?.id === null) return
+        if (registered.get(url) !== mark) {
+            const device = { platform, token, bundle: BUNDLE, environment }
+            const { id } = await auth.push.registerDevice(device)
+            // The request of the sign-out waits behind this one
+            if (isGone()) return leave(url, [id])
+            // A new token makes a new row, and the old one would get a push until the service refuses it
+            const old = rowsOf(savedDevice(url)).filter(row => row !== id)
+            saveDevice(url, { user: userId, id, old })
+            registered.set(url, mark)
+        }
+        failed.delete(url)
         showThisPhone()
-        // A new token makes a new row, and the old one would get a push until the service refuses it
-        if (before?.user === userId && before.id !== id) await removeRow(auth, before.id)
+        await removeOld(url, auth)
     }
 
+    /** Each row stays in the list until the server has it no more. */
+    async function removeOld(url: string, auth: Auth): Promise<void> {
+        for (const row of savedDevice(url)?.old ?? []) {
+            await removeRow(auth, row)
+            const saved = savedDevice(url)
+            if (saved) saveDevice(url, { ...saved, old: saved.old?.filter(one => one !== row) })
+        }
+    }
+
+    /** Removes each row of this phone. */
     async function unregister({ url, userId, auth }: Db): Promise<void> {
         const saved = savedDevice(url)
-        if (saved?.user !== userId || leaving.has(url)) return
-        await removeRow(auth, saved.id)
+        if (saved?.user !== userId || saved.id === null) return
+        for (const row of rowsOf(saved)) await removeRow(auth, row)
         registered.delete(url)
         forgetDevice(url)
         showThisPhone()
+    }
+
+    /** The phone asks its push service, which can take long or never answer. */
+    async function askToken(): Promise<string> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const limit = new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(new DOMException('no token', 'TimeoutError')), TOKEN_MS)
+        })
+        try {
+            return (await Promise.race([notifications.getDevicePushToken(), limit])).data
+        } finally {
+            clearTimeout(timer)
+        }
     }
 
     /** Makes the row on the server agree with the permission of the phone. */
@@ -120,9 +165,15 @@ export function createDeviceNotifications(options: DeviceOptions) {
         // The server refuses to register a phone for the person whom an administrator looks as
         if (db === null || db.auth.impersonating) return
         if (!isOn) return inOrder(db.url, () => unregister(db))
-        // It can take long: the phone asks its push service
-        const token = newToken ?? (await notifications.getDevicePushToken()).data
-        await inOrder(db.url, () => register(db, token))
+        try {
+            const token = newToken ?? (await askToken())
+            await inOrder(db.url, () => register(db, token))
+        } catch (error) {
+            // With a saved row the phone still gets its pushes: a start with no network is no failure for the user
+            if (currentDb() === db && savedDevice(db.url) === undefined) failed.add(db.url)
+            showThisPhone()
+            throw error
+        }
     }
 
     function follow(newToken?: string): void {
@@ -132,15 +183,23 @@ export function createDeviceNotifications(options: DeviceOptions) {
         running.add(run)
     }
 
-    removeAtSignOut(inOrder, url => leaving.add(url))
+    removeDevicesBeforeSignOut((url, remove) =>
+        inOrder(url, async () => {
+            const rows = leaving.get(url) ?? []
+            leaving.delete(url)
+            await allOf(rows, remove)
+        })
+    )
     subscribeUsers((url, userId) => {
         // Each renewal of the session tells the same user again
-        const before = users.get(url) ?? savedDevice(url)?.user
+        const saved = savedDevice(url)
+        const before = users.get(url) ?? saved?.user
         users.set(url, userId)
         if (before === userId) return
+        // `Auth` tells this before it sends the request that ends the session
+        leave(url, rowsOf(saved))
         registered.delete(url)
-        leaving.delete(url)
-        removed.delete(url)
+        failed.delete(url)
         forgetDevice(url)
         showThisPhone()
         local.cleanUp().catch(error => logFailure('core.notify.clean-up', error))
@@ -165,6 +224,10 @@ export function createDeviceNotifications(options: DeviceOptions) {
             }
         },
     })
+    // Not only at the question for the permission: Android 12 and older has no question
+    notifications
+        .setChannel(CHANNEL, { name: 'Notifications', importance: 'high' })
+        .catch(error => logFailure('core.notify.channel', error))
     follow()
 
     /** Only from a press. False: the phone does not permit notifications. */
@@ -180,22 +243,36 @@ export function createDeviceNotifications(options: DeviceOptions) {
         useThisPhone,
         local,
         ask,
-        /** `ask`, and the phone that the user removed comes back. */
+        /** `ask`, and a phone that the user removed, or that is not registered, comes back. */
         turnOn: (): Promise<boolean> => {
             const url = currentDb()?.url
-            if (url !== undefined) removed.delete(url)
-            showThisPhone()
+            if (url !== undefined) {
+                if (savedDevice(url)?.id === null) forgetDevice(url)
+                registered.delete(url)
+                failed.delete(url)
+                showThisPhone()
+            }
             return ask()
         },
-        /** Removes a phone of the user, which can be this one. */
+        /** Removes a phone of the user. When it is this one, it stays away until `turnOn` or the next sign-in. */
         removeDevice: async (auth: Auth, id: string): Promise<void> => {
             const db = currentDb()
             if (db === null || savedDevice(db.url)?.id !== id) return removeRow(auth, id)
-            removed.add(db.url)
-            await inOrder(db.url, () => unregister(db)).catch(error => {
-                removed.delete(db.url)
-                throw error
+            await inOrder(db.url, async () => {
+                await unregister(db)
+                if (currentDb() === db) saveDevice(db.url, { user: db.userId, id: null })
             })
+            showThisPhone()
+        },
+        /** `ids` are the rows that work on the server, read after `id` was the row of this phone. */
+        noteRows: (id: string | null, ids: string[]): void => {
+            const url = currentDb()?.url
+            if (url === undefined || id === null || ids.includes(id)) return
+            if (savedDevice(url)?.id !== id) return
+            // Somebody removed it in a browser, or the push service refused its token
+            forgetDevice(url)
+            registered.delete(url)
+            failed.add(url)
             showThisPhone()
         },
         /** Only for tests: nothing runs any more. */

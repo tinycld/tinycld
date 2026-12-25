@@ -5,3 +5,5 @@ import { device } from '@tinycld/core/client/internal/lib/notify/device'
 export const useThisPhoneId = (): string | null => device.useThisPhone(phone => phone.id)
 
 export const removePhone = device.removeDevice
+
+export const notePhoneRows = device.noteRows

@@ -1,4 +1,5 @@
 import { newId } from '@ferrobase/client'
+import { allOf } from '@tinycld/core/client/internal/lib/notify/all-of'
 import {
     CHANNEL,
     type DeviceNotificationsApi,
@@ -58,15 +59,24 @@ export function createLocalNotifications(
     const isSignedIn = ({ url, userId }: Db) => userOn(url) === userId
 
     /** Takes away what is for a user who is not signed in any more. */
-    async function cleanUp(): Promise<void> {
-        for (const { identifier, content } of await notifications.getAllScheduled()) {
-            if (isOfGoneUser(content.data)) await notifications.cancelScheduled(identifier)
-        }
+    const cleanUp = () => allOf([() => cancelPlanned(isOfGoneUser), dismissShown], step => step())
+
+    async function cancelPlanned(isOver: (data: Record<string, unknown>) => boolean) {
+        const planned = await notifications.getAllScheduled()
+        await allOf(
+            planned.filter(({ content }) => isOver(content.data)),
+            ({ identifier }) => notifications.cancelScheduled(identifier)
+        )
+    }
+
+    async function dismissShown(): Promise<void> {
         // Undefined is a user whom the server did not confirm yet
         if (knownServers().every(url => userOn(url) === null)) return notifications.dismissAll()
-        for (const { request } of await notifications.getPresented()) {
-            if (isOfGoneUser(request.content.data)) await notifications.dismiss(request.identifier)
-        }
+        const shown = await notifications.getPresented()
+        await allOf(
+            shown.filter(({ request }) => isOfGoneUser(request.content.data)),
+            ({ request }) => notifications.dismiss(request.identifier)
+        )
     }
 
     return {
@@ -85,11 +95,7 @@ export function createLocalNotifications(
         cancelAll: async (): Promise<void> => {
             const db = currentDb()
             if (db === null) return
-            for (const { identifier, content } of await notifications.getAllScheduled()) {
-                if (isOf(content.data, db.url, db.userId)) {
-                    await notifications.cancelScheduled(identifier)
-                }
-            }
+            await cancelPlanned(data => isOf(data, db.url, db.userId))
         },
     }
 }

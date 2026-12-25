@@ -1,7 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
-import { removePhone, useThisPhoneId } from '@tinycld/core/client/internal/lib/notify/this-phone'
+import {
+    notePhoneRows,
+    removePhone,
+    useThisPhoneId,
+} from '@tinycld/core/client/internal/lib/notify/this-phone'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
@@ -27,6 +31,9 @@ function usePhones() {
         queryKey: [PHONES_KEY, thisPhone],
         queryFn: async () => {
             const devices = await accountStep(auth => auth.push.devices())
+            const working = devices.filter(({ disabledAt }) => disabledAt === null)
+            const ids = working.map(({ id }) => id)
+            notePhoneRows(thisPhone, ids)
             const phones = devices.map(({ id, platform, lastSeenAt, disabledAt }) => ({
                 id,
                 name: platform === 'ios' ? 'iPhone or iPad' : 'Android phone',
@@ -118,6 +125,7 @@ function PhoneRow({ phone, isFirst, onRemoved }: PhoneRowProps) {
         onError: showRefusal(REMOVE_PHONE, {}),
     })
     const label = remove.isPending ? 'Removing…' : 'Remove'
+    const text = textOf(phone)
     return (
         <View
             testID="phone-row"
@@ -125,13 +133,14 @@ function PhoneRow({ phone, isFirst, onRemoved }: PhoneRowProps) {
         >
             <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-base text-foreground">{phone.name}</Text>
-                <Text className="text-sm text-muted-foreground">{textOf(phone)}</Text>
+                <Text className="text-sm text-muted-foreground">{text}</Text>
             </View>
             <ServerActionButton
                 variant="outline"
                 size="sm"
                 className={touchTarget}
-                accessibilityLabel={`${label} ${phone.name}`}
+                // Two phones can have the same name
+                accessibilityLabel={`${label} ${phone.name}, ${text}`}
                 onPress={() => {
                     // The button stays enabled, because a browser takes the focus from a disabled one
                     if (!remove.isPending) remove.mutate()

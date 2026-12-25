@@ -13,11 +13,6 @@ export interface CoreConfig {
     defaultServer?: string
     /** Calls of the log at this level or above become events of the error reports. The default is `warn`. */
     logLevel?: LogLevel
-    /**
-     * The push service of Apple that knows the tokens of this binary. With no value it is `sandbox` in a development
-     * build and `production` in a release. Only a release that `TINYCLD_APS_ENVIRONMENT=development` built needs it.
-     */
-    apsEnvironment?: 'sandbox' | 'production'
     /** The build for the review of an app store. */
     reviewMode?: boolean
     /** The account that the sign-in form of a review build fills in. */
