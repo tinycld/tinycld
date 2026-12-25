@@ -86,10 +86,11 @@ for a time, choose **Disable the account** instead.
 2. Choose **Remove from the organization**.
 3. Choose what happens to the work:
    - **Keep their work**: the records stay, with the name of the person. Published
-     reports go to an owner or an admin, and report drafts stay. The rules that the person
-     owns stop.
-   - **Give their work to another person**: choose the new owner. The list marks each guest.
-     The app then shows what the removal does in each app, with the number of records.
+     reports go to an owner or an admin, and report drafts stay. The shared links of the
+     person close, and the rules that the person owns stop.
+   - **Give their work to another person**: choose the new owner, who also gets the
+     report drafts. The list marks each guest. The app then shows what the removal does
+     in each app, with the number of records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
    password first.
 
@@ -112,6 +113,10 @@ owner.
 A guest also cannot own shared links. When you give the work to a guest, the shared links
 of the person close, and visitors cannot open them any more. The links that the guest still
 has from an earlier time as a member close too.
+
+A guest gets the reports of the person, published reports too, and can change and share
+them. If you do not want that, choose a member, or keep the work: then the published
+reports go to an owner or an admin.
 
 You can remove only a person whose role is below your own.
 

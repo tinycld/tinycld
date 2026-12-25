@@ -13,9 +13,10 @@ hooks.offboard.before(({ user, to, db }) => checkTransfer({ user, to, db }))
 // `db` has full authority: each part says what it skips and why that is safe.
 hooks.offboard(async ({ user, to, actor, self, db }) => {
     // One start and one limit for all parts
-    const deadline = offboardDeadline({ self })
-    // These two first, because they can refuse the delete
-    const reports = await offboardReports({ user, to, actor, self, db })
+    const deadline = offboardDeadline({ self, to })
+    // These two first, because they can refuse the delete. The rules come second: their clean-up takes a part of the time
+    // that is left, and a job does the rest of it
+    const reports = await offboardReports({ user, to, actor, self, db, deadline })
     const rules = await offboardRules({ user, to, self, db, deadline })
     await offboardNotifications({ user })
     deadline.check()

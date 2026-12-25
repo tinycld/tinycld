@@ -3,6 +3,7 @@
 
 import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
+import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { isTooMuchToMove } from '@tinycld/core/server/internal/reports/move-bound'
 
 /** The most values that `_in` takes. */
@@ -21,19 +22,16 @@ const OWN_ACCOUNT = `You own published reports, and no admin can take them. Ask 
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
 const MIB = 1024 * 1024
 /**
- * The time for the work before the last move and for the moves, when a slow server needs more than the bound expects. The
- * rest of the 5 s is for the other offboard hooks and for the shares. Past the 5 s, Ferrobase ends the hook, and that
- * failure has no reason for the user. G118 makes a move cheap; look at this number again then.
- */
-const MOST_MOVE_MS = 3_500
-/**
  * The most bytes of the definitions of all reports, also the drafts, that go to a new owner. Ferrobase has no limit there,
  * and 20 MiB of small objects cost 3.4 GiB of memory of the server. A leaver with a shipped report has no bound: see
  * `transferOf`.
  */
 const MOST_REASSIGNED = 20 * MIB
 
-type Context = Pick<OffboardContext, 'user' | 'to' | 'actor' | 'self' | 'db'>
+interface Context extends Pick<OffboardContext, 'user' | 'to' | 'actor' | 'self' | 'db'> {
+    deadline: OffboardDeadline
+}
+type Work = Pick<Context, 'db' | 'deadline'>
 
 /**
  * Who takes the published and the shipped reports when there is no new owner: the actor, when that is another person who
@@ -67,7 +65,7 @@ async function heirOf({ user, actor, self, db }: Context): Promise<string | null
 }
 
 /** Each direct share of `userId`, in pages by id. */
-async function sharesOfUser(userId: string, db: Tx) {
+async function sharesOfUser(userId: string, { db, deadline }: Work) {
     const shares: { id: string; report: string | undefined }[] = []
     let after = ''
     for (;;) {
@@ -76,6 +74,7 @@ async function sharesOfUser(userId: string, db: Tx) {
             orderBy: BY_ID,
             limit: PAGE,
         })
+        deadline.check()
         shares.push(...found.map(({ id, report }) => ({ id, report })))
         const last = found.at(-1)
         if (found.length < PAGE || last === undefined) return shares
@@ -84,15 +83,16 @@ async function sharesOfUser(userId: string, db: Tx) {
 }
 
 /** The direct shares of `userId` on the reports of `reportIds`. */
-async function directShares(userId: string, reportIds: ReadonlySet<string>, db: Tx) {
-    const shares = await sharesOfUser(userId, db)
+async function directShares(userId: string, reportIds: ReadonlySet<string>, work: Work) {
+    const shares = await sharesOfUser(userId, work)
     // The types of a record give each field as absent too
     return shares.filter(({ report }) => report !== undefined && reportIds.has(report))
 }
 
 /** The reports of `userId` among those that the user has a direct share of. Ownership covers such a share. */
-async function ownedOfShared(userId: string, db: Tx): Promise<ReadonlySet<string>> {
-    const shares = await sharesOfUser(userId, db)
+async function ownedOfShared(userId: string, work: Work): Promise<ReadonlySet<string>> {
+    const { db, deadline } = work
+    const shares = await sharesOfUser(userId, work)
     const ids = shares.flatMap(({ report }) => report ?? [])
     const owned = new Set<string>()
     for (let start = 0; start < ids.length; start += MOST_VALUES) {
@@ -103,6 +103,7 @@ async function ownedOfShared(userId: string, db: Tx): Promise<ReadonlySet<string
             measures: [{ fn: 'count', as: 'reports' }],
         })
         for (const { group } of groups) owned.add(String(group[0]))
+        deadline.check()
     }
     return owned
 }
@@ -190,7 +191,7 @@ function tooManyToMove(remover: string | null, isPossible: boolean) {
  * `MOST_GROUPS` groups and has no pages, so a range of ids with more reports is split at the next character. An id is
  * a ULID.
  */
-async function openReports(userId: string, db: Tx) {
+async function openReports(userId: string, { db, deadline }: Work) {
     const open: string[] = []
 
     async function under(prefix: string) {
@@ -207,6 +208,7 @@ async function openReports(userId: string, db: Tx) {
                 { fn: 'max', field: 'id', as: 'last' },
             ],
         })
+        deadline.check()
         const count = Number(all?.values.reports ?? 0)
         if (count === 0) return
         if (count <= MOST_GROUPS) {
@@ -215,6 +217,7 @@ async function openReports(userId: string, db: Tx) {
                 groupBy: ['id'],
                 measures: [{ fn: 'count', as: 'reports' }],
             })
+            deadline.check()
             open.push(...groups.map(({ group }) => String(group[0])))
             return
         }
@@ -233,36 +236,34 @@ async function openReports(userId: string, db: Tx) {
 /**
  * The published and shipped reports of a leaver with no new owner go to an heir. The others stay with the leaver.
  */
-async function handOver(context: Context, mostMs: number) {
-    const start = Date.now()
-    const { user, self, db } = context
+async function handOver(context: Context) {
+    const { user, self, db, deadline } = context
     const all = await ownedBy(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
     const toMove = await ownedBy(user.id, db, OPEN)
+    deadline.check()
     const draftsKept = all.count - toMove.count
     if (toMove.count === 0) return { heir: null, moved: new Set<string>(), draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
-    // Read before the moves: a shipped report that moved is no more a report of the leaver
-    const { isPossible } = await transferOf(user.id, db)
-    const remover = self ? await removerOf(user.id, db) : null
-    // Refused here, before a write: the writes of more reports can pass the time limit, and that failure has no reason
-    if (isTooMuchToMove(toMove)) throw tooManyToMove(remover, isPossible)
-    const open = await openReports(user.id, db)
+    // Refused here, before a write: the writes of more reports can pass the time limit, and then the work is for nothing
+    if (isTooMuchToMove(toMove)) {
+        const { isPossible } = await transferOf(user.id, db)
+        throw tooManyToMove(self ? await removerOf(user.id, db) : null, isPossible)
+    }
+    const open = await openReports(user.id, context)
     // One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter
     for (const [index, id] of open.entries()) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
-        const elapsedMs = Date.now() - start
-        if (elapsedMs >= mostMs) {
-            // The user sees the same refusal as for too many reports, so only this line says that the server was slow
+        if (deadline.left() === 0) {
+            // The refusal is the same for each part of core, so only this line says that it came at the reports
             log.warn('reports.offboard', 'the reports did not move in time', {
-                elapsedMs,
                 moved: index + 1,
                 reports: open.length,
             })
-            // The refusal takes back each move, because it ends the transaction
-            throw tooManyToMove(remover, isPossible)
         }
+        // The refusal takes back each move, because it ends the transaction
+        deadline.check()
     }
     return { heir, moved: new Set(open), draftsKept }
 }
@@ -274,19 +275,21 @@ async function handOver(context: Context, mostMs: number) {
  *   counts them, so `reportsMoved` is 0.
  * - With no new owner, see `handOver`. It refuses the delete when a report needs an heir and there is none.
  * - The direct share that ownership now covers goes, and each direct share of the leaver. Shares of groups stay.
+ * - A guest gets the reports as a member does (owner decision, 2026-12-24).
  *
- * `mostMs` is only for a test.
+ * When the time of all parts of core ends, `deadline` refuses the delete.
  */
-export async function offboardReports(context: Context, mostMs = MOST_MOVE_MS) {
-    const { user, to, db } = context
+export async function offboardReports(context: Context) {
+    const { user, to, db, deadline } = context
     const { heir, moved, draftsKept } =
         to === null
-            ? await handOver(context, mostMs)
-            : { heir: to.id, moved: await ownedOfShared(to.id, db), draftsKept: 0 }
-    const covered = heir === null ? [] : await directShares(heir, moved, db)
-    const ofLeaver = await sharesOfUser(user.id, db)
+            ? await handOver(context)
+            : { heir: to.id, moved: await ownedOfShared(to.id, context), draftsKept: 0 }
+    const covered = heir === null ? [] : await directShares(heir, moved, context)
+    const ofLeaver = await sharesOfUser(user.id, context)
     const removed = [...covered, ...ofLeaver]
     await db.batch(removed.map(({ id }) => ({ delete: 'core/report_shares', id })))
+    deadline.check()
     return {
         reportsMoved: to === null ? moved.size : 0,
         reportSharesRemoved: removed.length,

@@ -30,7 +30,7 @@ const nameField = (page: Page) => page.getByTestId('member-remove-name')
 const preview = (page: Page) => page.getByTestId('member-remove-preview')
 const guestNote = (page: Page) => page.getByTestId('heir-guest-note')
 const GUEST_NOTE =
-    'A guest cannot own shared links or rules of the organization. The links close, also those that the new owner has already, and the rules go off.'
+    'A guest cannot own shared links or rules of the organization. The links close, also those that the new owner has already, and the rules go off. The guest gets the reports, published reports too, and can change and share them.'
 
 async function openRemoval(page: Page, email: string) {
     await openMembers(page)
@@ -156,6 +156,7 @@ for (const { layout, viewport } of [
         await find.fill(heir.email)
         await page.getByTestId(`heir-${heir.email}`).click()
         await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
+        await expect(question(page)).not.toContainText('published reports too')
         await expect(confirmButton(page)).toBeEnabled()
 
         await addNote(worker.page, 'A note after the count')
