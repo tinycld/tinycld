@@ -1,2 +1,4 @@
 # The public modules of lane 1c (reports). The format is that of base.txt.
+@tinycld/core/client/reports/hooks/useReportCatalog
+@tinycld/core/client/reports/lib/report-hosts
 @tinycld/core/server/reports/slow-rule
