@@ -131,6 +131,54 @@ export function allowSql(app: ScratchApp): void {
 }
 
 /**
+ * Changes a file of core in the copy of the app, by its path in `packages/core/server/internal`. Each text to change must
+ * be there one time.
+ */
+export function changeCore(
+    app: ScratchApp,
+    path: string,
+    changes: readonly (readonly [string, string])[]
+): void {
+    const file = join(app.dir, 'packages/core/server/internal', path)
+    let text = readFileSync(file, 'utf8')
+    for (const [from, to] of changes) {
+        if (text.split(from).length !== 2) throw new Error(`${file} does not have one '${from}'`)
+        text = text.replace(from, () => to)
+    }
+    writeFileSync(file, text)
+}
+
+const CLOCK = `
+let time = 0
+export const now = () => time
+export const pass = (ms = 0) => {
+    time += ms
+}
+`
+
+/** The import of the clock of `setOffboardClock` into a file of core in the copy. */
+export const importClock = (name: 'now' | 'pass') =>
+    `import { ${name} } from '@tinycld/core/server/internal/offboard/clock'\n`
+
+/**
+ * Gives the time limit of `offboard/deadline.ts` a clock that moves only when code of the test calls `pass`. So a busy
+ * machine changes nothing, and with no such call the time never ends. `more` is code for the module of the clock.
+ *
+ * The clock is only in the copy of the app: the product has no clock that somebody can set, and `deadline.ts` reads
+ * `Date.now()` there. A hook and the hooks of its writes run in one runtime, so they share the state of this module.
+ */
+export function setOffboardClock(app: ScratchApp, more = ''): void {
+    const clock = join(app.dir, 'packages/core/server/internal/offboard/clock.ts')
+    writeFileSync(clock, `${more}${CLOCK}`)
+    const imports = "import { type OffboardContext, reject } from 'ferrobase:server'\n"
+    changeCore(app, 'offboard/deadline.ts', [
+        [imports, `${imports}${importClock('now')}`],
+        ['const end = Date.now() + TIME\n', 'const end = now() + TIME\n'],
+        ['end - Date.now())', 'end - now())'],
+    ])
+}
+
+/**
  * For a test that has a rule that is due and must not run, or that moves the clock in many steps. The job of this schedule
  * runs each due rule. It starts at each full minute, so also in the middle of a test.
  */

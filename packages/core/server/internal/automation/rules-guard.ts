@@ -28,6 +28,7 @@ import type {
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation/cron'
 import { qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
+import { checkedSize, sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import {
     conditionsAstSchema,
     ruleActionsSchema,
@@ -37,17 +38,12 @@ import type { TriggerConfig } from '@tinycld/core/shared/lib/automation/types'
 
 const SCHEDULE = qualifyRef(CORE_PKG_SLUG, 'schedule')
 const NO_CONDITIONS: ConditionsAst = { match: 'all', groups: [] }
-/** What a rule does. Who changes it in a rule of the organization answers for it. */
-const WHAT_IT_DOES = [
-    'trigger_ref',
-    'trigger_config',
-    'conditions',
-    'actions',
-    'stop_processing',
-] as const
+/** With the actions, what a rule does. Who changes it in a rule of the organization answers for it. */
+const WHAT_IT_DOES = ['trigger_ref', 'trigger_config', 'conditions', 'stop_processing'] as const
 
 interface Rule {
     readonly id: string
+    name: string
     scope: string
     owner: string
     trigger_ref: string
@@ -58,6 +54,7 @@ interface Rule {
     stop_processing?: boolean | null
     failed_runs?: number | null
     next_run_at?: number | null
+    size?: number | null
 }
 
 // One form for "none", so that a write of the other form is no change
@@ -69,33 +66,52 @@ function actionsByUid(rule: Rule | null) {
     return new Map(actions.map(action => [action.uid, action]))
 }
 
+/** Refuses a rule that is over a limit, and gives the size of each other one. */
+function checkSize(rule: Rule): number {
+    const checked = checkedSize(rule)
+    if ('problem' in checked) throw reject('too_large', checked.problem, { field: 'actions' })
+    return checked.size
+}
+
 /**
  * Checks the parts that changed, and puts each in its stored form. A part that did not change is not checked, so that
  * a rule of a package that is not installed any more can still be renamed or turned off.
+ *
+ * It gives whether the actions changed. A comparison of many actions takes time, so the other steps of the save use this
+ * answer. It is about the stored form: a client can send an action with no `params`, or with a key that no schema has,
+ * and that is no change. `hasNewSize` is true when the size of the rule can be another one.
  */
 function checkParts(record: Rule, old: Rule | null) {
+    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
     let config = configOf(record)
-    if (!old || record.trigger_ref !== old.trigger_ref || !isSame(config, configOf(old))) {
+    let conditions = conditionsOf(record)
+    // Another trigger has another config and other fields
+    const hasNewConfig = isNewTrigger || !isSame(config, configOf(old))
+    const hasNewConditions = isNewTrigger || !isSame(conditions, conditionsOf(old))
+    const areActionsSame = old !== null && isSame(record.actions, old.actions)
+    const hasNewSize =
+        hasNewConfig || hasNewConditions || !areActionsSame || record.name !== old?.name
+    // First, because the time of all that follows goes with the size. `save` checks the form that it stores again
+    if (hasNewSize) checkSize(record)
+
+    if (hasNewConfig) {
         const triggerConfig = parsed(triggerConfigSchema, config, 'trigger_config')
         checkTrigger(record.trigger_ref, triggerConfig)
         config = triggerConfig
     }
     record.trigger_config = config
 
-    const isNewTrigger = !old || record.trigger_ref !== old.trigger_ref
     const goesOn = record.enabled && !old?.enabled
     if (record.scope === 'personal' && (isNewTrigger || goesOn)) checkOwners(record.trigger_ref)
 
-    let conditions = conditionsOf(record)
-    // Another trigger has other fields
-    if (isNewTrigger || !isSame(conditions, conditionsOf(old))) {
+    if (hasNewConditions) {
         const ast = parsed(conditionsAstSchema, conditions, 'conditions')
         checkConditions(record.trigger_ref, ast)
         conditions = ast.groups.length === 0 ? NO_CONDITIONS : ast
     }
     record.conditions = conditions
 
-    if (old && isSame(record.actions, old.actions)) return
+    if (areActionsSame) return { hasNewActions: false, hasNewSize }
     const actions = parsed(ruleActionsSchema, record.actions, 'actions')
     const before = actionsByUid(old)
     const uids = new Set<string>()
@@ -110,6 +126,7 @@ function checkParts(record: Rule, old: Rule | null) {
         if (!isSame(action, stored)) checkAction(action, stored, `actions.${index}`)
     }
     record.actions = actions
+    return { hasNewActions: !old || !isSame(actions, old.actions), hasNewSize }
 }
 
 /**
@@ -118,9 +135,15 @@ function checkParts(record: Rule, old: Rule | null) {
  * Who changes what the rule does becomes its owner. An admin who saves one whose owner may not run it any more also
  * does, with each change.
  */
-async function ownerOfOrgRule(record: Rule, old: Rule, user: Caller, db: Tx): Promise<string> {
+async function ownerOfOrgRule(
+    { record, db }: Save,
+    old: Rule,
+    user: Caller,
+    hasNewActions: boolean
+): Promise<string> {
     const now = { ...old, trigger_config: configOf(old), conditions: conditionsOf(old) }
-    const isChanged = WHAT_IT_DOES.some(field => !isSame(record[field], now[field]))
+    const isChanged =
+        hasNewActions || WHAT_IT_DOES.some(field => !isSame(record[field], now[field]))
     const mayTakeOver = async () =>
         'id' in (await ruleActor(db, { scope: 'org', owner: user.id })) &&
         'refused' in (await ruleActor(db, { scope: 'org', owner: old.owner }))
@@ -189,21 +212,28 @@ async function checkNewOwner({ record, authority, origin, db }: Save) {
 
 async function save(given: Save) {
     const { record, old, user, authority, db } = given
-    checkParts(record, old)
+    const { hasNewActions, hasNewSize } = checkParts(record, old)
     // Before the secrets are taken out: a new secret is a change of what the rule does. The owner answers for the rule,
     // so the person counts here and not the authority
     if (user !== null && old !== null) {
         // A rule acts with the rights of its owner, so nobody gives one away
         const isOfOrg = old.scope === 'org'
-        record.owner = isOfOrg ? await ownerOfOrgRule(record, old, user, db) : old.owner
+        record.owner = isOfOrg ? await ownerOfOrgRule(given, old, user, hasNewActions) : old.owner
     } else if (old !== null && record.owner !== old.owner) {
         await checkNewOwner(given)
     }
     setState(record, old, authority === 'user')
-    if (old && isSame(record.actions, old.actions)) return
-    // `checkParts` gave the actions their stored form
-    const actions = record.actions as RuleActionItem[]
-    await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
+    if (hasNewActions) {
+        // `checkParts` gave the actions their stored form
+        const actions = record.actions as RuleActionItem[]
+        await takeSecrets(db, record.id, actions, actionsWithKeptSecret(old))
+    }
+    // The stored form can be larger than what came in: it has the `params` that a client left out, and `SAVED_SECRET` in
+    // place of a short secret. Without this check, the next save of the same rule would be refused.
+    // After the secrets are out, because each reader of the rule sees the size. Always set, so a client cannot give one.
+    // So a `before` hook of a package on `core/rules`, which can run after this one, must not change the name, the config,
+    // the conditions or the actions: the size would be wrong, and nothing checks it
+    record.size = hasNewSize ? checkSize(record) : (old?.size ?? sizeOfRule(record))
 }
 
 hooks.before('core/rules', 'create', async ({ record, user, authority, origin, db }) => {
