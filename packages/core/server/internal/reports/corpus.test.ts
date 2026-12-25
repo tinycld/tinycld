@@ -7,10 +7,10 @@ import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/n
 import {
     fillZoo,
     type HookAnswers,
-    isView,
     type RecordedCase,
     type RecordedFile,
     recordedResult,
+    tablesOfView,
     visibleTo,
     withRules,
     zooSources,
@@ -46,12 +46,13 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     'TestPartBoundsKeepTheResult #7': withTotal(NO_COST),
     'TestPartBoundsKeepTheResult #11': withTotal(NO_COST),
     'TestPartBoundsKeepTheResult #12': withTotal(NO_COST),
-    // No row of the collection `zoo/treats` can have this kind, so we do not read it
+    // No row of the collection `zoo/treats` can have this kind, so we do not read it. Its rule reads `zoo/animals`
     'TestASelectInAListOnOtherSourcesKeepsItsResult/a_select_of_a_union_source': ({
         result,
     }: Answer & { result?: unknown }) => {
         const { topics, ...others } = result as RunResult
-        return { result: { ...others, topics: topics.filter(topic => topic !== 'zoo/treats') } }
+        const unread = ['zoo/animals', 'zoo/treats']
+        return { result: { ...others, topics: topics.filter(topic => !unread.includes(topic)) } }
     },
     // JavaScript cannot hold the amount 9007199254740993
     TestRunTotalsMoneyExactly: () => ({
@@ -188,7 +189,7 @@ class Corpus {
     }
 }
 
-/** The recording names no cursor, and its topics also have the collections that only a rule reads. */
+/** The recording names no cursor. */
 function comparable(answer: Answer, recorded: Answer): Answer {
     if (!('result' in answer) || !('result' in recorded)) return answer
     const result = answer.result as RunResult
@@ -196,31 +197,28 @@ function comparable(answer: Answer, recorded: Answer): Answer {
     return { result: { ...result, page: { ...page, ...(next && { next: '<cursor>' }) } } }
 }
 
-/** The collections of the sources that the columns and the filter of the report read. */
-function ownTopics(file: RecordedFile, { fixture, spec }: RecordedCase): Set<string> {
+/** The views that the columns and the filter of the report read. */
+function viewsOf(file: RecordedFile, { fixture, spec }: RecordedCase): string[] {
     const { sources, tables } = buildSources(zooSources(file, fixture, {}), null)
     const loaded = loadSpec(file.specs[spec], sources)
-    if ('refusal' in loaded) return new Set()
+    if ('refusal' in loaded) return []
     const used = [...loaded.spec.plan.usedSources]
     const parts = used.flatMap(({ key }) => tables.get(key)?.parts ?? [])
-    return new Set(parts.map(({ collection }) => collection))
+    const read = parts.map(({ collection }) => collection)
+    return read.filter(topic => tablesOfView(file, fixture, topic).length > 0)
 }
 
-function wantedOf(file: RecordedFile, one: RecordedCase, answer: Answer): Answer {
+function wantedOf(file: RecordedFile, one: RecordedCase): Answer {
     if (one.refusal) {
         const { status, problems } = one.refusal
         return { refusal: { status, problems } }
     }
     const result = recordedResult(file, one)
-    const found = 'result' in answer ? (answer.result as RunResult).topics : []
-    // PocketBase follows a rule through its relations too. What the report reads itself must be there
-    const own = ownTopics(file, one)
-    const topics = result?.topics.filter(topic => found.includes(topic) || own.has(topic))
     // PocketBase named the tables of a view, and here the view has rows of its own
-    const views = found.filter(topic => isView(file, one.fixture, topic))
-    topics?.push(...views)
-    topics?.sort()
-    return { result: { ...result, topics } }
+    const views = viewsOf(file, one)
+    const tables = views.flatMap(topic => tablesOfView(file, one.fixture, topic))
+    const others = result?.topics.filter(topic => !tables.includes(topic)) ?? []
+    return { result: { ...result, topics: [...new Set([...others, ...views])].sort() } }
 }
 
 describe.each(AREAS)('%s', area => {
@@ -229,7 +227,7 @@ describe.each(AREAS)('%s', area => {
 
     test.each(corpus.file.cases)('$name', async one => {
         const answer = await corpus.answer(one)
-        const recorded = wantedOf(corpus.file, one, answer)
+        const recorded = wantedOf(corpus.file, one)
         const wanted = CHANGED[one.name]?.(recorded) ?? recorded
         expect(comparable(answer, wanted)).toEqual(wanted)
     })
