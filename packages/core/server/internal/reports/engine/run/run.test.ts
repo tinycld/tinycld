@@ -379,6 +379,42 @@ describe('a lookup', () => {
     })
 })
 
+describe('a condition on the fiscal year of a day', () => {
+    const year = (day: object) => ({ op: 'fiscalYear', args: [day] })
+    const days = ['2025-02-28', '2025-03-01', '2026-02-28', '2026-03-01', '2026-12-31']
+    const db = makeDatabase()
+    db.exec('DELETE FROM zoo_meals')
+    const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, 0, 1, ?)')
+    for (const [i, day] of days.entries()) meal.run(`f${i}`, 'p1', day, day)
+
+    test.each([
+        ['lt', 3, [0]],
+        ['lte', 3, [0, 1, 2]],
+        ['gt', 3, [3, 4]],
+        ['gte', 3, [1, 2, 3, 4]],
+        ['lt', 1, []],
+        ['lte', 1, [0, 1]],
+        ['gt', 1, [2, 3, 4]],
+        ['gte', 1, [0, 1, 2, 3, 4]],
+    ])('%s bounds the days, and the year starts in month %i', async (op, month, found) => {
+        const known = year({ value: '2025-08-15' })
+        const filterOf = (...args: object[]) => ({ op, args })
+        const setup = {
+            db,
+            entries: [{ ...meals, fiscalStartMonth: async () => month }, pens],
+        }
+        const { seen, run } = setUp(
+            { columns: [note], noTotal: true, filter: filterOf(year(field('day')), known) },
+            setup
+        )
+        const { rows } = await run()
+        expect(rows.map(row => row.cells.note)).toEqual(found.map(i => days[i]))
+        const [first] = seen
+        const [source] = first ? plainStatement(first).text.split('LIMIT -1') : []
+        expect(source).toMatch(/WHERE .*"day"/s)
+    })
+})
+
 describe('a param with no value', () => {
     const params = [{ id: 'p', label: 'P', type: 'text' }]
     const param = { param: 'p' }
