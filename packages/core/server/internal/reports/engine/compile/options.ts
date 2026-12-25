@@ -14,25 +14,52 @@ import {
     type SqlValue,
     withBlank,
 } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import { orderOf, type SortKey } from '@tinycld/core/server/internal/reports/engine/run/paging'
 import type { SourceTable } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import {
+    alias,
+    aliasText,
     type Expression,
+    type Source,
     type Statement,
     type Step,
     sql,
     statement,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
-import { listRows, naturalText } from '@tinycld/core/server/internal/reports/engine/sql/text'
+import {
+    foldText,
+    listRows,
+    naturalText,
+} from '@tinycld/core/server/internal/reports/engine/sql/text'
 import type { Checker } from '@tinycld/core/shared/internal/reports/definition/checker'
 import { evaluate } from '@tinycld/core/shared/internal/reports/definition/context'
 import { shownType } from '@tinycld/core/shared/internal/reports/definition/paths'
-import type {
-    BoundPath,
-    OptionsPlan,
-    ResultType,
+import {
+    type BoundPath,
+    hopsKey,
+    type OptionsPlan,
+    type ResultType,
 } from '@tinycld/core/shared/internal/reports/definition/plan'
 
 // The options of a choice param that come from a source.
+
+// `group` is a word of SQL
+const GROUP = alias('group')
+
+/** Which options a page has. */
+export interface OptionsPart {
+    readonly search?: string
+    /** The value of a group: '' is the blank one. */
+    readonly group?: string
+    /** The options after a cursor, for the keys of the order. */
+    readonly after?: (keys: readonly SortKey[]) => Expression
+    readonly most: number
+}
+
+export interface OptionsPageStatement {
+    readonly statement: Statement
+    readonly keys: readonly SortKey[]
+}
 
 interface Shown {
     readonly text: Expression
@@ -104,28 +131,70 @@ export class OptionRows {
         return sql`${text} || coalesce(' ' || ${this.#code(value)}, '')`
     }
 
-    /** The options with these values, in the order of the picker: `value`, `label` and `code`. */
+    /** The options with these values, in the order of the picker: `value`, `label`, `code` and `group`. */
     options(values: readonly string[]): Statement {
-        const { sources, steps, names: n } = this.#compile()
-        const { plan } = this
-        return statement(
-            sources,
-            sql`SELECT ${n.value} AS value, ${n.label} AS label, ${n.code} AS code
-                FROM (SELECT ${n.value}, ${n.label}, ${n.code}, ${n.group}, ${n.order} FROM ${n.options})
-                JOIN ${n.groups} ON ${n.groupKey} = ${n.group}
-                WHERE ${n.value} IN ${listRows(values)}
-                ORDER BY ${groupOrder(plan, n)}, ${optionOrder(plan, n)}`,
-            steps
-        )
+        const parts = this.#compile()
+        return this.#listed(parts, sql`${parts.names.value} IN ${listRows(values)}`).statement
     }
 
-    /** The groups with these values, in the order of the picker: `label` and `code`. */
+    /** At most `most` of the options after the cursor, in the order of the picker, and the keys for the next cursor. */
+    page({ search, group, after, most }: OptionsPart): OptionsPageStatement {
+        const parts = this.#compile()
+        const { names: n } = parts
+        const tests = [hasText(n.label, search)]
+        if (group !== undefined) tests.push(sql`${n.group} = ${group}`)
+        return this.#listed(parts, sql.join(tests, ' AND '), { after, most })
+    }
+
+    #listed(
+        { sources, steps, names: n }: OptionParts,
+        where: Expression,
+        { after, most }: { after?: (keys: readonly SortKey[]) => Expression; most?: number } = {}
+    ): OptionsPageStatement {
+        const { plan } = this
+        const { names } = this.#source
+        const orders = [...(plan.group ? groupOrder(plan, n) : []), ...optionOrder(plan, n)]
+        const keys = orders.map(({ of, value }) => {
+            const name = names.next('k')
+            const column = sql`${name}`
+            return { key: { of, name: aliasText(name), column, isDescending: false }, value }
+        })
+        const sorts = keys.map(({ key }) => key)
+        const columns = keys.map(({ key, value }) => sql`${value} AS ${key.column}`)
+        const rows = sql`SELECT ${n.value}, ${n.label}, ${n.code}, ${n.group}, ${sql.join(columns, ', ')}
+            FROM (SELECT ${n.value}, ${n.label}, ${n.code}, ${n.group}, ${n.order} FROM ${n.options})
+            JOIN ${n.groups} ON ${n.groupKey} = ${n.group} WHERE ${where}`
+        const shown = sql.join(
+            sorts.map(({ column }) => column),
+            ', '
+        )
+        const select = sql`SELECT ${n.value} AS value, ${n.label} AS label, ${n.code} AS code, ${n.group} AS ${GROUP}, ${shown}
+            FROM (${rows}) WHERE ${after ? after(sorts) : sql`1`} ORDER BY ${orderOf(sorts)} LIMIT ${most ?? -1}`
+        return { statement: statement(sources, select, steps), keys: sorts }
+    }
+
+    /** The groups with these values, in the order of the picker: `value`, `label` and `code`. */
     groups(groups: readonly string[], most: number): Statement {
-        const { sources, steps, names: n } = this.#compile()
+        const parts = this.#compile()
+        return this.#groups(parts, sql`${parts.names.groupKey} IN ${listRows(groups)}`, most)
+    }
+
+    /** The groups of the options that the search finds. A group keeps its place in the order of all of them. */
+    groupsWith(search: string | undefined, most: number): Statement {
+        const parts = this.#compile()
+        const { names: n } = parts
+        const found = sql`SELECT ${n.group} FROM ${n.options} WHERE ${hasText(n.label, search)}`
+        return this.#groups(parts, sql`${n.groupKey} IN (${found})`, most)
+    }
+
+    #groups({ sources, steps, names: n }: OptionParts, where: Expression, most: number) {
+        const order = groupOrder(this.plan, n).flatMap(({ value, canBeNull }) =>
+            canBeNull ? [sql`${value} IS NULL`, value] : [value]
+        )
         return statement(
             sources,
-            sql`SELECT ${n.groupLabel} AS label, ${n.groupCode} AS code FROM ${n.groups}
-                WHERE ${n.groupKey} IN ${listRows(groups)} ORDER BY ${groupOrder(this.plan, n)} LIMIT ${most}`,
+            sql`SELECT ${n.groupKey} AS value, ${n.groupLabel} AS label, ${n.groupCode} AS code FROM ${n.groups}
+                WHERE ${where} ORDER BY ${sql.join(order, ', ')} LIMIT ${most}`,
             steps
         )
     }
@@ -140,7 +209,7 @@ export class OptionRows {
         )
     }
 
-    #compile(): { sources: ReturnType<SourceRows['sources']>; steps: Step[]; names: OptionNames } {
+    #compile(): OptionParts {
         const { plan } = this
         const { names } = this.#source
         const value = asText(this.#read(plan.value).fragment)
@@ -214,6 +283,26 @@ interface OptionNames {
     readonly groupKey: Expression
 }
 
+interface OptionParts {
+    readonly sources: readonly Source[]
+    readonly steps: readonly Step[]
+    readonly names: OptionNames
+}
+
+/** The options have this text in their label. Each option has an empty one. */
+const hasText = (label: Expression, search = '') =>
+    search === '' ? sql`1` : sql`instr(${foldText(label)}, ${foldText(search)}) > 0`
+
+/** One value that the picker sorts by. `of` names it in a cursor. */
+interface OrderKey {
+    readonly of: string
+    readonly value: Expression
+    /** The blank ones are the last. */
+    readonly canBeNull?: boolean
+}
+
+const pathText = ({ hops, field }: BoundPath) => `${hopsKey(hops)}.${field.key}`
+
 // "4" comes before "190"
 const labelOrder = (label: Expression, type: ResultType) =>
     type === 'number' || type === 'money' || type === 'percent'
@@ -227,19 +316,30 @@ function declaredOrder(value: Expression, { group }: OptionsPlan): Expression {
     return sql`coalesce((SELECT min(j.key) FROM json_each(${list}) AS j WHERE j.value = ${value}), ${options.length})`
 }
 
-function groupOrder(plan: OptionsPlan, n: OptionNames): Expression {
-    const keys = [sql`${n.groupKey} <> ''`]
-    if (plan.groupOrder.by === 'declared') keys.push(declaredOrder(n.groupKey, plan))
-    if (plan.groupOrder.by === 'path') {
-        keys.push(sql`${n.groupValue} IS NULL`, n.groupValue)
+function groupOrder(plan: OptionsPlan, n: OptionNames): OrderKey[] {
+    const { groupOrder: order, group } = plan
+    const keys: OrderKey[] = [{ of: 'has group', value: sql`${n.groupKey} <> ''` }]
+    if (order.by === 'declared') {
+        keys.push({ of: 'declared group', value: declaredOrder(n.groupKey, plan) })
     }
-    const type = plan.group ? shownType(plan.group) : 'text'
-    keys.push(labelOrder(n.groupLabel, type), n.groupKey)
-    return sql.join(keys, ', ')
+    if (order.by === 'path') {
+        keys.push({ of: `group ${pathText(order.path)}`, value: n.groupValue, canBeNull: true })
+    }
+    const type = group ? shownType(group) : 'text'
+    keys.push({ of: 'group label', value: labelOrder(n.groupLabel, type) })
+    keys.push({ of: 'group', value: n.groupKey })
+    return keys
 }
 
-function optionOrder(plan: OptionsPlan, n: OptionNames): Expression {
-    const type = plan.label ? shownType(plan.label) : 'text'
-    const label = plan.from.natural ? naturalText(n.label) : labelOrder(n.label, type)
-    return sql`${n.order} IS NULL, ${n.order}, ${n.label} <> '', ${label}, ${n.label}, ${n.value}`
+function optionOrder({ order, label, from }: OptionsPlan, n: OptionNames): OrderKey[] {
+    const type = label ? shownType(label) : 'text'
+    const shown = from.natural ? naturalText(n.label) : labelOrder(n.label, type)
+    return [
+        ...(order ? [{ of: pathText(order), value: n.order, canBeNull: true }] : []),
+        { of: 'has label', value: sql`${n.label} <> ''` },
+        { of: from.natural ? 'natural label' : 'label', value: shown },
+        // Two labels can have one key
+        { of: 'label text', value: n.label },
+        { of: 'value', value: n.value },
+    ]
 }

@@ -6,6 +6,7 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/sources/form'
 import { schemaProblems } from '@tinycld/core/server/internal/reports/engine/sources/schema-check'
 import type { SchemaInfo } from '@tinycld/core/server/internal/reports/engine/sources/schema-info'
+import type { TableCondition } from '@tinycld/core/server/internal/reports/engine/sources/scope'
 import { structureProblems } from '@tinycld/core/server/internal/reports/engine/sources/structure'
 import type { ReportSource } from '@tinycld/core/server/internal/reports/source-types'
 import type {
@@ -28,6 +29,8 @@ export interface SourceTable {
     readonly isUnion: boolean
     /** A source with one collection has one part. */
     readonly parts: readonly TablePart[]
+    /** What `scope` of the entry gives for the query of one run: each read of the source has these. */
+    readonly conditions?: readonly TableCondition[]
 }
 
 export interface BuiltSources {

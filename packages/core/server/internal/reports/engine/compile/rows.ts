@@ -67,6 +67,8 @@ interface Place {
     readonly table: SourceTable
     /** The names that a union gives the columns of its parts. */
     readonly union: Map<string, Name>
+    /** The conditions of `scope`: a record outside of them is as a hidden one. */
+    readonly scope: readonly Rows[]
     readonly join?: { readonly id: Stored; readonly to: Stored; readonly required: boolean }
 }
 
@@ -104,11 +106,7 @@ export class RowSet {
         parent?: Parent
     ) {
         this.name = names.next('v')
-        this.#places.set('', {
-            name: names.next('t'),
-            table: this.#table(source),
-            union: new Map(),
-        })
+        this.#places.set('', this.#placeOf(source))
         if (!parent) return
         this.#parent = parent
         this.parentId = names.next('p', this.name)
@@ -125,6 +123,22 @@ export class RowSet {
         throw new Error(`the source ${source} has no table`)
     }
 
+    #placeOf(source: string): Place {
+        const table = this.#table(source)
+        const place = { name: this.names.next('t'), table, union: new Map<string, Name>() }
+        if (!table.entry.scope) return { ...place, scope: [] }
+        // Without them, the report would show the rows of each page
+        if (!table.conditions) throw new Error(`the scope of ${source} has no query`)
+        const scope = table.conditions.map(({ field, equals }) => {
+            if (equals === undefined) return rowsSql`0`
+            const column = this.#column({ ...place, scope: [] }, field.key, true)
+            // The column alone, so an index can find the rows. No value here is blank
+            const value = field.type === 'date' ? storedValue(column, field) : column
+            return rowsSql`${value} = ${equals}`
+        })
+        return { ...place, scope }
+    }
+
     #place(hops: readonly Hop[]): Place {
         const key = hopsKey(hops)
         const known = this.#places.get(key)
@@ -133,11 +147,7 @@ export class RowSet {
         const from = this.#place(hops.slice(0, -1))
         if (!hop?.link.field) throw new Error('only a link to one record is joined')
         const to = this.#column(from, hop.link.field)
-        const base = {
-            name: this.names.next('t'),
-            table: this.#table(hop.to.key),
-            union: new Map<string, Name>(),
-        }
+        const base = this.#placeOf(hop.to.key)
         const id = this.#column(base, 'id', true)
         const place: Place = { ...base, join: { id, to, required: hop.required } }
         this.#places.set(key, place)
@@ -259,7 +269,7 @@ export class RowSet {
 
     #select(bounds: readonly ColumnBound[], only?: { from: Rows; test: Rows }): Rows {
         const base = this.#place([])
-        const tests = [...this.#tests(base, bounds), ...(only ? [only.test] : [])]
+        const tests = [...base.scope, ...this.#tests(base, bounds), ...(only ? [only.test] : [])]
         const columns = [...this.#columns.values()].map(
             ({ name, value }) => rowsSql`${value} AS ${name}`
         )
@@ -268,8 +278,9 @@ export class RowSet {
         for (const place of this.#places.values()) {
             const { join } = place
             if (!join) continue
+            const on = rowsSql.join([rowsSql`${join.id} = ${join.to}`, ...place.scope], ' AND ')
             const rows = rowsSql`${this.#rows(place)} AS ${place.name}
-                ON ${join.id} = ${join.to}`
+                ON ${on}`
             from = join.required
                 ? rowsSql`${from} JOIN ${rows}`
                 : rowsSql`${from} LEFT JOIN ${rows}`

@@ -65,7 +65,11 @@ export interface ReportSource {
     currency?(reader: ReportReader): Promise<string>
     /** 1 to 12. Without it, 1. */
     fiscalStartMonth?(reader: ReportReader): Promise<number>
-    /** The rows that a page with this query is about. Each report of this source has these conditions. */
+    /**
+     * The rows that a page with this query is about. Each read of this source has these conditions, also by a link, in a
+     * lookup and for the options of a param. No condition, or one with an undefined or empty value, gives no row: a query
+     * without its part never shows the rows of all pages.
+     */
     scope?(query: Readonly<Record<string, string>>): readonly SourceCondition[]
 }
 

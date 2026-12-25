@@ -7,7 +7,6 @@ import {
     RouteRefused,
     wrongPart,
 } from '@tinycld/core/server/internal/reports/answers'
-import { NotBuilt } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import { reportSources } from '@tinycld/core/server/internal/reports/engine/sources'
 import type { BuiltSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
@@ -64,14 +63,6 @@ function checkSize(spec: unknown) {
     }
 }
 
-/** The engine does not read the conditions of `scope` yet. A run without them would show the rows of another page. */
-function refuseScope({ plan }: LoadedSpec, { tables }: BuiltSources, query: ReportReader['query']) {
-    for (const { key } of plan.usedSources) {
-        const conditions = tables.get(key)?.entry.scope?.(query) ?? []
-        if (conditions.length > 0) throw new NotBuilt('scope of a source')
-    }
-}
-
 /** The package of the address `/api/<package>/reports/…`. */
 const packageOf = ({ url }: Request) => new URL(url).pathname.split('/')[2]
 
@@ -93,6 +84,5 @@ export async function readDefinition(
         throw wrongPart('source', message, 'wrong_package')
     }
     const reader: ReportReader = { user: ctx.user, db: ctx.db, query: body.query ?? {} }
-    refuseScope(spec, sources, reader.query)
     return { spec, sources, reader, isLive: stored.isLive }
 }
