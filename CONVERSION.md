@@ -810,6 +810,8 @@ export function useCreateOrder(close: () => void) {
     - `values` has each field that the form can change, as the record has it. `change` gets those that the user changed since the lost save, and writes only these: another person can have changed the others. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
+    - **Rows that the user can change are values too.** Give each list of them in `values`, as whole rows with their ids and without the column of the record, and name its collection in `rows`: `values: { title, lines }`, `rows: { lines: { collection: orderLines, parent: 'parent' } }`. After a lost answer that stored the record, core then writes the rows that the user changed, added or removed, in one `atomic` with the columns. `change` does not get the lists. A row that the user did not change stays as it is, also when another person changed or removed it. The collection of the rows needs an `update` rule and a `delete` rule for the person who creates. A list with no entry in `rows` that changed stops the save with an error. A list that is not in `values` is lost with no error, so put each one there.
+    - `change` must not call `atomic`: its writes go in the one of core.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
 
 | Old | New |
@@ -1688,7 +1690,12 @@ const signedIn = { read: () => and(), create: () => and(), update: () => and(), 
 
 export default defineSchema({
     orders: collection({
-        fields: { title: text({ required: true }), form: text(), fields: json() },
+        fields: {
+            title: text({ required: true }),
+            // A relation with `restrict`, so a form that an order uses cannot be deleted
+            form: relation('core/forms', { onDelete: 'restrict' }),
+            fields: json(),
+        },
         rules: signedIn,
     }),
     order_lines: collection({
@@ -2464,8 +2471,13 @@ export default contribution
 - **The collection of a table is yours, so its checks are yours.** In a `before` hook of the line collection, check each row with `hostRowProblem(host, table, row)` and compute the computed cells: a client can send anything. In a `beforeCommit` hook, compute a computed column over rows.
 - **Such a column needs a field rule,** and a test that a client write with a value that is not the default gets `rule_denied`. See "Computed field".
 - **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
-- **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
-- A new record with rows: `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with an `atomic` in `insert`. After a lost answer, its `change` writes the record only: it does not write rows that the user changed since.
+- **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady, isFailed, retry }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
+- **A new record with rows:** `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with the rows in `values` and in `rows`, and an `atomic` in `insert`. See "Form over a stored row".
+- **The form column is a relation,** `form: relation('core/forms', { onDelete: 'restrict' })`, beside `fields: json()`. With a text column, a form that records use can be deleted, and their custom fields then have no definition.
+- **`hostRowProblem` checks only the required cells and the kind of a row.** Check the options of a choice and the limits of a number in your `before` hook.
+- Guard the collections of your package with `guardPackageWrites` of `@tinycld/core/server/pkgaccess`, as `formsstub` does: see "Package access".
+- **The key of a host starts with the name of its package,** the one of its `collection`. The server refuses another key at its load.
+- **A file of a package that did not come:** `useFormHosts()` has the other hosts, with `isFailed` and `retry`. Show a load error with them, not "not found".
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
