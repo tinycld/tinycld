@@ -1,15 +1,17 @@
 // The phone and its notifications of the system, with two real servers. Only the native module is a fake.
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
+import { useLeavingServers } from '@tinycld/core/client/internal/lib/leaving-servers'
 import { createDeviceNotifications } from '@tinycld/core/client/internal/lib/notify/device-notifications'
 import type { DeviceNotificationsApi } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
 import { savedDevice } from '@tinycld/core/client/internal/lib/notify/saved-device'
+import {
+    connectToServer,
+    openLinkServer,
+    switchToServer,
+} from '@tinycld/core/client/internal/lib/server-handoff'
 import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import {
-    removeSavedServer,
-    switchToSavedServer,
-    useLeavingServers,
-} from '@tinycld/core/client/internal/lib/use-saved-servers'
+import { removeSavedServer } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
 import { readServers, setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -866,12 +868,24 @@ async function removalInWork() {
 
 test('a server that goes out of the list is not a way to it', async () => {
     const { url, release, removed } = await removalInWork()
-    switchToSavedServer(url)
+    expect(switchToServer(url)).toBe(false)
     expect(getResolvedAddress()).toBe(servers[1].url)
     release()
     await removed
-    switchToSavedServer(servers[0].url)
-    expect(getResolvedAddress()).toBe(servers[0].url)
+    expect(switchToServer(url)).toBe(true)
+    expect(getResolvedAddress()).toBe(url)
+})
+
+test.each([
+    ['a typed address', (url: string) => connectToServer(url)],
+    ['an app link', (url: string) => openLinkServer(url, () => true)],
+])('%s of a server that is leaving goes there after the removal', async (_name, go) => {
+    const { url, release, removed } = await removalInWork()
+    const gone = go(url)
+    release()
+    await Promise.all([removed, gone])
+    expect(getResolvedAddress()).toBe(url)
+    expect(isInList(url)).toBe(true)
 })
 
 test('no registration starts for a server that goes out of the list', async () => {

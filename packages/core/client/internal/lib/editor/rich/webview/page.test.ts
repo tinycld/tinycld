@@ -733,6 +733,27 @@ describe('a selection that the web view ends when it loses the focus', () => {
         expect(onError).not.toHaveBeenCalled()
     })
 
+    test('another configuration drops it when other text is at its place', () => {
+        const people = {
+            id: 'people',
+            char: '@',
+            insertTemplate: '[[@{id}]] ',
+            insertsMentionNode: true,
+        }
+        start(1, markdown('[[@u1|Ada]] one two'), { triggers: [people] })
+        send(makeMessage('app', 'focus', 'end'))
+        vi.runOnlyPendingTimers()
+        editorNow().commands.setTextSelection({ from: 7, to: 10 })
+        vi.advanceTimersByTime(1000)
+        LOSSES['after the blur']()
+        // With no trigger the mention is its token as text, and the places after it are others
+        configure(1, { triggers: [] })
+        bold()
+        expect(editorNow().getText()).toContain('[[@u1|Ada]] one two')
+        expect(editorNow().getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
+    })
+
     const LINKED = '[one](https://a.example) two'
     const selection = () => ask('selection', { generation: 1 })
     const activeLink = () => {
@@ -873,6 +894,23 @@ describe('the list of a trigger', () => {
         insertTemplate: '[[@{id}]] ',
         insertsMentionNode: true,
     }
+
+    test.each<[string, () => void]>([
+        ['by a new config', () => configure(1, { triggers: [trigger], editable: false })],
+        ['by a command', () => send(makeMessage('format', 'set-editable', false))],
+    ])('closes when the text is locked %s', async (_how, lock) => {
+        start(1, markdown('Hi'), { triggers: [trigger] })
+        const items = [{ id: 'u1', label: 'Ada' }]
+        send(makeMessage('app', 'trigger-items', { triggerId: 'people', items }))
+        send(makeMessage('app', 'focus', 'end'))
+        type(' @')
+        await vi.advanceTimersByTimeAsync(10)
+        expect(ofType('show-popover')).toHaveLength(1)
+        lock()
+        await vi.advanceTimersByTimeAsync(10)
+        expect(ofType('popover-exited')).toHaveLength(1)
+        expect(onError).not.toHaveBeenCalled()
+    })
 
     test.each([
         [true, 'Hi @Ada'],
