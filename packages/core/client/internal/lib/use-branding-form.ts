@@ -41,7 +41,7 @@ export function useBrandingForm<F extends Field>(
         onSuccess: (_saved, changes) => live.markSaved(changes),
         onError: live.onError,
     })
-    const canSave = live.isDirty && !send.isPending
+    const canSave = live.isDirty && !send.isPending && !live.isReading
     const sendChanges = async () => {
         const changes = await live.changes()
         if (changes) send.mutate(changes)

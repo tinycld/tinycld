@@ -6,11 +6,14 @@ import {
 import { expect, test } from 'vitest'
 
 /**
- * The least memory in KiB that the server code of core leaves for the data of a call. A server on Linux leaves less than
- * one on macOS, so the number is for Linux: 300 KiB below the 9,563 KiB that CI had on 2026-12-24. A Mac had 10,223 KiB, so
- * a change can pass there and fail in CI.
+ * The least memory in KiB that the server code of core leaves for the data of a call. The number comes from what a real call
+ * needs: the list of persons with 4,300 users takes 7,805 KiB on a Mac and about 8,641 on Linux. A submit of a form with a
+ * very large definition needs more than any floor here gives: see `docs/v1/call-memory.md`. A server on Linux leaves about
+ * 660 KiB less than one on macOS, so a change can pass on a Mac and fail in CI.
+ *
+ * Remove or raise when the pin has G125.
  */
-const FLOOR = 9263
+const FLOOR = 9000
 
 const tooLittle = (
     free: number
