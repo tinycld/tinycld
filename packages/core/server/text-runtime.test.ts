@@ -45,6 +45,11 @@ routes.post(
 )
 `
 
+// In MiB. On Linux the engine adds 8 bytes to each allocation (`MALLOC_OVERHEAD`), so a case that fits on macOS can have
+// no memory there: a tree of many nodes took about 1.7 MiB more. So macOS has 2 MiB less than Linux, and finds such a
+// fault before CI does. Both are under `CALL_MEMORY`, the memory of a call of a server.
+const MEMORY_OF_TEST = process.platform === 'darwin' ? CALL_MEMORY - 3 : CALL_MEMORY - 1
+
 let app: ScratchApp
 let server: TestServer
 const directory = mkdtempSync(join(tmpdir(), 'tinycld-text-runtime-'))
@@ -52,8 +57,7 @@ const directory = mkdtempSync(join(tmpdir(), 'tinycld-text-runtime-'))
 beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': SERVER })
     addPage(app)
-    // One MiB less than a call has: a server on Linux leaves less than one on macOS
-    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY - 1))
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(MEMORY_OF_TEST))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
     server = await startWithLog(directory, binary =>
         startServer({ app: app.dir, binary, env: 'test' })
@@ -248,9 +252,10 @@ test.each([
         'html_too_deep',
     ],
     ['a text that is too long', 'a'.repeat(MAX_HTML_LENGTH + 1), 'html_too_large'],
-    ['10,000 nested lists', '<ul><li>'.repeat(10_000), 'html_too_many_nodes'],
+    // The parser stops at the depth, before these have too many elements
+    ['10,000 nested lists', '<ul><li>'.repeat(10_000), 'html_too_deep'],
     ['10,000 nested quotes', '<blockquote>'.repeat(10_000), 'html_too_large'],
-    ['5,000 nested quotes', '<blockquote>'.repeat(5000), 'html_too_many_nodes'],
+    ['5,000 nested quotes', '<blockquote>'.repeat(5000), 'html_too_deep'],
     ['10,000 nested templates', '<template>'.repeat(10_000), 'html_too_large'],
     ['one element too deep', '<div>'.repeat(MAX_DEPTH + 1), 'html_too_deep'],
     [

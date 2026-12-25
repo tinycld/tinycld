@@ -1,8 +1,9 @@
 import { collectText, FORMATTING, isInline, oneSpaced } from './nodes'
-import { type HtmlElement, type HtmlNode, isElement, isText, parseHtml, release } from './parse'
+import { type HtmlElement, type HtmlNode, isElement, isText, parseHtml } from './parse'
 import { escapeHtml, isDropped, isVoid, isWritten, type Tags, tagsOf, writeContent } from './write'
 
-// A block holds only strings, so the tree of the first text is free before the second one is read
+// A block holds only strings. Each part of a tree is free as soon as its block is made, so the memory of a call never
+// holds a whole tree and all its blocks.
 
 export interface List {
     /** Which list of its document. */
@@ -54,20 +55,14 @@ const isBlank = (node: HtmlNode) => isText(node) && /^[\t\n\f\r ]*$/.test(node.v
 
 /** `kindOf` gives the `kind` of a list, the same one for both texts of a compare. */
 export function fragmentOf(source: string, kindOf: (tag: string) => number): Fragment {
-    const tree = parseHtml(source)
-    let nodes = tree.filter(isWritten)
-    let wrapper: Tags | null = null
-    const roots = nodes.filter(node => !isBlank(node))
-    const [root] = roots
-    if (roots.length === 1 && isElement(root) && root.tagName === 'article') {
-        wrapper = tagsOf(root)
-        nodes = root.childNodes.filter(isWritten)
-    }
+    const { wrapper, nodes } = unwrap(parseHtml(source))
+    const share = sharedTags()
     const blocks: Block[] = []
     let lists = 0
     let space: HtmlNode | null = null
     let isAfterInline = false
-    for (const node of nodes) {
+    // Taken from the list, so that a node is free after its block
+    for (let node = nodes.pop(); node; node = nodes.pop()) {
         if (isBlank(node)) {
             space = node
             continue
@@ -82,18 +77,42 @@ export function fragmentOf(source: string, kindOf: (tag: string) => number): Fra
                 own,
                 rest: restOf(node),
             }
-            for (const block of itemsOf(node, list)) blocks.push(block)
+            addItems(node, list, share, blocks)
             isAfterInline = false
         } else {
-            const block = blockOf(node)
+            const block = takeBlock(node, share)
             if (space && isAfterInline && isInline(node)) block.lead = ' '
             blocks.push(block)
             isAfterInline = isInline(node)
         }
         space = null
     }
-    release(tree)
     return { wrapper, blocks }
+}
+
+/** The nodes inside the one `article`, or all of them, the last one first. It empties `tree`. */
+function unwrap(tree: HtmlNode[]): { wrapper: Tags | null; nodes: HtmlNode[] } {
+    const nodes = tree.filter(isWritten)
+    tree.length = 0
+    const roots = nodes.filter(node => !isBlank(node))
+    const [root] = roots
+    if (roots.length !== 1 || !isElement(root) || root.tagName !== 'article')
+        return { wrapper: null, nodes: nodes.reverse() }
+    return { wrapper: tagsOf(root), nodes: root.childNodes.filter(isWritten).reverse() }
+}
+
+type Share = (tags: Tags) => Tags
+
+/** One object for equal tags: most blocks of a long text have the same ones, and each would have its own strings. */
+function sharedTags(): Share {
+    const shared = new Map<string, Tags>()
+    return tags => {
+        const key = tags.head + tags.tail
+        const known = shared.get(key)
+        if (known) return known
+        shared.set(key, tags)
+        return tags
+    }
 }
 
 function startTag(element: HtmlElement): string {
@@ -112,20 +131,42 @@ function numberOf(element: HtmlElement, attribute: string): number | undefined {
 
 const isListItem = (node: HtmlNode): node is HtmlElement => isElement(node) && node.tagName === 'li'
 
-/** The blocks of a list, with the number that a browser gives each item of an `ol`. */
-function itemsOf(element: HtmlElement, list: List): Block[] {
+/** Adds the blocks of a list, with the number that a browser gives each item of an `ol`. */
+function addItems(element: HtmlElement, list: List, share: Share, blocks: Block[]): void {
     const items = element.childNodes.filter(item => isWritten(item) && !isBlank(item))
+    element.childNodes = []
     const isOrdered = element.tagName === 'ol'
     const isReversed = element.attrs.some(({ name }) => name === 'reversed')
     const step = isReversed ? -1 : 1
     let next = numberOf(element, 'start') ?? (isReversed ? items.filter(isListItem).length : 1)
-    return items.map((item, index) => {
+    items.reverse()
+    let index = 0
+    for (let item = items.pop(); item; item = items.pop()) {
         const number = (isListItem(item) ? numberOf(item, 'value') : undefined) ?? next
         if (isListItem(item)) next = number + step
+        const block = takeBlock(item, share)
+        block.list = list
         // A reversed list without `start` counts from the number of its items, so also its first part needs the number
-        const start = isOrdered && (index > 0 || isReversed) ? number : undefined
-        return { ...blockOf(item), list, start }
-    })
+        block.start = isOrdered && (index > 0 || isReversed) ? number : undefined
+        blocks.push(block)
+        index += 1
+    }
+}
+
+/**
+ * The block of a node. After it, the node holds no child and no attribute, also while the parser still refers to it:
+ * only its tag is still to read.
+ */
+function takeBlock(node: HtmlNode, share: Share): Block {
+    const block = blockOf(node)
+    if (block.tags) block.tags = share(block.tags)
+    // Most texts are their own key: one string for both
+    if (block.key === block.inner) block.key = block.inner
+    if (isElement(node)) {
+        node.childNodes = []
+        node.attrs = []
+    }
+    return block
 }
 
 function blockOf(node: HtmlNode): Block {

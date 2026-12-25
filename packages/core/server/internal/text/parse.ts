@@ -46,8 +46,18 @@ export function parseHtml(source: string): HtmlNode[] {
     // The parser makes a formatting element again with all its attributes, in each block where it is still open. So the
     // attributes of all elements together can be many times the text, and all later work is as large as they are.
     let attributes = 0
+    // Elements that are open. A deep text stops here, before its tree takes the memory of the call. The parser also has
+    // open elements of its own, so `checkDepth` has the exact limit.
+    let open = 0
     const treeAdapter: typeof defaultTreeAdapter = {
         ...defaultTreeAdapter,
+        onItemPush() {
+            open += 1
+            if (open > MAX_DEPTH + 2) throw new HtmlLimitError('html_too_deep', MAX_DEPTH)
+        },
+        onItemPop() {
+            open -= 1
+        },
         createElement(tagName, namespaceURI, attrs) {
             count()
             for (const { name, value } of attrs) attributes += name.length + value.length
@@ -63,14 +73,15 @@ export function parseHtml(source: string): HtmlNode[] {
     const body = defaultTreeAdapter.createElement('body', html.NS.HTML, [])
     const { childNodes } = parseFragment(body, source, { treeAdapter })
     checkDepth(childNodes)
+    release(childNodes)
     return childNodes
 }
 
 /**
- * Lets the engine free a tree when its last user ends. A node and its parent hold each other, and the engine does not
+ * Lets the engine free each node when its last user ends. A node and its parent hold each other, and the engine does not
  * always look for such a circle before a call has no memory left. The nodes have no parent after this.
  */
-export function release(roots: HtmlNode[]): void {
+function release(roots: HtmlNode[]): void {
     const open = [...roots]
     for (let node = open.pop(); node; node = open.pop()) {
         node.parentNode = null
