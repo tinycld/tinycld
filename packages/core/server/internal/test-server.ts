@@ -62,6 +62,22 @@ export async function startWithJobs(start: () => Promise<TestServer>): Promise<T
     }
 }
 
+/** Opens the database file of a server of `startWithJobs`. A write there passes no rule, no hook and no limit of the server. */
+export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync) => T): T {
+    const known = databases.get(server)
+    if (known === undefined) throw new Error('withDatabase needs a server of startWithJobs')
+    const database = new DatabaseSync(known.path)
+    try {
+        database.exec('PRAGMA busy_timeout = 5000')
+        // The triggers of `users` ask the server with these if its sign-in system writes the row
+        database.function('ferrobase_auth_scope', () => 1)
+        database.function('ferrobase_owner_role', () => 'owner')
+        return run(database)
+    } finally {
+        database.close()
+    }
+}
+
 /**
  * Parts of the errors of Ferrobase when a try passes a limit of real time, or waits too long for a place. A busy machine
  * gives them. The codes are for a job that puts only the code of an error in its own error.
