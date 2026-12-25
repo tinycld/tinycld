@@ -54,6 +54,19 @@ describe('the error fixtures', () => {
 
 const untouched = { isSubmitted: false, attempted: false, hiddenKeys: [] }
 
+describe('the title of the summary', () => {
+    it.each(['all', 'root'] as const)('is not above a refusal of the whole form (%s)', summary => {
+        const state = { ...untouched, isSubmitted: true, errors: rootError }
+        expect(submitSummary(state, summary).title).toBeNull()
+    })
+    it('is above the errors of fields, also beside a refusal of the whole form', () => {
+        for (const errors of [fieldErrors, both]) {
+            const state = { ...untouched, isSubmitted: true, errors }
+            expect(submitSummary(state, 'all').title).toBeUndefined()
+        }
+    })
+})
+
 describe("submitSummary with 'all'", () => {
     it('lists every error once the form was submitted or a step was attempted, as before', () => {
         const shown = { errors: both, isEnabled: true }
@@ -75,6 +88,7 @@ describe("submitSummary with 'root'", () => {
         expect(submitSummary({ ...untouched, errors: rootError }, 'root')).toEqual({
             errors: { root: rootError.root },
             isEnabled: true,
+            title: null,
         })
     })
 

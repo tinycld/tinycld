@@ -14,10 +14,16 @@ export interface HostFile {
 // The collection and its columns are names that the host gives at run time, which the types of a schema cannot follow
 type FindByColumn = (
     collection: Address,
-    query: { where: Record<string, { _eq: string }> }
+    query: {
+        where: Record<string, { _eq: string } | { _gt: string }>
+        orderBy: { field: 'id'; direction: 'asc' }[]
+        limit: number
+    }
 ) => Promise<Record<string, unknown>[]>
 
-/** The files of a record of a host, with the rights of `db`. */
+const PAGE = 200
+
+/** The files of a record of a host, with the rights of `db`, in the order of their ids. */
 export async function hostRecordFiles(
     db: ReadDb,
     host: FormHostDef,
@@ -26,9 +32,20 @@ export async function hostRecordFiles(
     const { files } = host
     if (files === undefined) return []
     const find = db.find.bind(db) as unknown as FindByColumn
-    const rows = await find(files.collection as Address, {
-        where: { [files.recordColumn]: { _eq: recordId } },
-    })
+    // In pages: one read has a most number of rows, and a record can have more files than that
+    const rows: Record<string, unknown>[] = []
+    for (let after = ''; ; after = String(rows.at(-1)?.id)) {
+        const page = await find(files.collection as Address, {
+            where: {
+                [files.recordColumn]: { _eq: recordId },
+                ...(after !== '' && { id: { _gt: after } }),
+            },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            limit: PAGE,
+        })
+        rows.push(...page)
+        if (page.length < PAGE) break
+    }
     return rows.flatMap(row => {
         const fileId = row[files.fileColumn]
         if (typeof fileId !== 'string' || fileId === '') return []

@@ -161,13 +161,18 @@ test('a new default takes the place of a form with a definition that is not vali
     const { form: first } = await ensure()
     const hidden = { ...nameField, hidden: true }
     await probe({ id: first, definition: JSON.stringify(definitionOf(hidden, notesField)) })
-    // A change of the form itself is refused, because an admin must repair it
-    await expect(change(first, { name: 'x' })).rejects.toMatchObject({
+    // The hook does not look at a definition that a write leaves as it is. A change of it must give a valid one
+    await change(first, { name: 'x' })
+    const retitled = { ...definitionOf(hidden, notesField), pages: [{ key: 'main', title: 'x' }] }
+    await expect(change(first, { definition: retitled })).rejects.toMatchObject({
         reason: 'invalid_definition',
     })
     const next = await create({ is_default: true })
     expect(await formOf(first)).toMatchObject({ is_default: false })
     expect(await formOf(next.id)).toMatchObject({ is_default: true })
+    await change(first, { archived: true })
+    expect(await formOf(first)).toMatchObject({ name: 'x', archived: true })
+    await change(first, { archived: false })
     // The tests below promote forms, and a promoted form must be valid
     await probe({ id: first, definition: JSON.stringify(definitionOf(nameField, notesField)) })
 })

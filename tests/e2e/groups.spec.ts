@@ -5,8 +5,10 @@ import { disableUser } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites, watchSaves } from './held-writes'
 import {
+    findMember,
     login,
     loginAs,
+    openMembers,
     openSettings,
     openSettingsItem,
     PHONE,
@@ -563,6 +565,55 @@ test('a save of a group sends only what the user changed', async ({ page, newMem
 
     await button(page, 'Save').click()
     await expect(dialog(page, 'Two managers, new name')).toContainText('Text of the other manager')
+})
+
+/** The id of the group that the page saved. No screen shows it. */
+function groupIdOf(saves: string[]): string | undefined {
+    const operations: { collection: string; row?: { id: string } }[] = saves.flatMap(save =>
+        JSON.parse(save)
+    )
+    return operations.find(({ collection }) => collection === 'user_groups')?.row?.id
+}
+
+// The parts are those of `filestub`
+test('a package shows its parts in the drawers and in the questions about a removal', async ({
+    page,
+    newMember,
+}) => {
+    const saves = watchSaves(page)
+    const { id: userId, email } = await newMember()
+    await login(page)
+
+    await openMembers(page)
+    await (await findMember(page, email)).click()
+    const personPart = page.getByTestId('filestub-member-part')
+    await expect(personPart).toContainText('Widgets of this person')
+    await expect(personPart).toContainText(`Person ${userId}`)
+    await page.keyboard.press('Escape')
+    await expect(personPart).toHaveCount(0)
+
+    await openGroups(page)
+    await makeGroup(page, 'Parts')
+    await expect.poll(() => groupIdOf(saves)).toBeDefined()
+    const groupId = groupIdOf(saves)
+    const groupPart = page.getByTestId('filestub-group-part')
+    await expect(groupPart).toContainText('Widgets of this group')
+    await expect(groupPart).toContainText(`Group ${groupId}`)
+    await addPerson(page, email)
+
+    const lost = page.getByTestId('filestub-removal-part')
+    await member(page, email).getByRole('button').click()
+    await expect(lost).toContainText('Widgets that are lost')
+    await expect(lost).toContainText(`Group ${groupId}, person ${userId}`)
+    await dialog(page, 'Remove from the group')
+        .getByRole('button', { name: 'Cancel', exact: true })
+        .click()
+    await expect(lost).toHaveCount(0)
+
+    await button(page, 'Delete group').click()
+    await expect(lost).toContainText(`Group ${groupId}, all members`)
+    await dialog(page, 'Delete group').getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(row(page, 'Parts')).toHaveCount(0)
 })
 
 // The dialogs are sheets there, above the drawer

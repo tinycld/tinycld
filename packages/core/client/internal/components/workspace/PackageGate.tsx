@@ -5,8 +5,10 @@ import {
     type PackageGate as PackageGateState,
     usePackageGate,
 } from '@tinycld/core/client/internal/lib/closed-packages'
+import { retryMissingAccess, useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
 import {
     retryMissingTerms,
+    useAppName,
     useTermsFacts,
 } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
 import { activePackageFromPathname, appHref } from '@tinycld/core/client/lib/org-routes'
@@ -25,7 +27,7 @@ interface PackageGateProps {
 /** Mounts something of a package only while the package may show. Otherwise it says why it does not. */
 export function PackageGate({ name, children }: PackageGateProps) {
     const gate = usePackageGate(name)
-    const isClosed = gate === 'hidden' || gate === 'terms'
+    const isClosed = gate === 'hidden' || gate === 'denied' || gate === 'terms'
     return (
         <>
             {/* The owner can close the page that the user reads. The region is there before its text, because a screen
@@ -51,6 +53,7 @@ export function PageGate({ children }: { children: ReactNode }) {
 function ClosedReason({ name, gate }: { name: string | null; gate: PackageGateState }) {
     if (name === null) return null
     if (gate === 'terms') return <TermsGate name={name} />
+    if (gate === 'denied') return <AccessDenied name={name} />
     if (gate !== 'hidden') return null
     return (
         <ClosedApp testID="app-turned-off" text="This app is turned off.">
@@ -59,18 +62,35 @@ function ClosedReason({ name, gate }: { name: string | null; gate: PackageGateSt
     )
 }
 
-/** The hidden apps have a limit of time and the terms have none, so only a read of the terms can fail here. */
-function UnknownApp({ name }: { name: string }) {
+function AccessDenied({ name }: { name: string }) {
+    const label = useAppName(name)
+    return (
+        <ClosedApp
+            testID="pkg-access-denied"
+            text={`You do not have access to ${label}.`}
+            detail="An owner or an admin can give you access in Settings → Members. A link that somebody shares with you still works."
+        />
+    )
+}
+
+/**
+ * What shows while the gate of a package is `loading`. The hidden apps have a limit of time. The terms and the access
+ * have none, so only one of their reads can fail here.
+ */
+export function UnknownApp({ name }: { name: string }) {
     const { failed } = useTermsFacts()
+    const access = useAccessFacts()
     return (
         <LoadingOrFailure
             testID="app-failure"
             what="page"
-            isError={failed.has(name)}
-            onRetry={retryMissingTerms}
+            isError={failed.has(name) || access.state === 'failed'}
+            onRetry={retryUnknownApp}
         />
     )
 }
+
+const retryUnknownApp = () => Promise.all([retryMissingTerms(), retryMissingAccess()])
 
 /** Only the owner can turn the app on again. */
 function AppsLink() {

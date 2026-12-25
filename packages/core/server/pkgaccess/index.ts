@@ -1,8 +1,4 @@
-import {
-    type AccessLevel,
-    defaultAccessOf,
-    hasEachPackage,
-} from '@tinycld/core/shared/internal/lib/package-access'
+import { type AccessLevel, accessOf } from '@tinycld/core/shared/internal/lib/package-access'
 
 export type { AccessLevel }
 
@@ -56,12 +52,12 @@ export async function packageAccessOf(
     // A db that may not see the level of this user does not see these fields either. So a hidden row is never `full`.
     if (account?.disabled !== false) return 'none'
     const { role } = account
-    if (hasEachPackage(role)) return 'full'
-    if (role !== 'member' && role !== 'guest') return 'none'
+    // No row can change these, so there is no read of one
+    if (role !== 'member' && role !== 'guest') return accessOf(role)
     const [row] = await db.find('core/org_pkg_access', {
         where: { user: { _eq: user.id }, pkg: { _eq: pkg } },
     })
-    return row?.access ?? defaultAccessOf(role)
+    return accessOf(role, row?.access)
 }
 
 /**
