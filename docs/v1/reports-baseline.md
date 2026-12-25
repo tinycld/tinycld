@@ -905,6 +905,18 @@ The parts overlap. The share of each part depends on the order in which they are
 - **Memory of the call, of 16 MiB:** 6.3 MiB in a runtime with no report, 8.2 after the `import()` of the engine, 8.6 after the report of the month with its JSON. The import alone passes the 8 MiB. This was found with the largest number of blocks of 16 KiB that the same call could still take.
 - **Planned at Ferrobase, not a fact at this pin:** 2 idle runtimes by default, and a runtime stays when its use is at most its loaded size and 4 MiB, where an `import()` raises the loaded size.
 
+**The whole real call of a Balance Sheet and of a year with a running balance.** Measured on 2026-12-25 with the gate data, 500,000 lines, 10 calls each. The call loads, checks, compiles and runs the definition. Median (least to most), and the load of the machine:
+
+| Case | Limit, ms | No idle runtime, ms | Load | `--shared-idle-runtimes 1`, ms | Load |
+|---|---|---|---|---|---|
+| Balance Sheet, two dates, first form | 2,000 | 2,997 (2,807 to 3,365) | 12 | 2,964 (2,878 to 3,553) | 12 |
+| The same, the totals add up from the innermost groups | 2,000 | 2,681 (2,518 to 3,469) | 7.9 | 2,789 (2,684 to 3,011) | 11.7 |
+| The same, and the lookups share one read | 2,000 | **1,462** (1,403 to 1,539) | 10.0 | **1,426** (1,399 to 1,498) | 9.3 |
+| Year, all accounts, running balance, first form | 2,000 | 869 (795 to 968) | 9 | 770 (707 to 848) | 9 |
+| The same, last form | 2,000 | **684** (664 to 789) | 9.0 | **766** (745 to 911) | 8.7 |
+
+The last step has three parts: one read of the lines for the four lookups, each part of a row computed one time, and no index for the read of all lines up to a day. That read took about 190 ms without the index and 530 ms with it (count of the rows behind the barrier, in Node).
+
 **What the gate does not say:**
 
 - **The gate did not measure the load, the check and the compile of a report definition.** It ran recorded statements. The least time left is 805 ms (the year), so this work must stay far below it. For a flat report, see the whole real call above. A later test must time the other reports.
