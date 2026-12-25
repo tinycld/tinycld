@@ -61,6 +61,12 @@ describe('escapeMarkdown', () => {
         expect(escapeMarkdown('')).toBe('')
     })
 
+    it('escapes each character of a long text, also at the end of a slice', () => {
+        expect(escapeMarkdown('*'.repeat(10_000))).toBe('\\*'.repeat(10_000))
+        const pairs = `x${'😀'.repeat(5000)}`
+        expect(escapeMarkdown(pairs)).toBe(pairs)
+    })
+
     it('keeps line breaks', () => {
         expect(escapeMarkdown('line one\nline two')).toBe('line one\nline two')
     })

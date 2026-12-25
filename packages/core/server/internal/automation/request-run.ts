@@ -235,7 +235,6 @@ export async function startRequested(
     const trigger = findTrigger(rule.trigger_ref)
     if (isLast || !isWritten || evaluated.plan !== null || trigger === undefined) return
     if (evaluated.isRefused) return
-    const { matched, error } = evaluated
-    const record = await recordOfRun(trigger, run, null)
-    await tellRunEnded(trigger, rule, { matched, error, failed: error !== null, record }, server)
+    const outcome = { matched: evaluated.matched, failed: evaluated.error !== null }
+    await tellRunEnded(trigger, rule, outcome, () => recordOfRun(trigger, run, null), server)
 }
