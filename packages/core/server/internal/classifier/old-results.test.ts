@@ -7,7 +7,12 @@ import { ROUND_WAITS } from '@tinycld/core/server/internal/delete-parts'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { settleJobs, startWithJobs, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    isLimitOfTime,
+    settleJobs,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // No client writes a result
@@ -31,7 +36,9 @@ hooks.beforeCommit('core/classifications', async ({ changes, db }) => {
     const deleted = changes.flatMap(({ record, old }) => (record ? [] : [old.record_id]))
     if (deleted.includes('stuck')) throw new Error('this row stays')
     if (!deleted.includes('first')) return
-    const [row] = await db.find('core/classifications', { where: { record_id: { _eq: 'again' } }, limit: 1 })
+    const { user } = changes[0].old
+    const again = { record_id: { _eq: 'again' }, user: { _eq: user } }
+    const [row] = await db.find('core/classifications', { where: again, limit: 1 })
     if (row) await db.update('core/classifications', row.id, { created: Date.now() })
 })
 `
@@ -86,17 +93,30 @@ const result = (user: string, record_id: string, created: number) => ({
     created,
 })
 
-const recordsLeft = async (records: string[]) => {
-    const rows = await find('core/classifications', { record_id: { _in: records } })
+// By the user, which each test has alone: `_in` takes at most 100 record ids
+const recordsLeft = async (user: string) => {
+    const rows = await find('core/classifications', { user: { _eq: user } })
     return rows.map(row => String(row.record_id)).sort()
 }
 
-/** Moves the clock past the next time of the daily job. */
-async function nextDay() {
+const failures = () => linesOf(logs, 'classifier.old_results', 'could not be deleted')
+
+async function pass(time: number) {
+    await server.clock.advance(time)
+    await settleJobs(server)
+}
+
+/**
+ * Moves the clock past the next time of the daily job, and past each next round that it can have after an error of a
+ * busy machine: `settleJobs` does not wait for a job with a delay. Gives the lines of those errors.
+ */
+async function runDaily() {
+    const known = failures().length
     const now = await server.clock.advance(0)
     const today = now - (now % DAY) + 3 * HOUR + 47 * 60_000
-    await server.clock.advance((today > now ? today : today + DAY) - now)
-    await settleJobs(server)
+    await pass((today > now ? today : today + DAY) - now)
+    for (const wait of ROUND_WAITS) await pass(wait)
+    return failures().slice(known).filter(isLimitOfTime)
 }
 
 describe('the daily job for old results', () => {
@@ -113,10 +133,32 @@ describe('the daily job for old results', () => {
         const onRecord = { collection: 'widgets/parts', record_id: 'old' }
         await add('core/label_assignments', [{ label, user, ...onRecord }])
 
-        await nextDay()
+        await runDaily()
 
-        expect(await recordsLeft(['old', 'young'])).toEqual(['young'])
+        expect(await recordsLeft(user)).toEqual(['young'])
         expect(await find('core/label_assignments', { label: { _eq: label } })).toHaveLength(1)
+    })
+
+    // Before the test of a part that fails, whose rows stay and would be in the same part
+    test('keeps a result that was made again after the job read its id', async () => {
+        const others = Array.from({ length: 99 }, (_, index) => `before-${index}`)
+        const records = ['first', ...others, 'again']
+        const attempt = async () => {
+            const { id: user } = await clients.signIn('owner')
+            const at = (await server.clock.advance(0)) - 200 * DAY
+            await add(
+                'core/classifications',
+                records.map((record, index) => result(user, record, at + index))
+            )
+            const busy = await runDaily()
+            return { busy, left: await recordsLeft(user) }
+        }
+        // When the delete of the first part gets a limit of time, its write of `again` rolls back and the next part
+        // deletes the row. That run says nothing, so it is made again with new rows
+        let run = await attempt()
+        for (let runs = 1; run.busy.length > 0 && runs < 5; runs++) run = await attempt()
+
+        expect(run).toEqual({ busy: [], left: ['again'] })
     })
 
     test('deletes more rows than one part, also when one part fails', async () => {
@@ -129,25 +171,19 @@ describe('the daily job for old results', () => {
             records.map((record, index) => result(user, record, at + index))
         )
 
-        await nextDay()
+        const known = failures().length
 
-        expect(await recordsLeft(records)).toEqual(records.slice(0, 100).sort())
-        expect(linesOf(logs, 'classifier.old_results', 'could not be deleted')).toHaveLength(1)
-    })
+        await runDaily()
 
-    test('keeps a result that was made again after the job read its id', async () => {
-        const { id: user } = await clients.signIn('owner')
-        const at = (await server.clock.advance(0)) - 200 * DAY
-        const others = Array.from({ length: 99 }, (_, index) => `before-${index}`)
-        const records = ['first', ...others, 'again']
-        await add(
-            'core/classifications',
-            records.map((record, index) => result(user, record, at + index))
-        )
-
-        await nextDay()
-
-        expect(await recordsLeft(records)).toEqual(['again'])
+        // A next round has smaller parts, so it can leave less than the 100 rows of the part with the stuck one
+        const left = await recordsLeft(user)
+        expect(left).toContain('stuck')
+        expect(records.slice(0, 100)).toEqual(expect.arrayContaining(left))
+        const others = failures()
+            .slice(known)
+            .filter(line => !isLimitOfTime(line))
+        expect(others.length).toBeGreaterThan(0)
+        expect(others.filter(line => !line.includes('could not do this write'))).toEqual([])
     })
 })
 

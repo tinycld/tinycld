@@ -3,7 +3,12 @@
 import type { Db, jobs, log } from 'ferrobase:server'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { deleteAll, partOf, ROUND_WAITS, type Watch } from '@tinycld/core/server/internal/delete-parts'
+import {
+    deleteAll,
+    partOf,
+    ROUND_WAITS,
+    type Watch,
+} from '@tinycld/core/server/internal/delete-parts'
 import { datedPartsOf } from '@tinycld/core/server/internal/ids'
 import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
@@ -32,17 +37,18 @@ export async function deleteOldResults(
 ) {
     const end = Date.now() + JOB_TIME
     let hasLeft = hadLeft
-    let isLogged = false
+    const logged = new Set<string>()
     const watch: Watch = {
         isLate: () => Date.now() >= end,
-        onError: error => {
-            if (isPassing(error)) hasLeft = true
-            // Only the first one: a full disk gives many
-            if (!isLogged) {
-                const text = 'old classifications could not be deleted'
-                log.error('classifier.old_results', text, { error: String(error) })
-            }
-            isLogged = true
+        onError: caught => {
+            if (isPassing(caught)) hasLeft = true
+            // Each text one time: a full disk gives many, and the first cause must not hide another one
+            const error = String(caught)
+            if (logged.has(error)) return
+            logged.add(error)
+            log.error('classifier.old_results', 'old classifications could not be deleted', {
+                error,
+            })
         },
     }
 

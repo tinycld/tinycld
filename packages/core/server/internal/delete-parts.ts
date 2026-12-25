@@ -1,6 +1,6 @@
 // The delete loop of the daily jobs that delete old rows.
 
-import type { Address, Db, Where } from 'ferrobase:server'
+import type { Db, Where } from 'ferrobase:server'
 import type { DatedId } from '@tinycld/core/server/internal/ids'
 import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
@@ -17,6 +17,9 @@ export interface Watch {
     onError: (error: unknown) => void
 }
 
+/** A list and not `Address`: the types of a batch need each collection by its name. */
+type Deleted = 'core/classifications' | 'core/rule_runs' | 'core/webhook_deliveries'
+
 /**
  * Deletes the rows of the parts, which have only the ids: some large runs or bodies fill the memory of the job. True when
  * the time of the job ended before the last one, and a next job must go on.
@@ -26,13 +29,13 @@ export interface Watch {
  *
  * `still` is for rows that a write can make new again after the read of their ids.
  */
-export async function deleteAll<A extends Address>(
+export async function deleteAll(
     db: Db,
-    collection: A,
+    collection: Deleted,
     parts: AsyncIterable<DatedId[]>,
     size: number,
     { isLate, onError }: Watch,
-    still?: Where<NoInfer<A>>
+    still?: object
 ): Promise<boolean> {
     let hasDeleted = false
     let hasFailed = false
@@ -53,14 +56,9 @@ export async function deleteAll<A extends Address>(
     return false
 }
 
-function deleteSome<A extends Address>(
-    db: Db,
-    collection: A,
-    ids: string[],
-    still?: Where<NoInfer<A>>
-) {
+function deleteSome(db: Db, collection: Deleted, ids: string[], still?: object) {
     const named = { id: { _in: ids } }
-    const where = (still ? { _and: [named, still] } : named) as Where<A>
+    const where = (still ? { _and: [named, still] } : named) as Where<Deleted>
     return db.transaction(
         async tx => {
             // A delete of a rule since the read took its runs too, and a delete of a row that is gone is an error

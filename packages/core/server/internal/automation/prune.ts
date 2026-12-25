@@ -4,7 +4,12 @@ import type { Db } from 'ferrobase:server'
 import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
-import { deleteAll, partOf, ROUND_WAITS, type Watch } from '@tinycld/core/server/internal/delete-parts'
+import {
+    deleteAll,
+    partOf,
+    ROUND_WAITS,
+    type Watch,
+} from '@tinycld/core/server/internal/delete-parts'
 import { type DatedId, datedPartsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
 import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
