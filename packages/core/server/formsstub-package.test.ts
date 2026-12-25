@@ -379,6 +379,36 @@ test('two writers on a list lose no file', async () => {
     expect(await filesOf(id)).toEqual([first.file, second.file].sort())
 })
 
+test('a save with an old value of a list does not drop a file', async () => {
+    const form = await createForm(
+        'formsstub:widget',
+        field('doc', 'file', { ...PDF, label: 'Doc', multiple: true })
+    )
+    const id = await createWidget({ form })
+    const first = await addFile(id, file => [file])
+    await first.write
+    const second = await addFile(id, file => [first.file, file])
+    await second.write
+    // A form that was filled before the second file was there
+    for (const doc of [[first.file], null]) {
+        await expect(update(member, WIDGETS, id, { fields: { doc } })).rejects.toMatchObject({
+            reason: 'invalid_file',
+            field: 'fields.doc',
+        })
+    }
+    expect((await widgetOf(id))?.fields).toEqual({ doc: [first.file, second.file] })
+    // The same ids in another order, and a removal with its row, are changes of the user
+    await update(member, WIDGETS, id, { fields: { doc: [second.file, first.file] } })
+    await member.connection.write(
+        [
+            { op: 'delete', collection: WIDGET_FILES, id: first.file },
+            { op: 'update', collection: WIDGETS, id, set: { fields: { doc: [second.file] } } },
+        ],
+        { jsonFields: new Set(['fields']) }
+    )
+    expect(await filesOf(id)).toEqual([second.file])
+})
+
 test('a guest writes nothing', async () => {
     const guest = await clients.signIn('guest')
     await expect(insert(guest, WIDGETS, { id: newId(), name: 'w' })).rejects.toThrow()
