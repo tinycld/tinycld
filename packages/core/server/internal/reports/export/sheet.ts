@@ -50,7 +50,6 @@ export interface ExportSheet {
     /** The definition's own header lines that print. */
     specLines: readonly string[]
     emptyText?: string
-    notices: readonly Notice[]
     display: DisplayOptions
     reader: ExportReader
 }
@@ -61,7 +60,19 @@ export interface ExportSheet {
  */
 export interface ExportWriter {
     write(rows: readonly ResultRow[]): Uint8Array
-    finish(): Uint8Array
+    /** `notices`: some are known only after the last row, so a file with its rows in parts has them all at its end. */
+    finish(notices: readonly Notice[]): Uint8Array
+}
+
+/** One line for each code, with each sentence of the code one time. */
+export function noticeLines(notices: readonly Notice[]): string[] {
+    const byCode = new Map<string, Set<string>>()
+    for (const notice of notices) {
+        const sentences = byCode.get(notice.code) ?? new Set<string>()
+        for (const sentence of notice.parts ?? [notice.message]) sentences.add(sentence)
+        byCode.set(notice.code, sentences)
+    }
+    return [...byCode.values()].map(sentences => [...sentences].join(' ')).filter(Boolean)
 }
 
 export interface SheetColumn {

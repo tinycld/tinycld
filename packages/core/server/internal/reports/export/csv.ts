@@ -1,5 +1,5 @@
 // The CSV file (GO export_csv.go): UTF-8 with a byte order mark, commas, CRLF lines, quoted by RFC 4180. One line of
-// headings, then one line for each row: the row's label, then the raw value of each cell.
+// headings, then one line for each row: the row's label, then the raw value of each cell. The notices are the last lines.
 
 import { cellCurrency, rowLabelText } from '@tinycld/core/shared/internal/reports/format'
 import type { ResultRow } from '@tinycld/core/shared/internal/reports/types'
@@ -10,6 +10,7 @@ import {
     type ExportSheet,
     type ExportWriter,
     fileColumns,
+    noticeLines,
     rowView,
 } from './sheet'
 
@@ -71,6 +72,10 @@ export function createCsvWriter(sheet: ExportSheet): ExportWriter {
             for (const row of batch) if (rows.keeps(row)) text += line(row)
             return take(text)
         },
-        finish: () => take(''),
+        finish(notices) {
+            const lines = noticeLines(notices).map(text => `${textField(text)}\r\n`)
+            // The empty line keeps them apart from the rows
+            return take(lines.length > 0 ? `\r\n${lines.join('')}` : '')
+        },
     }
 }

@@ -27,14 +27,17 @@ export function textWidth(text: string): number {
 }
 
 /** The label column's width at a type size: its widest text with its indent, within 120 to 240 pt. */
-export function labelWidth(heading: string, rows: readonly { label: string; depth: number }[]) {
-    const measured = rows.map(row => ({
-        width: textWidth(row.label),
-        indent: INDENT_PT * row.depth,
-    }))
+export function labelWidth(heading: string, rows: Iterable<{ label: string; depth: number }>) {
+    /** The widest label of each depth. */
+    const measured = new Map<number, number>()
+    for (const { label, depth } of rows) {
+        measured.set(depth, Math.max(measured.get(depth) ?? 0, textWidth(label)))
+    }
     return (pt: number) => {
         let widest = textWidth(heading) * pt
-        for (const { width, indent } of measured) widest = Math.max(widest, width * pt + indent)
+        for (const [depth, width] of measured) {
+            widest = Math.max(widest, width * pt + INDENT_PT * depth)
+        }
         return Math.min(LABEL_MAX_PT, Math.max(LABEL_MIN_PT, widest + COLUMN_PADDING))
     }
 }

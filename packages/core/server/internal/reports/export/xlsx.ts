@@ -1,5 +1,5 @@
 // The Excel file (GO export_xlsx.go): one sheet named after the title, with a header block, an empty row, the column
-// headings (frozen), and one row for each row of the report. A text is always a string cell, never a formula. The
+// headings (frozen), one row for each row of the report, and the notices below them. A text is always a string cell, never a formula. The
 // sheet is written row by row into the zip, so the memory holds one batch.
 
 import { cellCurrency, rowLabelText } from '@tinycld/core/shared/internal/reports/format'
@@ -11,6 +11,7 @@ import {
     type ExportSheet,
     type ExportWriter,
     fileColumns,
+    noticeLines,
     rowView,
     type SheetColumn,
 } from './sheet'
@@ -295,17 +296,18 @@ export function createXlsxWriter(sheet: ExportSheet): ExportWriter {
             if (body === '') return new Uint8Array()
             return isStarted ? zip.part(body) : concatBytes(start(body))
         },
-        finish() {
+        finish(notices) {
             const out = isStarted ? [] : start('')
-            // A report with no rows says why in the first row under the headings
-            if (!sheet.hasRows) {
-                const n = headingRow + 1
-                out.push(
-                    zip.part(
-                        `<row r="${n}">${textCell(0, n, styles.of('', false, ''), header.empty)}</row>`
-                    )
-                )
+            const textRow = (text: string) => {
+                rowNumber += 1
+                const cell = textCell(0, rowNumber, styles.of('', false, ''), text)
+                out.push(zip.part(`<row r="${rowNumber}">${cell}</row>`))
             }
+            // A report with no rows says why in the first row under the headings
+            if (!sheet.hasRows) textRow(header.empty)
+            // An empty row keeps the notices apart from the table
+            rowNumber += 1
+            for (const line of noticeLines(notices)) textRow(line)
             out.push(zip.part('</sheetData></worksheet>'), zip.close(), zip.end())
             return concatBytes(out)
         },

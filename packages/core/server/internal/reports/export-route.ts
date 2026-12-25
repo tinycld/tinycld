@@ -1,6 +1,7 @@
 import { convert, files, log, type RouteContext } from 'ferrobase:server'
 import { auditEvent } from '@tinycld/core/server/audit'
 import { type Logo, loadBranding } from '@tinycld/core/server/branding'
+import { newTurn } from '@tinycld/core/server/internal/new-turn'
 import { RouteRefused, refusalOf } from '@tinycld/core/server/internal/reports/answers'
 import {
     type ReadDefinition,
@@ -16,6 +17,7 @@ import type {
     ExportWriter,
 } from '@tinycld/core/server/internal/reports/export/sheet'
 import { createXlsxWriter } from '@tinycld/core/server/internal/reports/export/xlsx'
+import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import {
     type ExportBody,
     exportBodySchema,
@@ -38,11 +40,14 @@ const EXPORT_MS = 60_000
 interface Limit {
     readonly rows: number
     readonly message: string
+    /** For fewer rows that still do not fit in the memory of the call. */
+    readonly tooLarge: string
 }
 
 const SHEET_LIMIT: Limit = {
     rows: 50_000,
     message: 'This report has more than 50,000 rows. Narrow the period.',
+    tooLarge: 'This report is too large to export. Choose a shorter period.',
 }
 const LIMITS: Record<ExportFormat, Limit> = {
     csv: SHEET_LIMIT,
@@ -50,6 +55,7 @@ const LIMITS: Record<ExportFormat, Limit> = {
     pdf: {
         rows: 5_000,
         message: 'This report has more than 5,000 rows. Narrow the period or download CSV.',
+        tooLarge: 'This report is too large for a PDF. Choose a shorter period or download CSV.',
     },
 }
 
@@ -66,11 +72,13 @@ function dataUri({ logo, logoType }: Logo): string | undefined {
 /** The bytes of the file in order. The end of it, also an early one, ends the read of the rows. */
 async function* bytesOf(writer: ExportWriter, rows: ExportRows, format: ExportFormat) {
     try {
-        for await (const batch of rows.batches) {
+        for await (const batch of rows.rows()) {
             const bytes = writer.write(batch)
             if (bytes.length > 0) yield bytes
         }
-        const last = writer.finish()
+        // A PDF makes its whole document here
+        if (format === 'pdf') await newTurn()
+        const last = writer.finish(rows.notices())
         yield format === 'pdf'
             ? (await convert.file(last, { from: 'html', to: 'pdf' })).bytes
             : last
@@ -133,7 +141,6 @@ async function openFile(
             .filter(({ id }) => !ofParams.has(id))
             .map(({ text }) => text),
         emptyText: spec.emptyText,
-        notices: head.notices,
         display: { ...DEFAULT_DISPLAY, ...display },
         reader,
     }
@@ -170,6 +177,9 @@ const notMade = (cause: unknown) => {
 function refusedExport(error: unknown, format: ExportFormat, isGone: boolean): unknown {
     if (error instanceof PastRows) {
         return new RouteRefused(422, 'too_many_rows', LIMITS[format].message)
+    }
+    if (error instanceof TooLarge) {
+        return new RouteRefused(422, 'too_large', LIMITS[format].tooLarge)
     }
     const { refusal } = refusalOf(error, isGone)
     if (refusal.status === 408) {
@@ -234,8 +244,9 @@ export async function exportRoute(request: Request, ctx: RouteContext): Promise<
         })
     } catch (error) {
         rethrowIfMemoryEnded(error)
-        end.abort()
+        // First the end of the file: after an abort, its open statement fails, and that error would hide this one
         await file?.rest.return(undefined)
+        end.abort()
         throw refusedExport(error, format, request.signal.aborted)
     }
     const { mimeType } = exportFormatEntry(format)

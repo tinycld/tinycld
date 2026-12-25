@@ -5,6 +5,11 @@ import { type RunInput, runReport } from '@tinycld/core/server/internal/reports/
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
 import {
+    toldBy,
+    wholeFile,
+    wholeRun,
+} from '@tinycld/core/server/internal/reports/engine/testing/whole-file'
+import {
     fillZoo,
     type HookAnswers,
     type RecordedCase,
@@ -393,6 +398,24 @@ class Corpus {
     }
 
     async #run(one: RecordedCase): Promise<Answer> {
+        const input = await this.#input(one)
+        return 'refusal' in input ? input : answerOf(() => runReport(input))
+    }
+
+    /** The whole report in one page, and as a file. */
+    async whole(one: RecordedCase): Promise<{ run: Answer; file: Answer }> {
+        const input = await this.#input(one)
+        if ('refusal' in input) return { run: input, file: input }
+        const run = await answerOf(() => wholeRun(input))
+        const file = await answerOf(async () => {
+            const { told, result } = await wholeFile(input)
+            expect(told).toEqual(toldBy(result))
+            return result
+        })
+        return { run, file }
+    }
+
+    async #input(one: RecordedCase): Promise<RunInput | { refusal: unknown }> {
         const { fixture, user, params = {}, options = {} } = one
         const recorded = one.hooks === undefined ? {} : this.file.parts[one.hooks]
         const answers = HOOKS[one.name] ?? (recorded as HookAnswers)
@@ -402,7 +425,7 @@ class Corpus {
         if ('refusal' in loaded) return { refusal: loaded.refusal }
         const { timeZone, ...rest } = options
         const reading = nodeRead(this.#database(fixture), visibleTo(this.file, fixture, user))
-        const input: RunInput = {
+        return {
             spec: loaded.spec,
             params,
             options: { ...rest, zone: zoneNamed(timeZone), cursor: await this.#cursor(one) },
@@ -423,12 +446,15 @@ class Corpus {
                 rowCap: one.limits?.rowCap,
             },
         }
-        try {
-            return { result: await runReport(input) }
-        } catch (error) {
-            if (error instanceof RunRefused) return { refusal: error.refusal }
-            throw error
-        }
+    }
+}
+
+async function answerOf(run: () => Promise<unknown>): Promise<Answer> {
+    try {
+        return { result: await run() }
+    } catch (error) {
+        if (error instanceof RunRefused) return { refusal: error.refusal }
+        throw error
     }
 }
 
@@ -474,5 +500,11 @@ describe.each(AREAS)('%s', area => {
         const recorded = withTotalCells(wantedOf(corpus.file, one))
         const wanted = CHANGED[one.name]?.(recorded) ?? recorded
         expect(comparable(answer, wanted)).toEqual(wanted)
+    })
+
+    // A page after the first one is no file
+    test.each(corpus.file.cases.filter(({ cursor }) => !cursor))('$name as a file', async one => {
+        const { run, file } = await corpus.whole(one)
+        expect(file).toEqual(run)
     })
 })

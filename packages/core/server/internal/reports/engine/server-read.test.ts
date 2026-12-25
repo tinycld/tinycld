@@ -32,7 +32,7 @@ routes.get('/user-names', async (_request, ctx) => {
     return Response.json(await ctx.db.read(async read => {
         const reader = serverRead(read)
         const batches = []
-        for await (const batch of reader.stream(names, { timeoutMs: 5000 })) batches.push(batch)
+        for await (const batch of reader.stream(names, { timeoutMs: 5000, batch: 1 })) batches.push(batch)
         return { batches, collections: reader.collections() }
     }))
 })
@@ -77,5 +77,6 @@ test('a stream on the server has the rows of the collection', async () => {
     expect(answer.status).toBe(200)
     const { batches, collections } = await answer.json()
     expect(batches.flat()).toContainEqual({ name: expect.stringMatching(/!$/) })
+    expect(batches.map((batch: unknown[]) => batch.length)).toEqual(batches.map(() => 1))
     expect(collections).toEqual(['users'])
 })

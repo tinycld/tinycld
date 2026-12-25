@@ -29,7 +29,8 @@ export function exportDigests(): string[] {
         ['pdf', createPdfWriter(typedSheet(), { made: new Date(Date.UTC(2026, 10, 14, 22, 7)) })],
     ]
     return writers.map(([format, writer]) => {
-        const parts = [writer.write(typedRows), writer.write(odd), writer.finish()]
+        const notices = [{ code: 'mixedCurrency', message: '=One, 🦁.' }]
+        const parts = [writer.write(typedRows), writer.write(odd), writer.finish(notices)]
         let hash = 0x811c9dc5
         let size = 0
         for (const part of parts) {
