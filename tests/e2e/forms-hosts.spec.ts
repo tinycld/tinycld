@@ -1,7 +1,7 @@
 // Settings → Forms with the hosts of a package: `formsstub` has the hosts Widget and Order, and its page is `/formsstub`.
 import type { Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
-import { uniqueRecord } from './forms-helpers'
+import { createOrder, openOrder, startOrder, uniqueRecord } from './forms-helpers'
 import { expect, test } from './harness/test'
 import { login, navigateToPackage, openSettingsItem } from './helpers'
 import {
@@ -20,6 +20,7 @@ import {
 } from './web-forms-helpers'
 
 const WIDGET = 'formsstub:widget'
+const ORDER = 'formsstub:order'
 
 async function newWidget(page: Page, form: string) {
     await navigateToPackage(page, 'formsstub')
@@ -46,30 +47,39 @@ async function buildWidgetForm(page: Page, name: string) {
     await expect(formRow(page, name)).toBeVisible()
 }
 
-/** Puts a text field on a second page of the form, which the list shows. */
-async function addSecondPage(page: Page, form: string, label: string) {
-    await openFormsSettings(page, WIDGET)
-    await page.getByTestId(`forms-open-${await formIdOf(page, form)}`).click()
-    await page.getByTestId('form-add-page').click()
-    await expect.poll(async () => (await pageKeys(page)).length).toBe(2)
-    const [, secondPage = ''] = await pageKeys(page)
-    await addField(page, secondPage, 'text', label)
-    await saveForm(page)
-    await page.getByTestId('form-back').click()
-}
-
 test('builds a form for a host of a package, and a record uses it', async ({ page }) => {
     const form = uniqueRecord('Painted')
     await login(page)
     await buildWidgetForm(page, form)
-    await addSecondPage(page, form, 'Finish')
 
     await newWidget(page, form)
     await page.getByTestId('form-input-colour').fill('Green')
-    // The `sections` layout of this screen shows each page at once, with no steps
-    await expect(page.getByTestId('form-input-finish')).toBeVisible()
-    await expect(page.getByTestId('form-wizard-next')).toHaveCount(0)
     await createWidget(page, uniqueRecord('Widget'))
+})
+
+// The default form of the host Order changes, and other specs use it: this test has a server of its own
+test('a saved record shows each page as a section, with no steps', async ({
+    page,
+    startSecondServer,
+}) => {
+    const { url } = await startSecondServer()
+    await login(page, { startAt: url })
+    await openFormsSettings(page, ORDER)
+    await page.getByTestId(`forms-open-${await formIdOf(page, 'Order')}`).click()
+    await page.getByTestId('form-add-page').click()
+    await expect.poll(async () => (await pageKeys(page)).length).toBe(2)
+    const [, secondPage = ''] = await pageKeys(page)
+    await addField(page, secondPage, 'text', 'Finish')
+    await saveForm(page)
+
+    const name = uniqueRecord('Order')
+    await navigateToPackage(page, 'formsstub')
+    await startOrder(page, name)
+    await page.getByTestId('form-input-finish').fill('Matt')
+    await createOrder(page)
+    await openOrder(page, name)
+    await expect(page.getByTestId('form-input-finish')).toHaveValue('Matt')
+    await expect(page.getByTestId('form-wizard-next')).toHaveCount(0)
 })
 
 test('a built-in that the record requires cannot be hidden, by its switch or by a rule', async ({

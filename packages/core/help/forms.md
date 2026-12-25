@@ -21,7 +21,7 @@ You cannot delete or archive the default form. You also cannot delete a form tha
 
 The editor shows the form as users see it.
 
-1. To add a field, select **Add field** (a) at the end of a page. Type its label and select its kind.
+1. To add a field, select **Add field** (a) at the end of a page. Select its kind, then type its label.
 2. Select a field to change it in the panel: its label, width (Full, Half, Third, Quarter or Fit), width **On narrow screens**, requirement and default.
 3. To move a field, drag it by its handle, also to another page. On a phone or a tablet, hold the handle for a moment first. You can also use **Page**, **Move up** and **Move down** in its panel.
 4. Select **Add page** to add a page. You can delete a page only when it is empty.
@@ -58,7 +58,7 @@ To add a table or a calculated value, select **Add field**, then **Table** or **
 Select a table to see **Columns** in its panel:
 
 - To add a column, select **Add column**, its kind (Text, Number, Toggle, Date, Choice list or Calculated), then type its name. Formulas use this name, and you cannot change the kind later.
-- To change a column, select its name.
+- To change a column, select its name. You can set **Label**, **Required** and **Hidden**. A number column also has **Minimum** and **Maximum**, a text column **Maximum length**, and a choice list its **Options**.
 - To move or remove a column, use the arrow buttons or the remove button. A table always keeps one column.
 
 ## Formulas
@@ -71,15 +71,21 @@ A calculated value and a Calculated column have a **Formula**. You do not type a
 
 The line below **Formula** shows the formula as text, for example "= Qty × Price". **Decimal places** sets how the result is rounded. A formula can read numbers, toggles (on is 1) and other calculated values. The formula of a column can read only the other columns of the same row. Only a calculated value can add up a column or count rows.
 
-If two formulas read each other, or a formula reads a field or column that you removed, you cannot save until you change the formula.
+If two formulas read each other, you cannot save until you change a formula. A formula that reads a field or column that you removed shows it as "(missing)", and you cannot save until you change it.
 
 ## Pages and rules
 
-When a record is made, the pages show one at a time, with Next and Back. In a single-line field, Enter goes to the next page. In the view of a saved record, each page shows as a section.
+The feature of a record shows the pages one at a time, with Next and Back, or all at once as sections. With one page at a time, Enter in a single-line field goes to the next page.
 
 The **Rules** tab lists the rules of the form. A rule has conditions ("when all of" or "when any of") and actions. It can show or hide a field or a page, make a field required, change the options of a choice list, or set a value. Rules run in order. A rule sets a value only when you change the record in the form yourself, not when you open it and not when another person changes it. The value that it sets can start another rule, and each rule sets its value one time for each change. A hidden field is never required. Write a date as YYYY-MM-DD.
 
+**Set options** is only for choice lists. **Hide** is not offered for a field that the record requires or locks, or for the page that holds one.
+
 A field can start with a fixed value. A date can also start at today or a number of days from today.
+
+## To change the form of a record
+
+Where the feature offers it, open the actions of the record and select **Change type**. Values of fields that the new form does not have are kept and hidden.
 
 ## Preview
 
@@ -91,7 +97,7 @@ To put a form on a website and to read what visitors send, see [Web forms](help:
 
 ## To fill a table
 
-Select **Add row** below a table. Some tables have more than one kind of row, such as an item line and a note line: then **Add…** lists the other kinds. In some tables, Enter in a cell of the last row adds a row.
+Select **Add row** below a table. Some tables have more than one kind of row: each kind then has its own name on the button, or in the **Add…** menu beside it. A key shown there adds that kind below the row that has the focus, or at the end. In some tables, Enter in some cells of the last row adds a row.
 
 Each row has a menu (⋮) with **Insert line above**, **Insert line below**, **Move up**, **Move down**, **Duplicate** and **Remove**. Some rows cannot be duplicated or removed. A star after a column name shows a required column. If a required cell is empty when you save, an error shows below the cell. A calculated cell changes while you type. While the rows of a record load, the table shows "Loading rows…". On a phone, each row shows as a card.
 

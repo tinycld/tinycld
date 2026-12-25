@@ -54,10 +54,10 @@ A `computed` field and a computed column have a formula. A formula is a closed t
 - A number is itself, `true` is 1 and each other value is 0. A division by zero is 0.
 - A result is rounded half away from zero, at the `decimals` of the field (0 to 6).
 - The page and the server use the same code. The server computes each value again at each write, and writes over the value of a client.
-- A value that reads a table that the write does not have stays as it was. So does a computed column over rows: the hooks of your rows compute it.
+- A value that reads a table of your package that the write does not have stays as it was. So does a computed column over rows: the hooks of your rows compute it. A custom table that the write does not have has no rows, so its sum is 0.
 - A definition with two formulas that read each other is refused.
 
-The rows of a table of your package are not in the write of the record, so your package checks and computes them. `hostRowProblem` checks only the kind of a row and its required cells.
+The rows of a table of your package are not in the write of the record, so your package checks and computes them. `hostRowProblem` checks only the kind of a row and its required cells. A blank cell is no value, an empty text or only spaces. Your package checks the options of a choice list and the limits of a number itself.
 
 ### Columns of a host table
 
@@ -97,7 +97,7 @@ A hidden, toggle or computed column is never required.
 
 All of these are in `@tinycld/core/server/forms`.
 
-- `ensureDefaultForm(db, host)`: the id of the default form, which it makes when there is none.
+- `ensureDefaultForm(db, host)`: the id of the default form, which it makes when there is none. `db` must be a transaction.
 - `hostRecordFiles(db, host, recordId)`: the files of the file fields of one record. See "The files".
 - `publicFormDefinition(db, formId)`: the form of a record, for a share page. Call it in your public route with `ctx.admin.db`, only after your check of the link, and only with the form of the shared record. It gives `null` for no such form, a host that is not installed and a form that cannot be read. See "Share links" for the route.
 

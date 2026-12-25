@@ -20,7 +20,7 @@ For a file field, you can set:
 
 - **Allow several files**.
 - **Accepted types**, with commas, for example `image/*, application/pdf`.
-- **Largest file (MB)**. When it is empty, the limit is 10 MB.
+- **Largest file (MB)**. When it is empty, the limit is 10 MB. **Largest upload for each submission** on the **Publish** tab can make the limit lower.
 
 ## To publish a web form
 
