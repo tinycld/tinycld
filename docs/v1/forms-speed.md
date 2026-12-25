@@ -10,6 +10,8 @@ The form has 200 fields, `f0` to `f199`, on one page. `f0` to `f9` are tables wi
 |---|---|---|---|---|
 | 2026-12-23 | 420 | 30 ms | 51 ms | 0 |
 
+A form has at most 32 KB now, an interim limit until G120 (`FERROBASE-GAPS.md`). The schema adds `hidden` and `required` to each column, so this form is above the limit. For a new measurement, make only `f0` to `f3` tables, as the test of a large form in `definition-hooks.test.ts` does.
+
 The hooks of one record have 100 ms of CPU time. Most of the time of a hook is the zod parse of the definition. Until the pin `2e5c2431`, the limit was time of the clock, so a save could pass it on a machine with more work than it can do. The client then sends the write again.
 
 **Owed test, lane 1b.** The load of the machine does not change the CPU time of a hook. So the time of a save can be a test again, in `packages/core/server/internal/forms/definition-hooks.test.ts`: with the form above and the default limit of 100 ms, one create and 20 updates each get `ok` as the first answer of the server. Read the `writeResult` frames for this, because the client sends a write with `hook_timeout` again.

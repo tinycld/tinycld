@@ -12,8 +12,9 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { fileIdOf, fileSrc } from '@tinycld/core/shared/lib/editor/rich/authed-image'
 import type * as z from 'zod/mini'
 import type { RichEditorCollabOptions } from './extensions'
-import type { RichEditorHandle } from './handle'
+import { EditorGoneError, type RichEditorHandle } from './handle'
 import type { EditorContentFormat } from './options'
+import { isUnreadableJson } from './unreadable-json'
 import {
     APP_CONFIGURE,
     APP_EDITOR_MOUNTED,
@@ -50,6 +51,20 @@ import {
 
 /** The page answers in some milliseconds. After this time it hangs, and the caller must be able to tell the user. */
 const ANSWER_LIMIT_MS = 3000
+/**
+ * The same while the page reads a text. A Markdown just below the limits of the editor (`markdown-fallback.ts`) takes up
+ * to 6 s on a fast computer, and the page answers nothing in that time. A phone is about three times slower.
+ */
+const READING_LIMIT_MS = 20_000
+
+/**
+ * Before the page is loaded, the start of the web view is in the time too. On the emulator the first start took up to 2.1 s,
+ * and a slow phone needs more. After this time the page does not come, and the user must hear of it.
+ */
+const START_LIMIT_MS = 10_000
+
+/** In the place of the id of a request: the Markdown that the page builds its editor from. */
+const START = 'start'
 
 export type PageKey = z.infer<typeof keySchema>['key']
 
@@ -89,7 +104,7 @@ interface Relay {
     awareness: AwarenessWebViewHost | null
 }
 
-const gone = () => new Error('the editor is gone')
+const gone = () => new EditorGoneError()
 
 export type RichPageHost = ReturnType<typeof createRichPageHost>
 
@@ -113,6 +128,11 @@ export function createRichPageHost(options: RichPageHostOptions) {
     const sentItems = new Map<string, { items: TriggerItem[]; names: string }>()
 
     let requests = 0
+    /**
+     * The last Markdown that the page got: the first text of its editor (`START`), or one after that. Null when the page
+     * says that it has read it.
+     */
+    let reading: { id: string; generation: number } | null = null
     const waiting = new Map<string, Waiting>()
     /** What a caller asked for before the editor was there. */
     let held: { generation: number; run: () => void; isText: boolean }[] = []
@@ -242,6 +262,9 @@ export function createRichPageHost(options: RichPageHostOptions) {
         // Not only the last one: until that is there, what the page sends is from this one
         if (!relays.has(generation)) return
         endRelaysBefore(generation)
+        // The page drops a text for an old editor. One for this editor can still be behind its start
+        const isStartRead = reading?.id === START && reading.generation === generation
+        if (reading && (reading.generation < generation || isStartRead)) reading = null
         for (const old of [...lastTexts.keys()]) {
             if (old < generation) lastTexts.delete(old)
         }
@@ -281,22 +304,39 @@ export function createRichPageHost(options: RichPageHostOptions) {
         return true
     }
 
+    const limitOf = (end: (error: Error) => void, time: number) =>
+        setTimeout(() => end(new Error('the editor did not answer')), time)
+
+    /** The time for the answer of a page that is loaded, from now. */
+    function limitAnswer(request: Waiting) {
+        clearTimeout(request.limit)
+        request.limit = limitOf(request.reject, reading ? READING_LIMIT_MS : ANSWER_LIMIT_MS)
+    }
+
+    /** The page is loaded and builds the editor, so the time for its start ends here. */
+    function limitAnswers(generation: number) {
+        for (const request of waiting.values()) {
+            if (request.generation === generation) limitAnswer(request)
+        }
+    }
+
     function ask(generation: number, type: string, payload: object): Promise<unknown> {
         return new Promise((resolve, reject) => {
             const id = `${generation}-${++requests}`
             const end = (error: Error) => {
-                clearTimeout(limit)
+                clearTimeout(request.limit)
                 waiting.delete(id)
                 reject(error)
             }
-            const limit = setTimeout(
-                () => end(new Error('the editor did not answer')),
-                ANSWER_LIMIT_MS
-            )
-            waiting.set(id, { generation, resolve, reject: end, limit })
+            const limit = limitOf(end, START_LIMIT_MS)
+            const request: Waiting = { generation, resolve, reject: end, limit }
+            waiting.set(id, request)
+            if (isInPage(generation)) limitAnswer(request)
             const send = () => {
                 // It ended while the editor was built
                 if (!waiting.has(id)) return
+                // A Markdown that waited before it can be on its way to the page now
+                limitAnswer(request)
                 const message = makeMessage('document', type, { generation, ...payload }, id)
                 if (!post(message)) end(gone())
             }
@@ -305,6 +345,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
     }
 
     function noteAnswer({ requestId, payload }: RawEditorMessage) {
+        if (requestId === reading?.id) reading = null
         const request = waiting.get(requestId ?? '')
         if (!request) return
         clearTimeout(request.limit)
@@ -377,6 +418,9 @@ export function createRichPageHost(options: RichPageHostOptions) {
         return known(last)
     }
 
+    const isUnreadable = (generation: number) =>
+        isUnreadableJson(lastTexts.get(generation)?.document ?? '')
+
     /** The page is gone, and the next one must begin with an empty text. */
     function emptyLast(generation: number): boolean {
         if (isInPage(generation) || !lastTexts.has(generation)) return false
@@ -399,6 +443,10 @@ export function createRichPageHost(options: RichPageHostOptions) {
             const { generation, config } = surface
             const content = contentFor(surface)
             asked = generation
+            if (content.is === 'text' && content.format === 'markdown') {
+                reading = { id: START, generation }
+            }
+            limitAnswers(generation)
             sentConfig = JSON.stringify(config)
             return { generation, config, content }
         },
@@ -420,6 +468,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
             endRelaysBefore(Number.POSITIVE_INFINITY)
             sentItems.clear()
             imagesWanted.clear()
+            reading = null
             for (const request of [...waiting.values()]) request.reject(gone())
             setMounted(null)
         },
@@ -439,7 +488,9 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     return
                 }
                 inTextOrder(generation, () => {
-                    post(makeMessage('document', DOCUMENT_SET, { generation, format, text }))
+                    const id = `${generation}-${++requests}`
+                    if (format === 'markdown') reading = { id, generation }
+                    post(makeMessage('document', DOCUMENT_SET, { generation, format, text }, id))
                 })
             }
             return {
@@ -450,7 +501,10 @@ export function createRichPageHost(options: RichPageHostOptions) {
                 setMarkdown: markdown => set('markdown', markdown),
                 clear: () => set('html', ''),
                 focus: position => {
-                    whenMounted(generation, () => focus(position ?? 'end'))
+                    whenMounted(generation, () => {
+                        // The page would never say that it has the focus, and the wait for it has no other end
+                        if (!isUnreadable(generation)) focus(position ?? 'end')
+                    })
                 },
                 async getSelection() {
                     try {
@@ -473,12 +527,13 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     const texts = readOrLast(generation, request, known)
                     return { text: partOf(texts, 0), html: partOf(texts, 1) }
                 },
-                async replaceStart(html, format) {
+                async replaceStart(html, format, unreadable) {
                     const isEmptied = () => html === '' && emptyLast(generation)
                     if (isEmptied()) return { text: '', hasTyped: false }
                     let answer: unknown
                     try {
-                        answer = await ask(generation, DOCUMENT_REPLACE, { format, html })
+                        const text = { format, html, unreadable }
+                        answer = await ask(generation, DOCUMENT_REPLACE, text)
                     } catch (error) {
                         if (isEmptied()) return { text: '', hasTyped: false }
                         throw error
@@ -492,6 +547,7 @@ export function createRichPageHost(options: RichPageHostOptions) {
                     if (!written || written.html === null) return null
                     return { html: written.html, text: written[format] }
                 },
+                isUnreadable: () => isUnreadable(generation),
                 onChange(listener) {
                     const onText = (changed: number) => {
                         if (changed === generation) listener()

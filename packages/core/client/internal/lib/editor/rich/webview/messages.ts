@@ -143,7 +143,12 @@ export const setSchema = z.object({ generation, format: contentFormat, text: z.s
 
 /** See `replaceStart` of `RichEditorHandle`. */
 export const DOCUMENT_REPLACE = 'replace'
-export const replaceSchema = z.object({ generation, format: contentFormat, html: z.string() })
+export const replaceSchema = z.object({
+    generation,
+    format: contentFormat,
+    html: z.string(),
+    unreadable: z.optional(z.string()),
+})
 
 /** The place of the selection. */
 export const DOCUMENT_SELECTION = 'selection'
@@ -157,6 +162,7 @@ export const readResultSchema = z.object({
 export const replaceResultSchema = z.object({
     text: z.nullable(z.string()),
     hasTyped: z.boolean(),
+    isRefused: z.optional(z.boolean()),
 })
 export const selectionResultSchema = z.object({ from: z.number(), to: z.number() })
 

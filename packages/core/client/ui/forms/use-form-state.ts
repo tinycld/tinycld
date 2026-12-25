@@ -1,4 +1,5 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { withoutUnknown } from '@tinycld/core/client/internal/lib/forms/unknown-values'
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
 import {
     applyAct,
@@ -122,7 +123,8 @@ export function useFormState(
     const values = useWatch({ control }) as FormValues
     const { defaultValues } = useControlState({ control })
     const stored = useMemo(
-        (): Readonly<FormValues> => (isStored ? { ...defaultValues } : emptyTablesOf(def, host)),
+        (): Readonly<FormValues> =>
+            isStored ? withoutUnknown({ ...defaultValues }) : emptyTablesOf(def, host),
         [isStored, defaultValues, def, host]
     )
     useActsOnRules(def, host, form, ctx, isEditable, hiddenStaysOnDevice, stored)
@@ -146,8 +148,8 @@ export function useFormState(
         [def, host, recordOf, values]
     )
     const schema = useMemo(
-        () => buildSchema(def, host, state, schemas, recordSchema, recordOf),
-        [def, host, state, schemas, recordSchema, recordOf]
+        () => buildSchema(def, host, state, schemas, recordSchema, recordOf, stored),
+        [def, host, state, schemas, recordSchema, recordOf, stored]
     )
     return { state, schema, computed }
 }

@@ -1,5 +1,6 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Check, type LucideIcon } from 'lucide-react-native'
+import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
 interface DrawerRowProps {
@@ -11,6 +12,8 @@ interface DrawerRowProps {
     hasCheck?: boolean
     accessibilityLabel?: string
     testID?: string
+    /** At the end of the row, such as a number. */
+    children?: ReactNode
 }
 
 /** One row of the More drawer. */
@@ -22,6 +25,7 @@ export function DrawerRow({
     hasCheck = false,
     accessibilityLabel,
     testID,
+    children,
 }: DrawerRowProps) {
     const color = useThemeColor(isActive ? 'rail-active-text' : 'rail-text')
     return (
@@ -36,6 +40,7 @@ export function DrawerRow({
             <Text numberOfLines={1} className="flex-1 text-base font-medium" style={{ color }}>
                 {label}
             </Text>
+            {children}
             <CheckMark isVisible={hasCheck} color={color} />
         </Pressable>
     )

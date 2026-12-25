@@ -9,6 +9,8 @@ export interface RowActionProps {
     label: string
     icon: LucideIcon
     isDisabled?: boolean
+    /** For example, why the button is off. */
+    accessibilityHint?: string
     testID?: string
     onPress: () => void
     onFocus?: () => void
