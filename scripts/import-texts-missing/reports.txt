@@ -14,4 +14,3 @@
 @tinycld/core/reports/lib/text-width
 @tinycld/core/reports/lib/types
 @tinycld/core/reports/lib/view-url
-@tinycld/core/reports/screens/NewReportScreen

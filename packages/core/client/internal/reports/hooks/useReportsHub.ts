@@ -11,10 +11,11 @@ import { useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
+import { isHostedSource } from '@tinycld/core/client/reports/lib/report-hosts'
 import schema from '@tinycld/core/schema'
 import { useParams } from 'one'
 import { type ReportAccess, reportAccess, rolesByReport } from '../lib/access'
-import { hubRows } from '../lib/hub-rows'
+import { hubRows, slugOfSource } from '../lib/hub-rows'
 import { useReportUIStore } from '../stores/report-ui-store'
 import { type HubFilter, type HubReport, useHubList } from './useHubList'
 
@@ -112,6 +113,13 @@ export function useReportsHub() {
         }),
     }))
 
+    // What New report offers: in a package view its sources only, and never one that the hub does not list
+    const sources = catalog.sources.filter(source => {
+        const from = slugOfSource(source)
+        if (packageName !== null && from !== packageName) return false
+        return !closed.has(from) && !isHostedSource(source.key)
+    })
+
     const isError = list.isError || myShares.isError || role.isError
     const isReady = list.isReady && myShares.isReady && role.isReady
     const loadState = isReady ? 'ready' : 'loading'
@@ -128,6 +136,11 @@ export function useReportsHub() {
             )
         },
         sourceLabel: (key: string) => catalog.byKey.get(key)?.label ?? key,
+        sources,
+        isCatalogReady: catalog.isReady,
+        isCatalogError: catalog.isError,
+        retryCatalog: catalog.retry,
+        onNew: (source: string) => openPage(orgHref('reports/new', { source })),
         packageName,
         packageLabel: apps.find(app => app.package === packageName)?.label ?? packageName ?? '',
         onShowAll: () => setParams({ package: undefined }),

@@ -3,6 +3,7 @@
 @tinycld/core/client/reports/hooks/useReportCatalog
 @tinycld/core/client/reports/lib/report-hosts
 @tinycld/core/client/reports/lib/report-panels
+@tinycld/core/client/reports/screens/NewReportScreen
 @tinycld/core/client/reports/screens/ReportScreen
 @tinycld/core/server/reports/registry
 @tinycld/core/server/reports/slow-rule

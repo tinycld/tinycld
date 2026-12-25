@@ -1,7 +1,7 @@
-import { Dialog } from '@tinycld/core/ui/dialog'
+import { Dialog } from '@tinycld/core/client/ui/dialog'
+import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { Pressable, Text, View } from 'react-native'
-import type { CatalogSource } from '../../lib/types'
-import { REPORT_TAP_TARGET } from '../ReportHeader'
+import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 
 function NoSources({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null

@@ -1,20 +1,27 @@
-import { useLocalSearchParams } from 'expo-router'
-import { ReportBuilderPanel } from '../components/builder/ReportBuilderPanel'
-import { HostedRedirect } from '../components/HostedRedirect'
-import { ReportView } from '../components/ReportView'
-import { useBackToReports } from '../hooks/useBackToReports'
-import { useReportBuilder } from '../hooks/useReportBuilder'
-import { useReportCatalog } from '../hooks/useReportCatalog'
-import { useReportTermsGate } from '../hooks/useReportTermsGate'
-import { useReportView } from '../hooks/useReportView'
-import type { ReportAccess } from '../lib/access'
-import type { Catalog } from '../lib/builder/columns'
-import { newReportStep } from '../lib/hub-rows'
-import { REPORTS_BASE, ReportBaseProvider } from '../lib/report-base'
-import { hostedNewReportPath } from '../lib/report-hosts'
-import type { CatalogSource } from '../lib/types'
-import { NEW_REPORT_KEY } from '../stores/report-ui-store'
-import { catalogFrameState, ReportFrame } from './ReportScreen'
+import { ReportBuilderPanel } from '@tinycld/core/client/internal/reports/components/builder/ReportBuilderPanel'
+import { PackageReportRedirect } from '@tinycld/core/client/internal/reports/components/PackageReportRedirect'
+import {
+    catalogFrameState,
+    ReportFrame,
+} from '@tinycld/core/client/internal/reports/components/ReportFrame'
+import { ReportView } from '@tinycld/core/client/internal/reports/components/ReportView'
+import { useBackToReports } from '@tinycld/core/client/internal/reports/hooks/useBackToReports'
+import { useReportBuilder } from '@tinycld/core/client/internal/reports/hooks/useReportBuilder'
+import { useReportTermsGate } from '@tinycld/core/client/internal/reports/hooks/useReportTermsGate'
+import { useReportView } from '@tinycld/core/client/internal/reports/hooks/useReportView'
+import type { ReportAccess } from '@tinycld/core/client/internal/reports/lib/access'
+import type { Catalog } from '@tinycld/core/client/internal/reports/lib/builder/columns'
+import { newReportStep } from '@tinycld/core/client/internal/reports/lib/hub-rows'
+import {
+    REPORTS_BASE,
+    ReportBaseProvider,
+} from '@tinycld/core/client/internal/reports/lib/report-base'
+import { NEW_REPORT_KEY } from '@tinycld/core/client/internal/reports/stores/report-ui-store'
+import { appHref } from '@tinycld/core/client/lib/org-routes'
+import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
+import { hostedNewReportPath } from '@tinycld/core/client/reports/lib/report-hosts'
+import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
+import { useParams } from 'one'
 
 // A draft the reader is making: theirs to design and save, not yet shareable.
 const DRAFT_ACCESS: ReportAccess = {
@@ -51,17 +58,20 @@ function NewReport({ catalog, base, onBack }: NewReportProps) {
 }
 
 /**
- * `basePath` is the route this screen is drawn under, without the org prefix, when
+ * `basePath` is the route this screen is drawn under, without the app prefix, when
  * it is not core's own (see ReportScreen). Core's own route moves a hosted source
  * to its package's New report route.
  */
 export function NewReportScreen({ basePath = REPORTS_BASE }: { basePath?: string }) {
-    const { source } = useLocalSearchParams<{ source?: string }>()
+    const { source } = useParams<{ source?: string }>()
     const hostedPath = basePath === REPORTS_BASE ? hostedNewReportPath(source) : null
-    if (hostedPath) return <HostedRedirect path={hostedPath} />
+    if (hostedPath) {
+        const from = `${appHref(REPORTS_BASE)}/new`
+        return <PackageReportRedirect from={from} path={hostedPath} />
+    }
     return (
         <ReportBaseProvider base={basePath}>
-            <NewReportBody source={source} />
+            <NewReportBody key={source} source={source} />
         </ReportBaseProvider>
     )
 }
