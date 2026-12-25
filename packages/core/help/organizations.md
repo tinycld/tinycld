@@ -85,7 +85,8 @@ for a time, choose **Disable the account** instead.
 1. Open **Settings → Members** and choose the person.
 2. Choose **Remove from the organization**.
 3. Choose what happens to the work:
-   - **Keep their work**: all records stay as they are. The rules that the person
+   - **Keep their work**: the records stay, with the name of the person. Published
+     reports go to an owner or an admin, and report drafts stay. The rules that the person
      owns stop.
    - **Give their work to another person**: choose the new owner. The list marks each guest.
      The app then shows what the removal does in each app, with the number of records.

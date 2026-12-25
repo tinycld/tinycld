@@ -45,6 +45,28 @@ test('the title says "no work" only when all counts are zero', () => {
     expect(workTitle(ofPackage)).toContain('What the removal does')
 })
 
+test('the counts of the reports have their own labels, and only a moved report is work that moves', () => {
+    const answer = ofCore({ reportsMoved: 1, reportSharesRemoved: 2, draftsKept: 3 })
+    const [core] = workOf(answer, INSTALLED)
+    expect(core?.counts.map(({ label, count }) => `${label} ${count}`)).toEqual([
+        'Reports that go to an owner or an admin 1',
+        'Shares of reports that end 2',
+        'Report drafts that stay with the person who leaves 3',
+    ])
+    expect(workTitle(answer)).toContain('What the removal does')
+    expect(workTitle(ofCore({ reportSharesRemoved: 1, draftsKept: 1 }))).toContain('No records go')
+})
+
+test('the manager reads how many reports went to another person', () => {
+    expect(removalNews('Ada', ofCore({ reportsMoved: 1, draftsKept: 4 }), null)).toBe(
+        '1 report of Ada went to an owner or an admin.'
+    )
+    expect(removalNews('Ada', ofCore({ reportsMoved: 2, personalRulesStopped: 1 }), null)).toBe(
+        '1 rule of Ada stopped. 2 reports of Ada went to an owner or an admin.'
+    )
+    expect(removalNews('Ada', ofCore({ draftsKept: 4 }), null)).toBeNull()
+})
+
 test('the rules that the new owner cannot have are not in the counts', () => {
     const answer = ofCore({ orgRulesNotMoved: 5, orgRulesMoved: 0 })
     expect(workOf(answer, INSTALLED)).toEqual([])
