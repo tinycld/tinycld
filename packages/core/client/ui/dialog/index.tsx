@@ -125,7 +125,7 @@ export interface DialogProps {
     testID?: string
     /** Off for a dialog that must be answered — a confirm — rather than dismissed. */
     hasCloseButton?: boolean
-    /** Focused on open instead of the first focusable element. */
+    /** Focused on open instead of the first focusable element. That one gets the focus when this one cannot take it. */
     initialFocusRef?: RefObject<{ focus: () => void } | null>
     /**
      * Moves the focus on close, in place of handing it back to the element

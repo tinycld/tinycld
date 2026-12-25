@@ -1,14 +1,22 @@
+// Holds a file of a page, so that a spec can act while the page is on its way.
 import type { Page, Route } from '@playwright/test'
 
-/** Waits until the page used the file: a press that waits for it had the time to move the user. */
-async function useFile(page: Page, address: string) {
-    await page.evaluate(async file => {
-        // The same module as the one of the press, so it ends together with it. A file that is gone gives an error.
-        await import(file).catch(() => {})
+export const HELP_FILE = /route-a-help-(?!package|layout)/
+
+/** Waits until the page did the work that it has now, with the frames and the drawing of React. */
+export async function untilIdle(page: Page) {
+    await page.evaluate(async () => {
         for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
         // React draws in tasks, and the browser is idle only after them
         await new Promise(done => requestIdleCallback(done))
-    }, address)
+    })
+}
+
+/** Waits until the page used the file: a press that waits for it had the time to move the user. */
+async function useFile(page: Page, address: string) {
+    // The same module as the one of the press, so it ends together with it. A file that is gone gives an error.
+    await page.evaluate(file => import(file).then(() => {}).catch(() => {}), address)
+    await untilIdle(page)
 }
 
 /**

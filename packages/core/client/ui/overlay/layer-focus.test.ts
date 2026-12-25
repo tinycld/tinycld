@@ -253,25 +253,30 @@ describe('the focus on close', () => {
         type Name = 'drawer' | 'dialog'
 
         /** A dialog that a button of a drawer opened. */
-        function openDialogInDrawer() {
+        function openDialogInDrawer(
+            content = '<button id="delete">Delete</button>',
+            options: Record<Name, Partial<Options>> = { drawer: {}, dialog: {} }
+        ) {
             const surfaces = { drawer: mountSurface(), dialog: mountSurface() }
-            surfaces.drawer.innerHTML = '<button id="delete">Delete</button>'
+            surfaces.drawer.innerHTML = content
             surfaces.dialog.innerHTML = '<button id="answer">Answer</button>'
             const { rerender } = renderHook(
                 ({ open }: { open: readonly Name[] }) => {
                     useLayerFocus({
                         isActive: open.includes('dialog'),
                         container: surfaces.dialog,
+                        ...options.dialog,
                     })
                     useLayerFocus({
                         isActive: open.includes('drawer'),
                         container: surfaces.drawer,
+                        ...options.drawer,
                     })
                 },
                 { initialProps: { open: ['drawer'] as readonly Name[] } }
             )
-            expect(document.activeElement).toBe(byId('delete'))
             const show = (...open: Name[]) => rerender({ open })
+            byId('delete').focus()
             show('drawer', 'dialog')
             expect(document.activeElement).toBe(byId('answer'))
             return { surfaces, show }
@@ -295,13 +300,70 @@ describe('the focus on close', () => {
             expect(document.activeElement).toBe(byId('opener'))
         })
 
-        it('does not go into an exit copy when the layer is still open', async () => {
+        it('goes to the surface, and not into an exit copy, when the layer is still open', async () => {
             const { surfaces, show } = openDialogInDrawer()
+            surfaces.drawer.tabIndex = -1
             moveToExitCopy(surfaces.drawer)
             surfaces.dialog.remove()
             show('drawer')
             await nextFrame()
-            expect(document.activeElement).toBe(document.body)
+            expect(document.activeElement).toBe(surfaces.drawer)
+        })
+
+        const ROW = '<button id="delete">Delete</button>'
+        const toId = (id: string) => ({ current: { focus: () => byId(id).focus() } })
+
+        it.each([
+            ['the first control', `<button id="first"></button>${ROW}`, undefined, 'first'],
+            [
+                'the input that asked for it',
+                `<button id="first"></button><input id="asked" data-autofocus="true">${ROW}`,
+                undefined,
+                'asked',
+            ],
+            [
+                'the initial focus of its owner',
+                `<button id="first"></button>${ROW}<button id="initial"></button>`,
+                'initial',
+                'initial',
+            ],
+            [
+                'the first control when the initial focus is disabled',
+                `<button id="first"></button>${ROW}<button id="initial" disabled></button>`,
+                'initial',
+                'first',
+            ],
+        ])('goes to %s of the lower layer when the opener is gone', async (_, content, initial, expected) => {
+            const drawer = initial ? { initialFocusRef: toId(initial) } : {}
+            const { surfaces, show } = openDialogInDrawer(content, { drawer, dialog: {} })
+            byId('delete').remove()
+            surfaces.dialog.remove()
+            show('drawer')
+            await nextFrame()
+            expect(document.activeElement).toBe(byId(expected))
+        })
+
+        it('goes to the lower surface itself when it has no control any more', async () => {
+            const { surfaces, show } = openDialogInDrawer()
+            surfaces.drawer.tabIndex = -1
+            byId('delete').remove()
+            surfaces.dialog.remove()
+            show('drawer')
+            await nextFrame()
+            expect(document.activeElement).toBe(surfaces.drawer)
+        })
+
+        it('leaves the focus to the owner when the opener is gone', async () => {
+            const onRestoreFocus = () => byId('last').focus()
+            const { surfaces, show } = openDialogInDrawer(
+                `<button id="first"></button>${ROW}<button id="last"></button>`,
+                { drawer: {}, dialog: { onRestoreFocus } }
+            )
+            byId('delete').remove()
+            surfaces.dialog.remove()
+            show('drawer')
+            await nextFrame()
+            expect(document.activeElement).toBe(byId('last'))
         })
 
         it('goes to the opener when the layer closed and opened again', async () => {
@@ -324,6 +386,17 @@ describe('the focus on close', () => {
         close()
         await nextFrame()
         expect(document.activeElement).toBe(byId('elsewhere'))
+    })
+})
+
+describe('a layer that leaves the focus, as a tooltip', () => {
+    it('takes no focus at its open and gives none at its close', async () => {
+        const { close } = openLayer({ leavesFocus: true })
+        expect(document.activeElement).toBe(byId('opener'))
+        byId('opener').blur()
+        close()
+        await nextFrame()
+        expect(document.activeElement).toBe(document.body)
     })
 })
 
