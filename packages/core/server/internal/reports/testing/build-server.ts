@@ -25,12 +25,13 @@ rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, title,
     if (op === 'ensure') return ensureReportsCurrent()
     if (op === 'reset') {
         await kv.delete('reports.build')
-        await kv.delete('reports.building')
+        for (const { key } of await kv.list({ prefix: 'reports.building.' })) await kv.delete(key)
         return ensureReportsCurrent()
     }
     if (op === 'hash') return kv.get('reports.build')
     if (op === 'kv') return value === null ? kv.delete(id) : kv.set(id, value)
     if (op === 'parts') return kv.get('probe.parts')
+    if (op === 'works') return (await kv.list({ prefix: 'probe.work.' })).length
     if (op === 'find') return db.find(REPORTS, { where, orderBy: [{ field: 'id', direction: 'asc' }], limit: 100 })
     // The rows stay in the call, and only their count goes to the test
     if (op === 'hold') return (await db.find(REPORTS, { where, limit: count })).length
@@ -95,6 +96,12 @@ export async function startBuildServer({ fixture, env, packageCode }: BuildServe
         join(core, 'internal/reports/current.ts'),
         'async () => void (await jobs.enqueue(BUILD_JOB, next))',
         "async () => { await jobs.enqueue(BUILD_JOB, next); await kv.set('probe.parts', 1 + ((await kv.get<number>('probe.parts')) ?? 0)) }"
+    )
+    // And notes each job that does the work
+    edit(
+        join(core, 'internal/reports/current.ts'),
+        'await kv.delete(BUILT)',
+        'await kv.delete(BUILT); await kv.set(`probe.work.${jobId}`, true)'
     )
     if (packageCode) append(join(app.dir, 'packages', fixture, 'server/index.ts'), packageCode)
     const logs = join(app.dir, '../logs')

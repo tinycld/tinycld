@@ -1,5 +1,6 @@
 // A text of a person never becomes a part of a statement, on a real server. A table name that the scan of the server does not
 // see gives its rows with no read rule, so the server is no second guard here.
+import { settleJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { post, type RouteWorld, run, startRouteWorld } from '../testing/route-world'
 import { type Ask, ATTACKS, isRefusedIn, PLACES } from '../testing/text-attack'
@@ -19,6 +20,8 @@ beforeAll(async () => {
     const first = await run(world.member, { spec, options: { limit: 1 } })
     const next = first.body.page?.next ?? ''
     page = JSON.parse(Buffer.from(next, 'base64url').toString())
+    // The run started the one-time check of the saved reports. `validate` leaves out a report that it has at that moment
+    await settleJobs(world.server)
 })
 
 afterAll(async () => {
