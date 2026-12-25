@@ -12,8 +12,11 @@ import type { RawRow } from '@tinycld/core/server/internal/reports/engine/run/re
 import { PackedList } from '@tinycld/core/server/internal/reports/packed'
 import type { CellValue } from '@tinycld/core/shared/internal/reports/types'
 
-/** The most memory for the groups of a report. A call has about 6 MiB beside its code, and the detail rows need some. */
-const MOST_BYTES = 2.75 * 1024 * 1024
+/**
+ * The most memory for the groups of a report. The detail rows need some too, and on Linux a call has less memory left than
+ * on a Mac. With this limit, the largest report has its file also in a call with 1 MiB less.
+ */
+const MOST_BYTES = 2 * 1024 * 1024
 
 /** The places of a row and the values that it sorts by. Only the statement and a cursor read them. */
 const isUnread = (name: string) =>

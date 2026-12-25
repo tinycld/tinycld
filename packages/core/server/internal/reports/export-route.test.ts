@@ -44,7 +44,7 @@ beforeAll(async () => {
         ],
         'reports/packed.ts': [['BLOCK = 64', 'BLOCK = 1']],
         'reports/engine/run/packed-rows.ts': [
-            ['MOST_BYTES = 2.75 * 1024 * 1024', `MOST_BYTES = ${MOST_BYTES}`],
+            ['MOST_BYTES = 2 * 1024 * 1024', `MOST_BYTES = ${MOST_BYTES}`],
         ],
         'reports/engine/run/file.ts': [
             ['BATCH_ROWS = 200', 'BATCH_ROWS = 2'],

@@ -23,8 +23,8 @@ const LEDGER_ROWS = 44_308 + 3 * ACCOUNTS + 1
 /** The entries with a larger amount than this one: three rows for each of them are nearly the limit of a file. */
 const LEAST = 1624
 const GROUPS = 16_663
-/** The entries with a larger amount than 1767. */
-const LARGE_GROUPS = 15_975
+/** The entries with a larger amount than 2700: with 15 columns, nearly the most memory that the groups may take. */
+const LARGE_GROUPS = 11_487
 
 /** What an entry can have as its memo. The last two are much longer in an Excel file than in the row. */
 const TEXTS = {
@@ -172,7 +172,7 @@ const SPECS = {
     rows: lines({ columns: flat, sort: [{ col: 'date' }] }),
     wide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }] }),
     groups: byEntry(flat, LEAST),
-    largeGroups: byEntry([...flat, ...more(12)], 1767),
+    largeGroups: byEntry([...flat, ...more(12)], 2700),
     wideGroups: byEntry([...flat, ...more(20)], LEAST),
     ledger: ledgerSpec,
     few: lines({ columns: flat, sort: [{ col: 'date' }], ...above(4150) }),
