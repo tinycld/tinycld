@@ -192,8 +192,13 @@ test.describe('report-exports: download', () => {
         await expect.poll(() => csvExportAuditRows(server)).toBe(auditRowsBefore + 1)
         await openSettingsItem(page, 'Audit log')
         await page.getByRole('textbox', { name: 'Search the changes' }).fill(TEAM_BALANCE_TITLE)
+        const exportMark = page.getByText('Report export', { exact: true })
         await expect(
-            page.getByTestId('audit-row').filter({ hasText: TEAM_BALANCE_TITLE }).first()
+            page
+                .getByTestId('audit-row')
+                .filter({ has: exportMark })
+                .filter({ hasText: TEAM_BALANCE_TITLE })
+                .first()
         ).toBeVisible()
     })
 

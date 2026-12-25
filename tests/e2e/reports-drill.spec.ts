@@ -114,12 +114,14 @@ async function expectFreshBack(browser: Browser, targetUrl: string, sourceId: st
         const read = { mode: 'hold' as 'hold' | 'pass' }
         let fail = () => {}
         const held: string[] = []
+        let readsAgain = 0
         await q.routeWebSocket(/.*/, socket => {
             const server = socket.connectToServer()
             socket.onMessage(message => {
                 const text = String(message)
                 const frame = JSON.parse(text) as { t: string; id?: string }
                 const isSource = frame.t === 'sub' && text.includes(sourceId)
+                if (read.mode === 'pass' && isSource) readsAgain++
                 if (read.mode === 'pass' || !isSource || !frame.id) return server.send(message)
                 held.push(frame.id)
                 fail = () => {
@@ -142,10 +144,16 @@ async function expectFreshBack(browser: Browser, targetUrl: string, sourceId: st
         await expect.poll(() => held.length).toBeGreaterThan(0)
         await expect(q.getByTestId('report-back')).toHaveText('Reports')
         fail()
+        // The label of a read that fails is the label of a read that runs: let the page draw the failure first
+        await q.evaluate(
+            () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        )
         await expect(q.getByTestId('report-back')).toHaveText('Reports')
         read.mode = 'pass'
         await q.getByTestId('report-back').click()
         await expect(q.getByTestId('report-title')).toHaveText(DRILLED_TITLE)
+        // Only a read that failed is made again by the press: one that still runs is shared with the source's screen
+        await expect.poll(() => readsAgain).toBeGreaterThan(0)
     } finally {
         await context.close()
     }
