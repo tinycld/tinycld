@@ -613,7 +613,9 @@ describe('create and the owner', () => {
 })
 
 describe('a delete of the owner', () => {
-    async function deleteUser(id: string, query = '') {
+    async function deleteUser({ id, connection }: SignedInClient, query = '') {
+        // The end of the session is an error of an open connection
+        connection.close()
         const answer = await boss.fetch(`/api/auth/admin/users/${id}${query}`, {
             method: 'DELETE',
             headers: { 'content-type': 'application/json' },
@@ -635,13 +637,13 @@ describe('a delete of the owner', () => {
 
     test('with no new owner, the report stays', async () => {
         const { leaver, id } = await leaverWithReport()
-        await deleteUser(leaver.id)
+        await deleteUser(leaver)
         expect(await ownerOf(id)).toBe(leaver.id)
     })
 
     test('with a new owner, the report goes to that user', async () => {
         const { leaver, id } = await leaverWithReport()
-        await deleteUser(leaver.id, `?transferTo=${member.id}`)
+        await deleteUser(leaver, `?transferTo=${member.id}`)
         expect(await ownerOf(id)).toBe(member.id)
     })
 })
