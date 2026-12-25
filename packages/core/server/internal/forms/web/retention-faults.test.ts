@@ -15,16 +15,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 
-// More work than the second that one run of a job has here. It fails at its end: the server ends the run, but a delete that
-// has no error is then still done
+// The text of the error has 18 MB, and a run has 16 MiB: the server ends the run, and no `catch` sees it. Not a delete that
+// takes too long: the server cannot stop one, so its work takes longer than the test on a busy machine
 const ENDLESS = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
-    BEGIN
-        SELECT count(*) FROM (
-            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000000) SELECT i FROM n
-        );
-        SELECT RAISE(ABORT, 'the probe fails the delete');
-    END`
+    BEGIN SELECT RAISE(ABORT, hex(zeroblob(9000000))); END`
 const REFUSED = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
     BEGIN SELECT RAISE(ABORT, 'the probe fails the delete'); END`
@@ -86,21 +81,22 @@ async function pass(ms: number, expected?: string) {
     await forms.server.clock.advance(ms)
     await settleJobs(forms.server, { expected })
 }
-const night = async () => pass(DAY - (((await now()) - 3.5 * HOUR) % DAY))
+const night = async (expected?: string) =>
+    pass(DAY - (((await now()) - 3.5 * HOUR) % DAY), expected)
 
 test('a row at which the server ends each run keeps no other row, and the administrators hear of it', async () => {
     const form = await withOld('endless', 'free')
     const later = await withOld('free')
     change(ENDLESS)
     try {
-        await night()
+        await night('out_of_memory')
 
         expect(left(later)).toEqual([])
         expect(left(form)).toEqual(['endless-0'])
         // Proof that the server ended the runs
         expect(forms.linesOf('because the server ended each run')).toHaveLength(1)
         change('DROP TRIGGER probe_delete')
-        // The rounds are the same work again, so they get a fast fault
+        // The rounds get a fault that a run sees, so each one ends in its first try
         change(REFUSED)
         await pass(4 * HOUR)
         expect(notices(form)).toBe(1)
