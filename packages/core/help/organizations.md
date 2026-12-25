@@ -131,8 +131,7 @@ report of another person. Nobody can delete a report that comes with an app.
 
 **When you unpublish the report of another person, you lose all rights to it at once.**
 It is a draft again, and only its owner and the people with a share can open it. You
-cannot publish it again. If its owner is removed already and nobody has a share, nobody
-can open it.
+cannot publish it again.
 
 ## User limit
 
