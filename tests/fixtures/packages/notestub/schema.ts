@@ -4,6 +4,7 @@ import {
     date,
     defineSchema,
     eq,
+    file,
     inList,
     relation,
     text,
@@ -18,6 +19,10 @@ export default defineSchema({
         fields: {
             title: text({ required: true }),
             owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }),
+            /** Markdown, of the editor */
+            body: text(),
+            /** The picture of the body. The server removes a file that no record has */
+            image: file({ types: ['image/*'], maxBytes: 1_000_000 }),
         },
         rules: {
             read: notGuest,

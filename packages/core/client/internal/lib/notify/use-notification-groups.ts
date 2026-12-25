@@ -6,8 +6,8 @@ import {
     type NotificationGroup,
     notificationGroups,
 } from '@tinycld/core/client/internal/lib/notify/groups'
-import { loadSlotData } from '@tinycld/core/client/internal/lib/notify/slot-loads'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
+import { loadSlotData } from '@tinycld/core/client/internal/lib/slot-loads'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 
 const NONE: readonly NotificationGroup[] = []
