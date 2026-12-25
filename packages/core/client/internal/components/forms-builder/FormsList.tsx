@@ -2,7 +2,6 @@ import { SortableDragHandle, SortableList } from '@tinycld/core/client/component
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { useFormAdmin } from '@tinycld/core/client/internal/lib/forms/use-form-admin'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
-import { useFormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { type NewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
@@ -105,18 +104,6 @@ function useFormsListActions(hostKey: string, onOpen: (id: string) => void) {
     }
 }
 
-/** The host's name over its forms, where the admin picked it from several. */
-function HostHeading({ hostKey }: { hostKey: string }) {
-    const hosts = useFormHosts()
-    const host = useFormHost(hostKey)
-    if (hosts.length <= 1 || !host) return null
-    return (
-        <Text className="text-foreground text-lg font-semibold mb-2" testID="forms-host-heading">
-            {host.label}
-        </Text>
-    )
-}
-
 const DELETE_MESSAGE =
     'Records using this form must change type first; the server refuses to delete a form in use.'
 
@@ -133,7 +120,6 @@ export function FormsList({ hostKey, onOpen }: FormsListProps) {
     const { row } = dialog
     return (
         <View>
-            <HostHeading hostKey={hostKey} />
             <SortableList
                 data={admin.forms}
                 keyExtractor={f => f.id}

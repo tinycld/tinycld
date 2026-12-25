@@ -440,6 +440,8 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     const to = await boxOf(page.getByTestId(`forms-row-${defaultId}`))
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
     await page.mouse.down()
+    // The row is lifted: its copy follows the pointer. A long first move before that ends the drag.
+    await expect(page.getByTestId(`forms-drag-${taskId}`)).toHaveCount(2)
     await page.mouse.move(from.x + from.width / 2, to.y + 4, { steps: 12 })
     await page.mouse.up()
     await expect.poll(() => formNames(page)).toEqual(['Job application', 'Web form'])

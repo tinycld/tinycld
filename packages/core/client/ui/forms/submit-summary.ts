@@ -26,9 +26,11 @@ interface SubmitSummaryState {
 export function submitSummary(
     state: SubmitSummaryState,
     summary: SubmitSummaryKind
-): { errors: FieldErrors; isEnabled: boolean } {
-    if (summary === 'all')
-        return { errors: state.errors, isEnabled: state.isSubmitted || state.attempted }
+): { errors: FieldErrors; isEnabled: boolean; title?: null } {
+    if (summary === 'all') {
+        const isEnabled = state.isSubmitted || state.attempted
+        return { errors: state.errors, isEnabled, ...titleOf(state.errors) }
+    }
     // A `{ root }` literal does not type-check: FieldErrors' index signature
     // clashes with its own `root` type, so the key is set on a typed object.
     const unseen: FieldErrors = {}
@@ -37,5 +39,14 @@ export function submitSummary(
         const error = ownErrorOf(state.errors[key])
         if (isErrorOfSave(error?.type)) unseen[key] = error
     }
-    return { errors: unseen, isEnabled: Object.keys(unseen).length > 0 }
+    return { errors: unseen, isEnabled: Object.keys(unseen).length > 0, ...titleOf(unseen) }
+}
+
+/**
+ * No title above a refusal of the whole form alone, such as of a form that cannot be read: its text says all, and the
+ * person has nothing to correct. Without `title`, the summary has its usual one.
+ */
+function titleOf(errors: FieldErrors): { title?: null } {
+    const keys = Object.keys(errors)
+    return keys.length === 1 && keys[0] === 'root' ? { title: null } : {}
 }

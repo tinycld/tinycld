@@ -2,6 +2,7 @@ import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host
 import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useForm } from '@tinycld/core/client/ui/form'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import {
@@ -28,8 +29,11 @@ import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
 import { formErrorHandler } from './form-error-handler'
 import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
+import { isOtherContent, newKeysOf, useLostField } from './use-lost-field'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
+import { withRecordSizeLimit } from './with-record-size-limit'
 
 /** A new record's starting values: no rows in each table, then the defaults, then the caller's. */
 function startingValues(
@@ -96,10 +100,30 @@ export function useCreateFromChoices(
     const { schemaRef, resolver } = useSchemaRefResolver(initialSchema, read)
     const form = useForm<FormValues>({ resolver, defaultValues: start, mode: 'onSubmit' })
     useTableErrors(form, definition, host)
+    /** The values of fields that left the form, which the user knows are lost. */
+    const toldLost = useRef<FormValues>({})
+    /** The values that are not of the user. After a change of the form, the user's own ones are in `filledFrom` too. */
+    const given = useRef<FormValues>(start)
+    const isChanged = (key: string) =>
+        isOtherContent(read(form.getValues())[key], given.current[key])
+    const { lostField, sayLostChanges } = useLostField(
+        form,
+        { definition, stored: null },
+        'create record',
+        isChanged
+    )
+    const sayNewLostChanges = (def: FormDefinition) => {
+        const typed = read(form.getValues())
+        const isLost = (key: string) => !def.fields.some(f => f.key === key) && isChanged(key)
+        const told = toldLost.current
+        toldLost.current = Object.fromEntries(Object.entries(typed).filter(([key]) => isLost(key)))
+        sayLostChanges(newKeysOf(toldLost.current, told))
+    }
 
     const fill = useCallback(
-        (values: FormValues) => {
+        (values: FormValues, notOfUser = values) => {
             filledFrom.current = values
+            given.current = notOfUser
             form.reset(fillMissing(values, Object.keys(form.getValues())))
         },
         [form]
@@ -130,27 +154,50 @@ export function useCreateFromChoices(
                     ? completeTableRows(columns, value as TableRow[])
                     : value
         }
-        fill(startingValues(next.definition, host, context, kept))
+        const untouched = Object.fromEntries(
+            Object.entries(kept).filter(([key]) => !isChanged(key))
+        )
+        fill(
+            startingValues(next.definition, host, context, kept),
+            startingValues(next.definition, host, context, untouched)
+        )
         seededFormId.current = nextId
         setFormId(nextId)
     }
 
-    const submit = async (): Promise<SplitValues | null> => {
-        if (!definition) return null
-        const none = emptyTablesOf(definition, host)
-        const ruled = { def: definition, host, ctx: context }
-        const { state, sentOf } = settleRecord(ruled, read(form.getValues()), none)
+    /** What a submit writes. */
+    const writeNow = (def: FormDefinition) => {
+        const none = emptyTablesOf(def, host)
+        const typed = read(form.getValues())
+        const { state, sentOf } = settleRecord({ def, host, ctx: context }, typed, none)
         // A table that is not sent has no rows, and a total over it is 0
         const recordOf = (values: FormValues) => ({ ...none, ...sentOf(values) })
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
+        const splitOf = (values: FormValues) =>
+            splitValues(host, def, prepareValues(def, host, recordOf(values)))
+        const { fields } = splitOf(typed)
+        const hidden = hiddenKeysOf(def, state)
+        const sizeProblem = recordSizeProblem({ definition: def, fields, stored: null, hidden })
+        return { state, sentOf, recordOf, splitOf, sizeProblem }
+    }
+    const noteSize = useSizeError(form, () =>
+        definition ? writeNow(definition).sizeProblem : null
+    )
+
+    const submit = async (): Promise<SplitValues | null> => {
+        if (!definition) return null
+        const { state, sentOf, recordOf, splitOf, sizeProblem } = writeNow(definition)
+        const schema = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
+        schemaRef.current = withRecordSizeLimit(schema, sizeProblem)
         let out: SplitValues | null = null
         await form.handleSubmit(values => {
             const unsaved = unsavedTablesOf(definition, host, values, sentOf(values))
             sayTablesNotSaved(unsaved, 'create record')
-            const complete = prepareValues(definition, host, recordOf(values))
-            const split = splitValues(host, definition, complete)
-            out = withoutComputedColumns(host, split)
+            out = withoutComputedColumns(host, splitOf(values))
         })()
+        // The problem is of the values of this submit, and the check of one field comes later
+        schemaRef.current = schema
+        noteSize(sizeProblem)
+        sayNewLostChanges(definition)
         return out
     }
 
@@ -161,7 +208,7 @@ export function useCreateFromChoices(
         formId: row?.id ?? '',
         switchForm,
         submit,
-        onError: formErrorHandler(host, form, 'create record'),
+        onError: formErrorHandler(host, form, 'create record', lostField),
         isReady,
     }
 }

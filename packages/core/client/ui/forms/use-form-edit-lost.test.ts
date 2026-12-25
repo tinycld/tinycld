@@ -16,6 +16,7 @@ import {
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
 import type { Outcome } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { lostChangeText } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
@@ -230,6 +231,35 @@ describe('a save after a lost answer looks at the server first', () => {
         h.rerender({ ...start, name: 'Hide' })
         act(() => h.result.current.markSaved(next?.written ?? {}))
         expect(h.result.current.form.formState.isDirty).toBe(false)
+    })
+
+    it('a field that left the form gets its notice, and the next save looks no more', async () => {
+        const base = defaultDefinitionFor(widgetHost)
+        const count = { key: 'count', kind: 'number', page: 'main', label: 'Count' }
+        const choicesOf = (fields: object[]) => {
+            const definition = definitionSchema.parse({
+                ...base,
+                fields: [...base.fields, ...fields],
+            })
+            const form = { id: 'f2', definition }
+            return { forms: [form], defaultForm: form, isReady: true }
+        }
+        const record = { id: 'w3', name: 'N', form: 'f2', fields: { count: 2 } }
+        const h = renderHook(choices => useEditFromChoices(choices, gizmos, record, ctx), {
+            initialProps: choicesOf([count]),
+        })
+        act(() => h.result.current.form.setValue('count', 3, { shouldDirty: true }))
+        const sent = await act(() => h.result.current.patch())
+        const look = vi.fn((): Outcome => 'notTaken')
+        const error = noAnswerFor({ id: 'w3', look })
+        act(() => h.result.current.markFailed(sent?.written, error))
+        await wait(1)
+        h.rerender(choicesOf([]))
+        expect(await pressSave(() => h.result.current)).toHaveProperty('written', {})
+        expect(notices.map(({ body }) => body)).toEqual([lostChangeText('Count')])
+        expect(await act(() => h.result.current.patch())).toHaveProperty('written', {})
+        expect(look).toHaveBeenCalledTimes(1)
+        expect(notices).toHaveLength(1)
     })
 })
 

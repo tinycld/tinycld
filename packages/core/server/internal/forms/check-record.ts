@@ -2,7 +2,8 @@
 // and the public routes call these functions with what they have.
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { computeValues } from '@tinycld/core/shared/internal/lib/forms/compute'
-import { shown } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { notInFormText, shown } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { PROBLEM_BY_KIND, textProblem } from '@tinycld/core/shared/internal/lib/forms/value-problem'
 import type {
     CustomField,
@@ -24,12 +25,14 @@ import {
 
 export type Row = Record<string, unknown>
 
+type Siblings = Iterable<FormDefinition | null> | AsyncIterable<FormDefinition | null>
+
 export interface CheckInput {
     host: FormHostDef
     /** The form of the record. */
     definition: FormDefinition
     /** The other forms of the host, with null for one that cannot be read. */
-    siblings: () => Promise<(FormDefinition | null)[]>
+    siblings: () => Siblings | Promise<Siblings>
     record: Row
     /** The stored record, and null for a create. */
     old: Row | null
@@ -40,6 +43,8 @@ export interface CheckInput {
      * full authority must not copy such a column from the input of a visitor.
      */
     client: { oldForm: FormDefinition | null } | null
+    /** The column of the custom fields has the limits of `record-size.ts`. The answers of a visitor have their own. */
+    hasSizeLimit?: boolean
 }
 
 /** Ids of users that the write adds to a person field. The caller checks that they are users. */
@@ -57,11 +62,15 @@ export interface Checked {
     /** A form that cannot be read can have a key of the write, so `errors` has no better message for it. */
     isUnreadable: boolean
     people: People[]
+    /** The custom keys that keep their stored value, because the form does not have them and the write left them out. */
+    missing: string[]
+    /** The key of the one error of `errors`, when a client changes a value that the form of the record does not have. */
+    notInForm?: string
 }
 
 const UNREADABLE = 'The form of this record cannot be read.'
 
-// The person check is one query, and the hooks of a record have 100 ms
+// Of the whole record, for all its person fields together. The person check is one query, whose `_in` takes 100 values
 const MAX_NEW_PEOPLE = 100
 
 const isObject = (value: unknown): value is Row =>
@@ -124,13 +133,36 @@ interface Others {
 
 type Lookup = (key: string) => Promise<Others>
 
-function otherForms(siblings: CheckInput['siblings']): Lookup {
-    let read: ReturnType<CheckInput['siblings']> | undefined
+/**
+ * Reads the other forms one at a time, and only until one has the key. It keeps the fields of the keys of `wanted`
+ * only, because the forms of a host can be many and large. Only a write of server code asks.
+ */
+function otherForms(siblings: CheckInput['siblings'], wanted: ReadonlySet<string>): Lookup {
+    async function* each() {
+        yield* await siblings()
+    }
+    const forms = each()
+    const found = new Map<string, FormField[]>()
+    let hasUnreadable = false
+
+    function keep(form: FormDefinition | null) {
+        if (form === null) {
+            hasUnreadable = true
+            return
+        }
+        for (const f of form.fields) {
+            if (wanted.has(f.key)) found.set(f.key, [...(found.get(f.key) ?? []), f])
+        }
+    }
+
     return async key => {
-        read ??= siblings()
-        const forms = await read
-        const fields = forms.flatMap(form => form?.fields.filter(f => f.key === key) ?? [])
-        return { fields, isUnreadable: fields.length === 0 && forms.includes(null) }
+        while (!found.has(key)) {
+            const next = await forms.next()
+            if (next.done) break
+            keep(next.value)
+        }
+        const fields = found.get(key) ?? []
+        return { fields, isUnreadable: fields.length === 0 && hasUnreadable }
     }
 }
 
@@ -163,31 +195,53 @@ interface Custom {
     changed: ChangeTest
 }
 
+interface ClientWrite {
+    fields: Row
+    /** The stored keys that the form does not have and that the write leaves out. */
+    missing: string[]
+    /** A key that the write changes, and that the form of the record does not have. */
+    refused?: string
+}
+
 /**
- * The custom values that a write of a client stores. A client cannot write a value of the server: of the form of the
- * record, of its form before the write, or, for a key that the form does not have, of another form. Its copy of a text
- * can be older than the room. The column is written as a whole, and a client can leave out a key that its form does not
- * have, so such a key keeps its stored value. A new record has the text of the client for a room of its own form.
+ * The custom values that a write of a client stores. A client writes only the keys of the form of the record. A stored
+ * key that the form does not have keeps its value when the write leaves it out. A write that changes one, or has a new
+ * one, is refused: an admin can have removed the field, or another person can have changed the form of the record, and
+ * the person must not believe that the value was saved. So no other form is read, however many and large they are.
+ *
+ * A client also cannot write a value of the server, of the form of the record or of its form before the write: its copy
+ * of a text can be older than the room, so it is no change of the person. A new record has the text of the client for a
+ * room of its own form.
  */
-async function clientFields(input: CheckInput, custom: Custom): Promise<Row> {
+function clientFields(input: CheckInput, custom: Custom): ClientWrite {
     const { definition, client } = input
-    const { stored, fields, lookup, changed } = custom
-    if (client === null) return fields
+    const { stored, fields, changed } = custom
+    if (client === null) return { fields, missing: [] }
     const inForm = new Set(definition.fields.map(f => f.key))
-    const kept = new Set<string>()
+    const ofServer = new Set<string>()
     if (input.old !== null) {
         for (const form of [client.oldForm, definition]) {
-            for (const f of form?.fields ?? []) if (isOfServer(f)) kept.add(f.key)
+            for (const f of form?.fields ?? []) if (isOfServer(f)) ofServer.add(f.key)
         }
     }
-    for (const key of Object.keys(stored)) {
-        if (!inForm.has(key) && !Object.hasOwn(fields, key)) kept.add(key)
-    }
-    for (const key of Object.keys(fields)) {
-        if (inForm.has(key) || kept.has(key) || !changed.isNew(fields, key)) continue
-        if ((await lookup(key)).fields.some(isOfServer)) kept.add(key)
-    }
-    return keepStored(fields, stored, kept, changed)
+    const refused = Object.keys(fields).find(
+        key => !inForm.has(key) && !ofServer.has(key) && changed.isNew(fields, key)
+    )
+    const missing = Object.keys(stored).filter(
+        key => !inForm.has(key) && !Object.hasOwn(fields, key)
+    )
+    const kept = keepStored(fields, stored, [...ofServer, ...missing], changed)
+    return { fields: kept, missing, refused }
+}
+
+/** The size of what the write stores. Before the other checks, which have no time for a larger record. */
+function sizeErrors(input: CheckInput, fields: Row, stored: Row): Record<string, string> | null {
+    const { host, definition, old } = input
+    if (!input.hasSizeLimit) return null
+    const problem = recordSizeProblem({ definition, fields, stored: old === null ? null : stored })
+    if (problem === null) return null
+    const { isShown, key, message } = problem
+    return { [isShown ? `${host.fieldsColumn}.${key}` : host.formColumn]: message }
 }
 
 /** `fields` with the stored value of each key of `keys`; `fields` itself when that changes nothing. */
@@ -252,46 +306,50 @@ const isNeverRequired = (column: TableColumn) =>
 
 const rowsOf = (rows: unknown) => (Array.isArray(rows) ? rows : []).filter(isObject)
 
-const rowsById = (rows: unknown) =>
-    new Map(
-        rowsOf(rows).flatMap(row => (typeof row.id === 'string' ? [[row.id, row] as const] : []))
-    )
-
-/** The ids that more than one row has. */
-function repeatedIds(rows: unknown) {
-    const seen = new Set<unknown>()
-    const repeated = new Set<unknown>()
-    for (const { id } of rowsOf(rows)) {
-        if (seen.has(id)) repeated.add(id)
-        seen.add(id)
+/** The stored rows by their id, and the ids that more than one of them has. */
+function storedRows(rows: unknown) {
+    const byId = new Map<string, Row>()
+    const repeated = new Set<string>()
+    for (const row of rowsOf(rows)) {
+        if (typeof row.id !== 'string') continue
+        if (byId.has(row.id)) repeated.add(row.id)
+        byId.set(row.id, row)
     }
-    return repeated
+    return { byId, repeated }
 }
 
+interface Columns {
+    byKey: ReadonlyMap<string, TableColumn>
+    required: readonly TableColumn[]
+}
+
+// The two loops over the rows run for thousands of rows in a hook, so they make no list and no function for a row
 function rowProblem(
     label: string,
-    columns: readonly TableColumn[],
+    { byKey, required }: Columns,
     row: Row,
     old: Row | undefined
 ): string | null {
-    const same = new Set(
-        Object.keys(row).filter(
-            key => old !== undefined && Object.hasOwn(old, key) && isSame(old[key], row[key])
-        )
-    )
-    const isUnchanged = (key: string) =>
-        same.has(key) || (old !== undefined && !Object.hasOwn(old, key) && !Object.hasOwn(row, key))
-    for (const [key, cell] of Object.entries(row)) {
-        if (key === 'id' || isUnchanged(key)) continue
-        const column = columns.find(c => c.key === key)
+    // Most rows of a write are as they were
+    if (old !== undefined && isSame(old, row)) return null
+    for (const key in row) {
+        if (key === 'id') continue
+        const cell = row[key]
+        if (old !== undefined && Object.hasOwn(old, key) && isSame(old[key], cell)) continue
+        const column = byKey.get(key)
         if (column === undefined) return `${label} has an unknown column ${key}`
         if (column.kind === 'computed' || cell === null) continue
         const problem = PROBLEM_BY_KIND[column.kind](column, cell)
         if (problem !== null) return `${label}: ${problem}`
     }
-    for (const column of columns) {
-        if (!column.required || isNeverRequired(column) || isUnchanged(column.key)) continue
-        if (isBlank(own(row, column.key))) return `${label}: ${column.label} is required`
+    for (const column of required) {
+        const { key } = column
+        const isUnchanged =
+            old !== undefined &&
+            (Object.hasOwn(old, key)
+                ? Object.hasOwn(row, key) && isSame(old[key], row[key])
+                : !Object.hasOwn(row, key))
+        if (!isUnchanged && isBlank(own(row, key))) return `${label}: ${column.label} is required`
     }
     return null
 }
@@ -307,16 +365,22 @@ function tableProblem(
     stored: unknown
 ): string | null {
     if (!Array.isArray(value)) return `${label} must be a list of rows`
-    const storedRows = rowsById(stored)
+    const before = storedRows(stored)
+    const checked: Columns = {
+        byKey: new Map(columns.map(c => [c.key, c])),
+        required: columns.filter(c => c.required && !isNeverRequired(c)),
+    }
+    const seen = new Set<string>()
+    let isRepeated = false
     for (const row of value) {
         if (!isObject(row)) return `${label} has a bad row`
         const { id } = row
         if (typeof id !== 'string' || id === '') return `${label} has a row without an id`
-        const problem = rowProblem(label, columns, row, storedRows.get(id))
+        const problem = rowProblem(label, checked, row, before.byId.get(id))
         if (problem !== null) return problem
+        if (seen.has(id) && !before.repeated.has(id)) isRepeated = true
+        seen.add(id)
     }
-    const before = repeatedIds(stored)
-    const isRepeated = [...repeatedIds(value)].some(id => !before.has(id))
     return isRepeated ? `${label} has two rows with the same id` : null
 }
 
@@ -338,7 +402,8 @@ interface Change {
 }
 
 /** A value that the write leaves as it was is not checked: an edit of the form never blocks an old record. */
-async function changesOf(definition: FormDefinition, custom: Custom): Promise<Change[]> {
+async function changesOf(input: CheckInput, custom: Custom): Promise<Change[]> {
+    const { definition, client } = input
     const { stored, fields, lookup, changed } = custom
     const ownFields = new Map(definition.fields.map(f => [f.key, f]))
     const changes: Change[] = []
@@ -346,7 +411,7 @@ async function changesOf(definition: FormDefinition, custom: Custom): Promise<Ch
         if (!changed.isNew(fields, key)) continue
         const ownField = ownFields.get(key)
         // A value that stays after a change of the form of a record follows the kind that another form gives it
-        const others = ownField === undefined ? await lookup(key) : undefined
+        const others = ownField === undefined && client === null ? await lookup(key) : undefined
         changes.push({
             key,
             value,
@@ -454,21 +519,38 @@ const NO_CONTEXT = { today: '', userId: '' }
 export async function checkHostRecord(input: CheckInput): Promise<Checked> {
     const { host, definition, record, old } = input
     const fields = fieldsOf(host, record)
-    if (fields === null) {
-        const errors = { [host.fieldsColumn]: 'Custom fields must be an object' }
-        return { record: { ...record }, errors, isUnreadable: false, people: [] }
-    }
+    const refusal = (errors: Record<string, string>): Checked => ({
+        record: { ...record },
+        errors,
+        isUnreadable: false,
+        people: [],
+        missing: [],
+    })
+    if (fields === null) return refusal({ [host.fieldsColumn]: 'Custom fields must be an object' })
     const stored = old === null ? {} : (fieldsOf(host, old) ?? {})
     const custom = {
         stored,
         fields,
-        lookup: otherForms(input.siblings),
+        lookup: otherForms(input.siblings, new Set(Object.keys({ ...stored, ...fields }))),
         changed: changeTest(stored),
     }
-    const written = withFields(host, record, fields, await clientFields(input, custom))
+    const { fields: sent, missing, refused } = clientFields(input, custom)
+    if (refused !== undefined) {
+        // The app puts its own label in the text: after a change of the form, only the app knows it
+        const label = input.client?.oldForm?.fields.find(f => f.key === refused)?.label
+        const errors = { [`${host.fieldsColumn}.${refused}`]: notInFormText(label ?? refused) }
+        return { ...refusal(errors), notInForm: refused }
+    }
+    const written = withFields(host, record, fields, sent)
+    const tooLarge = sizeErrors(input, sent, stored)
+    if (tooLarge !== null) return refusal(tooLarge)
     const { record: checked, values } = computeRecord(input, written, custom)
     const next = fieldsOf(host, checked) ?? {}
-    const changes = await changesOf(definition, { ...custom, fields: next })
+    // The computed cells of a table are in the column too. A write that leaves the column alone is not refused for them
+    const isAsStored = next === sent || isSame(stored, sent)
+    const grown = isAsStored ? null : sizeErrors(input, next, stored)
+    if (grown !== null) return refusal(grown)
+    const changes = await changesOf(input, { ...custom, fields: next })
     const state = evaluate(definition, values, NO_CONTEXT)
     const persons = peopleOf(host, changes)
     const found = [
@@ -486,7 +568,7 @@ export async function checkHostRecord(input: CheckInput): Promise<Checked> {
     // The first problem of a key is the most exact one
     for (const [key, problem] of found) errors[key] ??= problem
     const isUnreadable = changes.some(change => change.isUnreadable)
-    return { record: checked, errors, isUnreadable, people: persons.people }
+    return { record: checked, errors, isUnreadable, people: persons.people, missing }
 }
 
 /**
