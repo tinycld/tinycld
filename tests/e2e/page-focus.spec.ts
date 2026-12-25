@@ -14,7 +14,7 @@ import {
     TEST_USER_EMAIL,
     TEST_USER_PASSWORD,
 } from './helpers'
-import { createForm, formRow, openFormsSettings } from './web-forms-helpers'
+import { createForm, formIdOf, formRow, openFormsSettings } from './web-forms-helpers'
 
 declare global {
     interface Window {
@@ -214,6 +214,23 @@ for (const [size, viewport] of [
             await page.getByTestId('form-back').click()
             await formRow(page, name).click()
             await expect(heading(page, name)).toBeFocused()
+        })
+
+        test('a row that its own menu deletes gives the focus to the heading of the page', async ({
+            page,
+        }) => {
+            const name = `Deleted on ${size}`
+            await login(page)
+            await openFormsSettings(page)
+            await createForm(page, name)
+            await page.getByTestId('form-back').click()
+            const id = await formIdOf(page, name)
+            await page.getByTestId(`forms-menu-${id}`).click()
+            await page.getByTestId(`forms-delete-${id}`).click()
+            await page.getByRole('button', { name: 'Delete', exact: true }).click()
+            await expect(formRow(page, name)).toHaveCount(0)
+            await expect(page.getByRole('dialog')).toHaveCount(0)
+            await expect(heading(page, 'Forms')).toBeFocused()
         })
 
         test('a dialog that closes with the page leaves the focus to the page', async ({

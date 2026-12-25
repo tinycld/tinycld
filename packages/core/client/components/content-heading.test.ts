@@ -206,6 +206,24 @@ it('leaves the focus to a field that the user chose, and that closed the layer',
     expect(focused()).toBe(byId('field'))
 })
 
+it('waits below a dialog, also when a menu closes and a field of the dialog has the focus', async () => {
+    const draw = showWithLayer(one(1), next())
+    byId('next').focus()
+    const [dialog, menu] = [surfaceOf('dialog'), surfaceOf('menu')]
+    const field = () => h('input', { key: 'field', id: 'field' })
+    const row = () => h('button', { key: 'row', id: 'row' }, 'Row')
+    draw(one(1), next(), dialog({}, field()))
+    draw(one(2), next(), dialog({}, field()))
+    draw(one(2), next(), dialog({}, field()), menu({}, row()))
+    expect(focused()).toBe(byId('row'))
+    draw(one(2), next(), dialog({}, field()), menu({ isOpen: false }, row()))
+    await twoFrames()
+    expect(focused()).toBe(byId('field'))
+    draw(one(2), next(), dialog({ isOpen: false }, field()))
+    await twoFrames()
+    expect(focused()).toBe(document.querySelector('[role="heading"]'))
+})
+
 for (const [name, title] of [
     ['with no other heading', () => null],
     ['with a main heading', () => h(PageHeading, { key: 'page' }, 'Page')],
