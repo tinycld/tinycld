@@ -343,7 +343,9 @@ function CommentList(allProps: CommentListProps) {
         )
     if (rows.length === 0) return <EmptyState message={emptyText(groups, filter)} />
     return (
-        <View ref={reveal.hostRef} onLayout={reveal.onHostLayout} className="min-h-0 flex-1">
+        // Never 0 high: the keyboard comes before the title and the chips go, and on Android a field in a list with no
+        // height loses the focus.
+        <View ref={reveal.hostRef} onLayout={reveal.onHostLayout} className="min-h-12 flex-1">
             <CaretScrollContext.Provider value={reveal.scroll}>
                 <FlashList<DrawerRow>
                     // A list that stays keeps the place of the other chip
