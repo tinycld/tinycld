@@ -9,6 +9,10 @@ export interface ActionResult {
     ref: string
     status: 'ok' | 'error' | 'skipped'
     message?: string
+    /** A limit of sends stopped the action. */
+    limitReached?: true
+    /** A value of the record can be the cause of the error, so it is no failure of the rule. */
+    ofValue?: true
 }
 
 interface FieldName {

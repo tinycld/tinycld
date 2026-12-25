@@ -26,7 +26,6 @@ import {
     ownersOf,
     recordAtEvent,
     type Subject,
-    tellRunEnded,
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import {
     FAILED_EVENT_JOB,
@@ -38,6 +37,7 @@ import {
     PACKAGE_TIME,
     PLANS_COST,
 } from '@tinycld/core/server/internal/automation/limits'
+import { enqueueNotices, type Notice } from '@tinycld/core/server/internal/automation/notices'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
@@ -375,12 +375,13 @@ async function dispatchChange(
     if (runs.length === 0 && handOverAfter === undefined && change.cut === undefined) return
 
     const tooMany = await tooManyOf(change, attempt, db)
-    let isWritten = false
     // The key is of this job: when it runs again, the transaction does not run a second time. The next job is in it too,
     // so also an attempt that is slower or faster makes no run two times, and leaves no group out.
     const write = async (tx: Tx) => {
         const start = Date.now()
         const runIds: string[] = []
+        /** The runs that end here. The others have their notice when their actions end. */
+        const notices: Notice[] = []
         for (const { rule, run } of runs) {
             const row = await tx.create('core/rule_runs', {
                 rule: rule.id,
@@ -391,21 +392,20 @@ async function dispatchChange(
                 ...evaluatedValues(run),
             })
             if (run.plan !== null) runIds.push(row.id)
+            else {
+                const { matched, error } = run
+                const ofRun = { runId: row.id, matched, failed: error !== null }
+                notices.push({ rule, ...ofRun, limitReached: false })
+            }
             await countFailedEvaluation(tx, rule.id, run, server)
         }
+        const record = { collection, id, atEvent: change.snapshot, gone: null }
+        await enqueueNotices(trigger, record, notices, server.jobs)
         const ms = Date.now() - start
         const room = nextRoom(roomOf(change, attempt), runs.length, ms, tooMany)
         await goOn(nextOf(change, part, runIds, { room, tooMany }), payload, server)
-        isWritten = true
     }
     await db.transaction(write, { key: runsKey(index) })
-    if (!isWritten || subject === null) return
-    const ofRecord = { record: subject.record, cutFields: [] }
-    for (const { rule, run } of runs) {
-        if (run.plan !== null) continue
-        const outcome = { matched: run.matched, failed: run.error !== null }
-        await tellRunEnded(trigger, rule, outcome, () => ofRecord, server)
-    }
 }
 
 /** The rule at which the last try ended, when the try says it. */

@@ -23,7 +23,6 @@ import type {
     DynamicField,
     FieldsContext,
     Row,
-    RunOutcome,
 } from '@tinycld/core/server/internal/automation/parts'
 import {
     type CutTexts,
@@ -32,14 +31,7 @@ import {
     isTooLarge,
     shortSummary,
 } from '@tinycld/core/server/internal/automation/run-bounds'
-import {
-    cutFieldsOf,
-    type PlannedField,
-    type Rule,
-    type Run,
-    type RunPlan,
-    visibleRecord,
-} from '@tinycld/core/server/internal/automation/runs'
+import type { PlannedField, Rule, RunPlan } from '@tinycld/core/server/internal/automation/runs'
 import { withoutSecret } from '@tinycld/core/server/internal/automation/stored-secret'
 import {
     dateOf,
@@ -358,48 +350,3 @@ export const evaluatedValues = ({ matched, error, summary, plan }: Evaluated) =>
     run_plan: plan,
     finished_at: plan === null ? Date.now() : null,
 })
-
-/** What `onRun` gets of the record. */
-type EndedRecord = Pick<RunOutcome, 'record' | 'cutFields'>
-
-/**
- * Tells the trigger of a run that ended. An error in its function does not change the run. `recordOf` reads the row, which
- * can be large, so it runs only for a trigger that listens.
- */
-export async function tellRunEnded(
-    { entry, trigger }: Subject['trigger'],
-    rule: Pick<Rule, 'id' | 'name'>,
-    run: Pick<Run, 'matched'> & { failed: boolean },
-    recordOf: () => EndedRecord | Promise<EndedRecord>,
-    { log }: EngineServer
-): Promise<void> {
-    const onRun = entry.triggerParts.get(trigger.id)?.onRun
-    if (onRun === undefined) return
-    const outcome = {
-        rule: { id: rule.id, name: rule.name },
-        ...(await recordOf()),
-        matched: run.matched === true,
-        failed: run.failed,
-    }
-    try {
-        await onRun(outcome, { db: entry.parts.server.db })
-    } catch (error) {
-        log.error('automation.on_run', 'the trigger could not handle the end of a run', {
-            ruleId: rule.id,
-            ...kindOfError(error),
-        })
-    }
-}
-
-/** The record with all its fields, for `onRun`. The values that the plan has are there when the row is gone. */
-export async function recordOfRun(
-    { entry }: Subject['trigger'],
-    run: Run,
-    plan: RunPlan | null
-): Promise<EndedRecord> {
-    const { collection, record_id } = run
-    if (!collection || !record_id) return { record: null, cutFields: [] }
-    const stored = await storedRow(entry, collection, record_id)
-    if (stored !== null || plan === null) return { record: stored, cutFields: [] }
-    return { record: visibleRecord(run, plan), cutFields: cutFieldsOf(plan.fields) }
-}

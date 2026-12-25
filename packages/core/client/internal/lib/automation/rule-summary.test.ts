@@ -91,8 +91,9 @@ describe('the text about a closed app of a rule', () => {
     const TURNED_OFF = 'An app of this rule is turned off. This does not stop the rule.'
     const NOT_ACCEPTED =
         'The terms of an app of this rule are not accepted. This does not stop the rule.'
+    const NO_ACCESS = 'You do not have access to an app of this rule. This does not stop the rule.'
     const BOTH =
-        'An app of this rule is turned off, and the terms of another one are not accepted. This does not stop the rule.'
+        'An app of this rule is turned off. The terms of an app of this rule are not accepted. This does not stop the rule.'
     const withParts = { ...catalog, actions: [...catalog.actions, action('parts:mend', 'Mend')] }
     const textOf = (
         gates: Record<string, PackageGate>,
@@ -106,6 +107,7 @@ describe('the text about a closed app of a rule', () => {
         ['no app is closed', {}, null],
         ['the app of the trigger is turned off', { gadgets: 'hidden' }, TURNED_OFF],
         ['the app of an action is turned off', { parts: 'hidden' }, TURNED_OFF],
+        ['the user has no access to the app', { gadgets: 'denied' }, NO_ACCESS],
         ['the terms are not accepted', { gadgets: 'terms' }, NOT_ACCEPTED],
         ['one app for each cause', { gadgets: 'terms', parts: 'hidden' }, BOTH],
         ['the state is not known', { gadgets: 'loading', parts: 'loading' }, null],

@@ -4,18 +4,19 @@
 import type { Db, Tx } from 'ferrobase:server'
 import { CLAIM_TTL_MS, dropClaim } from '@tinycld/core/server/internal/automation/budget'
 import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/entries'
-import { recordOfRun, tellRunEnded } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import {
     countEnd,
     countFailure,
     isFailed,
 } from '@tinycld/core/server/internal/automation/failed-runs'
+import { enqueueNotices } from '@tinycld/core/server/internal/automation/notices'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, runActor } from '@tinycld/core/server/internal/automation/owner'
 import { type PlannedStep, runAction } from '@tinycld/core/server/internal/automation/run-action'
 import { boundedResult } from '@tinycld/core/server/internal/automation/run-bounds'
 import {
     type ActionResult,
+    cutFieldsOf,
     planOf,
     RULE_OFF,
     type Rule,
@@ -102,17 +103,37 @@ async function openRun(
     return plan && resultsOf(run).length === action ? { run, plan } : null
 }
 
-/** Writes the result of a step. It gives the end of the run, or null when the run goes on or has this result. */
+/** Makes the job that tells `onRun` of the trigger. Call it in the transaction that ends the run. */
+async function tellEnd(
+    { results, error }: End,
+    run: Run,
+    plan: RunPlan,
+    rule: Pick<Rule, 'id' | 'name'>,
+    server: EngineServer
+) {
+    const trigger = findTrigger(plan.trigger)
+    if (!trigger) return
+    const { id: runId, collection, record_id: id } = run
+    const gone = { record: visibleRecord(run, plan), cutFields: cutFieldsOf(plan.fields) }
+    const record = collection && id ? { collection, id, atEvent: null, gone } : null
+    const failed = error !== null || results.some(isFailed)
+    const limitReached = results.some(result => result.limitReached)
+    const notice = { rule, runId, matched: true, failed, limitReached }
+    await enqueueNotices(trigger, record, [notice], server.jobs)
+}
+
+/** Writes the result of a step, and ends the run after its last one. `named` is the rule that the step read. */
 async function finishStep(
     tx: Tx,
     payload: StepPayload,
+    named: Rule,
     runId: string,
     result: ActionResult,
     server: EngineServer
-): Promise<End | null> {
+): Promise<void> {
     const { runIds, action } = payload
     const open = await openRun(tx, payload, runId, server)
-    if (open === null) return null
+    if (open === null) return
     const { run, plan } = open
     const before = resultsOf(run)
     const results = [...before, boundedResult(before, result)]
@@ -121,29 +142,30 @@ async function finishStep(
         await server.kv.set(doneKey(runId, action), true, { ttl: CLAIM_TTL_MS })
         const next: StepPayload = { runIds, action: action + 1 }
         await server.jobs.enqueue(STEP_JOB, next)
-        return null
+        return
     }
     const end = { results, error: null }
     await endRun(tx, payload, run, end, server)
+    await tellEnd(end, run, plan, named, server)
     const rule = await tx.get('core/rules', run.rule)
     // The end of a run of an earlier owner says nothing about the rule of the new one
     if (rule?.owner === plan.owner) await countFailure(tx, rule, results, server)
-    return end
 }
 
 /** Ends a run that must not go on. */
 async function refuseStep(
     tx: Tx,
     payload: StepPayload,
+    named: Rule,
     runId: string,
     error: string,
     server: EngineServer
-): Promise<End | null> {
+) {
     const open = await openRun(tx, payload, runId, server)
-    if (open === null) return null
+    if (open === null) return
     const end = { results: resultsOf(open.run), error }
     await endRun(tx, payload, open.run, end, server)
-    return end
+    await tellEnd(end, open.run, open.plan, named, server)
 }
 
 /**
@@ -253,14 +275,6 @@ function plannedStep(
     }
 }
 
-async function tellEnd({ results, error }: End, run: Run, rule: Rule, server: EngineServer) {
-    const plan = planOf(run)
-    const trigger = plan && findTrigger(plan.trigger)
-    if (!plan || !trigger) return
-    const outcome = { matched: true, failed: error !== null || results.some(isFailed) }
-    await tellRunEnded(trigger, rule, outcome, () => recordOfRun(trigger, run, plan), server)
-}
-
 /** `attempt` is 1 for the first time that the job runs. */
 export async function runStep(
     payload: StepPayload,
@@ -305,21 +319,16 @@ async function tryStep(
     // The step has its result: the job runs again
     if (!plan || !action || resultsOf(run).length !== index) return
 
-    const ends: End[] = []
-    const keep = (end: End | null) => {
-        if (end !== null) ends.push(end)
-    }
     const key = `step-${runId}-${index}`
     const actor = await actorOf(rule, plan, db)
     if ('refused' in actor) {
-        await db.transaction(
-            async tx => keep(await refuseStep(tx, payload, runId, actor.refused, server)),
-            { key }
-        )
+        await db.transaction(tx => refuseStep(tx, payload, rule, runId, actor.refused, server), {
+            key,
+        })
     } else {
         const planned = { rule, run, plan, action }
-        const step = plannedStep(planned, actor, db, server, async (tx, result) =>
-            keep(await finishStep(tx, payload, runId, result, server))
+        const step = plannedStep(planned, actor, db, server, (tx, result) =>
+            finishStep(tx, payload, rule, runId, result, server)
         )
         const isLast = attempt >= LAST_OF_ACTION
         if (isLast) {
@@ -339,7 +348,4 @@ async function tryStep(
             { key }
         )
     }
-    // The last one: a transaction that called `finish` can roll back, and then `finish` runs again
-    const end = ends.at(-1)
-    if (end !== undefined) await tellEnd(end, run, rule, server)
 }
