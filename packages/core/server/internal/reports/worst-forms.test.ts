@@ -1,7 +1,8 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { worstForms } from '@tinycld/core/shared/internal/reports/testing/worst-forms'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
@@ -11,21 +12,17 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 const PROBE = `
 import { routes } from 'ferrobase:server'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
-import { worstForms } from '@tinycld/core/shared/internal/reports/testing/worst-forms'
 import { zooSources } from '@tinycld/core/shared/internal/reports/testing/zoo'
 
-const answerTo = ({ name, spec }) => {
+routes.post('/worst-form', async request => {
+    const spec = await request.json()
     try {
         const loaded = loadSpec(spec, zooSources)
         const problems = 'refusal' in loaded ? Object.values(loaded.refusal.problems) : []
-        return [name, problems.map(({ message }) => message).join('; ')]
+        return new Response(problems.map(({ message }) => message).join('; '))
     } catch (error) {
-        return [name, 'THROWN ' + error]
+        return new Response('THROWN ' + error)
     }
-}
-routes.get('/worst-forms/:part', (_request, ctx) => {
-    const start = Number(ctx.params.part)
-    return Response.json(worstForms().slice(start, start + 20).map(answerTo))
 }, { public: true })
 `
 
@@ -39,7 +36,12 @@ beforeAll(async () => {
     const core = join(app.dir, 'packages/core/server')
     writeFileSync(join(core, 'worst-forms-probe.ts'), PROBE)
     appendFileSync(join(core, 'index.ts'), "\nimport './worst-forms-probe'\n")
-    server = await startServer({ app: app.dir, binary: app.binary, env: 'firstrun' })
+    // Beside the app, so `app.remove()` removes the log too
+    const logs = join(app.dir, '../logs')
+    mkdirSync(logs)
+    server = await startWithLog(logs, binary =>
+        startServer({ app: app.dir, binary, env: 'firstrun' })
+    )
 })
 
 afterAll(async () => {
@@ -48,18 +50,18 @@ afterAll(async () => {
 })
 
 test('each of the worst definitions has an answer on a real server', async () => {
-    const forms = worstForms()
-    const answers = new Map<string, string>()
-    // A call has a limit of time, so each does a part
-    for (let part = 0; part < forms.length; part += 20) {
-        const answer = await server.fetch(`/api/core/worst-forms/${part}`)
-        const text = await answer.text()
-        expect(answer.status, text).toBe(200)
-        for (const [name, message] of JSON.parse(text)) answers.set(name, message)
+    const wrong: string[] = []
+    // One in each call, as a client sends it. The memory of a call is too small to make them all there
+    for (const { name, spec, refusal } of worstForms()) {
+        const message = await withLog(server, async () => {
+            const body = JSON.stringify(spec)
+            const answer = await server.fetch('/api/core/worst-form', { method: 'POST', body })
+            const text = await answer.text()
+            expect(answer.status, `${name}: ${text}`).toBe(200)
+            return text
+        })
+        const isRight = refusal === '' ? message === '' : message.includes(refusal)
+        if (!isRight) wrong.push(`${name}: ${message}`)
     }
-    const wrong = forms.filter(({ name, refusal }) => {
-        const message = answers.get(name) ?? 'no answer'
-        return refusal === '' ? message !== '' : !message.includes(refusal)
-    })
-    expect(wrong.map(({ name }) => `${name}: ${answers.get(name)}`)).toEqual([])
+    expect(wrong).toEqual([])
 })
