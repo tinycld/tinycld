@@ -131,6 +131,8 @@ const noAnswer = (_request: string, _init?: RequestInit): Response | undefined =
 const network = {
     /** Each request of the app waits for it, or fails with it. */
     before: async (_request: string): Promise<void> => {},
+    /** The answer of the server waits for it. */
+    after: async (_request: string): Promise<void> => {},
     /** Takes the place of the server. */
     answer: noAnswer,
     /** What the app sent, and what got an answer. */
@@ -159,6 +161,7 @@ beforeAll(async () => {
         network.sent.push(request)
         await network.before(request)
         const response = network.answer(request, init) ?? (await realFetch(input, init))
+        await network.after(request)
         network.answered.push(request)
         return response
     })
@@ -185,6 +188,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
     network.before = async () => {}
+    network.after = async () => {}
     network.answer = noAnswer
     network.sent = []
     network.answered = []
@@ -569,18 +573,24 @@ async function signInOnBoth() {
     return { devices, bearer, url: servers[0].url }
 }
 
-test('a removed server loses the phone when the app has only an expired token for it', async () => {
-    const { devices, bearer, url } = await signInOnBoth()
-    const reader = await readerOf()
-    const sessions = (await reader.listSessions()).length
-    // The token that the app has is too old until the app asks for a new one. The new one can have the same text: a
-    // server signs the same token two times in one second
-    network.answer = (request, init) =>
+/**
+ * The server refuses `bearer` for a removal until the app asks for a new token. The new one can have the same text: a
+ * server signs the same token two times in one second.
+ */
+const expired =
+    (bearer: string): typeof noAnswer =>
+    (request, init) =>
         request.startsWith('DELETE') &&
         !network.sent.includes('POST /api/auth/refresh') &&
         new Headers(init?.headers).get('authorization') === bearer
             ? Response.json({ error: { code: 'token_expired', message: 'old' } }, { status: 401 })
             : undefined
+
+test('a removed server loses the phone when the app has only an expired token for it', async () => {
+    const { devices, bearer, url } = await signInOnBoth()
+    const reader = await readerOf()
+    const sessions = (await reader.listSessions()).length
+    network.answer = expired(bearer)
     await removeSavedServer(url)
     expect(isInList(url)).toBe(false)
     expect(await devices()).toEqual([])
@@ -638,6 +648,31 @@ test('a server that gave no answer at its removal gets the phone again after the
     await untilPasses(() => expect(registration()).toBe('registered'))
     await hasCount(devices, 1)
     release()
+})
+
+test('a registration that is on its way when the server is removed leaves no phone behind', async () => {
+    const devices = await devicesOf()
+    const answer = Promise.withResolvers<void>()
+    network.after = async request => {
+        if (request === `POST ${DEVICES}`) await answer.promise
+    }
+    const { auth } = await signIn()
+    // The server has the phone, and the app does not have the answer
+    await hasCount(devices, 1)
+    const bearer = `Bearer ${await auth.accessToken()}`
+    // The one answer stays held, and the other server gets its own
+    network.after = async () => {}
+    await signIn(EMAIL, servers[1])
+    network.sent = []
+    // The request of the sign-out cannot remove the phone: its token is too old
+    network.answer = expired(bearer)
+    const removed = removeSavedServer(servers[0].url)
+    // The answer comes while the removal is in work, or after the sign-out of a removal that did not wait for it
+    await Promise.race([removed, new Promise(done => setTimeout(done, 500))])
+    answer.resolve()
+    await removed
+    await device.idle()
+    expect(await devices()).toEqual([])
 })
 
 test('a removed server whose session is over leaves the list', async () => {
@@ -814,7 +849,7 @@ test('an open app shows only what is for a user who is signed in', async () => {
     expect(currentDb()).toBeNull()
 })
 
-// The last one: the first app stays open beside the second
+// The last two: each starts the app again, and the apps of before stay open beside it
 test('a phone that its user removed stays away after a new start of the app', async () => {
     const devices = await devicesOf()
     const { auth, user } = await signIn()
@@ -829,4 +864,25 @@ test('a phone that its user removed stays away after a new start of the app', as
     await signOutOf(auth)
     await signIn()
     await hasCount(devices, 1)
+    await device.idle()
+    // With two apps open, the sign-out of the next test cannot remove the phone
+    const [{ id }] = await devices()
+    await (await readerOf()).push.removeDevice(id)
+})
+
+test('a start of the app during the removal of a server leaves the phone registered', async () => {
+    const { devices, url } = await signInOnBoth()
+    const release = hold(request => request.startsWith(`DELETE ${DEVICES}`))
+    const removed = removeSavedServer(url)
+    await untilPasses(() =>
+        expect(network.sent.some(one => one.startsWith(`DELETE ${DEVICES}`))).toBe(true)
+    )
+    // The new app has only what the phone saved
+    device = startApp()
+    setActiveServer(url)
+    await device.idle()
+    expect(registration()).toBe('registered')
+    expect(await devices()).toHaveLength(1)
+    release()
+    await removed
 })

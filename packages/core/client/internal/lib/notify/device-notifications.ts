@@ -69,6 +69,8 @@ export function createDeviceNotifications(options: DeviceOptions) {
     const failed = new Set<string>()
     /** The rows of the users who left. The request of their sign-out removes them (G129). */
     const leaving = new Map<string, string[]>()
+    /** The servers that go out of the list now. Only in memory: after a new start, the phone registers again. */
+    const departing = new Set<string>()
     const queues = new Map<string, Promise<void>>()
     const running = new Set<Promise<void>>()
     const users = new Map<string, string | null>()
@@ -127,7 +129,7 @@ export function createDeviceNotifications(options: DeviceOptions) {
         const { url, userId, auth } = db
         const isGone = () => auth.state !== 'signedIn' || auth.user?.id !== userId
         const mark = `${userId} ${token}`
-        if (isGone() || savedDevice(url)?.isRemoved) return
+        if (isGone() || departing.has(url) || savedDevice(url)?.isRemoved) return
         if (registered.get(url) !== mark) {
             const device = { platform, token, bundle: BUNDLE, environment }
             const { id } = await auth.push.registerDevice(device).catch(error => {
@@ -294,21 +296,30 @@ export function createDeviceNotifications(options: DeviceOptions) {
          * Before a server goes out of the list of the app: the sign-out has no good token for a server that is not on
          * the screen (G129). Never rejects, and ends after `REMOVAL_MS` at the latest.
          */
-        leaveServer: (url: string): Promise<void> =>
-            inRemovalTime(async signal => {
-                const saved = savedDevice(url)
-                if (saved === undefined || rowsOf(saved).length === 0) return
-                const session = currentSession()
-                // The request of the sign-out then removes the phone, with the token that this gets
-                if (session?.url === url) return session.auth.accessToken()
-                // No registration may take the place of a row that goes
-                saveDevice(url, { ...saved, isRemoved: true })
-                await inOrder(url, async () => {
-                    signal.throwIfAborted()
-                    const rows = rowsOf(savedDevice(url))
-                    await removeRowsFrom({ url, rows, signal, onRemoved: row => dropRow(url, row) })
+        leaveServer: async (url: string): Promise<void> => {
+            // No registration may take the place of a row that goes
+            departing.add(url)
+            try {
+                await inRemovalTime(async signal => {
+                    const session = currentSession()
+                    if (session?.url === url) {
+                        // The request of the sign-out then removes the phone, with the token that this gets
+                        if (rowsOf(savedDevice(url)).length > 0) await session.auth.accessToken()
+                        return
+                    }
+                    // In the queue: a registration that is on its way makes its row first
+                    await inOrder(url, async () => {
+                        signal.throwIfAborted()
+                        const rows = rowsOf(savedDevice(url))
+                        if (rows.length === 0) return
+                        const onRemoved = (row: string) => dropRow(url, row)
+                        await removeRowsFrom({ url, rows, signal, onRemoved })
+                    })
                 })
-            }),
+            } finally {
+                departing.delete(url)
+            }
+        },
         /** `ids` are the rows that work on the server, read after `id` was the row of this phone. */
         noteRows: (id: string | null, ids: string[]): void => {
             const url = currentDb()?.url
