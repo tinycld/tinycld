@@ -23,7 +23,7 @@ const FORMAT = [
 /** The buttons of the toolbar of the page, before its Export. */
 const ACTIONS = ['Pin', 'Copy', 'Print', 'Share', 'Star', 'Move']
 
-const toolbarOf =(area: Locator) => area.getByTestId('toolbar')
+const toolbarOf = (area: Locator) => area.getByTestId('toolbar')
 const moreOf = (toolbar: Locator) => toolbar.getByTestId('toolbar-more-button')
 
 /** Waits until the toolbar has the items for the width that it has now. */
