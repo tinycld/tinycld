@@ -6,6 +6,8 @@
 @tinycld/core/client/components/groups/GroupShareSection
 @tinycld/core/client/components/members/InviteForm
 @tinycld/core/client/components/members/InviteLinkPanel
+@tinycld/core/client/lib/groups/group-panel
+@tinycld/core/client/lib/groups/removal-notice
 @tinycld/core/client/components/settings/SectionCard
 @tinycld/core/client/lib/audit-log-page
 @tinycld/core/client/lib/avatar-upload
