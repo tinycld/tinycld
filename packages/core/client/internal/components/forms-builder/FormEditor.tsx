@@ -34,11 +34,12 @@ import { FieldProperties } from './FieldProperties'
 import { PreviewDialog } from './PreviewDialog'
 import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
+import { SubmissionsTab } from './SubmissionsTab'
 import type { CanvasDrag } from './use-canvas-drag'
 import { useEditorForm } from './use-editor-form'
 
 type Editor = ReturnType<typeof useEditorForm>
-type Tab = 'fields' | 'rules' | 'publish'
+type Tab = 'fields' | 'rules' | 'publish' | 'submissions'
 
 const TABS = [
     { value: 'fields', label: 'Fields' },
@@ -46,7 +47,11 @@ const TABS = [
 ] as const
 
 // Only a web form has a public page
-const WEB_FORM_TABS = [...TABS, { value: 'publish', label: 'Publish' }] as const
+const WEB_FORM_TABS = [
+    ...TABS,
+    { value: 'publish', label: 'Publish' },
+    { value: 'submissions', label: 'Submissions' },
+] as const
 
 const tabsOf = (host: FormHost) => (host.key === WEB_FORM_HOST_KEY ? WEB_FORM_TABS : TABS)
 
@@ -289,6 +294,11 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                         />
                         <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
                         <PublishTab publication={s.publication} isVisible={s.tab === 'publish'} />
+                        <SubmissionsTab
+                            formId={row.id}
+                            definition={row.definition}
+                            isVisible={s.tab === 'submissions'}
+                        />
                     </KeyboardScrollView>
                     <EditorPanel
                         isOpen={s.tab === 'fields' && editor.selectedKey !== null}

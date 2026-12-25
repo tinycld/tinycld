@@ -4,6 +4,10 @@ import {
     LabelFormDialog,
 } from '@tinycld/core/client/internal/components/labels/LabelFormDialog'
 import { rowInPlaceOf } from '@tinycld/core/client/internal/components/labels/row-in-place'
+import {
+    isFocusLeftOn,
+    useFocusTarget,
+} from '@tinycld/core/client/internal/components/labels/use-focus-target'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     ListColumn,
@@ -70,7 +74,7 @@ function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
         dialog,
         open,
         rows: labels.filter(canManage),
-        focusElse: () => newButton.current?.focus(),
+        elseButton: newButton,
     })
 
     return (
@@ -109,13 +113,15 @@ interface OpenerOptions {
     open: (kind: DialogKind, label?: Label) => void
     /** The rows that have buttons. */
     rows: Label[]
-    /** Moves the focus when there is no row for it. */
-    focusElse: () => void
+    /** Gets the focus when there is no row for it. */
+    elseButton: RefObject<ViewInstance | null>
 }
 
 /** The row that the last dialog is about, and the focus after that dialog. */
-function useOpener({ list, dialog, open, rows, focusElse }: OpenerOptions) {
+function useOpener({ list, dialog, open, rows, elseButton }: OpenerOptions) {
     const button = useFocusTarget()
+    const { forget } = button
+    const focusElse = () => elseButton.current?.focus()
     const idsAtOpen = useRef<string[]>([])
     /** The label that the dialog made. */
     const createdId = useRef<string>(undefined)
@@ -134,10 +140,11 @@ function useOpener({ list, dialog, open, rows, focusElse }: OpenerOptions) {
             idsAtOpen.current = (list.current?.props.data ?? []).map(({ id }) => id)
             createdId.current = undefined
             awaitedId.current = undefined
+            forget()
             setSuccessor(undefined)
             open(kind, label)
         },
-        [list, open]
+        [list, open, forget]
     )
     const focusId = (id: string) => {
         setSuccessor(id)
@@ -150,9 +157,11 @@ function useOpener({ list, dialog, open, rows, focusElse }: OpenerOptions) {
         focusId(id)
         return true
     }
-    // The live query can bring the row of a new label after the end of the dialog
+    // The live query can bring the row of a new label after the end of the dialog. The person can be at another place then
     useEffect(() => {
-        focusAwaited()
+        if (awaitedId.current === undefined) return
+        if (isFocusLeftOn(elseButton.current)) focusAwaited()
+        else awaitedId.current = undefined
     })
     const focusCreated = () => {
         awaitedId.current = createdId.current
@@ -180,27 +189,6 @@ function showRow(list: FlashListRef<Label> | null, rowId: string) {
     const { startIndex, endIndex } = list.computeVisibleIndices()
     const isOnScreen = index >= startIndex && index <= endIndex
     if (!isOnScreen) void list.scrollToIndex({ index, viewPosition: 0.5 })
-}
-
-/**
- * A button of a row that can be out of the page. `focus` gives false when it is: the button then gets the focus when it
- * comes in, which can be after the end of `scrollToIndex`.
- */
-function useFocusTarget() {
-    const button = useRef<ViewInstance>(null)
-    const isAwaited = useRef(false)
-    const ref = useCallback((instance: ViewInstance | null) => {
-        button.current = instance
-        if (instance === null || !isAwaited.current) return
-        isAwaited.current = false
-        instance.focus()
-    }, [])
-    const focus = () => {
-        isAwaited.current = button.current === null
-        button.current?.focus()
-        return !isAwaited.current
-    }
-    return { ref, focus }
 }
 
 function NewLabelButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () => void }) {

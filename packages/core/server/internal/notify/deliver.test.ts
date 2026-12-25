@@ -746,6 +746,7 @@ describe('withdraw', () => {
         await jobsDone()
         const [row] = await titled('Two times', stranger)
         copyNotification(row, 1999)
+        expect(countOf('Two times', stranger)).toBe(2000)
         const record = { collection: 'widgets/notes', id: note.id }
         const payload = { record, userIds: null, until: Date.now() }
         await Promise.all([
@@ -766,6 +767,29 @@ describe('withdraw', () => {
         await enqueue('widgets.notify.withdraw', { record, userIds: [reader.id], until })
         await jobsDone()
         expect(await titled('Back again', reader)).toHaveLength(1)
+    })
+
+    // The first run deletes two pages. Ferrobase knows a transaction with no key by its place in the run, so the next run
+    // would skip its first two pages of the rows that are left. The last test here, because the next run moves the clock
+    test('a run that ends in its third page leaves no row for good', async () => {
+        const note = await makeNote('Cut withdraw', stranger)
+        await send([stranger.id], about(note))
+        await jobsDone()
+        const [row] = await titled('Cut withdraw', stranger)
+        copyNotification(row, 499)
+        const run = (sql: string) => withDatabase(database => database.exec(sql))
+        run(`CREATE TRIGGER cut_run BEFORE DELETE ON core_notifications
+            WHEN (SELECT count(*) FROM core_notifications WHERE title = 'Cut withdraw') = 300
+            BEGIN SELECT RAISE(ABORT, 'cut in the third page'); END`)
+        try {
+            await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+            await idle()
+            expect(countOf('Cut withdraw', stranger)).toBe(300)
+        } finally {
+            run('DROP TRIGGER cut_run')
+        }
+        await jobsDone('cut in the third page')
+        expect(countOf('Cut withdraw', stranger)).toBe(0)
     })
 })
 
@@ -1584,8 +1608,10 @@ describe('a push that fails', () => {
     })
 
     test('no answer about the access of one user, and the others get a row', async () => {
-        const record = { collection: 'widgets/notes', id: stranger.id }
-        await send([reader.id, stranger.id], { type: 'widgets_breaks', title: 'Breaks', record })
+        // No other test makes a lost row of this user
+        const [loser] = copyUsers('member', 1)
+        const record = { collection: 'widgets/notes', id: loser.id }
+        await send([reader.id, loser.id], { type: 'widgets_breaks', title: 'Breaks', record })
         // Between two tries: the first one is of the group, and it failed
         await idle()
         expect(await titled('Breaks', reader)).toEqual([])
@@ -1595,8 +1621,8 @@ describe('a push that fails', () => {
         expect(rows).toHaveLength(1)
         expect(rows.flatMap(pushesOf)).toHaveLength(1)
         // With no text: see "a delivery that fails at each try"
-        expect(await titled('Breaks', stranger)).toEqual([])
-        expect(await lostOf(stranger)).toHaveLength(1)
+        expect(await titled('Breaks', loser)).toEqual([])
+        expect(await lostOf(loser)).toHaveLength(1)
     })
 
     // Also when the push of another user of the job fails, and the job runs again

@@ -174,7 +174,13 @@ test('a new role stops the invite, and the next link gives the new role', async 
     expect(await shownInvitePath(page)).toBe(first)
     await withLink(browser, `${server.url}${first}`, isValid)
 
-    await guest.click()
+    // The dialog gives the focus to Cancel, which the rest of a long press must not reach
+    await guest.focus()
+    await page.keyboard.down('Space')
+    await page.keyboard.down('Space')
+    await expect(confirm).toHaveCount(0)
+    await page.keyboard.up('Space')
+    await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
     await confirm.getByRole('button', { name: /^Change role/ }).click()
     await expect(guest).toBeChecked()
     await expect(page.getByTestId('invite-link-url')).toHaveCount(0)

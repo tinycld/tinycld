@@ -35,6 +35,11 @@ patchedDependencies:
     # mark it as a view with bounds. It gives no key event to such a view, so on the first page after a start a field
     # got no delete, and a numeric field no digits (G96). The patch sets the edges in one call, which marks the view.
     react-native-reanimated@4.8.1: patches/react-native-reanimated@4.8.1.patch
+    # The list kept two old values after a scroll from code: the item that it holds in place, and the offset of the last
+    # scroll event. A next fast scroll then drew other rows, or went away from its row. The patch drops both values. It
+    # has no version, because the pin is a commit of our fork. Interim: the correction belongs in the fork. Remove this
+    # patch with the next pin of the fork, which must have the correction.
+    "@shopify/flash-list": patches/@shopify__flash-list.patch
 # No install script runs: the packages work without theirs, and pnpm refuses an install that leaves a build script
 # without a decision.
 allowBuilds:

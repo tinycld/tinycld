@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test'
 import { withSettings } from './harness/operator-settings'
 import { expect, test } from './harness/test'
+import { watchSaves } from './held-writes'
 import {
     expectSignedInAs,
     login,
@@ -143,11 +144,68 @@ test('a choice that did not load says so, and loads after another try', async ({
     await expect(failure).toContainText('This setting did not load.')
     await expect(page.getByTestId('theme-dark')).toBeDisabled()
     await expect(page.getByTestId('color-theme-failure')).toHaveCount(0)
+    await page.getByTestId('theme-dark').press('Space')
+    await page.getByTestId('theme-dark').press('ArrowUp')
 
     isRefused = false
     await failure.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByTestId('theme-dark')).toBeEnabled()
     await expect(failure).toHaveCount(0)
+    // The keys on the disabled choice changed nothing
+    await expect(page.getByTestId('theme-system')).toBeChecked()
+})
+
+/** How far the page and each part of it is scrolled, after the time in which a key scrolls. */
+const scrolled = (page: Page) =>
+    page.evaluate(async () => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        return [...document.querySelectorAll('*')].reduce(
+            (sum, { scrollTop }) => sum + scrollTop,
+            0
+        )
+    })
+
+test('the keys choose the theme and the color', async ({ page, newMember }) => {
+    const { email, password } = await newMember()
+    const saves = watchSaves(page)
+    // So low that the page can scroll
+    await page.setViewportSize({ width: 1280, height: 300 })
+    await loginAs(page, email, password)
+    await openSettingsItem(page, 'Appearance')
+    const theme = (name: string) => page.getByTestId(`theme-${name}`)
+    const color = (name: string) => page.getByTestId(`color-theme-${name}`)
+    await expect(theme('system')).toBeChecked()
+
+    await theme('light').focus()
+    const before = await scrolled(page)
+    await page.keyboard.press('Space')
+    await expect(theme('light')).toBeChecked()
+    expect(await scrolled(page)).toBe(before)
+
+    // An arrow key chooses, and goes around at the end
+    await page.keyboard.press('ArrowDown')
+    await expect(theme('dark')).toBeChecked()
+    await expect(theme('dark')).toBeFocused()
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+    await page.keyboard.press('ArrowDown')
+    await expect(theme('system')).toBeChecked()
+    await page.keyboard.press('End')
+    await expect(theme('dark')).toBeChecked()
+
+    // A held key saves only the first and the last choice
+    await expect.poll(() => saves.length).toBe(4)
+    for (let step = 0; step < 5; step++) await page.keyboard.down('ArrowUp')
+    await expect(theme('system')).toBeFocused()
+    await expect(theme('light')).toBeChecked()
+    await page.keyboard.up('ArrowUp')
+    await expect(theme('system')).toBeChecked()
+    await expect.poll(() => saves.length).toBe(6)
+
+    // Tab stops one time in each group, on the choice
+    await page.keyboard.press('Tab')
+    await expect(color('ocean-teal')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(theme('system')).toBeFocused()
 })
 
 declare global {
