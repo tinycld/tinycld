@@ -1,3 +1,4 @@
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { selectedA11y } from '@tinycld/core/client/lib/a11y-state'
 import type { FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import { Text, View } from 'react-native'
@@ -29,6 +30,27 @@ function Step({
             {isCurrent ? '● ' : '○ '}
             {page.title}
         </Text>
+    )
+}
+
+/**
+ * The heading of the shown page. After Next, Back and a jump to an error it takes the focus, so that a screen reader says
+ * where the user is. Not at its first appearance: the form can be in a frame of another site, or in a dialog.
+ */
+export function WizardPageTitle({ pages, index }: WizardStepsProps) {
+    const page = pages[index]
+    if (pages.length < 2 || !page) return null
+    return (
+        <ContentHeading
+            step={page.key}
+            takesFocusOnMount={false}
+            aria-level={2}
+            // Not in sight: the steps above show the title, and two times is one too many
+            className="sr-only"
+            testID="form-wizard-page-title"
+        >
+            {page.title}
+        </ContentHeading>
     )
 }
 

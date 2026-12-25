@@ -1,5 +1,5 @@
 // `readClassifierSettings` uses the default for a wrong value. Without this check, nobody would hear of it, and the row
-// could hold a text of 1 MiB that each step reads.
+// could hold a text of 64 KiB that each step reads.
 
 import { hooks, reject } from 'ferrobase:server'
 import {

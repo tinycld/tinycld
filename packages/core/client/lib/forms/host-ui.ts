@@ -1,3 +1,4 @@
+import type { FormHostDefInput } from '@tinycld/core/shared/lib/forms/host'
 import type { HostSchemas, TableRow } from '@tinycld/core/shared/lib/forms/values'
 import type { ComponentType } from 'react'
 import type { HostInstance } from 'react-native'
@@ -104,4 +105,13 @@ export interface FormHostUi {
      * be removed and duplicated.
      */
     canRemoveRow?: (table: string, row: TableRow) => boolean
+}
+
+/**
+ * The default export of an entry of the slot `core.formHosts`. `hosts` is the same data that the server code of the
+ * package gives to `bindFormHost`. `ui` loads only when a form of one of them shows.
+ */
+export interface FormHostContribution {
+    hosts: readonly FormHostDefInput[]
+    ui: () => Promise<{ default: FormHostUi }>
 }

@@ -31,9 +31,6 @@ function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
             >
                 {code}
             </Text>
-            <Text className="text-muted-foreground text-xs">
-                Other sites cannot show a form yet.
-            </Text>
             <View className="flex-row flex-wrap gap-2">
                 <Button size="sm" className={target} onPress={onCopy} testID="web-form-copy">
                     <ButtonText>{isCopied ? 'Copied' : 'Copy embed code'}</ButtonText>
@@ -90,7 +87,7 @@ function PublishPanel({ formId, formName, publication: p }: Omit<PublishTabProps
         <View className="gap-4 max-w-2xl pb-6" testID="web-form-publish">
             <View className="flex-row items-center gap-1">
                 <Text className="text-foreground text-lg font-semibold">Publish</Text>
-                <HelpIcon topic="core:forms" />
+                <HelpIcon topic="core:web-forms" />
             </View>
             <PublishErrors control={control} />
             <Toggle

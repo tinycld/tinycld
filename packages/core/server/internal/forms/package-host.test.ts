@@ -20,12 +20,12 @@ import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { CUSTOM_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// A host of a package, with built-in fields. The server code of core in the copy of the app provides the host, as a
-// package does with the same import. The function writes what no hook lets a client write: the
-// states that an update of a package leaves.
+// A host of a package, with built-in fields. The server code of core in the copy of the app provides the host, with no
+// hooks of a package. The function writes what no hook lets a client write: the states that an update of a package
+// leaves.
 const PROBE = `
 import { rpc } from 'ferrobase:server'
-import { provideFormHost } from '@tinycld/core/server/forms'
+import { provideFormHost } from '@tinycld/core/server/internal/forms/hosts'
 
 provideFormHost({
     key: 'formsstub:widget',
@@ -161,13 +161,18 @@ test('a new default takes the place of a form with a definition that is not vali
     const { form: first } = await ensure()
     const hidden = { ...nameField, hidden: true }
     await probe({ id: first, definition: JSON.stringify(definitionOf(hidden, notesField)) })
-    // A change of the form itself is refused, because an admin must repair it
-    await expect(change(first, { name: 'x' })).rejects.toMatchObject({
+    // The hook does not look at a definition that a write leaves as it is. A change of it must give a valid one
+    await change(first, { name: 'x' })
+    const retitled = { ...definitionOf(hidden, notesField), pages: [{ key: 'main', title: 'x' }] }
+    await expect(change(first, { definition: retitled })).rejects.toMatchObject({
         reason: 'invalid_definition',
     })
     const next = await create({ is_default: true })
     expect(await formOf(first)).toMatchObject({ is_default: false })
     expect(await formOf(next.id)).toMatchObject({ is_default: true })
+    await change(first, { archived: true })
+    expect(await formOf(first)).toMatchObject({ name: 'x', archived: true })
+    await change(first, { archived: false })
     // The tests below promote forms, and a promoted form must be valid
     await probe({ id: first, definition: JSON.stringify(definitionOf(nameField, notesField)) })
 })

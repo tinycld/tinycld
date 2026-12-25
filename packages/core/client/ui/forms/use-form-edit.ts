@@ -1,10 +1,16 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import {
+    CHANGED_MEANWHILE,
+    NOT_SAVED_MEANWHILE,
+} from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { useForm } from '@tinycld/core/client/ui/form'
 import type { Positions } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { recordSizeProblem } from '@tinycld/core/shared/internal/lib/forms/record-size'
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
@@ -35,12 +41,15 @@ import type { ZodTypeAny } from 'zod'
 import { withoutComputedColumns } from './client-columns'
 import { EMPTY_DEFINITION, EMPTY_STATE } from './empty-schema'
 import type { FormChoices } from './form-choices'
-import { formErrorHandler } from './form-error-handler'
+import { formErrorHandler, lostKeyOf } from './form-error-handler'
 import { showHiddenErrors } from './hidden-errors'
 import { sayTablesNotSaved, unsavedTablesOf } from './hidden-tables'
 import { copyValues, useLiveDraft } from './use-live-draft'
+import { isLostValueGone, type LostSource, useLostField } from './use-lost-field'
 import { useSchemaRefResolver } from './use-schema-ref-resolver'
+import { hiddenKeysOf, useSizeError } from './use-size-error'
 import { useTableErrors } from './use-table-errors'
+import { pathOfSize, withRecordSizeLimit } from './with-record-size-limit'
 
 /**
  * Edit mode: values come from the record; each `patch()` returns the keys
@@ -61,7 +70,10 @@ import { useTableErrors } from './use-table-errors'
  * invalid. It does not mark anything saved: the host writes the result, then
  * calls `markSaved(result.written)` in the mutation's `onSuccess`, and gives
  * `onError` to the mutation, whose variables are the result. A host that catches
- * the error itself calls `markFailed(result.written)`. Each save must get one of
+ * the error itself calls `markFailed(result.written, error)`. After `unknown_outcome` the
+ * server can have the save, so the next `patch()` asks it first. When another person
+ * changed the same thing since, that `patch()` gives null: the field shows the other
+ * value, and the user saves again. Each save must get one of
  * the two: until then its changes count as edits of the user, and its new rows as
  * rows that the server has, for five minutes at most. After a failed write everything is
  * still an edit, and the next patch sends it again. `written` holds only the
@@ -200,7 +212,9 @@ export function useEditFromChoices(
               host,
               evaluate(definition, values, context),
               schemas,
-              recordSchema
+              recordSchema,
+              undefined,
+              values
           )
         : buildSchema(EMPTY_DEFINITION, host, EMPTY_STATE, schemas)
     // The schema of a host must not find null for a value that the record lacks
@@ -226,8 +240,68 @@ export function useEditFromChoices(
         computedOf: key => computedCellsIn(host, definition, key),
         complete,
     })
-    const showError = formErrorHandler(host, form, 'update record')
-    const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record')
+    const lostSource: LostSource = { definition, stored: record[host.fieldsColumn] }
+    const { lostField, keepLostMessage, sayLostChanges } = useLostField(
+        form,
+        lostSource,
+        'update record',
+        live.isChanged
+    )
+    const showError = formErrorHandler(host, form, 'update record', lostField)
+    const showErrorOfLeft = formErrorHandler(host, NO_FORM, 'update record', lostField)
+
+    /** What a save of `typed` writes. */
+    const writeOf = (def: FormDefinition, typed: FormValues) => {
+        const draft = completeTables(def, host, typed)
+        const known = live.expected()(draft)
+        const { state, sentOf } = settleRecord({ def, host, ctx: context }, draft, known)
+        const sent = sentOf(draft)
+        // For a field that is not sent, a total and the schema of the record read the value that the server has. The live
+        // value can lack an answered save
+        const recordOf = (given: FormValues) => ({ ...known, ...sentOf(given) })
+        const current = prepareValues(def, host, { ...known, ...sent })
+        const computedKeys = computedKeysOf(def, host)
+        // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
+        // not sent stays dirty: when the rule shows it again, the user gets its error
+        const isToSend = (key: string) =>
+            key in sent && !computedKeys.includes(key) && !sameValue(draft[key], known[key])
+        const dirtyKeys = def.fields.map(f => f.key).filter(isToSend)
+        const changed: FormValues = {}
+        for (const key of dirtyKeys) changed[key] = current[key]
+        // A total moves when the rows under it do; it is never dirty itself. One that
+        // reads rows not passed in kept its stored value, so it is not written.
+        for (const key of computedKeys)
+            if (!sameValue(current[key], known[key])) changed[key] = current[key]
+        const split = withoutComputedColumns(host, splitValues(host, def, changed))
+        // The JSON column is written whole, so a saved key that the live record lacks must be in it
+        const late = Object.fromEntries(
+            Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
+        )
+        const column = (record[host.fieldsColumn] ?? {}) as Record<string, unknown>
+        const stored = { ...column, ...splitValues(host, def, late).fields }
+        const isWritingFields = Object.keys(split.fields).length > 0
+        const fields = isWritingFields ? { ...stored, ...split.fields } : {}
+        const hidden = hiddenKeysOf(def, state)
+        // The whole column, as the server counts it
+        const sizeProblem = isWritingFields
+            ? recordSizeProblem({ definition: def, fields, stored, hidden })
+            : null
+        return {
+            known,
+            state,
+            recordOf,
+            dirtyKeys,
+            unsent: Object.keys(draft).filter(
+                key => !(key in sent) || !def.fields.some(f => f.key === key)
+            ),
+            split: { ...split, fields },
+            unsaved: unsavedTablesOf(def, host, draft, sent),
+            sizeProblem,
+        }
+    }
+    const noteSize = useSizeError(form, () =>
+        definition ? writeOf(definition, copyValues(live.typed())).sizeProblem : null
+    )
 
     /** Checks the keys to send. A record that the form left has no inputs for an error. */
     const isValid = async (typed: FormValues, keys: string[]) => {
@@ -251,55 +325,59 @@ export function useEditFromChoices(
         sayTablesNotSaved(tables.filter(isNew), 'update record')
     }
 
+    /** False when the look at the server after a lost save stops this one. */
+    const canGoOn = async (reading: Promise<boolean>, by: SavedBy) => {
+        const tell = (error: unknown) => {
+            if (live.hasLeft()) showErrorOfLeft(error)
+            // With no button, the note is enough, and `useAutoPatch` tries again with the next change
+            else if (by === 'user') showError(error)
+        }
+        try {
+            if (!(await reading)) return true
+            tell(new UserError(live.hasLeft() ? NOT_SAVED_MEANWHILE : CHANGED_MEANWHILE))
+        } catch (error) {
+            tell(error)
+            // `useAutoPatch` logs it
+            if (by === 'form') throw error
+        }
+        return false
+    }
+
     const plan = async (by: SavedBy): Promise<PatchResult | null> => {
         if (!definition) return null
+        const reading = live.readLost()
+        if (reading && !(await canGoOn(reading, by))) return null
         // Taken before the check, which waits: the user can type during it
         const typed = copyValues(live.typed())
-        const draft = completeTables(definition, host, typed)
-        const known = live.expected()
-        const ruled = { def: definition, host, ctx: context }
-        const { state, sentOf } = settleRecord(ruled, draft, known)
-        const sent = sentOf(draft)
-        // For a field that is not sent, a total and the schema of the record read the value that the server has. The live
-        // value can lack an answered save
-        const recordOf = (given: FormValues) => ({ ...known, ...sentOf(given) })
-        const current = prepareValues(definition, host, recordOf(draft))
-        schemaRef.current = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
-        const computedKeys = computedKeysOf(definition, host)
-        // Compared here and not read from react-hook-form, which knows nothing of a save on its way. A field that is
-        // not sent stays dirty: when the rule shows it again, the user gets its error
-        const isToSend = (key: string) =>
-            key in sent && !computedKeys.includes(key) && !sameValue(draft[key], known[key])
-        const dirtyKeys = definition.fields.map(f => f.key).filter(isToSend)
+        const first = writeOf(definition, typed)
+        // No save would ever end the lost change of a field that a rule hides, or that left the form
+        const { known, state, recordOf, dirtyKeys, split, unsaved, sizeProblem } = live.endLost(
+            new Set(first.unsent)
+        )
+            ? writeOf(definition, typed)
+            : first
+        const schema = buildSchema(definition, host, state, schemas, recordSchema, recordOf, known)
+        schemaRef.current = withRecordSizeLimit(schema, sizeProblem)
         // Only the dirty keys are validated: a field an admin tightened later must not
-        // block an unrelated edit.
-        const isOk = await isValid(typed, dirtyKeys)
-        if (!live.hasLeft())
+        // block an unrelated edit. With `root`, a new save takes away the refusal of the one before.
+        const sizePath = sizeProblem ? [pathOfSize(sizeProblem)] : []
+        const isOk = await isValid(typed, [...new Set([...dirtyKeys, 'root', ...sizePath])])
+        // The problem is of the values of this save, and the check of one field comes later
+        schemaRef.current = schema
+        if (!live.hasLeft()) {
+            noteSize(sizeProblem)
             showHiddenErrors(
                 form,
                 definition.fields.filter(f => !state.fields[f.key]?.visible),
                 isOk ? [] : dirtyKeys
             )
-        if (!isOk) return null
-        sayUnsaved(unsavedTablesOf(definition, host, draft, sent), typed, by)
-        const changed: FormValues = {}
-        const written: FormValues = {}
-        for (const key of dirtyKeys) {
-            changed[key] = current[key]
-            written[key] = typed[key]
         }
-        // A total moves when the rows under it do; it is never dirty itself. One that
-        // reads rows not passed in kept its stored value, so it is not written.
-        for (const key of computedKeys)
-            if (!sameValue(current[key], known[key])) changed[key] = current[key]
-        const split = withoutComputedColumns(host, splitValues(host, definition, changed))
-        const stored = (record[host.fieldsColumn] ?? {}) as Record<string, unknown>
-        const hasCustom = Object.keys(split.fields).length > 0
-        // The JSON column is written whole, so a saved key that the live record lacks must be in it
-        const late = Object.fromEntries(
-            Object.entries(known).filter(([key, value]) => !sameValue(value, values[key]))
-        )
-        const lateFields = splitValues(host, definition, late).fields
+        // Also when another field stops the save: the check took the message above the form away
+        const keys = definition.fields.map(f => f.key)
+        sayLostChanges(live.newLostFields(typed, keys))
+        if (!isOk) return null
+        sayUnsaved(unsaved, typed, by)
+        const written: FormValues = Object.fromEntries(dirtyKeys.map(key => [key, typed[key]]))
         const tableWrites = tableWritesOf(definition, host, known, split, key =>
             live.possiblePositions(key, (tables[key] ?? checklists[key])?.positions ?? {})
         )
@@ -309,12 +387,7 @@ export function useEditFromChoices(
                 values: complete(written),
                 positions: positionsIn(tableWrites),
             })
-        return {
-            ...split,
-            fields: hasCustom ? { ...stored, ...lateFields, ...split.fields } : {},
-            written,
-            tableWrites,
-        }
+        return { ...split, written, tableWrites }
     }
 
     return {
@@ -331,12 +404,19 @@ export function useEditFromChoices(
         patch: (by: SavedBy = 'user') => live.inTurn(() => plan(by)),
         markSaved: live.noteSaved,
         markFailed: live.noteFailed,
+        /** For `useAutoPatch`: a save from `now` does not send what the server refused with `error` in a save from here. */
+        lostSource,
+        isLostFieldGone: (error: unknown, now: { lostSource: LostSource }) =>
+            isLostValueGone(lostKeyOf(host, error), lostSource, now.lostSource),
+        keepLostMessage,
         onError: (error: unknown, result?: unknown) => {
             const written = writtenOf(result)
-            live.noteFailed(written)
+            live.noteFailed(written, error)
             if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
             else showError(error)
         },
+        /** True while `patch()` asks the server what became of a save with no answer. It counts as a save. */
+        isReading: live.isReading,
         isReady,
     }
 }

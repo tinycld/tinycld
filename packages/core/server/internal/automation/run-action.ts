@@ -236,7 +236,7 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
     })
     let secret: string | null = null
     const work = async () => {
-        secret = await secretOfAction(step.db, step.rule.id, step.action)
+        secret = await secretOfAction(step)
         await perform(step, found, secret, signal)
     }
     try {

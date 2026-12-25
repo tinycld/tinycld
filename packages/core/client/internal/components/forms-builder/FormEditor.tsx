@@ -1,12 +1,13 @@
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { useAuth } from '@tinycld/core/client/lib/auth'
-import { type FormHost, useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { type FormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { ScopeProvider, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
@@ -31,6 +32,7 @@ import { DragGhost } from './DragGhost'
 import { EditorPanel } from './EditorPanel'
 import { describePath, errorLeaves } from './editor-errors'
 import { FieldProperties } from './FieldProperties'
+import { HostsLoadError } from './HostsLoadError'
 import { PreviewDialog } from './PreviewDialog'
 import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
@@ -57,6 +59,10 @@ const tabsOf = (host: FormHost) => (host.key === WEB_FORM_HOST_KEY ? WEB_FORM_TA
 
 const toList = () => appHref('settings/forms')
 
+const NOT_SAVED = 'This form has changes that are not saved.'
+const MAYBE_SAVED =
+    'The server did not answer, so the public link may be saved already. What you changed after that is lost.'
+
 function useFormEditor(row: FormRow, host: FormHost) {
     const editor = useEditorForm(row, host)
     const drag = useEditorCanvasDrag(editor)
@@ -80,6 +86,7 @@ function useFormEditor(row: FormRow, host: FormHost) {
         openPreview: () => setIsPreviewing(true),
         closePreview: () => setIsPreviewing(false),
         isConfirmingLeave: leave.isConfirming,
+        leaveMessage: publication.isMaybeSaved ? MAYBE_SAVED : NOT_SAVED,
         cancelLeave: leave.cancel,
         discard: leave.discard,
         // A dirty editor is held back by the leave guard, which asks first.
@@ -167,13 +174,9 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
     return (
         <View className="flex-row items-center gap-3 p-5 pb-2">
             <BackArrow onPress={onBack} />
-            <Text
-                accessibilityRole="header"
-                className="text-foreground text-[22px] font-bold flex-1"
-                numberOfLines={1}
-            >
+            <PageHeading className="text-foreground text-[22px] font-bold flex-1" numberOfLines={1}>
                 {title}
-            </Text>
+            </PageHeading>
             <HelpIcon topic="core:forms" />
             <Button
                 variant="outline"
@@ -235,12 +238,27 @@ function NotFound() {
 
 /** Mounts the editor only once the row and its host are known, so the draft is read from a loaded row. */
 export function FormEditor({ formId }: { formId: string }) {
-    const { row, isReady } = useFormRow(formId)
-    const host = useFormHost(row?.host)
+    const { row, isStored, isReady } = useFormRow(formId)
+    const { hosts, isReady: areHostsReady, isFailed, retry } = useFormHosts()
+    const host = hosts.find(found => found.key === row?.host)
     // A row that is there stays on the screen also while its query is not ready. On a phone, a screen that two others
     // cover loses its queries, and they start again at the return: to drop the editor then would lose the draft
-    if (!row || !host) return isReady ? <NotFound /> : null
+    if (!row || !host) {
+        if (!isReady || !areHostsReady) return null
+        return isStored && isFailed ? <HostNotLoaded onRetry={retry} /> : <NotFound />
+    }
     return <LoadedEditor key={formId} row={row} host={host} />
+}
+
+/** The form is there, and the file that says what it is did not come. */
+function HostNotLoaded({ onRetry }: { onRetry: () => void }) {
+    const navigateBack = useNavigateBack(toList)
+    return (
+        <View className="flex-1 bg-background p-5 gap-3 items-start">
+            <BackArrow onPress={navigateBack} />
+            <HostsLoadError isVisible onRetry={onRetry} />
+        </View>
+    )
 }
 
 function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
@@ -322,7 +340,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                     closesOnNavigate={false}
                     onConfirm={s.discard}
                     title="Discard changes?"
-                    message="This form has changes that are not saved."
+                    message={s.leaveMessage}
                     confirmLabel="Discard"
                     isDestructive
                     requiresServer={false}

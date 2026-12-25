@@ -12,7 +12,7 @@ import {
 } from '@tinycld/core/client/internal/components/connect/TokenLinkPage'
 import { WithSession } from '@tinycld/core/client/internal/components/WithSession'
 import { finishLink } from '@tinycld/core/client/internal/lib/link-token'
-import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { showSignInNotice } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { useServerHost } from '@tinycld/core/client/internal/lib/use-server-address'
 import { signInStep, useAuth } from '@tinycld/core/client/lib/auth'
@@ -49,7 +49,7 @@ function ResetPasswordBody({ token, linkNumber }: TokenLinkProps) {
 
 // The server signs nobody in with a reset, so the user types the new password one time
 function openSignIn(): void {
-    useSignInNoticeStore.getState().setNotice('Your new password is set. Sign in with it.')
+    showSignInNotice('Your new password is set. Sign in with it.')
     openPage('/', { action: 'replace' })
 }
 

@@ -8,6 +8,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
 - `docs/v1/core-import-map.md`: the import map of core, with the old import texts.
 - `docs/v1/core-layout.md`: the folders of `packages/core/`, what a feature may import, how a lane adds a file, and the new path of each old file.
+- `docs/v1/forms.md`: the guide for a package that gives its records a form.
 - `docs/v1/forms-speed.md`: the times of a save of a large form.
 - `docs/v1/native-modules.md`: the native modules.
 - `docs/v1/native-trial.md`: the result of each native library on web, iOS and Android.
@@ -18,6 +19,7 @@ Phase 0 documents. Paths are from the root of this repo.
 - `docs/v1/feature-ci.yml`: the CI workflow that a feature repo copies.
 - `docs/v1/automation-speed.md`: the speed of automation: the times of the Go code and of the new code, and the targets.
 - `docs/v1/notify-speed.md`: the speed of notifications: the times of the Go code and of the new code.
+- `docs/v1/call-memory.md`: the memory of a call: what the server code takes, and why a read of many rows goes in pages.
 - `docs/v1/reports-baseline.md`: the results of the Go report engine, their form, and the Go tests with no result.
 
 The conversion guide is `CONVERSION.md`. Its section "Open items" lists work that is decided but not done. The section "Next pin raise" of `FERROBASE-GAPS.md` lists the work for the next version of Ferrobase.

@@ -1,10 +1,11 @@
-import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
+import { saved } from '@tinycld/core/client/internal/lib/refusals'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useLiveForm } from '@tinycld/core/client/ui/forms'
 import schema from '@tinycld/core/schema'
 import { embedCode } from '@tinycld/core/shared/internal/lib/web-forms/embed-code'
@@ -76,22 +77,32 @@ function useCopied() {
 export function usePublication(formId: string, formName: string) {
     const { collection, row, isReady } = usePublicationRow(formId)
     const origin = useServerAddress()
-    const { form, isDirty, changes, markSaved, onError } = useLiveForm({
+    const { form, isDirty, isReading, changes, markSaved, onError } = useLiveForm({
         schema: publicationSchema,
         name: formId,
         values: isReady ? toValues(row) : undefined,
+        operation: 'web-forms.publication',
     })
+    const record = useNewRecordId()
     const save = useMutation({
-        mutationFn: function* (changed: Partial<PublicationValues>) {
+        mutationFn: async (changed: Partial<PublicationValues>) => {
             if (row) {
-                yield collection.update(row.id, draft => {
+                const update = collection.update(row.id, draft => {
                     Object.assign(draft, changedColumns(changed))
                 })
-                return
+                return saved(update, () => false)
             }
-            const values = { ...PUBLICATION_DEFAULTS, ...changed }
-            // The server gives the link its token
-            yield collection.insert({ id: newId(), form: formId, token: '', ...toColumns(values) })
+            const columns = toColumns({ ...PUBLICATION_DEFAULTS, ...changed })
+            await saveNewRecord(collection, record, {
+                // Without the token: an empty one asks for a new link
+                values: columns,
+                // The server gives the link its token
+                insert: id => collection.insert({ id, form: formId, token: '', ...columns }),
+                change: (id, changedSince) =>
+                    collection.update(id, draft => {
+                        Object.assign(draft, changedSince)
+                    }),
+            })
         },
         onSuccess: (_saved, changed) => markSaved(changed),
         onError,
@@ -121,8 +132,10 @@ export function usePublication(formId: string, formName: string) {
         powAvailable: browserCanSolvePow(),
         form,
         isDirty,
+        /** The first save got no answer, and the link is not here yet: no text may say that it is not saved. */
+        isMaybeSaved: record.isMaybeSaved && !row,
         save: () => void saveChanges(),
-        isSaving: save.isPending,
+        isSaving: save.isPending || isReading,
         regenerate: () => {
             if (row) regenerate.mutate(row.id)
         },

@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 // that is no web form. The raw writes make states that no hook lets a write make.
 const PROBE = `
 import { rpc } from 'ferrobase:server'
-import { provideFormHost } from '@tinycld/core/server/forms'
+import { provideFormHost } from '@tinycld/core/server/internal/forms/hosts'
 import { livePublication } from '@tinycld/core/server/internal/forms/web/publications'
 
 provideFormHost({
@@ -280,6 +280,58 @@ describe('the checks of a publication', () => {
         const ids = (await rows(admin, PUBLICATIONS)).map(row => row.id)
         expect(ids).toContain(used.id)
         expect(ids).not.toContain(empty.id)
+    })
+})
+
+describe('a form with a stored definition that is not valid', () => {
+    const toggle = {
+        key: 'a',
+        kind: 'toggle',
+        page: 'main',
+        label: 'A',
+        width: 'full',
+        required: false,
+        hidden: false,
+    }
+    // Two fields with one key: no save takes it, and the checks can read it
+    const invalid = JSON.stringify({ ...definition, fields: [toggle, toggle] })
+    const spoil = (id: string) =>
+        admin.connection.call('core.probeRaw', { id, definition: invalid })
+
+    test('gets no first link', async () => {
+        const form = await createForm()
+        await spoil(form)
+        await expect(publish({ form })).rejects.toMatchObject(refused('invalid_definition', 'form'))
+    })
+
+    test.each(['null', '"a"', '[]', '{"fields":[null]}'])('gets no first link: %s', async raw => {
+        const form = await createForm()
+        await admin.connection.call('core.probeRaw', { id: form, definition: raw })
+        await expect(publish({ form })).rejects.toMatchObject(refused('invalid_definition', 'form'))
+    })
+
+    test('says which field has the error, and what to do', async () => {
+        const form = await createForm()
+        const story = { ...toggle, key: 'story', kind: 'textarea', label: 'Story' }
+        const defaults = { story: 'x'.repeat(10_001) }
+        await admin.connection.call('core.probeRaw', {
+            id: form,
+            definition: JSON.stringify({ ...definition, fields: [story], defaults }),
+        })
+        await expect(publish({ form })).rejects.toMatchObject({
+            ...refused('invalid_definition', 'form'),
+            message:
+                'This form has an error. In "Story": Story default is too long: at most 10,000 characters. Open the form in the editor, correct it and save it. Then make the link.',
+        })
+    })
+
+    test('keeps a link that it has, which a visitor still gets', async () => {
+        const made = await publish({ enabled: true })
+        await spoil(made.form)
+        await change(made.id as string, { retention_days: 5 })
+        expect(await live(made.token)).toMatchObject({
+            definition: { fields: [{ key: 'a' }, { key: 'a' }] },
+        })
     })
 })
 

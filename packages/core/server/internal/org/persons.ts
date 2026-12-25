@@ -5,18 +5,19 @@ export interface Person {
     name: string
     /** Null for a person with no email, and always null when a guest asks. */
     email: string | null
-    /** A guest cannot take over work. */
+    /** A guest sees almost nothing, so a picker can mark this person or leave them out. */
     isGuest: boolean
 }
 
 const SEES_EMAILS: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
 
 /**
- * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,200
- * characters. A call has 16 MiB. By calculation, the read of a page takes at most 5 MiB of them, with its answer as text
- * and the page before it.
+ * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,500
+ * characters, and its metadata at 16 KiB and 500 values. A call has 16 MiB for the page, its answer as text and the page
+ * before it. With the largest rows, a page of 54 passes and one of 55 ends the call (measured). An aggregate gives no
+ * whole rows, but it cannot give `email`, which has a read rule.
  */
-const PAGE = 500
+const PAGE = 40
 
 const byName = (a: Person, b: Person) => {
     if (a.name === b.name) return 0

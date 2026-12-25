@@ -1,7 +1,9 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { largeDefinition } from '@tinycld/core/server/internal/forms/fixtures/large-definitions'
 import {
     denied,
     insert,
@@ -19,11 +21,21 @@ import {
     type ScratchApp,
 } from '@tinycld/core/server/internal/scratch-app'
 import {
+    linesOf,
+    inTime as runInTime,
+    startWithLog,
+} from '@tinycld/core/server/internal/server-log'
+import {
     settleJobs,
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { DEFINITION_MAX_BYTES } from '@tinycld/core/shared/internal/lib/forms/definition-size'
+import {
+    RECORD_FIELDS_MAX_BYTES,
+    RECORD_FIELDS_MAX_VALUES,
+} from '@tinycld/core/shared/internal/lib/forms/record-size'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The server code of core in the copy of the app is the package `formsstub` here, with the imports that a package has: its collections are in the schema of core, and it binds the hooks to them.
 const SCHEMA = `
@@ -66,10 +78,21 @@ export const formsstub = {
 
 const PROBE = `
 import { hooks, jobs, log, reject, rpc } from 'ferrobase:server'
-import { formHostHooks, hostRecordFiles, provideFormHost, publicFormDefinition } from '@tinycld/core/server/forms'
+import { bindFormHost, hostRecordFiles, publicFormDefinition } from '@tinycld/core/server/forms'
 
-const host = provideFormHost({
-    key: 'formsstub:widget',
+// The total of the rows, in the write of the user who writes a row. It writes the widget, so it comes before the binding
+// of the host: the beforeCommit hooks run in the order of their registration
+hooks.beforeCommit('core/formsstub_lines', async ({ changes, db }) => {
+    for (const { record } of changes) {
+        const lines = await db.find('core/formsstub_lines', { where: { widget: { _eq: record.widget } } })
+        const total = lines.reduce((sum, line) => sum + line.amount, 0)
+        await db.update('core/formsstub_widgets', record.widget, { total })
+    }
+})
+
+const host = bindFormHost({ hooks, reject, log }, {
+    // The collections of this test are of core, and a key has the prefix of the package of its collection
+    key: 'core:formsstub_widget',
     label: 'Widget',
     collection: 'core/formsstub_widgets',
     formColumn: 'form',
@@ -102,25 +125,12 @@ const host = provideFormHost({
     },
 })
 
-const widget = formHostHooks({ reject, log }, host)
-hooks.before('core/formsstub_widgets', 'create', widget.create)
-hooks.before('core/formsstub_widgets', 'update', widget.update)
-
-// A custom computed key has no field rule. A \`before\` hook that comes after \`formHostHooks\` can fill it
+// A custom computed key has no field rule. A \`before\` hook that comes after \`bindFormHost\` can fill it
 const double = ({ record }) => {
     if (record.name.startsWith('double')) record.fields = { ...record.fields, twice: record.total * 2 }
 }
 hooks.before('core/formsstub_widgets', 'create', double)
 hooks.before('core/formsstub_widgets', 'update', double)
-
-// The total of the rows, in the write of the user who writes a row
-hooks.beforeCommit('core/formsstub_lines', async ({ changes, db }) => {
-    for (const { record } of changes) {
-        const lines = await db.find('core/formsstub_lines', { where: { widget: { _eq: record.widget } } })
-        const total = lines.reduce((sum, line) => sum + line.amount, 0)
-        await db.update('core/formsstub_widgets', record.widget, { total })
-    }
-})
 
 rpc.define('core.probeWrite', async ({ id, set, asUser }, ctx) => {
     await (asUser ? ctx.db : ctx.admin.db).update('core/formsstub_widgets', id, set)
@@ -135,15 +145,31 @@ rpc.define('core.probeUpdate', async (payload) => {
 rpc.define('core.probeStore', async ({ id, definition }, ctx) => {
     await ctx.admin.db.sql\`UPDATE core_forms SET definition = \${definition} WHERE id = \${id}\`
 })
-rpc.define('core.probeRead', async ({ form, record }, ctx) => ({
+// As a record from before a limit, which no write can make now
+rpc.define('core.probeFields', async ({ id, fields }, ctx) => {
+    await ctx.admin.db.sql\`UPDATE core_formsstub_widgets SET fields = \${fields} WHERE id = \${id}\`
+})
+rpc.define('core.probeRow', async ({ id }, ctx) => {
+    const [row] = await ctx.admin.db.sql\`SELECT form, fields FROM core_formsstub_widgets WHERE id = \${id}\`
+    return row
+})
+// Users that cannot sign in. A call to make each one costs the hash of a password
+rpc.define('core.probeUsers', async ({ ids, metadata }, ctx) => {
+    for (const id of ids) {
+        await ctx.admin.db.sql\`INSERT INTO users (id, role, name, disabled, deleted, metadata)
+            VALUES (\${id}, 'member', 'Person', 0, 0, \${metadata})\`
+    }
+})
+rpc.define('core.probeRead',async ({ form, record }, ctx) => ({
     form: await publicFormDefinition(ctx.admin.db, form),
     files: await hostRecordFiles(ctx.admin.db, host, record),
 }))
 `
 
-const HOST = 'formsstub:widget'
+const HOST = 'core:formsstub_widget'
 const WIDGETS = 'core/formsstub_widgets'
 
+const logs = mkdtempSync(join(tmpdir(), 'host-hooks-log-'))
 let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
@@ -168,12 +194,20 @@ beforeAll(async () => {
             .replace('...forms', '...forms, ...formsstub')
     )
     app.run(['migrate', 'generate', '--package', 'core', '--name', 'formsstub'])
+    // The checks of a person and of a long text are there already, and no form can have these fields until Task 15 of the
+    // forms lane: the copy of the app allows them
+    edit('shared/internal/lib/forms/definition-schema.ts', text =>
+        text.replace("['user', 'richtext', 'markdown']", '[]')
+    )
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     edit('server/index.ts', text => `${text}import './probe'\n`)
     allowSql(app)
+    // Without it, a test server writes only the warnings
+    vi.stubEnv('RUST_LOG', 'debug')
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs, binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
+    vi.unstubAllEnvs()
     clients = testClients(server)
     owner = await clients.signIn('owner')
     member = await clients.signIn('member')
@@ -183,6 +217,7 @@ afterAll(async () => {
     clients?.close()
     await server?.stop()
     app?.remove()
+    rmSync(logs, { recursive: true, force: true })
 })
 
 const field = (key: string, kind: string, more: Row = {}) => ({
@@ -261,6 +296,7 @@ const store = (id: string, value: unknown) =>
     call('core.probeStore', { id, definition: JSON.stringify(value) })
 
 const refused = (reason: string, fieldName: string) => ({ reason, field: fieldName })
+const notInForm = (key: string) => refused('field_not_in_form', `fields.${key}`)
 
 let form: string
 
@@ -326,6 +362,20 @@ describe('a person field', () => {
         await change(id, { name: 'renamed', fields: { who: leaving.id, size: 1 } })
         expect((await widgetOf(id))?.fields).toMatchObject({ who: leaving.id, size: 1 })
     })
+
+    // More than the bound of a row, so that a read of the whole rows cannot pass on a fast machine
+    test('takes 100 new persons at one time, also when their accounts are large', async () => {
+        const keys = Array.from({ length: 10_000 }, (_, i) => [`key${i}`, i])
+        const ids = Array.from({ length: 100 }, () => newId())
+        await call('core.probeUsers', {
+            ids,
+            metadata: JSON.stringify(Object.fromEntries(keys)),
+        })
+        const fields = [...builtins, field('helpers', 'user', { label: 'Helpers', multiple: true })]
+        const team = await createForm({ definition: { ...definition, fields } })
+        const id = await create({ form: team, fields: { helpers: ids } })
+        expect((await widgetOf(id))?.fields).toEqual({ helpers: ids })
+    })
 })
 
 describe('the text of an editor room', () => {
@@ -359,15 +409,11 @@ describe('the text of an editor room', () => {
         // The code of the package can move the record to a form that can be read
         await serverChange(id, { form })
         await change(id, { name: 'x' })
-        // While a form cannot be read, a key that no other form has can be one of it
-        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('unreadable_form', 'form')
-        )
+        // A client writes only keys of the form of the record, so no other form is read
+        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(notInForm('ghost'))
         await change(id, { fields: { size: 4 } })
         await store(broken, definition)
-        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'fields.ghost')
-        )
+        await expect(change(id, { fields: { ghost: 1 } })).rejects.toMatchObject(notInForm('ghost'))
     })
 })
 
@@ -381,13 +427,17 @@ describe('a value of the server and another form', () => {
         await change(id, { form: other, fields: { body: 'stale', twice: 999, size: 1 } })
         const kept = { body: 'room', twice: 1600, size: 1 }
         expect((await widgetOf(id))?.fields).toEqual(kept)
-        await change(id, { fields: { body: 'stale', twice: 999, size: 1 } })
+        // Now the record has a form without them, so this is no old copy of a text of a room
+        await expect(
+            change(id, { fields: { body: 'stale', twice: 999, size: 1 } })
+        ).rejects.toMatchObject(notInForm('body'))
         expect((await widgetOf(id))?.fields).toEqual(kept)
         // The form does not have these keys, so the write can leave them out
         await change(id, { fields: null })
         expect((await widgetOf(id))?.fields).toEqual({ body: 'room', twice: 1600 })
-        const fresh = await create({ form: other, fields: { body: 'late', twice: 9 } })
-        expect((await widgetOf(fresh))?.fields).toEqual({})
+        await expect(
+            create({ form: other, fields: { body: 'late', twice: 9 } })
+        ).rejects.toMatchObject(notInForm('body'))
     })
 })
 
@@ -459,7 +509,7 @@ describe('a form from before an update of the package', () => {
         const id = await create({ form })
         // `margin` went with `price`, so no form has it
         await expect(change(id, { fields: { margin: 1 } })).rejects.toMatchObject(
-            refused('invalid_record', 'fields.margin')
+            notInForm('margin')
         )
     })
 })
@@ -506,6 +556,209 @@ describe('a computed value over the rows of the host', () => {
         expect((await widgetOf(id))?.total).toBe(800)
         await change(id, { name: 'renamed' })
         expect(await widgetOf(id)).toMatchObject({ name: 'renamed', total: 800 })
+    })
+})
+
+describe('a key of another form', () => {
+    test('is for server code only, which finds it also after many forms', async () => {
+        const id = await create({ form: await createForm() })
+        for (let i = 0; i < 12; i++) await createForm()
+        await createForm({
+            position: 2,
+            definition: { ...definition, fields: [...builtins, field('far', 'number')] },
+        })
+        await expect(change(id, { fields: { far: 3 } })).rejects.toMatchObject(notInForm('far'))
+        await serverChange(id, { fields: { far: 3 } })
+        expect((await widgetOf(id))?.fields).toEqual({ far: 3 })
+    })
+
+    describe('in the record of a person', () => {
+        const plain = { ...definition, fields: [...builtins, field('size', 'number')] }
+        // No form has these keys. The text of the column must stay as it is
+        const lost: Row = {
+            note: 'x é 😀 "q" \\',
+            nest: { b: 1.5, a: [1, 'z', null] },
+            nil: null,
+            zero: 0,
+            no: false,
+            big: 1e21,
+        }
+        const all = (value: Row[string]) =>
+            Object.fromEntries(Object.keys(lost).map(k => [k, value]))
+        const [noteLost, sizeLost] = ['note', 'size'].map(notInForm)
+        const noObject = refused('invalid_record', 'fields')
+        const forms: Record<string, string> = {}
+
+        beforeAll(async () => {
+            const sizeless = { ...definition, fields: [...builtins, field('cost', 'number')] }
+            forms.same = await createForm({ definition: plain })
+            forms['another with the same fields'] = await createForm({ definition: plain })
+            forms['one without the field'] = await createForm({ definition: sizeless })
+        })
+
+        const rowOf = async (id: string) => {
+            const row = (await call('core.probeRow', { id })) as { form: string; fields: string }
+            return { form: row.form, fields: String(row.fields) }
+        }
+        const places = ['same', 'another with the same fields', 'one without the field']
+
+        // What the write sends, what `size` is after it, or the refusal
+        const writes: [string, Row[string], unknown, unknown][] = [
+            ['other values', { ...all('changed'), size: 5 }, noteLost, noteLost],
+            ['nulls', { ...all(null), size: 5 }, noteLost, noteLost],
+            ['empty objects', { ...all({}), size: 5 }, noteLost, noteLost],
+            ['empty lists', { ...all([]), size: 5 }, noteLost, noteLost],
+            ['the stored values', { size: 5, ...lost }, 5, sizeLost],
+            ['no such key', { size: 5 }, 5, sizeLost],
+            ['an empty column', {}, undefined, 1],
+            ['a null column', null, undefined, 1],
+            ['a list', [], noObject, noObject],
+            ['a text', 'x', noObject, noObject],
+        ]
+        const cases = writes.flatMap(([name, sent, inForm, notInForm]) =>
+            places.map(
+                place => [name, place, sent, place === places[2] ? notInForm : inForm] as const
+            )
+        )
+
+        test.each(cases)('a write of %s, to the form %s', async (_, place, sent, expected) => {
+            const id = await create({ form: forms.same, fields: { size: 1 } })
+            const stored = JSON.stringify({ size: 1, ...lost })
+            await call('core.probeFields', { id, fields: stored })
+            const write = change(id, { fields: sent, form: forms[place] })
+            if (typeof expected === 'object') {
+                await expect(write).rejects.toMatchObject(expected as Row)
+                expect(await rowOf(id)).toEqual({ form: forms.same, fields: stored })
+                return
+            }
+            await write
+            const after = await rowOf(id)
+            expect(after.form).toBe(forms[place])
+            const { size, ...others } = JSON.parse(after.fields)
+            expect(size).toBe(expected)
+            for (const key of Object.keys(lost))
+                expect(JSON.stringify(others[key])).toBe(JSON.stringify(lost[key]))
+        })
+
+        test('an admin removes a field while a person edits it', async () => {
+            const edited = await createForm({ definition: plain })
+            const id = await create({ form: edited, fields: { size: 1 } })
+            await update(owner, 'core/forms', edited, {
+                definition: { ...definition, fields: builtins },
+            })
+            await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject({
+                ...notInForm('size'),
+                message: expect.stringContaining('"size" is not a field of the form'),
+            })
+        })
+
+        test('another person moves the record to another form', async () => {
+            const id = await create({ form: forms.same, fields: { size: 1 } })
+            await change(id, { form: forms[places[2]] })
+            await expect(change(id, { fields: { size: 42 } })).rejects.toMatchObject(
+                notInForm('size')
+            )
+            expect((await widgetOf(id))?.fields).toEqual({ size: 1 })
+        })
+
+        test('the log has the keys that a write left out, and no value', async () => {
+            const id = await create({ form: forms.same, fields: { size: 1 } })
+            const stored = JSON.stringify({ size: 1, left_out_key: 'left out value' })
+            await call('core.probeFields', { id, fields: stored })
+            await change(id, { fields: { size: 2 } })
+            const [line, ...others] = linesOf(logs, 'kept the values of fields', 'left_out_key')
+            expect(others).toEqual([])
+            expect(line).toContain('DEBUG')
+            expect(line).toContain(id)
+            expect(line).not.toContain('left out value')
+        })
+    })
+})
+
+describe('the size of the custom fields', () => {
+    const long = (bytes: number) => ({ memo: 'a'.repeat(bytes), note: 'x' })
+    const roomy = {
+        ...definition,
+        fields: [...builtins, field('memo', 'markdown'), field('note', 'text')],
+    }
+    // A hook that runs out of time shows at once, and not as a test that is silent for 30 s
+    const inTime = <T>(run: () => Promise<T>) => runInTime(server, run)
+
+    test('at both limits, with 100 new persons and the largest form, a write passes', async () => {
+        const columns = ['a', 'b', 'c', 'd'].map(key => ({
+            key,
+            label: key,
+            kind: 'text',
+            required: true,
+            hidden: false,
+            width: 'auto',
+        }))
+        const table = field('items', 'table', { columns })
+        const people = field('helpers', 'user', { multiple: true })
+        const some = [...builtins, table, people]
+        const { rules } = largeDefinition('rules', DEFINITION_MAX_BYTES - 4_000)
+        const toggles = [field('a', 'toggle'), field('b', 'toggle')]
+        const largest = { ...definition, fields: [...some, ...toggles], rules }
+        const [first, second] = [
+            await inTime(() => createForm({ definition: largest })),
+            await inTime(() => createForm({ definition: largest })),
+        ]
+        const helpers = Array.from({ length: 100 }, () => newId())
+        await call('core.probeUsers', { ids: helpers, metadata: null })
+        // The column, the two lists and the persons are 103 values, and a row has 6
+        const count = Math.floor((RECORD_FIELDS_MAX_VALUES - 103) / 6)
+        const full = (letter: string) => {
+            const items = Array.from({ length: count }, (_, i) => {
+                const text = letter.repeat(55)
+                return { id: `${i}`, a: text, b: text, c: text, d: text }
+            })
+            return { items, helpers }
+        }
+        const bytes = JSON.stringify(full('a')).length
+        expect(bytes).toBeLessThanOrEqual(RECORD_FIELDS_MAX_BYTES)
+        expect(bytes).toBeGreaterThan(0.95 * RECORD_FIELDS_MAX_BYTES)
+
+        const id = await inTime(() => create({ form: first, fields: full('a') }))
+        await inTime(() => change(id, { fields: full('b') }))
+        await inTime(() => change(id, { form: second, fields: full('c') }))
+        expect(await widgetOf(id)).toMatchObject({ form: second, fields: full('c') })
+    })
+
+    test('is refused at a write, and a stored value that stays is not', async () => {
+        const wide = await createForm({ definition: roomy })
+        const tooLarge = refused('invalid_record', 'fields.memo')
+        const refuse = (write: () => Promise<unknown>) =>
+            inTime(() => expect(write()).rejects.toMatchObject(tooLarge))
+        await refuse(() => create({ form: wide, fields: long(140_000) }))
+        const id = await inTime(() => create({ form: wide, fields: long(100_000) }))
+        await refuse(() => change(id, { fields: long(140_000) }))
+        await call('core.probeFields', { id, fields: JSON.stringify(long(150_000)) })
+        await inTime(() => change(id, { name: 'renamed' }))
+        expect((await widgetOf(id))?.fields).toEqual(long(150_000))
+        // Smaller, but still above the limit
+        await inTime(() => change(id, { fields: long(145_000) }))
+        await refuse(() => change(id, { fields: long(145_001) }))
+        await serverChange(id, { fields: long(140_000) })
+        expect((await widgetOf(id))?.fields).toEqual(long(140_000))
+    })
+
+    test('counts the values of an earlier form, also when the write leaves them out', async () => {
+        const wide = await createForm({ definition: roomy })
+        const extra = { ...definition, fields: [...builtins, field('extra', 'markdown')] }
+        const other = await createForm({ definition: extra })
+        const id = await create({ form: wide, fields: { memo: 'a'.repeat(100_000) } })
+        await change(id, { form: other })
+        const copies: Row[] = [{}, { memo: 'a'.repeat(100_000) }]
+        for (const sent of copies) {
+            const write = change(id, { fields: { ...sent, extra: 'b'.repeat(40_000) } })
+            await expect(write).rejects.toMatchObject({
+                ...refused('invalid_record', 'form'),
+                message: expect.stringContaining('"memo", a field that an earlier form'),
+            })
+        }
+        await change(id, { fields: { extra: 'b'.repeat(20_000) } })
+        const { memo, extra: stored } = (await widgetOf(id))?.fields as Record<string, string>
+        expect([memo.length, stored.length]).toEqual([100_000, 20_000])
     })
 })
 

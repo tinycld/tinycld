@@ -24,6 +24,7 @@ export default defineManifest({
     client: {
         slotTypes: {
             ...sidebarSlots,
+            formHosts: 'client/lib/forms/host-ui#FormHostContribution',
             issueAddress: 'client/lib/help/types#IssueAddress',
             previews: 'client/file-viewer/types#PreviewContribution',
             search: 'shared/lib/search/types#SearchContribution',

@@ -72,6 +72,15 @@ export function useFrontLayer(isOpen: boolean, place: LayerPlace) {
 /** Whether a layer covers the page. */
 export const useIsPageCovered = () => useLayers(({ layers }) => layers.length > 0)
 
+export const isPageCovered = (): boolean => useLayers.getState().layers.length > 0
+
+/** Calls `listener` one frame after the last layer goes: the page is hidden from a screen reader until then. */
+export function onPageUncovered(listener: () => void): () => void {
+    return useLayers.subscribe(({ layers }, before) => {
+        if (layers.length === 0 && before.layers.length > 0) requestAnimationFrame(listener)
+    })
+}
+
 /** The `sheet` host is in the frame of the app, and these are above the frame. */
 const ABOVE_THE_FRAME: readonly LayerPlace[] = ['root', 'drawer']
 
