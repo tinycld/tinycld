@@ -2,7 +2,7 @@
 // `UINavigationController` tell VoiceOver about the new screen. Nothing does it for a `Slot`, which only changes the views,
 // and nothing on Android: `react-native-screens` only hides the page below.
 import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
-import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
+import type { PageReader } from '@tinycld/core/client/internal/lib/page-focus-reader'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useIsInLayer } from '@tinycld/core/client/ui/overlay/escape'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'

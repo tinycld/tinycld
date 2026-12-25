@@ -1,7 +1,7 @@
 // The focus after a change of page, on web. The native one is in `page-focus.native.ts`. Without it, the focus is on `body`
 // or on a bar of the frame: a user of the keyboard starts at the top of the document, and a screen reader says nothing.
+import type { PageReader } from '@tinycld/core/client/internal/lib/page-focus-reader'
 import { pageOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
-import type { PageReader } from '@tinycld/core/client/internal/lib/page-reader'
 import {
     hasOpenLayer,
     isInLayer,
