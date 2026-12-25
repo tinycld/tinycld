@@ -1,3 +1,4 @@
+import { notificationBell } from '@tinycld/core/client/internal/lib/layer-opener'
 import {
     unreadText,
     useUnreadCount,
@@ -24,6 +25,7 @@ export function NotificationBell() {
     const { text, label, open } = useNotificationBell()
     return (
         <Pressable
+            ref={notificationBell}
             testID="notification-bell"
             accessibilityRole="button"
             accessibilityLabel={label}
