@@ -248,23 +248,27 @@ export class RowSet {
         const known = this.#known
         if (!known) return { name: this.name, rows: this.#select(this.#bounds) }
         // A blank value is equal to a blank one. No index finds those rows: SQLite reads all of them, but only when there is a
-        // blank one on the other side. That side is the outer loop
+        // blank one on the other side. That side is the outer loop. The stored value can be an empty text or the id of a
+        // record that the reader cannot see: then the value is blank, and the row is in the second read only
         const { name, ids, own, bound } = known
-        const value = [...this.#columns.values()].find(column => column.name === own)?.value ?? null
+        const value = [...this.#columns.values()].find(column => column.name === own)?.value
+        if (!value) throw new Error('the set has no such value')
+        const found = this.#select([...this.#bounds, bound], {
+            test: rowsSql`${value} IS NOT NULL`,
+        })
         const blank = rowsSql`(SELECT 1 AS ${alias('one')} FROM ${name} WHERE ${ids} IS NULL LIMIT 1)`
         const blanks = this.#select(this.#bounds, { from: blank, test: rowsSql`${value} IS NULL` })
-        const rows = rowsSql`${this.#select([...this.#bounds, bound])} UNION ALL ${blanks}`
-        return { name: this.name, rows }
+        return { name: this.name, rows: rowsSql`${found} UNION ALL ${blanks}` }
     }
 
-    #select(bounds: readonly ColumnBound[], only?: { from: Rows; test: Rows }): Rows {
+    #select(bounds: readonly ColumnBound[], only?: { from?: Rows; test: Rows }): Rows {
         const base = this.#place([])
         const tests = [...this.#tests(base, bounds), ...(only ? [only.test] : [])]
         const columns = [...this.#columns.values()].map(
             ({ name, value }) => rowsSql`${value} AS ${name}`
         )
         let from = rowsSql`${this.#rows(base, bounds, true)} AS ${base.name}`
-        if (only) from = rowsSql`${only.from} CROSS JOIN ${from}`
+        if (only?.from) from = rowsSql`${only.from} CROSS JOIN ${from}`
         for (const place of this.#places.values()) {
             const { join } = place
             if (!join) continue

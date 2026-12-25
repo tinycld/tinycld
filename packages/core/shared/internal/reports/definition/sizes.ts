@@ -181,7 +181,7 @@ export function checkSizes(binding: Binding) {
         if (size.nodes <= MOST_NODES && !isTooDeep) continue
         problems.bad(
             part === 'column' ? at.replace(/\.formula$/, '') : at,
-            `with the columns that it reads, a formula has at most ${MOST_LEVELS} levels and ${MOST_NODES} nodes, and a chain of at most ${MOST_LEVELS} columns`
+            `with the columns that it reads, a formula has at most ${MOST_LEVELS} levels and ${MOST_NODES} nodes, and it reads a chain of at most ${MOST_LEVELS} columns`
         )
     }
 }

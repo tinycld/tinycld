@@ -16,7 +16,7 @@ const grants = collection({
     rules: { create: () => and() },
 })
 const fields = {
-    company: text(), branch: text(), account: text(), date: text(), debit: int(),
+    company: text(), branch: text(), account: text(), date: text(), debit: int(), note: text(),
     entry: relation('entries', { onDelete: 'cascade' }),
 }
 const byCompany = row => exists(grants, grant => and(eq(grant.user, user.id), eq(grant.company, row.company)))
@@ -65,7 +65,17 @@ routes.post('/hidden-entry', async (request, ctx) => {
     const entry = await ctx.db.create('widgets/entries', { company: 'c2', size })
     // The reader cannot see the entry, so the rules do not let them choose it
     for (const [name, id] of lines) await ctx.admin.db.update('widgets/' + name, id, { entry: entry.id })
-    return new Response(null, { status: 204 })
+    return new Response(entry.id)
+})
+// The count of the lines whose entry is the note of the line, with this note in one of the lines
+routes.post('/by-note', async (request, ctx) => {
+    const { note, lines } = await request.json()
+    const answers = {}
+    for (const [name, id] of lines) {
+        await ctx.admin.db.update('widgets/' + name, id, { note })
+        Object.assign(answers, await reports(ctx, name, true))
+    }
+    return Response.json(answers)
 })
 routes.post('/grant', async (request, ctx) => {
     await ctx.db.create('widgets/grants', { user: ctx.user.id, company: await request.text(), branch: 'b1' })
@@ -142,12 +152,12 @@ const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
 const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
 
 /** Whole reports. The square of the hidden amount is too large. */
-export async function reports(ctx, name) {
+export async function reports(ctx, name, isByNote) {
     const lines = 'widgets.' + name
     const sources = buildSources([
         {
             key: lines, label: 'Lines', reads: { collection: 'widgets/' + name },
-            fields: [asField('account', 'text'), asField('day', 'text', 'date'), asField('debit', 'number')],
+            fields: [asField('account', 'text'), asField('day', 'text', 'date'), asField('debit', 'number'), asField('note', 'text')],
             links: [{ key: 'entry', label: 'Entry', target: 'widgets.entries', cardinality: 'toOne', field: 'entry' }],
         },
         {
@@ -244,8 +254,13 @@ export async function reports(ctx, name) {
         'a record on a link': byEntry({ op: 'mul', args: [sizeOfRecord, sizeOfRecord] }),
         'a lookup for a record': byEntry(lookUp(square(debit), sameEntry)),
     })
+    const isOfNote = { op: 'eq', args: [{ path: [{ link: 'entry' }] }, outer([{ field: 'note' }])] }
+    const byNote = {
+        ...withFormula(lookUp(debitOf, isOfNote, { pick: 'count' })),
+        sort: [{ col: 'day' }],
+    }
     const answers = {}
-    for (const [title, spec] of Object.entries(specs)) {
+    for (const [title, spec] of Object.entries(isByNote ? { 'a lookup by a note': byNote } : specs)) {
         answers[name + ': ' + title] = await answerOf(async () => {
             const loaded = loadSpec(spec, sources.sources)
             if (loaded.refusal) throw new Error('refused ' + JSON.stringify(loaded.refusal))
@@ -311,6 +326,9 @@ describe('a formula that fails for a hidden row only', () => {
     /** The visible lines have a link to a hidden entry, and there is no hidden line yet. */
     let linked: Record<string, string>
     let linkedWhoSees: Record<string, string>
+    /** A visible line has the id of a hidden entry as its note, or the id of no entry. */
+    let hiddenNote: Record<string, string>
+    let otherNote: Record<string, string>
 
     beforeAll(async () => {
         // The raw forms fail for the first one, and the reports for the second one
@@ -318,11 +336,19 @@ describe('a formula that fails for a hidden row only', () => {
         const alone = [await addRow(6, 'c1', 6, false), await addRow(7, 'c1', 7, false)]
         const lines = await Promise.all(alone.map(answer => answer.json()))
         before = await answersOf(ann)
+        const hidden: string[] = []
         for (const [i, size] of amounts.entries()) {
-            await post(ann, 'hidden-entry', JSON.stringify({ size, lines: lines[i] }))
+            const body = JSON.stringify({ size, lines: lines[i] })
+            hidden.push(await (await post(ann, 'hidden-entry', body)).text())
         }
         linked = await answersOf(ann)
         linkedWhoSees = await answersOf(bob)
+        const byNote = async (note?: string) => {
+            const body = JSON.stringify({ note, lines: lines[0] })
+            return (await post(ann, 'by-note', body)).json()
+        }
+        otherNote = await byNote('0'.repeat(hidden[0]?.length ?? 0))
+        hiddenNote = await byNote(hidden[0])
         for (const [i, amount] of amounts.entries()) await addRow(4 + i, 'c2', amount)
         after = await answersOf(ann)
         whoSees = await answersOf(bob)
@@ -346,6 +372,16 @@ describe('a formula that fails for a hidden row only', () => {
         const answers = Object.entries(linkedWhoSees).filter(([name]) => readsLink.test(name))
         expect(answers).toHaveLength(6 * 12)
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
+    })
+
+    test('the id of a hidden record in a visible row is the same as the id of no record', () => {
+        // The lines 6 and 7 have the hidden entries, so for this reader they have none, as the notes of the other lines
+        const counts = [1, 2, 3, 6, 7].map(id => ({
+            day: `2026-03-0${id}`,
+            found: id === 6 ? 0 : 2,
+        }))
+        expect(Object.values(otherNote)).toEqual(Array(6).fill(JSON.stringify(counts)))
+        expect(hiddenNote).toEqual(otherNote)
     })
 
     test('fails for a reader who sees the row', () => {
