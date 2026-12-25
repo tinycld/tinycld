@@ -42,9 +42,11 @@ import {
     type Code,
     cellSql,
     codeId,
+    constantValue,
     type SqlValue,
     withBlank,
 } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import type { Days } from '@tinycld/core/server/internal/reports/engine/run/buckets'
 import { orderOf, type SortKey } from '@tinycld/core/server/internal/reports/engine/run/paging'
 import {
     alias,
@@ -67,6 +69,8 @@ import {
 import { bindPath, requireField } from '@tinycld/core/shared/internal/reports/definition/paths'
 import {
     type ColumnPlan,
+    type DrillPart,
+    type DrillPlan,
     formulaAt,
     isGroupColumn,
     type Plan,
@@ -74,6 +78,7 @@ import {
 import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import {
     aggregateType,
+    isFigure,
     pathValue,
     sumType,
     type Value,
@@ -110,10 +115,35 @@ export interface PivotCell {
 export interface LevelPlan {
     readonly order: readonly SortKey[]
     readonly cells: readonly LevelCell[]
+    /** Those of the hidden columns that a layout reads after the statement. */
+    readonly rest: readonly LevelCell[]
     /** One for each column of the pivot. */
     readonly pivot: readonly PivotCell[]
     readonly opening: readonly LevelCell[]
+    /** Of the columns that open another report from this level. */
+    readonly drills: readonly DrillCells[]
     readonly label?: LabelPlan
+}
+
+/** The values for the params of the report that a figure opens. */
+export interface DrillValues {
+    readonly parts: readonly DrillPart[]
+    /** For each part. A copy of a param is not in the statement, and a value of one row has no value on a group. */
+    readonly names: readonly (string | undefined)[]
+}
+
+export interface DrillCells {
+    readonly plan: DrillPlan
+    readonly own: DrillValues
+    /** One for each column of the pivot. They are over those of the level. */
+    readonly pivot: readonly DrillValues[]
+}
+
+/** The drills that the reader can open. */
+export interface OpenDrills {
+    readonly plans: readonly DrillPlan[]
+    /** For each column of the pivot. */
+    readonly days: readonly (Days | undefined)[]
 }
 
 /** `key`: the text of the formula that the percent is of. */
@@ -137,6 +167,7 @@ export interface LevelsInput {
     readonly isEmpty: boolean
     /** The columns of the pivot. */
     readonly pivot?: readonly PivotValue[]
+    readonly drills?: OpenDrills
 }
 
 /** The levels of one statement. */
@@ -804,9 +835,24 @@ export class GroupLevel {
     #shownCells(): LevelCell[] {
         if (this.index === 0 && this.plan.spec.noTotal) return []
         return this.plan.columns.flatMap(plan => {
-            const { writeIn, hidden } = plan.column
-            const isLeftOut = plan.nest > 0 || plan.toneOf || writeIn || hidden
-            if (isLeftOut || this.index < plan.blankReadLevel) return []
+            if (plan.column.hidden || !this.#hasCell(plan)) return []
+            return [this.#levelCell(plan, this.cell(plan), 'cell')]
+        })
+    }
+
+    #hasCell({ nest, toneOf, blankReadLevel, column }: ColumnPlan) {
+        return nest === 0 && !toneOf && !column.writeIn && this.index >= blankReadLevel
+    }
+
+    /** The computed rows read the figures of the sections, and a percent of a section divides a figure of each row. */
+    #restCells(): LevelCell[] {
+        const { spec, percents, levelTypes, columns } = this.plan
+        if (!spec.layout || this.index === 0) return []
+        const divided = new Set([...percents.values()].map(({ of }) => of))
+        return columns.flatMap(plan => {
+            const { hidden, id } = plan.column
+            const isRead = this.index === 1 ? isFigure(levelTypes.get(id) ?? '') : divided.has(plan)
+            if (!hidden || !isRead || !this.#hasCell(plan)) return []
             return [this.#levelCell(plan, this.cell(plan), 'cell')]
         })
     }
@@ -833,6 +879,32 @@ export class GroupLevel {
                 ? this.#nothing(node, cellAt)
                 : this.#computed.once(cellAt, () => this.evaluate(node, cellAt))
             return [this.#levelCell(plan, value, 'open')]
+        })
+    }
+
+    #drillValues(parts: readonly DrillPart[], prefix: string, days?: Days): DrillValues {
+        const place = new DrillPlace(this, days)
+        const add = (formula: SpecNode, at: string, name: string) =>
+            this.#select.add(name, cellSql(withBlank(evaluate<SqlValue>(place, formula, at))))
+        const names = parts.map(({ formula, at }, i) =>
+            formula && !this.readsOneRow(formula) ? add(formula, at, `${prefix}${i}`) : undefined
+        )
+        return { parts, names }
+    }
+
+    #drillCells(): DrillCells[] {
+        const { plans, days } = this.all.input.drills ?? { plans: [], days: [] }
+        return plans.flatMap((plan, i) => {
+            const parts = plan.levels.get(this.index)
+            if (!parts) return []
+            const { pivotCells } = plan
+            const pivot = (pivotCells.length > 0 ? days : []).map((one, j) =>
+                // The column of a blank date is no period
+                one
+                    ? this.#drillValues(pivotCells, `drill${i}p${j}x`, one)
+                    : { parts: pivotCells, names: [] }
+            )
+            return [{ plan, own: this.#drillValues(parts, `drill${i}x`), pivot }]
         })
     }
 
@@ -864,8 +936,10 @@ export class GroupLevel {
             order,
             label: label && labelPlanOf(select, label, 'lab'),
             cells: this.#shownCells(),
+            rest: this.#restCells(),
             pivot: this.#pivotCells(),
             opening: this.#openingCells(),
+            drills: this.#drillCells(),
         }
         if (index > 0) this.#giveMarks(select, this.shownName)
         // The rows of the totals have the marks of the statement, so these are theirs already
@@ -1002,5 +1076,27 @@ class LevelPlace extends SqlPlace {
 
     override running(op: string, arg: SpecNode, at: string, scale: number): SqlValue {
         return this.level.running(op, arg, at, scale)
+    }
+}
+
+/** A value for the report that a figure of the level opens. `days`: those of the column of the pivot. */
+class DrillPlace extends LevelPlace {
+    constructor(
+        level: GroupLevel,
+        readonly days: Days | undefined
+    ) {
+        super(level, false)
+    }
+
+    override groupKey(id: string): SqlValue {
+        const index = this.checker.groupIndex(id)
+        const { group, column } = this.checker.plan.groups[index] ?? {}
+        if (!column) throw new Error(`the report has no group ${id}`)
+        return group?.bucket ? { ...this.level.key(index), type: 'text' } : this.level.cell(column)
+    }
+
+    override pivotBound(bound: NonNullable<SpecNode['pivotBound']>): SqlValue {
+        if (!this.days) throw new Error('the value has no column of a pivot')
+        return constantValue({ type: 'date' }, this.days[bound])
     }
 }

@@ -17,13 +17,14 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/testing/zoo'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
-import type { ResultRow, RunResult } from '@tinycld/core/shared/internal/reports/types'
+import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { DrillTarget, ResultRow, RunResult } from '@tinycld/core/shared/internal/reports/types'
 import type { Zone } from '@tinycld/core/shared/internal/reports/zone'
 import { afterAll, describe, expect, test } from 'vitest'
 
 // The recorded runs of the Go engine give the same results here. `docs/v1/reports-baseline.md` tells how they were made.
 
-const AREAS = ['flat', 'groups', 'formulas', 'pivot', 'nest'] as const
+const AREAS = ['flat', 'groups', 'formulas', 'pivot', 'nest', 'layout', 'drill'] as const
 
 /** What the engine gives in another way than the Go engine did, with the reason. The report of Task 7 has the list. */
 const CHANGED: Record<string, (recorded: Answer) => Answer> = {
@@ -88,9 +89,7 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     ...Object.fromEntries(
         [2, 3, 4, 5, 6, 7].map(n => [
             `TestAProbedLookupOfARunningValueKeepsTheWholeSelect #${n}`,
-            ({ result }: Answer & { result?: unknown }) => ({
-                result: { ...(result as RunResult), notices: [] },
-            }),
+            (recorded: Answer) => withoutNotices(recorded),
         ])
     ),
     // The total of no rows has the currency of the source, as in the other cases with an answer of the hook
@@ -119,6 +118,19 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     'TestFillWithNoRowsIsInTheSourceCurrency/capped': withoutRow('g:["lnktinqmzy3gdie","GBP"]'),
     // The schema of the definition has one text for each list of choices
     'TestPivotOrderRefusals #2': withText('order is \\"spec\\"', 'order is spec'),
+    // The schema of the definition refuses a null in each list of parts with one text
+    'TestPercentOfSectionRefusals/a_null_argument': withText(
+        'percentOfSection takes one column, {\\"col\\": <id>}',
+        'a formula node is missing'
+    ),
+    // Go read the lookup of the computed row, and gave a notice for it, though no cell of the report shows it
+    ...Object.fromEntries(
+        ['', ' #2'].map(n => [
+            `TestALookupWhereOverAMixedSumIsNamedOnAComputedRow${n}`,
+            (recorded: Answer) =>
+                withoutTopics('zoo/animals', 'zoo/keepers')(withoutNotices(recorded)),
+        ])
+    ),
 }
 
 /** The answers of the hooks that Go did not call, because it left the cells of an empty total away. */
@@ -139,6 +151,10 @@ function withoutTopics(...unread: string[]) {
         return { result: { ...others, topics: topics.filter(topic => !unread.includes(topic)) } }
     }
 }
+
+const withoutNotices = ({ result }: Answer & { result?: unknown }): Answer => ({
+    result: { ...(result as RunResult), notices: [] },
+})
 
 function withTopics(...more: string[]) {
     return ({ result }: Answer & { result?: unknown }): Answer => {
@@ -284,6 +300,41 @@ function zoneNamed(name: string | undefined): Zone {
     return known
 }
 
+const pathOf = (field: string) => [{ field }]
+const optionsOf = (value: string, label: string, group?: string) => ({
+    source: 'zoo.animals',
+    value: pathOf(value),
+    label: pathOf(label),
+    ...(group && { group: pathOf(group) }),
+})
+
+/** The params of the report that each recorded drill opens. */
+const SHIPPED: ReadonlyMap<string, readonly ParamDef[]> = new Map([
+    [
+        'zoo.drill_target',
+        [
+            { id: 'period', type: 'dateRange', default: { preset: 'allDates' } },
+            {
+                id: 'animals',
+                type: 'choice',
+                multiple: true,
+                optionsFrom: optionsOf('id', 'name', 'species'),
+            },
+            { id: 'species', type: 'choice', optionsFrom: optionsOf('species', 'species') },
+            { id: 'fedOn', type: 'date' },
+            { id: 'asOf', type: 'asOf' },
+            { id: 'note', type: 'text' },
+            { id: 'cap', type: 'amount' },
+        ],
+    ],
+])
+
+/** The recording names the stored report where its reader could open it. */
+function openTargets(file: RecordedFile, one: RecordedCase): Map<string, DrillTarget> {
+    const target = recordedResult(file, one)?.columns.find(({ drill }) => drill)?.drill
+    return new Map(target ? [['zoo.drill_target', target]] : [])
+}
+
 class Corpus {
     readonly file: RecordedFile
     readonly #databases = new Map<string, DatabaseSync>()
@@ -331,7 +382,7 @@ class Corpus {
         const answers = HOOKS[one.name] ?? (recorded as HookAnswers)
         const sources = buildSources(zooSources(this.file, fixture, answers), null)
         expect(sources.problems).toEqual({})
-        const loaded = loadSpec(this.file.specs[one.spec], sources.sources)
+        const loaded = loadSpec(this.file.specs[one.spec], sources.sources, SHIPPED)
         if ('refusal' in loaded) return { refusal: loaded.refusal }
         const { timeZone, ...rest } = options
         const reading = nodeRead(this.#database(fixture), visibleTo(this.file, fixture, user))
@@ -346,6 +397,10 @@ class Corpus {
                 collections: () => withRules(this.file, fixture, reading.collections()),
             },
             sources,
+            drillTargets: async keys => {
+                expect(keys).toEqual([...SHIPPED.keys()])
+                return openTargets(this.file, one)
+            },
             limits: {
                 foldCap: one.limits?.foldCap,
                 pageCap: one.limits?.maxPage,
@@ -373,7 +428,7 @@ function comparable(answer: Answer, recorded: Answer): Answer {
 /** The views that the columns and the filter of the report read. */
 function viewsOf(file: RecordedFile, { fixture, spec }: RecordedCase): string[] {
     const { sources, tables } = buildSources(zooSources(file, fixture, {}), null)
-    const loaded = loadSpec(file.specs[spec], sources)
+    const loaded = loadSpec(file.specs[spec], sources, SHIPPED)
     if ('refusal' in loaded) return []
     const used = [...loaded.spec.plan.usedSources]
     const parts = used.flatMap(({ key }) => tables.get(key)?.parts ?? [])

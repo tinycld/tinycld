@@ -12,6 +12,7 @@ import {
     compileWhole,
     type GroupPagePlan,
     groupKeyOf,
+    LEVEL,
 } from '@tinycld/core/server/internal/reports/engine/compile/group-page'
 import { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import { assemble, type Entry } from '@tinycld/core/server/internal/reports/engine/run/assemble'
@@ -23,6 +24,7 @@ import {
     isTotal,
     PastRows,
 } from '@tinycld/core/server/internal/reports/engine/run/grouped'
+import { readLayout } from '@tinycld/core/server/internal/reports/engine/run/layout'
 import { readChildren } from '@tinycld/core/server/internal/reports/engine/run/nest'
 import { markedPlaces } from '@tinycld/core/server/internal/reports/engine/run/notices'
 import {
@@ -84,8 +86,8 @@ class Whole {
     }
 
     async #readLevels(isEmpty: boolean) {
-        const { facts, expansion, pivot, rowCap } = this.input
-        const input = { expansion, isEmpty, pivot: pivot?.columns }
+        const { facts, expansion, pivot, rowCap, drills } = this.input
+        const input = { expansion, isEmpty, pivot: pivot?.columns, drills: drills?.open }
         const groups = await withFacts(() => compileWhole(this.#rows(), input, rowCap))
         return { groups, rows: await facts.all<RawRow>(groups.statement) }
     }
@@ -110,9 +112,12 @@ class Whole {
         const plan = await withFacts(() =>
             compilePage(this.#rows(), { viewSort, limit, rows: { leaves: [], after: new Map() } })
         )
-        const shape = shapeOf(plan, groups)
+        const layout = await readLayout(facts, groups, found)
+        const shape = shapeOf(plan, { ...groups, layout })
+        const isCut = found.slice(rowCap).some(row => Number(row[LEVEL]) <= 1)
+        const levels = { levels: rows, isCut }
         const closed = await withFacts(() =>
-            assemble(shape, { levels: rows, details: [], leaves: [] })
+            assemble(shape, { ...levels, details: [], leaves: [] })
         )
         const open = facts.plan.pivot ? [] : closed.filter(entry => this.#isOpen(entry))
         this.#checkSize(closed, open)
@@ -123,9 +128,7 @@ class Whole {
         const children = await readChildren(facts, details, rowCap)
         const entries =
             details.length > 0
-                ? await withFacts(() =>
-                      assemble(shape, { levels: rows, details, leaves, children })
-                  )
+                ? await withFacts(() => assemble(shape, { ...levels, details, leaves, children }))
                 : closed
         const last = details.at(-1)
         const lastEntry = entries.findLast(({ detail }) => detail)
@@ -145,6 +148,7 @@ class Whole {
             page: hasPage ? { size: details.length, ...(next && { next }) } : null,
             conditions: [
                 ...markedPlaces(groups.probes, totals),
+                ...(layout?.conditions ?? []),
                 ...markedPlaces(plan.probes, details),
             ],
             notices: [

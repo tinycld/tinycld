@@ -59,7 +59,7 @@ export abstract class Context<V extends Value = Value> {
         throw new Refused(at, 'groupKey is read only in a drill value')
     }
 
-    pivotBound(at: string): V {
+    pivotBound(_bound: NonNullable<SpecNode['pivotBound']>, at: string): V {
         throw new Refused(at, "pivotBound is read only in a drill's pivotCells")
     }
 }
@@ -171,7 +171,7 @@ export function evaluate<V extends Value>(context: Context<V>, node: SpecNode, a
     if (node.op === 'lookup') return context.lookup(node, at)
     checkParts(node, at)
     if (node.groupKey) return context.groupKey(node.groupKey, at)
-    if (node.pivotBound) return context.pivotBound(at)
+    if (node.pivotBound) return context.pivotBound(node.pivotBound, at)
     if (node.record) return context.record(node.record, node.path ?? [], at)
     if (node.col) return context.column(node.col, at)
     if (node.outer) return context.outer(node.outer, at)

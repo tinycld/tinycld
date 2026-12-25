@@ -9,6 +9,7 @@ import type { WholePlan } from '@tinycld/core/server/internal/reports/engine/com
 import type { Whole } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import { ROW_ID } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import type { Code } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import type { RunDrills } from '@tinycld/core/server/internal/reports/engine/run/drill'
 import {
     firstLabel,
     type RowLabel,
@@ -46,6 +47,7 @@ export interface Shape {
     readonly currencies: readonly string[]
     readonly currencyOf: (source: SourceDefinition) => string
     readonly pivot?: PivotColumns
+    readonly drills?: RunDrills
     /** The cells of the child rows of each level. */
     readonly children?: readonly (readonly CellPlan[])[]
 }
@@ -127,11 +129,13 @@ export const pivotId = (cell: ColumnPlan, index: number) => `${cell.column.id}.p
 function pivotColumns(shape: Shape, cell: CellPlan): ResultColumn[] {
     const { columns = [] } = shape.pivot ?? {}
     const { id } = cell.plan.column
+    const drill = shape.drills?.inPivot.has(id) && shape.drills.targets.get(id)
     return columns.map(({ key, label: { label, ...typed } }, i) => ({
         id: pivotId(cell.plan, i),
         label,
         type: shape.plan.levelTypes.get(id) || 'text',
         ...figures(shape, cell),
+        ...(drill && { drill }),
         pivot: { cell: id, key, ...typed },
     }))
 }
@@ -162,11 +166,13 @@ function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
     const totalType = shape.plan.levelTypes.get(id)
     const type = cell.type || totalType || 'text'
     const heading = shape.headings.get(id)
+    const drill = shape.drills?.targets.get(id)
     return {
         id,
         label: columnLabel(plan),
         type,
         ...figures(shape, cell),
+        ...(drill && { drill }),
         ...(aggregate && totalType && totalType !== type && { totalType }),
         ...(options && { options: [...options] }),
         ...(label && { labelCell: `${id}@label`, labelType: label.type || 'text' }),

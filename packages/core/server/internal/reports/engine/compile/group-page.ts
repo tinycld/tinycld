@@ -29,6 +29,7 @@ import {
     sql,
     statement,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import { sectionValue } from '@tinycld/core/shared/internal/reports/definition/bind-layout'
 import type { CellValue } from '@tinycld/core/shared/internal/reports/types'
 
 // One page of the rows above the detail rows, in the order of the report, and the totals.
@@ -52,10 +53,8 @@ export interface GroupPagePlan {
     readonly cursor?: GroupCursor
 }
 
-export interface GroupPageInput {
-    readonly expansion: Expansion
+export interface GroupPageInput extends LevelsInput {
     readonly limit: number
-    readonly isEmpty: boolean
     /** Reads the cursor of the run for the order of these levels. */
     readonly readCursor: (
         levels: readonly LevelPlan[],
@@ -213,8 +212,24 @@ class GroupPage {
     whole(cap: number): Statement {
         const { sources, steps, last } = this.#placed()
         const order = this.#orderFrom(column(LEVEL))
-        const rows = sql`SELECT * FROM ${last} ORDER BY ${order} LIMIT ${cap + 1}`
+        const isSection = this.#isSection()
+        if (!isSection) {
+            const rows = sql`SELECT * FROM ${last} ORDER BY ${order} LIMIT ${cap + 1}`
+            return statement(sources, rows, steps)
+        }
+        // The computed rows of a layout read their sections also when the report has no place for them
+        const numbered = sql`SELECT *, row_number() OVER (ORDER BY ${order}) AS seen FROM ${last}`
+        const rows = sql`SELECT * FROM (${numbered}) WHERE seen <= ${cap + 1} OR ${isSection} ORDER BY seen`
         return statement(sources, rows, steps)
+    }
+
+    #isSection(): Expression | undefined {
+        const { layout = [] } = this.levels.plan.spec
+        const keys = layout.flatMap(({ section, key }) =>
+            section ? [sql`${column(keyName(0))} IS ${sectionValue(key) ?? null}`] : []
+        )
+        if (keys.length === 0) return
+        return sql`(${column(LEVEL)} = 1 AND (${sql.join(keys, ' OR ')}))`
     }
 
     /** One group more than the page has room for tells that there is a next page. */
@@ -249,12 +264,12 @@ const planOf = (levels: Levels) => ({
 
 export function compileGroups(
     rows: ReportRows,
-    { expansion, limit, isEmpty, readCursor }: GroupPageInput
+    { limit, readCursor, ...input }: GroupPageInput
 ): GroupPagePlan {
-    const levels = new Levels(rows, { expansion, isEmpty })
+    const levels = new Levels(rows, input)
     const plan = planOf(levels)
     const cursor = readCursor(plan.levels, levels.currencies)
-    const page = new GroupPage(levels, expansion, cursor)
+    const page = new GroupPage(levels, input.expansion, cursor)
     return { ...plan, cursor, statement: page.page(limit) }
 }
 

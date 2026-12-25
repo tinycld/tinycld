@@ -230,6 +230,11 @@ export abstract class SqlPlace extends Context<SqlValue> {
         return false
     }
 
+    /** Two lookups with one text have one value here, when their keys are the same too. */
+    lookupKey(_node: SpecNode): string {
+        return ''
+    }
+
     param(id: string, at: string): SqlValue {
         return paramSql(this.checker.param(id, at), this.facts.params.get(id), id, this.facts)
     }
@@ -531,7 +536,8 @@ function lookUp(around: SqlPlace, node: SpecNode, at: string): SqlValue {
         const isRunning = [value, ...conditions.map(one => one.value)].some(one => one.isRunning)
         return { ...found, value: { ...found.value, isRunning } }
     }
-    const { value, isUnknown } = computed?.keep(`${id}:${isIdText}`, make) ?? make()
+    const key = `${id}:${isIdText}:${around.lookupKey(node)}`
+    const { value, isUnknown } = computed?.keep(key, make) ?? make()
     if (!isUnknown || around.probe(`${at}.where`, isUnknown) || node.pick === 'count') return value
     // No place tells that the `where` was unknown, so the lookup has no value there
     return withBlank({ ...value, isMixed: anyOf([value.isMixed, isUnknown]) })

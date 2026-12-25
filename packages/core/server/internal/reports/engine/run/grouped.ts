@@ -28,6 +28,7 @@ import {
     type OpeningValue,
     totalId,
 } from '@tinycld/core/server/internal/reports/engine/run/assemble'
+import type { RunDrills } from '@tinycld/core/server/internal/reports/engine/run/drill'
 import type { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/facts'
 import {
     type GroupCursor,
@@ -67,10 +68,14 @@ export interface GroupedInput {
     readonly limit: number
     readonly cursor?: string
     readonly refuseOver?: number
+    readonly drills?: RunDrills
     /** What the run read up to now. */
     readonly topics: () => Pick<RunResult, 'topics' | 'manual'>
     /** Makes the shape of the result when the statements are compiled. */
-    readonly shapeOf: (page: PagePlan, groups: GroupPagePlan) => GroupedShape
+    readonly shapeOf: (
+        page: PagePlan,
+        groups: GroupPagePlan & Pick<GroupedShape, 'layout'>
+    ) => GroupedShape
 }
 
 export interface GroupedPage {
@@ -123,10 +128,11 @@ class Grouped {
     }
 
     #compileGroups(isEmpty: boolean) {
-        const { expansion, limit, cursor } = this.input
+        const { expansion, limit, cursor, drills } = this.input
         return withFacts(() =>
             compileGroups(this.#rows(), {
                 expansion,
+                drills: drills?.open,
                 limit,
                 isEmpty,
                 readCursor: (levels, currencies) =>

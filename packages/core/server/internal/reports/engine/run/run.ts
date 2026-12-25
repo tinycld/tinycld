@@ -12,7 +12,6 @@ import {
 import { compileTotals } from '@tinycld/core/server/internal/reports/engine/compile/group-page'
 import type { LevelPlan } from '@tinycld/core/server/internal/reports/engine/compile/levels'
 import { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
-import { NotBuilt } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import { type Read, ReadFailure } from '@tinycld/core/server/internal/reports/engine/read'
 import {
     assemble,
@@ -20,6 +19,10 @@ import {
     type GroupedShape,
     mixedColumns,
 } from '@tinycld/core/server/internal/reports/engine/run/assemble'
+import {
+    type DrillTargets,
+    readDrills,
+} from '@tinycld/core/server/internal/reports/engine/run/drill'
 import { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/facts'
 import {
     type GroupedInput,
@@ -32,6 +35,7 @@ import {
     shownValue,
     valueLines,
 } from '@tinycld/core/server/internal/reports/engine/run/header'
+import type { LayoutRows } from '@tinycld/core/server/internal/reports/engine/run/layout'
 import { childCells, readChildren } from '@tinycld/core/server/internal/reports/engine/run/nest'
 import {
     markedPlaces,
@@ -105,6 +109,8 @@ export interface RunInput {
     readonly sources: BuiltSources
     /** The report runs again at each change, also when a source has `notLive`. */
     readonly live?: boolean
+    /** Without it, no figure opens another report. */
+    readonly drillTargets?: DrillTargets
     readonly limits?: RunLimits
     readonly signal?: AbortSignal
 }
@@ -207,11 +213,13 @@ type RunParts = Pick<Shape, 'headings' | 'left'>
 interface LevelParts {
     readonly levels: readonly LevelPlan[]
     readonly currencies: readonly string[]
+    readonly layout?: LayoutRows
 }
 
 /** The columns whose totals can have another currency than the source of the column. */
-function carriedColumns({ levels }: LevelParts): Set<string> {
-    const cells = levels.flatMap(({ cells, opening }) => [...cells, ...opening])
+function carriedColumns({ levels, layout }: LevelParts): Set<string> {
+    const computed = [...(layout?.plans.values() ?? [])].flatMap(({ cells }) => cells)
+    const cells = [...levels.flatMap(({ cells, opening }) => [...cells, ...opening]), ...computed]
     return new Set(cells.filter(cell => cell.codeName).map(cell => cell.plan.column.id))
 }
 
@@ -302,22 +310,26 @@ class ReportRun {
         const { facts, viewSort, limit, input } = this
         const openings = await readOpenings(facts)
         const pivot = await readPivot(facts)
+        const { params: posted, drillTargets: targets } = input
+        const drills = await readDrills(facts, { posted, targets, pivot, left: parts.left })
         const shared: GroupedInput = {
             facts,
+            drills,
             viewSort,
             limit,
             expansion: this.#expansion,
             cursor: input.options.cursor,
             refuseOver: input.limits?.refuseOver,
             topics: () => topicsOf(input),
-            shapeOf: (page, { levels, currencies, isFilled }) => ({
-                ...this.#shape(page, { levels, currencies }, parts),
+            shapeOf: (page, { levels, currencies, layout, isFilled }) => ({
+                ...this.#shape(page, { levels, currencies, layout }, parts),
                 openings,
                 isFilled,
                 pivot,
+                drills,
             }),
         }
-        const isWhole = pivot || facts.plan.nest.length > 0
+        const isWhole = pivot || facts.plan.nest.length > 0 || facts.plan.spec.layout
         if (!isWhole) return { ...(await readGrouped(shared)), notices: [] }
         const result = await readWhole({ ...shared, pivot, rowCap: this.#rowCap })
         return { ...result, notices: [...pivotNotices(pivot), ...result.notices] }
@@ -343,14 +355,13 @@ async function resultOf(input: RunInput, facts: RunFacts) {
     const blank = shownCells(shape).flatMap(({ plan: { column } }) =>
         isBlank.has(column.id) ? [column.id] : []
     )
-    const ofAmounts = noticesOf(spec, { apart, blank, conditions: new Set(conditions) })
-    return { columns, rows, notices: [...ofAmounts, ...notices], page, lines }
+    const amounts = { apart, blank, conditions: new Set(conditions) }
+    return { columns, rows, notices: noticesOf(spec, notices, amounts), page, lines }
 }
 
 async function run(input: RunInput): Promise<RunResult> {
     const { spec, reader, reading, sources, options, limits, signal } = input
     const { plan } = spec
-    if (plan.spec.layout) throw new NotBuilt('layout')
     if (plan.pivot && options.cursor !== undefined) throw badCursor()
     for (const { key } of plan.usedSources) await sources.tables.get(key)?.entry.admit?.(reader)
     const defs = plan.spec.params ?? []

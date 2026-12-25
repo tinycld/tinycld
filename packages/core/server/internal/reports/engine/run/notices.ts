@@ -21,7 +21,7 @@ export interface MixedAmounts {
 export const markedPlaces = (probes: readonly ProbePlan[], rows: readonly RawRow[]) =>
     probes.flatMap(({ at, name }) => (rows.some(row => row[name]) ? [at] : []))
 
-const PARTS = ['filter', 'columns', 'sort', 'groups', 'detail']
+const PARTS = ['filter', 'columns', 'sort', 'groups', 'layout', 'detail']
 const placeOf = (at: string) => PARTS.indexOf(at.split('.')[0] ?? '')
 
 const nameOf = (plan: ColumnPlan | undefined) => plan?.column.label || plan?.column.id || ''
@@ -36,12 +36,13 @@ const GROUP_PARTS: Readonly<Record<string, string>> = {
 }
 
 /** The part of the definition that has the formula, in words. */
-function ownerOf({ columns, groups }: Plan, at: string): string {
+function ownerOf({ columns, groups, spec }: Plan, at: string): string {
     const [part, index = '', name = ''] = at.split('.')
     const i = Number(index)
     if (part === 'columns') return `the "${nameOf(columns[i])}" column`
     if (part === 'sort') return `sort key ${i + 1}`
     if (part === 'detail') return 'the detail label'
+    if (part === 'layout') return `the computed row "${spec.layout?.[i]?.row ?? ''}"`
     if (part !== 'groups') return 'the filter'
     return `${GROUP_PARTS[name]} of the "${nameOf(groups[i]?.column)}" group`
 }
@@ -91,11 +92,16 @@ export function pivotNotices(pivot: PivotColumns | undefined): Notice[] {
     return [{ code: 'pivotCap', message, leftOut }]
 }
 
-export function noticesOf({ aliased, plan }: LoadedSpec, mixed: MixedAmounts): Notice[] {
+/** `ofRows`: those of the rows that the run read. */
+export function noticesOf(
+    { aliased, plan }: LoadedSpec,
+    ofRows: readonly Notice[],
+    mixed: MixedAmounts
+): Notice[] {
     const renamed: Notice = {
         code: 'aliased',
         message: 'Some fields of the report were renamed; it uses their new names.',
         aliases: aliased.map(alias => ({ ...alias })),
     }
-    return [...(aliased.length > 0 ? [renamed] : []), ...mixedNotice(plan, mixed)]
+    return [...(aliased.length > 0 ? [renamed] : []), ...ofRows, ...mixedNotice(plan, mixed)]
 }
