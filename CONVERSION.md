@@ -1706,15 +1706,20 @@ Hooks run in the order of their registration. `bindComments` refuses each change
 const collection = 'widgets/orders'
 const type = 'comment_mention'
 
-hooks.before(collection, 'update', async ({ record: { id, description }, old, authority, db }) => {
-    if (authority !== 'full' || description === old.description) return
-    await notifications.notifyMentions(db, {
+const tellMentioned = (db: Tx, { id, description }: Rec<'widgets/orders'>) =>
+    notifications.notifyMentions(db, {
         type,
         comment: { collection, id, body: description ?? '', author: null, authorName: null },
         target: { collection, id },
         path: `/a/widgets/${id}`,
         isOfServer: true,
     })
+
+hooks.before(collection, 'create', async ({ record, authority, db }) => {
+    if (authority === 'full') await tellMentioned(db, record)
+})
+hooks.before(collection, 'update', async ({ record, old, authority, db }) => {
+    if (authority === 'full' && record.description !== old.description) await tellMentioned(db, record)
 })
 hooks.before(collection, 'delete', ({ record: { id } }) =>
     notifications.withdrawMentions({ collection, type, target: { collection, id } })
@@ -1723,10 +1728,12 @@ hooks.before(collection, 'delete', ({ record: { id } }) =>
 checkMentionsDaily({ cron }, { collection, type })
 ```
 
-- With `isOfServer: true` the title is "You were mentioned", with no name. With more than 40 people, the first 40 of the text are mentioned, and the save does not fail. **Never set it for the write of a user:** test `authority === 'full'`. Else a guest could mention people.
+- With `isOfServer: true` the title is "You were mentioned", with no name. With more than 40 people, the first 40 of the text are mentioned, the log has a warning, and the save does not fail. **Never set it for the write of a user:** test `authority === 'full'`. Else a guest could mention people.
+- **Known limit:** `authority === 'full'` is no full guard. A hook or a route that writes with full authority for a user passes it too. So a guest who edits a shared text can mention a person. `canRead` of the kind still decides who gets the notification.
 - With no author and without `isOfServer`, nobody is mentioned.
 - When a user writes the text directly, give `author: user.id` and no `isOfServer`. Refuse a text for which `parseMentions(description).length > MAX_MENTIONS`, with the message `tooManyMentions`: `notifyMentions` itself only throws. All three are in `shared/lib/comments`.
 - The server knows no author, so a person can get a notification for a mention of oneself. Leave the user out of the people that your editor offers.
+- The `create` hook is for a record that server code makes with a text, such as an import or a copy. Without it, the people in that text get nothing until the next edit.
 - A person gets one notification for each text, so a later edit does not tell them again. The text has no limit here: set one of your own.
 - `checkMentionsDaily` is in `@tinycld/core/server/comments`.
 
