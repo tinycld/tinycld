@@ -4,7 +4,7 @@ import type {
     SourceField,
     SourceLink,
 } from '@tinycld/core/shared/internal/reports/definition/sources'
-import type { CellValue } from '@tinycld/core/shared/internal/reports/types'
+import type { CellValue, Notice } from '@tinycld/core/shared/internal/reports/types'
 
 // The app of a recorded run of the Go engine: its tables with their rows, its sources, and what each reader sees.
 // `docs/v1/reports-baseline.md` has the form of the files.
@@ -215,6 +215,18 @@ export function recordedResult(file: RecordedFile, { result }: RecordedCase) {
             return row.cells ? { ...row, cells: unpacked(file, row.cells as Packed) } : row
         }),
     }
+}
+
+/** The recorded result of a report with totals apart and blank cells. The notice of Go had no sentence for the cells. */
+export function withBlankCellsNamed<T extends object>(result: T): T {
+    const { notices = [] } = result as { notices?: readonly Notice[] }
+    const named = notices.map(notice => {
+        const [totals = notice.message, ...others] = notice.parts ?? []
+        const cells = 'A looked-up total mixes currencies, so it shows no value.'
+        const parts = [totals, cells, ...others]
+        return { ...notice, message: parts.join(' '), parts }
+    })
+    return { ...result, notices: named }
 }
 
 const collectionAt = (file: RecordedFile, fixture: string, topic: string) => {

@@ -196,6 +196,10 @@ class Grouped extends Picked {
     }
 }
 
+/** The currency that an amount has from its own row. One of the row around or of a param is the same for each row. */
+const ownCode = ({ type, code }: SqlValue) =>
+    type === 'money' && code && 'id' in code && !code.isParam && !code.isAround ? code : undefined
+
 /** The value of the lookup, and what else a reader sees of it. */
 function pickedValue(picked: Picked, { pick, value, id }: LookupParts, isRow: boolean): SqlValue {
     if (pick === 'count') {
@@ -204,14 +208,17 @@ function pickedValue(picked: Picked, { pick, value, id }: LookupParts, isRow: bo
     }
     const { type, target, options, isShownText, code, shown, label } = value
     const inner = picked.isAnyMixed()
-    // An amount can have the currency of its row. The other currencies are the same for each row
-    const own = type === 'money' && code && 'id' in code && !code.isParam ? code : undefined
+    const own = ownCode(value)
     if (pick === 'sum') {
         const sum = picked.total(name => sql`sum(${name})`)
         if (!own) return withBlank({ type, fragment: sum, code, isMixed: inner })
         const codeName = picked.column(own.fragment)
         const known = (name: Expression) => sql`CASE WHEN ${name} IS NOT NULL THEN ${codeName} END`
-        const isApart = picked.total(name => sql`(count(DISTINCT ${known(name)}) > 1)`)
+        // Amounts with no currency are apart from those with one, as in the totals
+        const isApart = picked.total(name => {
+            const isUnset = sql`(${name} IS NOT NULL AND ${codeName} IS NULL)`
+            return sql`(count(DISTINCT ${known(name)}) + coalesce(max(${isUnset}), 0) > 1)`
+        })
         return withBlank({
             type,
             fragment: sum,
@@ -253,12 +260,12 @@ function pickedValue(picked: Picked, { pick, value, id }: LookupParts, isRow: bo
 /** Compiles a lookup for the rows of `computed`. Without it, all of the SQL is in the value itself. */
 export function lookupValue(parts: LookupParts, computed: Computed | undefined): LookupValue {
     const { conditions, value, pick, valueReadsAround, rows } = parts
-    const { type, code, shown, label } = value
+    const { shown, label } = value
     const isPick = pick !== 'count' && pick !== 'sum'
-    const ownCode = type === 'money' && code && 'id' in code && !code.isParam ? code : undefined
-    const isRow = isPick && Boolean(ownCode || shown || label)
+    const own = ownCode(value)
+    const isRow = isPick && Boolean(own || shown || label)
     // One of two rows with one value: always the same one
-    const tie = isPick ? (ownCode?.fragment ?? shown) : undefined
+    const tie = isPick ? (own?.fragment ?? shown) : undefined
     const unknown = anyOf(conditions.map(condition => condition.value.isUnknown))
     const isGrouped =
         !valueReadsAround && !unknown && conditions.every(one => one.key || !one.readsAround)

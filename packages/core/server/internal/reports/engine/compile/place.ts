@@ -20,6 +20,7 @@ import {
 import { Computed } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import {
     anyOf,
+    blankFor,
     type Code,
     codeId,
     conditionOf,
@@ -328,29 +329,43 @@ function existsSql(
 ): SqlValue {
     const { hops: own, end } = bindLinks(scope.checker.plan, source, link ?? [], at)
 
-    /** It is true or false, never null. */
-    const find = (rows: RowSet, hops: readonly Hop[]): SqlValue => {
+    /** `test` is true or false, never null. `isOpen`: a record whose condition its currencies leave open is there. */
+    const find = (rows: RowSet, hops: readonly Hop[]): Found | undefined => {
         const many = hops.findIndex(hop => hop.link.cardinality === 'toMany')
         const toMany = hops[many]
         if (toMany) {
             const parents = hops.slice(0, many)
             const linked = scope.linkedRows(rows, parents, toMany)
             const inner = find(linked, hops.slice(many + 1))
-            if (inner.isUnset) return inner
-            return conditionOf(
-                sql`coalesce(${rows.id(parents)} IN (SELECT ${linked.parentId ?? null} FROM ${linked.name} WHERE ${inner.fragment}), 0)`
-            )
+            if (!inner) return
+            const isLinked = (part: Expression) =>
+                sql`coalesce(${rows.id(parents)} IN (SELECT ${linked.parentId ?? null} FROM ${linked.name} WHERE ${part}), 0)`
+            return { test: isLinked(inner.test), isOpen: inner.isOpen && isLinked(inner.isOpen) }
         }
         const isThere = sql`${rows.id(hops)} IS NOT NULL`
-        if (!where) return conditionOf(sql`(${isThere})`)
+        if (!where) return { test: sql`(${isThere})` }
         const condition = evaluate(placeOf(rows, end, hops), where, `${at}.where`)
-        if (condition.isUnset) return UNSET_CONDITION
-        return conditionOf(sql`(${isThere} AND coalesce(${condition.fragment}, 0))`)
+        if (condition.isUnset) return
+        const blank = blankFor(condition)
+        return {
+            test: sql`(${isThere} AND coalesce(${condition.fragment}, 0))`,
+            isOpen: blank && sql`(${isThere} AND ${blank})`,
+        }
     }
 
     const found = find(from, [...before, ...own])
-    if (found.isUnset || op === 'exists') return found
-    return conditionOf(sql`(NOT ${found.fragment})`)
+    if (!found) return UNSET_CONDITION
+    const { test, isOpen } = found
+    if (!isOpen) return conditionOf(op === 'exists' ? test : sql`(NOT ${test})`)
+    // Unknown for `exists` and for `notExists`, when no other record decides
+    const [yes, no] = op === 'exists' ? [1, 0] : [0, 1]
+    const fragment = sql`(CASE WHEN ${test} THEN ${yes} WHEN ${isOpen} THEN NULL ELSE ${no} END)`
+    return { ...conditionOf(fragment), isUnknown: sql`(${isOpen} AND NOT ${test})` }
+}
+
+interface Found {
+    readonly test: Expression
+    readonly isOpen?: Expression
 }
 
 /** Which rows a part of a lookup reads. */
@@ -390,8 +405,14 @@ class LookupPlace extends SqlPlace {
     #around(read: (place: SqlPlace) => SqlValue): SqlValue {
         this.reads.around = true
         // An index is on a field of the rows of the place itself
-        const value = read(this.row)
-        return { ...value, stored: undefined, fiscalYearOf: undefined, bounds: undefined }
+        const { code, ...value } = read(this.row)
+        return {
+            ...value,
+            code: code && 'id' in code ? { ...code, isAround: true } : code,
+            stored: undefined,
+            fiscalYearOf: undefined,
+            bounds: undefined,
+        }
     }
 
     column(id: string, at: string): SqlValue {
