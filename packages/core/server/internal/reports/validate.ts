@@ -2,6 +2,7 @@
 // build then keeps all of zod, which takes 2 MiB of each call.
 import type { Db } from 'ferrobase:server'
 import { checkSaved } from '@tinycld/core/server/internal/reports/broken'
+import { buildHash } from '@tinycld/core/server/internal/reports/build-hash'
 import { reportSources } from '@tinycld/core/server/internal/reports/engine/sources'
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
 import { shippedParams } from '@tinycld/core/server/internal/reports/shipped-check'
@@ -14,8 +15,23 @@ const MOST_LISTED = 100
 
 const bodySchema = z.object({ after: z.string().optional() })
 
-/** It checks saved reports after `after` of the body, and writes their marks. Null: the body is not valid. */
-export async function validateSaved(db: Db, input: unknown) {
+/** The ids of these reports that the user of `db` can read. No row is read: one can have 128 KiB. */
+async function readableIds(db: Pick<Db, 'aggregate'>, ids: string[]): Promise<ReadonlySet<string>> {
+    if (ids.length === 0) return new Set()
+    const groups = await db.aggregate('core/reports', {
+        where: { id: { _in: ids } },
+        groupBy: ['id'],
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    return new Set(groups.map(({ group }) => String(group[0])))
+}
+
+/**
+ * It checks saved reports after `after` of the body, and writes their marks. Null: the body is not valid. It checks with
+ * `db`, which reads all reports. A title of the answer is only for a report that the user of `caller` can read: a draft
+ * belongs to its owner.
+ */
+export async function validateSaved(db: Db, caller: Pick<Db, 'aggregate'>, input: unknown) {
     const body = bodySchema.safeParse(input)
     if (!body.success) return null
     const broken: { id: string; title: string; problems: unknown }[] = []
@@ -24,6 +40,7 @@ export async function validateSaved(db: Db, input: unknown) {
         db,
         sources: reportSources().sources,
         params: shippedParams(providedReports().shipped),
+        hash: await buildHash(),
         after: body.data.after ?? '',
         isLate: () => Date.now() >= end,
         onBroken: ({ id, title, mark }) => {
@@ -31,5 +48,12 @@ export async function validateSaved(db: Db, input: unknown) {
             return broken.length >= MOST_LISTED
         },
     })
-    return { checked, broken, ...(next !== null && { next }) }
+    const titled = await readableIds(
+        caller,
+        broken.map(({ id }) => id)
+    )
+    const listed = broken.map(({ id, title, problems }) =>
+        titled.has(id) ? { id, title, problems } : { id, problems }
+    )
+    return { checked, broken: listed, ...(next !== null && { next }) }
 }

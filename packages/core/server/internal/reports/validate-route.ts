@@ -11,7 +11,8 @@ routes.post('/reports/validate', async (request, ctx) => {
         return refused(403, 'forbidden', 'Only an owner or an admin can check all reports.')
     }
     const { validateSaved } = await import('@tinycld/core/server/internal/reports/validate')
-    const answer = await validateSaved(ctx.admin.db, await request.json().catch(() => null))
+    const body = await request.json().catch(() => null)
+    const answer = await validateSaved(ctx.admin.db, ctx.db, body)
     if (answer === null) return refused(400, 'invalid_request', 'The body is no JSON object.')
     return Response.json(answer)
 })

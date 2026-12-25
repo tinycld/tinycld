@@ -1,10 +1,9 @@
 // Ferrobase runs nothing at a start (G67). So the key `reports.build` in `kv` holds a hash of what the packages gave.
 // While it is another one, a job ships their reports and then checks each saved one.
 import { cron, type Db, jobs, kv } from 'ferrobase:server'
+import { buildHash, digestOf } from '@tinycld/core/server/internal/reports/build-hash'
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
 
-/** Raise it when the check of a definition accepts more or less, so that each saved report is checked again. */
-const CHECK_VERSION = 1
 const BUILT = 'reports.build'
 /** Who does the work now: a large check takes more than a minute, and must not run two times. */
 const BUILDING = 'reports.building'
@@ -23,16 +22,6 @@ interface Build {
     ship?: string
     /** The shipped reports are done, and the saved reports up to this id. */
     check?: string
-}
-
-async function digestOf(text: string) {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-}
-
-function buildHash() {
-    const { sources, shipped } = providedReports()
-    return digestOf(JSON.stringify([CHECK_VERSION, sources, shipped]))
 }
 
 /**
@@ -72,6 +61,9 @@ async function build(payload: Build, jobId: string, db: Db) {
     const held = await kv.get<string>(BUILDING)
     if (held !== null && held !== holder && held.startsWith(`${hash}.`)) return
     await kv.set(BUILDING, holder, { ttl: HOLD_MS })
+    // This work changes marks. If it does not end, and the server code of the build before comes back, its hash must
+    // not say that its marks are still there
+    await kv.delete(BUILT)
 
     const { sources } = reportSources()
     const { shipped } = providedReports()
@@ -90,9 +82,10 @@ async function build(payload: Build, jobId: string, db: Db) {
         db,
         sources,
         params,
+        hash,
         after: check ?? '',
         isLate,
-        writeOptions: async (id, version) => ({ key: await keyOf('mark', id, version) }),
+        writeOptions: async (step, id, version) => ({ key: await keyOf(step, id, version) }),
     })
     if (next !== null) return goOn(db, { hash, run, check: next })
     // Last: a job that stops before this starts the work again

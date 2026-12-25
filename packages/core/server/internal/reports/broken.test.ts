@@ -1,6 +1,7 @@
 // The mark `broken` of a saved report, on a real server: the build job and the route `validate`.
 import { newId } from '@ferrobase/client'
 import type { SignedInClient } from '@tinycld/core/server/internal/schema-client'
+import { linesOf } from '@tinycld/core/server/internal/server-log'
 import { settleJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { type BuildServer, startBuildServer } from './testing/build-server'
@@ -110,7 +111,8 @@ test('only an owner or an admin asks for the check', async () => {
 })
 
 test('the route gives each broken report with its problems, and writes the marks', async () => {
-    const id = await create(member, 'New and gone', GONE)
+    const draft = await create(member, 'Draft of a member', GONE)
+    const own = await create(owner, 'Own and gone', GONE)
     const total = (await allReports()).length
     // One report for each call
     await probe('kv', { id: 'probe.part', value: 0 })
@@ -118,10 +120,13 @@ test('the route gives each broken report with its problems, and writes the marks
     await probe('kv', { id: 'probe.part', value: null })
     expect(calls.length).toBeGreaterThan(total - 1)
     expect(calls.reduce((sum, call) => sum + call.checked, 0)).toBe(total)
-    expect(calls.flatMap(call => call.broken)).toEqual([
-        { id, title: 'New and gone', problems: { source: expect.any(Object) } },
+    // The owner who asks cannot read the draft of a member, so the answer has no title for it
+    const problems = { source: expect.any(Object) }
+    expect(calls.flatMap(call => call.broken)).toStrictEqual([
+        { id: draft, problems },
+        { id: own, title: 'Own and gone', problems },
     ])
-    expect((await one(id)).broken).not.toBeNull()
+    expect((await one(draft)).broken).not.toBeNull()
 })
 
 test('a job that is cut goes on in parts, and leaves no report out', async () => {
@@ -144,6 +149,21 @@ test('a job that is cut goes on in parts, and leaves no report out', async () =>
     expect(await probe('hash')).toEqual(expect.any(String))
     // At least one part for each of these reports
     expect(await probe('parts')).toBeGreaterThanOrEqual(ids.length)
+})
+
+// Else server code that comes back after a build of other code did not end would keep the marks of that build
+test('a build that begins forgets the build before it', async () => {
+    const id = await create(member, 'Cut again', GONE)
+    await probe('kv', { id: 'reports.build', value: 'code-before' })
+    await probe('kv', { id: 'probe.cut', value: 'Cut again' })
+    await probe('ensure')
+    await world.server.jobs.idle()
+    expect(await probe('hash')).toBeNull()
+
+    await probe('kv', { id: 'probe.cut', value: null })
+    await settleJobs(world.server, { expected: 'cut here' })
+    expect((await one(id)).broken).not.toBeNull()
+    expect(await probe('hash')).toEqual(expect.any(String))
 })
 
 test('a job does nothing while another one does the same work', async () => {
@@ -180,4 +200,41 @@ test('many large reports of two users are checked, one definition at a time', as
     expect(calls.length).toBeGreaterThan(1)
     expect(Math.max(...calls.map(call => call.broken.length))).toBeLessThanOrEqual(100)
     expect(calls.reduce((sum, call) => sum + call.checked, 0)).toBe(found.length)
+})
+
+/** A definition of 20 KB whose check the memory of a call cannot hold: the check makes one issue for each wrong item. */
+const tooMany = (count: number) => ({
+    version: 4,
+    source: 'salesstub.sales',
+    columns: Array.from({ length: count }, () => 1),
+})
+
+const skipped = (id: string) => linesOf(world.logs, 'a report is not checked', id)
+
+test('a report whose check ends the memory of the call is skipped until it is saved again', async () => {
+    const dies = await create(member, 'Dies', tooMany(10_000))
+    const later = await create(member, 'Later', GONE)
+    // The check goes by id, so the other report is behind the one that ends the call
+    expect(later > dies).toBe(true)
+    await build('out_of_memory')
+    expect((await one(later)).broken).not.toBeNull()
+    expect((await one(dies)).broken).toBeNull()
+    expect(await probe('hash')).toEqual(expect.any(String))
+    expect(skipped(dies)).toHaveLength(1)
+
+    // The work is done, so the cron starts no new build
+    await world.server.clock.advance(61_000)
+    await settleJobs(world.server)
+    expect(skipped(dies)).toHaveLength(1)
+
+    // A save makes another version, which the route checks again. Its cursor then passes the report
+    await probe('update', { id: dies, set: { spec: tooMany(10_001) } })
+    await expect(validateAll()).rejects.toThrow()
+    await validateAll()
+    expect((await one(dies)).broken).toBeNull()
+
+    await probe('update', { id: dies, set: { spec: GONE } })
+    await build()
+    expect((await one(dies)).broken).not.toBeNull()
+    await probe('delete', { id: dies })
 })

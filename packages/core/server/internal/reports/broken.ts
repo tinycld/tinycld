@@ -1,6 +1,6 @@
 // The mark `broken` of a saved report: why it cannot run. A definition can have 128 KiB, so one report is in memory at a
 // time.
-import { type Db, log, type WriteOptions } from 'ferrobase:server'
+import { type Db, kv, log, type WriteOptions } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { idPagesOf } from '@tinycld/core/server/internal/ids'
 import { specOf } from '@tinycld/core/server/internal/reports/stored'
@@ -34,24 +34,66 @@ function markFor({ status, problems, more }: Refusal): BrokenMark {
     return { status, problems: { spec: { code: 'too_many_problems', message } } }
 }
 
+/** The writes of the check of one report. Each one has its own key in a job run. */
+type Step = 'note' | 'mark' | 'noted'
+
 export interface CheckWork {
     db: Db
     sources: SourceMap
     params: ShippedReports
+    /** `buildHash` of the server code that checks. */
+    hash: string
     /** The reports up to this id are done. */
     after: string
     isLate: () => boolean
     /** For each broken report. When it gives true, this part ends. */
     onBroken?: (report: { id: string; title: string; mark: BrokenMark }) => boolean
-    /** The options of the write of a mark, in a job run. */
-    writeOptions?: (id: string, version: number) => Promise<WriteOptions>
+    /** The options of a write, in a job run. */
+    writeOptions?: (step: Step, id: string, version: number) => Promise<WriteOptions>
+}
+
+const rowOf = (db: Db, id: string) => db.get('core/reports', id)
+type Row = NonNullable<Awaited<ReturnType<typeof rowOf>>>
+
+/**
+ * A check can end the memory of its call, and no `catch` goes on after that. So a note in `kv` says which report is
+ * checked, until the check ends. A note that stays makes each later check of this build pass the report, until a save
+ * gives it another version. Else one definition would stop each build at the same place.
+ */
+async function checkOne(id: string, work: CheckWork): Promise<boolean> {
+    const { db, hash, writeOptions } = work
+    const row = await rowOf(db, id)
+    if (row === null) return false
+    const key = `reports.note.${id}`
+    const note = `${hash}.${row._version}`
+    if ((await kv.get(key)) === note) {
+        log.warn('reports.check', 'a report is not checked: a check of it did not end', { id })
+        return false
+    }
+    // A transaction with its own key: a run that starts again reads the note and so makes other writes than the run
+    // before, which must not move the keys of the writes after it
+    const write = async (step: Step, change: () => Promise<unknown>) =>
+        db.transaction(
+            async () => void (await change()),
+            await writeOptions?.(step, id, row._version)
+        )
+    await write('note', () => kv.set(key, note))
+    const removeNote = () => write('noted', () => kv.delete(key))
+    try {
+        const isFull = await markOne(row, work)
+        await removeNote()
+        return isFull
+    } catch (error) {
+        rethrowIfMemoryEnded(error)
+        await removeNote()
+        throw error
+    }
 }
 
 /** Checks one report, and writes its mark when the mark changes. It gives true when the part must end. */
-async function checkOne(id: string, work: CheckWork): Promise<boolean> {
+async function markOne(row: Row, work: CheckWork): Promise<boolean> {
     const { db, sources, params, writeOptions, onBroken } = work
-    const row = await db.get('core/reports', id)
-    if (row === null) return false
+    const { id } = row
     const spec = specOf(row)
     let mark: BrokenMark | null
     try {
@@ -72,7 +114,7 @@ async function checkOne(id: string, work: CheckWork): Promise<boolean> {
                 if (now === null || JSON.stringify(specOf(now)) !== text) return
                 await tx.update('core/reports', id, { broken: mark })
             },
-            await writeOptions?.(id, row._version)
+            await writeOptions?.('mark', id, row._version)
         )
     }
     return mark !== null && (onBroken?.({ id, title: row.title ?? '', mark }) ?? false)
