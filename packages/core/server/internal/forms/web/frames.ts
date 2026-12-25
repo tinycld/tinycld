@@ -1,5 +1,5 @@
 // Which sites may show the public page of a form in a frame (docs/v1/gaps/g11.md). The path of this pattern shows only
-// the form, with no link into the app, so that a frame gives a site nothing but the form.
+// the form, with no link into the app and no use of a session, so that a frame gives a site nothing but the form.
 import { pages, type ReadDb } from 'ferrobase:server'
 
 /**

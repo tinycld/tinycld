@@ -97,8 +97,6 @@ A **web form** is a form that people fill on a website, without an account. A we
 6. Select **Save**, then **Copy embed code**.
 7. Paste the code into the HTML of the website, where the form must show.
 
-Other sites cannot show a form yet.
-
 The code loads the form from `https://{{server-host}}`. The form sizes itself to its content.
 
 A web developer can listen for the `tinycld:form-submitted` event of the iframe, for example to show a thank-you page:
@@ -121,7 +119,12 @@ A submission stays for the number of days in **Keep submissions for (days)** on 
 
 ## Spam protection of a web form
 
-Each web form has a hidden trap field and a minimum time to fill it, and limits how often one address can send. For more protection, turn on **Ask the browser to prove it is not a bot**. The browser of the visitor then does about one second of work before it sends. The visitor sees no puzzle. This needs the server on https.
+Each web form has a hidden trap field and a minimum time to fill it. It also has limits:
+
+- One network can send 5 times in 10 minutes to one form, and upload 200 files or 200 MB in an hour. People behind one network address, such as an office, share these limits.
+- One form takes 200 submissions, 400 files or 2 GB of files in an hour, from all visitors together.
+
+A visitor over a limit reads when to try again, and the answers stay in the form. For more protection, turn on **Ask the browser to prove it is not a bot**. The browser of the visitor then does about one second of work before it sends. The visitor sees no puzzle. This needs the server on https.
 
 ## To turn a web form off or change its link
 
