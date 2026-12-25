@@ -2,8 +2,10 @@
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { createElement } from 'react'
+import { Platform } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
+import { setOS } from '../../../../../../../tests/native-os'
 import type { UseRichEditorOptions } from './options'
 import { useNativeRichEditor } from './use-native-rich-editor'
 import { startEditorPage } from './webview/page'
@@ -46,12 +48,16 @@ async function pass(ms = 100) {
 }
 const textOfPage = () => document.querySelector('.ProseMirror')?.textContent
 
+const OS = Platform.OS
+
 beforeEach(() => {
+    setOS('android')
     vi.useFakeTimers()
 })
 afterEach(() => {
     cleanup()
     page?.destroy()
+    setOS(OS)
     vi.useRealTimers()
 })
 

@@ -1,4 +1,4 @@
-import { type AskIds, idParts } from '@tinycld/core/server/internal/notify/bounded-ids'
+import { type AskIds, idParts, keysOfRows } from '@tinycld/core/server/internal/notify/bounded-ids'
 import { expect, test } from 'vitest'
 
 /** Rows that change after the read with this number, from 1. */
@@ -30,6 +30,21 @@ test('gives each id one time, in parts that are not too large', async () => {
     const parts = await partsOf(rowsOf(ids), 2)
     expect(parts.flat().sort()).toEqual(ids)
     for (const { length } of parts) expect(length).toBeLessThanOrEqual(2)
+})
+
+test('the key of a page names all its rows and the attempt, and Ferrobase takes it', async () => {
+    const keyOf = keysOfRows('a'.repeat(23))
+    const key = await keyOf(['01A', '01B', '01C'], 1)
+    expect(key).toMatch(/^[A-Za-z0-9_-]{16,64}$/)
+    expect(await keyOf(['01A', '01B', '01C'], 1)).toBe(key)
+    expect(await keyOf(['01A', '01C'], 1)).not.toBe(key)
+    expect(await keyOf(['01A', '01B', '01C'], 2)).not.toBe(key)
+})
+
+test('a name that makes the key too long fails before any job runs', () => {
+    for (const name of ['a'.repeat(24), '', 'with space']) {
+        expect(() => keysOfRows(name)).toThrow('1 to 23')
+    }
 })
 
 test('gives no part for no rows', async () => {

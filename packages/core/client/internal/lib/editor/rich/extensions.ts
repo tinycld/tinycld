@@ -5,7 +5,6 @@ import {
 import type { Extensions, Node, NodeViewRenderer } from '@tiptap/core'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
-import { TaskItem } from '@tiptap/extension-list'
 import Placeholder from '@tiptap/extension-placeholder'
 import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { CharacterCount } from '@tiptap/extensions'
@@ -13,16 +12,26 @@ import StarterKit from '@tiptap/starter-kit'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
 import { LinkShortcut } from './link-shortcut'
-import { MarkdownWithImages } from './markdown-images'
+import type { ReportMarkdown } from './markdown-fallback'
+import { MarkdownImage, MarkdownWithImages } from './markdown-images'
 import {
-    MarkdownImage,
+    MarkdownBulletList,
     MarkdownListItem,
-    MarkdownTable,
+    MarkdownOrderedList,
+    MarkdownTaskItem,
     MarkdownTaskList,
-    SpaceReference,
+} from './markdown-lists'
+import {
+    CharacterReference,
+    LiteralHtml,
+    MarkdownCodeBlock,
+    MarkdownTable,
+    MarkTags,
+    UnusedDefinition,
 } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { SubmitShortcut } from './submit-shortcut'
+import { UnreadableText } from './unreadable-text'
 
 export interface RichEditorCollabOptions {
     /** The Y.Doc to bind to. Never construct one per editor — pass the room's. */
@@ -68,6 +77,11 @@ export interface BuildRichEditorExtensionsOptions {
      * and silently not on native. See triggers.ts.
      */
     triggers?: TriggerConfig[]
+    /**
+     * Gets the error when the editor cannot read a Markdown, or shows a part of it as plain text. Without it, the window
+     * gets the error.
+     */
+    onMarkdownError?: ReportMarkdown
 }
 
 /**
@@ -96,12 +110,16 @@ export function buildRichEditorExtensions(
         imageNodeView,
         imageNode = MarkdownImage,
         triggers,
+        onMarkdownError,
     } = options
 
     const extensions: Extensions = [
         StarterKit.configure({
             link: { openOnClick: false },
-            // MarkdownListItem takes its place.
+            // The nodes of `markdown-lists.ts` and `markdown-readers.ts` take their place.
+            codeBlock: false,
+            bulletList: false,
+            orderedList: false,
             listItem: false,
             // Yjs owns history under collaboration; StarterKit's would undo
             // other people's edits.
@@ -122,17 +140,24 @@ export function buildRichEditorExtensions(
             // so nothing is lost by not also materialising a paragraph.
             trailingNode: false,
         }),
+        MarkdownBulletList,
+        MarkdownOrderedList,
         MarkdownListItem,
         MarkdownTaskList,
-        TaskItem.configure({ nested: true }),
+        MarkdownTaskItem.configure({ nested: true }),
+        MarkdownCodeBlock,
         MarkdownTable,
         TableRow,
         TableHeader,
         TableCell,
-        SpaceReference,
+        MarkTags,
+        CharacterReference,
+        UnusedDefinition,
+        LiteralHtml,
+        UnreadableText,
         imageNodeView ? imageNode.extend({ addNodeView: () => imageNodeView }) : imageNode,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
-        MarkdownWithImages.configure({ markedOptions: { gfm: true } }),
+        MarkdownWithImages.configure(onMarkdownError ? { onError: onMarkdownError } : {}),
     ]
 
     if (typeof characterLimit === 'number') {

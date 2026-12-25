@@ -31,10 +31,15 @@ const fresh = (): RecordState => ({ id: newId(), sent: [] })
  * lost answer, the next draft would else be a change of the canceled one.
  */
 export function useNewRecordId(): NewRecord {
-    const [store] = useState(() => createStore(fresh))
+    const [{ store }] = useState(makeNewRecord)
     const { id, sent } = useStore(store)
     return { id, isMaybeSaved: sent.length > 0, store }
 }
+
+export type RecordOfDraft = Pick<NewRecord, 'store'>
+
+/** The same outside of a component, for a draft that a store keeps. */
+export const makeNewRecord = (): RecordOfDraft => ({ store: createStore(fresh) })
 
 /** Where the rows of one key of `values` are stored: rows of another collection that belong to the record. */
 export interface RowsOfRecord {
@@ -161,7 +166,7 @@ const isConflict = hasCode('conflict')
  */
 export async function saveNewRecord<C extends CollectionHandle, V extends object>(
     collection: FerrobaseCollection<C>,
-    { store }: NewRecord,
+    { store }: RecordOfDraft,
     { values, rows, insert, change }: NewRecordWrites<V>
 ): Promise<void> {
     if (hasWaitingFile(values)) {

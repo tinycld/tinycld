@@ -1,0 +1,273 @@
+diff --git a/core/server/reports/bind.go b/core/server/reports/bind.go
+index e6c90582..33ea31a1 100644
+--- a/core/server/reports/bind.go
++++ b/core/server/reports/bind.go
+@@ -266,6 +266,13 @@ func Validate(app core.App, spec *Spec) error {
+ }
+ 
+ func bind(app core.App, spec *Spec) (*plan, *SpecError) {
++	if observeCheck != nil {
++		observeCheck(app, spec)
++	}
++	return bindPlain(app, spec)
++}
++
++func bindPlain(app core.App, spec *Spec) (*plan, *SpecError) {
+ 	b := &binder{app: app, invalid: map[string]validation.Error{}, unknown: map[string]validation.Error{}}
+ 	if spec.Version != CurrentVersion {
+ 		b.bad("version", fmt.Sprintf("version must be %d; load the spec first", CurrentVersion))
+diff --git a/core/server/reports/definitions_record_test.go b/core/server/reports/definitions_record_test.go
+new file mode 100644
+index 00000000..ae2a5e5d
+--- /dev/null
++++ b/core/server/reports/definitions_record_test.go
+@@ -0,0 +1,189 @@
++package reports
++
++import (
++	"encoding/json"
++	"errors"
++	"os"
++	"runtime"
++	"slices"
++	"strings"
++	"sync"
++
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
++)
++
++// REPORTS_DEFINITIONS=<file> records each definition that a test loads or checks, with the answer of the Go checks.
++
++type definitionCase struct {
++	Tests   []string `json:"tests"`
++	Spec    string   `json:"spec"`
++	Sources []int    `json:"sources,omitempty"`
++	Shipped string   `json:"shipped,omitempty"`
++	Aliased any      `json:"aliased,omitempty"`
++	Loaded  any      `json:"loaded,omitempty"`
++	Refusal any      `json:"refusal,omitempty"`
++}
++
++type loadedDefinition struct {
++	raw  string
++	info *LoadInfo
++	json string
++}
++
++var (
++	definitionsFile  = os.Getenv("REPORTS_DEFINITIONS")
++	definitionsMu    sync.Mutex
++	definitionsBusy  = map[*Spec]bool{}
++	definitionLoads  = map[*Spec]loadedDefinition{}
++	definitionCases  = map[string]*definitionCase{}
++	definitionOrder  []string
++	definitionSource = map[string]int{}
++	definitionList   []json.RawMessage
++)
++
++func definitionTest() string {
++	pcs := make([]uintptr, 80)
++	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
++	for {
++		f, more := frames.Next()
++		name := f.Function[strings.LastIndex(f.Function, "/")+1:]
++		_, name, _ = strings.Cut(name, ".")
++		if strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Fuzz") {
++			name, _, _ = strings.Cut(name, ".")
++			return name
++		}
++		if !more {
++			return "?"
++		}
++	}
++}
++
++func definitionRefusal(err error) any {
++	var se *SpecError
++	if !errors.As(err, &se) || se == nil {
++		return obj{"error": err.Error()}
++	}
++	problems := obj{}
++	for k, v := range se.Problems {
++		problems[k] = obj{"code": v.Code(), "message": v.Message()}
++	}
++	return obj{"status": se.Status, "problems": problems}
++}
++
++func addDefinition(key string, make func() *definitionCase) {
++	test := definitionTest()
++	definitionsMu.Lock()
++	defer definitionsMu.Unlock()
++	c := definitionCases[key]
++	if c == nil {
++		c = make()
++		definitionCases[key] = c
++		definitionOrder = append(definitionOrder, key)
++	}
++	if !slices.Contains(c.Tests, test) {
++		c.Tests = append(c.Tests, test)
++	}
++}
++
++func init() {
++	if definitionsFile == "" {
++		return
++	}
++	observeLoad = func(raw []byte, spec *Spec, info *LoadInfo, err error) {
++		if err != nil {
++			addDefinition("load:"+string(raw), func() *definitionCase {
++				return &definitionCase{Spec: string(raw), Refusal: definitionRefusal(err)}
++			})
++			return
++		}
++		text, _ := json.Marshal(spec)
++		definitionsMu.Lock()
++		definitionLoads[spec] = loadedDefinition{raw: string(raw), info: info, json: string(text)}
++		definitionsMu.Unlock()
++	}
++	observeCheck = func(app core.App, spec *Spec) {
++		definitionsMu.Lock()
++		loaded, ok := definitionLoads[spec]
++		definitionsMu.Unlock()
++		now, _ := json.Marshal(spec)
++		if ok && loaded.json != string(now) {
++			ok = false
++		}
++		if !ok {
++			loaded = loadedDefinition{raw: string(now), json: string(now), info: &LoadInfo{}}
++		}
++		var ids []int
++		keys := []string{}
++		for k := range sources {
++			keys = append(keys, k)
++		}
++		slices.Sort(keys)
++		definitionsMu.Lock()
++		for _, k := range keys {
++			text := corpusJSON(corpusSource(sources[k]))
++			id, seen := definitionSource[text]
++			if !seen {
++				id = len(definitionList)
++				definitionSource[text] = id
++				definitionList = append(definitionList, json.RawMessage(text))
++			}
++			ids = append(ids, id)
++		}
++		definitionsMu.Unlock()
++		ship := obj{}
++		if strings.Contains(loaded.raw, `"drill"`) {
++			shippedMu.Lock()
++			all := map[string]json.RawMessage{}
++			for k, s := range shipped {
++				all[k] = s.Spec
++			}
++			shippedMu.Unlock()
++			for k, raw := range all {
++				if s, _, err := loadPlain(raw); err == nil {
++					ship[k] = s.Params
++				}
++			}
++		}
++		shipText := ""
++		if len(ship) > 0 {
++			shipText = corpusJSON(ship)
++		}
++		key := "check:" + corpusJSON(ids) + shipText + loaded.raw
++		addDefinition(key, func() (c *definitionCase) {
++			c = &definitionCase{Spec: loaded.raw, Sources: ids, Shipped: shipText}
++			if loaded.info != nil && len(loaded.info.Aliased) > 0 {
++				c.Aliased = loaded.info.Aliased
++				c.Loaded = json.RawMessage(loaded.json)
++			}
++			// Some tests bind over an app with no database
++			defer func() {
++				if r := recover(); r != nil {
++					c.Refusal = obj{"error": "no database"}
++				}
++			}()
++			p, err := bindPlain(app, spec)
++			if err != nil {
++				c.Refusal = definitionRefusal(err)
++			} else if err := compileDry(p); err != nil {
++				c.Refusal = definitionRefusal(err)
++			}
++			return c
++		})
++	}
++}
++
++func finishDefinitions() error {
++	if definitionsFile == "" {
++		return nil
++	}
++	cases := []*definitionCase{}
++	for _, k := range definitionOrder {
++		cases = append(cases, definitionCases[k])
++	}
++	f, err := os.Create(definitionsFile)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	return json.NewEncoder(f).Encode(obj{"sources": definitionList, "cases": cases})
++}
+diff --git a/core/server/reports/shipped.go b/core/server/reports/shipped.go
+index ab4f2128..afb4aefb 100644
+--- a/core/server/reports/shipped.go
++++ b/core/server/reports/shipped.go
+@@ -111,7 +111,7 @@ func shippedParamDefs(key string) ([]ParamDef, bool) {
+ 	if !ok {
+ 		return nil, false
+ 	}
+-	spec, _, err := Load(s.Spec)
++	spec, _, err := loadPlain(s.Spec)
+ 	if err != nil {
+ 		return nil, false
+ 	}
+diff --git a/core/server/reports/spec.go b/core/server/reports/spec.go
+index 5a1d7f71..03757b38 100644
+--- a/core/server/reports/spec.go
++++ b/core/server/reports/spec.go
+@@ -12,6 +12,7 @@ import (
+ 	"strings"
+ 	"unicode"
+ 
++	"ganigeorgiev.com/pocketbase/pocketbase/core"
+ 	validation "github.com/pocketbase/ozzo-validation/v4"
+ )
+ 
+@@ -677,6 +678,20 @@ func unknownRef(at, code, message string) *SpecError {
+ // aliased key replaced by its current key. A later bind step checks the
+ // result. A spec saved again is saved as Load returns it.
+ func Load(raw []byte) (*Spec, *LoadInfo, error) {
++	spec, info, err := loadPlain(raw)
++	if observeLoad != nil {
++		observeLoad(raw, spec, info, err)
++	}
++	return spec, info, err
++}
++
++// observeLoad and observeCheck are set by the recorder of the definitions.
++var (
++	observeLoad  func(raw []byte, spec *Spec, info *LoadInfo, err error)
++	observeCheck func(app core.App, spec *Spec)
++)
++
++func loadPlain(raw []byte) (*Spec, *LoadInfo, error) {
+ 	var doc map[string]any
+ 	dec := json.NewDecoder(bytes.NewReader(raw))
+ 	dec.UseNumber()
+diff --git a/core/server/reports/topics_check_test.go b/core/server/reports/topics_check_test.go
+index e9c5811c..e2176ca2 100644
+--- a/core/server/reports/topics_check_test.go
++++ b/core/server/reports/topics_check_test.go
+@@ -41,6 +41,9 @@ func TestMain(m *testing.M) {
+ 		}
+ 	}
+ 	code := m.Run()
++	if err := finishDefinitions(); err != nil {
++		panic(err)
++	}
+ 	if err := finishCorpus(); err != nil {
+ 		fmt.Fprintln(os.Stderr, "corpus:", err)
+ 		code = 1
