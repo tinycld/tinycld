@@ -69,7 +69,8 @@ export const RULES_OF_PERSON: Limit = {
 /**
  * The largest rule that the engine runs, as the bytes of memory that it takes in a job (`size` of the rule). It is above
  * the largest one that a save takes, so only a write past the server can make a larger one. That one goes off
- * (`too-large.ts`). A job has 16 MiB, and one that runs out of memory ends with no error that it can catch.
+ * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
+ * with G125 it gets nothing.
  *
  * A small action takes about 1 KiB, so this is about 1,900 of them. The job of an action is what needs the room: it has
  * the rule, its plan and its results at one time. Measured at `6fcd7676`: that job passed with 3,000 small actions of

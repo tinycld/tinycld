@@ -267,8 +267,9 @@ export async function cleanUp(
         ...ofUser,
         _or: [{ size: { _gt: LARGEST_SIZE } }, { size: { _is_null: true } }],
     } as const
-    // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it stays
-    // on, and counts as done: it never runs, and its secrets are gone.
+    // No save makes such a rule. A size that is too large comes only from raw SQL. An empty one comes from raw SQL too, and
+    // from a rule that no write changed since the migration 0015. The write of such a rule can need more than the time of
+    // a hook, in each try. So it stays on, and counts as done: it never runs, and its secrets are gone.
     //
     // No index has `size` here, so this reads each rule that is still on: 16 ms for 20,000 rules of 3,000 characters in
     // SQLite alone, and 83 ms with 60,000 characters. Ferrobase takes `id` only as the last field of an index. With `size`
