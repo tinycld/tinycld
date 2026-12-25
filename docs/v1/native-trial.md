@@ -937,6 +937,7 @@ The second turn, on the same emulator and the same day. "Old" is `e9358969`, "ne
 - In touch mode, a Tab looks only at the inputs and the web view. After the last one it starts again at the first one, and that is the hidden input.
 - The test for a Tab (`View.java:15065`) and the test for the focus that the app gives (`View.java:15398`) are the same, `canTakeFocus()`. React Native has no property for a text input that changes only the first one.
 - A new input in place of the hidden one usually does not help. React Native takes the focus off an input before it removes it (`TextInput.js:304`), and in touch mode Android then gives the focus to no view (`View.java:8573`). When no other input is there, each Tab could then come back to the page, and that is worse than one lost Tab.
+- From lane 1a, read, not run: with an open edit the first **two** Tabs are lost. The hidden input gets the focus for a moment, and is then set not editable.
 
 **Corrected after this turn:** when an input of a dialog had the focus, the app now opens the keyboard again after "Apply". It ran in the third turn.
 
@@ -1031,7 +1032,7 @@ The cause of the bad case: JS hears of a focus only by an event (`_onFocus`, `Te
 | `5a03ccb4c`, turn 5 | closed 3 of 3 | open 5 of 5 |
 | `566342fe4`, turn 6 | closed 1 of 1 | open 5 of 5 |
 
-**The probable cause**, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. The seventh turn agrees with it, and `v1` has the same result.
+**The probable cause**, from the source: a letter of a hardware keyboard ends the touch mode of Android (`ViewRootImpl.java:9207`), and React Native opens the keyboard for `focus()` only in touch mode (`ReactEditText.kt:427`). So the hidden input takes the focus and asks for no keyboard. This is a rule of React Native, and `page-view.ts`, which asks, is the same file in `v1`. It fits all eight runs of the seventh turn (the next table): four with no letter and four with letters, half of them on `v1`. It is not proved: a letter that comes while the keyboard is open does not end the touch mode, see "Not proved" below.
 
 **The seventh turn, the same day, 17:32 to 17:54.** Our code was `566342fe4`, and `v1` was `5e6358702`, which has `FocusPark`. Both had the same trial page, one after the other, at a load of 25 to 72. "Requests" are the entries of the app in the history of `dumpsys input_method` from the start of the run:
 
@@ -1053,11 +1054,18 @@ The other steps, with our code only:
 | the field has the focus before the press | 2 letters went into the field, 1 of 1: the known limit |
 | ArrowRight and ArrowDown at the end of the text, with a field below | good, 1 of 1 each: the next letter is in the text |
 | steps 21a, 23 and 25 of the kit over a page with an editor, with `PromptDialog` | nothing is pressed and no letter in the field of the page, 1 of 1 each. Step 23 ran without Space and Enter |
-| **Seen and not expected** | a menu that is a sheet closes over an open edit, by a press on its item: no view has the focus, the keyboard is closed, and the next letter is lost. The edit stays open, 1 of 1. The cause was not looked for, and `v1` did not run it |
+| **Seen and not expected** | a menu that is a sheet closes over an open edit, by a press on its item: no view has the focus, the keyboard is closed, and the next letter is lost. The edit stays open, 1 of 1. `v1` did not run it. The probable cause is below |
 | the same, closed with the back button | no result: the menu was still open |
 | **Seen and not expected** | after step 25 a key opens the soft keyboard with no field. The kit has this fault, see "The two faults with a key stay as they are" |
 
 **Not proved:** why the touch mode stays true after a letter in an open edit, and why the keyboard opened 3 of 3 in the older table with keys in a busy time ("a new edit could show no keyboard"). A possible reason for both, from the source: Android gives a key to the keyboard app first, and looks at the touch mode only after that (`ViewRootImpl.java:1781`). A key that the keyboard app takes for an input then does not end the touch mode. `FocusPark` is no input.
+
+**The lost focus after a sheet menu over an open edit.** The log shows no change of the window focus and no new focus of the page. The rest is read, not run:
+
+- The sheet is a view in the window of the app. Its `LayerFocusHolder` takes the focus of Android from the web view, and `useBlurOnClose` takes it from the holder at the close. On native, the kit gives the focus back to nothing (`useLayerFocus`).
+- The page tells the app that it lost the focus, and the editor does not ask for it again. The second focus after a menu is only for a menu that is a window.
+- The files of the kit and of the toolbar are the same on `v1`, and its editor does not ask again either. So `v1` probably has the fault too.
+- The "More" menu of `RichTextToolbar` is such a menu. After "Bold" there, the page probably does not have the focus: only the commands for a link and an image ask for it.
 
 **The correction.** The sixth and the seventh turn ran the form with `FocusPark`. The second focus after a menu has only unit tests.
 
