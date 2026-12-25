@@ -189,15 +189,17 @@ To share a report that you own or edit:
 2. Type a name in **Add people by name** and choose the person. Choose **Viewer** (can open it and save a copy) or **Editor** (can also change and share it).
 3. To share with a group, select **Add group**. See [Groups](help://core:groups).
 
+A person can open a report only if they have access to the app that its data comes from. A guest has no access to an app until an owner or an admin gives it.
+
 A guest can get a share. A guest cannot be in a group, cannot add a group to a report, and does not see published reports.
 
 To publish a report to all members, you must be an owner or an admin of the organization, and you must own or edit the report. Turn on **Publish to everyone**. To stop, turn it off or select **Unpublish**.
 
-A published report is still changed only by its owner and its editors. An owner or an admin of the organization can also delete it.
+Its owner and its editors can change a published report. Each owner and admin of the organization can also change, unpublish and delete it.
 
 To delete a report, select **Delete** in its menu. All persons who had it lose it.
 
-Some reports come with an app. You cannot delete such a report while it can run. An owner or an admin who owns or edits it can unpublish it. An update of the app can replace changes to it. To keep your changes, use **Save as…**.
+Some reports come with an app. You cannot delete such a report while it can run. An owner or an admin of the organization can unpublish it. An update of the app can replace changes to it. To keep your changes, use **Save as…**.
 
 ## When a person is removed
 

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { setPackageAccess } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import {
     login,
@@ -186,6 +187,8 @@ test.describe('sharing reports', () => {
         newMember,
     }) => {
         const guest = await newMember('guest')
+        // A report of an app that the reader has no access to does not open, and a guest starts with no app
+        await setPackageAccess(server, guest.id, 'salesstub', 'readonly')
         const title = uniqueName('Floors')
         const [report = ''] = await seedReports(server, [{ title, source: FLOORS_SOURCE }])
         await seedShares(server, [{ report, role: 'viewer', user: guest.id }])
