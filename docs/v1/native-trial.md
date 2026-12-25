@@ -110,7 +110,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
 - **A mail link opens the app for each server since `27adc964` (G48).** The link in the mail goes to a page of the server, and "Open in the app" on that page is a `tinycld:` link. See "Links in a mail" in `CONVERSION.md`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
-- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
+- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it on iOS, and `KeyboardScrollView` on Android. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
 - **The pages before the sign-in have `<Slot>` only,** so there is no back gesture on iOS. The list of servers has its own "Back" control. The pages of the signed-in app have a stack: see "The shell".
 - iOS asks to save the password after a sign-in.
 - The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
@@ -382,19 +382,20 @@ In three tries of an earlier run, a link to an app that was already open did not
 
 ## The settings and the organization
 
-- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **iOS again**, where a cell or a text names 2026-12-24: simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only.
+- **Date:** 2026-12-23. The binary, the simulator and the temporary packages of "The updates of the app". Seeds: `test-branding` on one server and `test` on the other. **iOS again**, where a cell or a text names 2026-12-24: simulator iPhone 17, iOS 26.5, debug binary, the bundle of `ferrobase dev`. **Android:** emulator with API 37, debug binary, the bundle of `ferrobase dev`, one server with the seed `test-branding`, a phone only. **Android again**, where a cell or a text names 2026-12-24: the same emulator at `27fb668ec`, in light only, `ferrobase dev` with the fixture packages and the seed `test-setup-alone`, and a second server with the seed `test-branding`.
 
 | Step | iOS | Android |
 |---|---|---|
 | The connect page with no server | works | not run |
-| The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works | works with the logo. The initials did not run |
-| A second server with another name: each sign-in page shows its own name | works | not run |
+| The sign-in page and the More drawer show the logo and the name of the organization, and the initials when there is no logo | works | works with the logo, also with a logo that the phone saved (2026-12-24). The initials ran only in the setup: they show before the logo is chosen |
+| A second server with another name: each sign-in page shows its own name | works | works (2026-12-24), also the logo of each |
 | The start with the server away, then the app to the back and to the front with the server there: the name shows | works | not run |
-| Branding: the saved values; the return key saves the name, and the drawer shows it | works. On 2026-12-24 also the name and the color with one press on "Save", with the keyboard open | the saved values show, and a text and the delete key work in the name. The save did not run |
+| Branding: the saved values; the return key saves the name, and the drawer shows it | works. On 2026-12-24 also the name and the color with one press on "Save", with the keyboard open | the saved values show, and a text and the delete key work in the name. On 2026-12-24, one press on "Save" with the keyboard open saved the name. The return key did not run |
+| Branding: another session saves the name while the user types: "Another person changed this to …" shows below the field, and the text of the user stays | not in this run | works (2026-12-24). The same person was signed in on the web, not a second admin |
 | Branding with the keyboard open: one press on a color or on "Save" | works, after a repair | works, after a repair: see below. The page scrolls to its last row of colors |
-| A member has no row "Branding" | works | not run |
-| About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. The first link opens Chrome. The second did not run |
-| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works. On 2026-12-24, the change from the drawer wrote `Live Query Error` in the log. Repaired, and it works on the simulator: see "Two corrections after the run on iOS" | the list and the question of remove show. The rest did not run |
+| A member has no row "Branding" | works | works (2026-12-24) |
+| About: `Bundle`, `App build`, the packages, and the two links open in the browser | works | `App build` and the packages show. A debug app has no `Bundle`. Each of the two links opens Chrome (the second on 2026-12-24). Chrome showed its page for a first start, so the address of the second was not seen |
+| Servers: add, switch, remove (with a question) the other and the current one, disconnect. The other server stays signed in | works. On 2026-12-24, the change from the drawer wrote `Live Query Error` in the log. Repaired, and it works on the simulator: see "Two corrections after the run on iOS" | works (2026-12-24): add, a change from the drawer to a server that is still signed in, and remove of the other one, with its question. Remove of the current one and disconnect did not run |
 | Appearance: theme, accent color | works | works: dark, and another accent |
 | Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works | works. After the drag, an arrow of the same row moves it from its new place |
 | Appearance: the arrow of a row | works (2026-12-24): the list, the arrows that are off, and the tab bar agree | works: the list, the disabled arrows and the tab bar agree |
@@ -416,7 +417,7 @@ The run on Android is of 2026-12-23: API 37, a phone in portrait, Gboard, debug 
 | The first page of the help | The same | It scrolls to the last topic |
 | A sheet with twelve fields, "New group", the field panel of the form builder | The sheet itself | The sheet ends at 1517. There is no second inset |
 | The search of the help | Nothing: the dialog hangs from the top, and ends at 1442 | The last topic shows. One press opens it |
-| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. This frame stays as it is, because on iOS too it must show the button |
+| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. Since 2026-12-24, Android has `KeyboardScrollView` here, and iOS keeps this frame |
 | An editor at the end of a long page | `EditorScrollView` | The caret stays above the keyboard after five new lines |
 
 After the keyboard closed, the pages had their height from before, with no empty space above the tab bar. This was looked at on Branding, the long page, the long form, the long sheet, the form builder and the connect page.
@@ -447,12 +448,18 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 
 **iOS**, 2026-12-24. Step 1: the sheet is correct, the two cancels did not run. Step 2 ran with a JPEG of the photo library, not with a PNG. Step 3 works. Step 4 works, without the turn of the phone. In step 7, **Save** is off while the server does not answer. Steps 5, 6 and 8 to 11 did not run.
 
+**Android**, 2026-12-24, in light, from the first step of the setup and not from **Branding**: a JPEG of the photo library opens "Frame your logo", and **Save** shows the logo in the step. It then shows in **Branding**, in the More drawer and on the sign-in page. The zoom, the drag and the steps 2 and 4 to 11 did not run.
+
 ### Two corrections after the run on iOS
 
 **Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. **Not run:** Android, and the keyboard point of step 2 on iOS. The steps:
 
 1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
+
+**Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written. After this run, `PreAuthScreen` got the scroll of `KeyboardScrollView` on Android, which goes on until the hint and the button show.
+
+**Android, a second run on the same day, with this correction** (`ferrobase dev`, the same emulator, eight servers). At first it did not work: the scroll came before the scroll view had its smaller size. From the source, there are two probable causes: a page at its end cannot scroll on before that, and the scroll view then starts a scroll of its own that ends when the field shows. The scroll now waits two frames. "Connect" then shows above the keyboard after one touch on the field (4 of 4 times), and one press on it works. In the form for the first owner, the button stayed behind the keyboard when the user went to the last field with the keyboard open. The scroll now also runs when another field gets the focus, and the button shows. The sign-in form shows its button too. **Owed:** the same page with many servers on iOS, where the code did not change. No fitting binary was on the simulator.
 
 ### The setup steps
 
@@ -461,9 +468,15 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
 2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".
 
+**Android**, 2026-12-24, at `27fb668ec`: step 1 works. In step 2, the list has "present step", "done" and "not done". TalkBack and "skipped" did not run. These work too: the logo, the terms with **Not now**, a hidden app, an invite (the link shows, and the form is empty for the next person), **Skip this step**, the end page and **Open the app**. The change of the color did not run.
+
+**Android with TalkBack**, a second run on the same day. A swipe goes from "Setup: step 1 of 3" to each step and then to the title. A double tap on **Apps** opens that step, and the frame is then on its title. A double tap clears the check of an app, and one on **Skip this step** opens the next open step. The list of the accessibility elements has "Apps, skipped". `adb` cannot read what TalkBack says, so a person must still listen. `input swipe` does not move its frame, but `adb emu event mouse` does.
+
+**In a development build, the system back closed the app after "Continue" or "Skip this step" (corrected).** After the correction, back opened the step before on Android, two times after **Continue** and two times after **Skip this step** (`ferrobase dev`, 2026-12-24). Steps before the correction: on a new server, press **Continue** in **Organization** and in **Apps**, then the system back in **Team**. The start screen of the phone showed, and not the step before. It occurred 2 of 2 times, with `ferrobase dev`. The cause: One draws the app in `StrictMode`, and React then runs the effects of a new page two times in a development build. `useLandingRedirect` made its move from `next` two times, and One opens a page that is already open as the only page (see "A replace can lose the pages behind it"). `landing-redirect.test.ts` proves the correction. A release build runs each effect one time, so it does not have this fault. That is from the code: no release build ran on a device.
+
 ### Hidden apps
 
-On Android, only the start of step 6 ran. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other. The results are below the steps.
+On Android, steps 2 to 5 ran only in part. Steps 2 to 6 need two packages with a page, and two devices: the owner on one, a member on the other. The results are below the steps.
 
 1. As the owner, open Settings → **Apps**. With no package, the text is "No apps are installed." As an admin, there is no link **Apps**.
 2. Touch the card of an app, at its edge also. The check goes at once. VoiceOver and TalkBack read the name of the app, "checkbox" and its state.
@@ -476,17 +489,21 @@ iOS, 2026-12-24, the member on the phone and the owner on the web, and the owner
 
 iOS, 2026-12-24, a second run, one device with the owner only: step 2 passed at the edge of the card, and the list has the name, "checkbox" and its state. Steps 4 and 5 passed, and in step 3 the text and **Go to the start page**, with the page opened after the app was hidden. Not run: step 1, and the change of a page that a member has open. Step 6 passed: the apps showed in about 2 seconds, and with the server stopped, "The server does not answer" showed.
 
-Android, 2026-12-24: only the start of step 6 ran, with the same result: with no server, "The server does not answer" shows.
+Android, 2026-12-24: the start of step 6 ran, with the same result: with no server, "The server does not answer" shows. As the owner, a press on the card of an app in step 2 clears its check, and its tab goes at once. The list has the name and "checkbox" with its state. Steps 3 to 5 did not run.
 
 ### The terms of a package
 
-**iOS**, 2026-12-24, two temporary packages: the prompt one time for each start, the review and the dialog with their buttons, `Not now`, `Decline`, `Agree`, long terms, a link that opens Safari, the waiting text of a member, an acceptance on the web that opens the page of the member with no reload, a new start after a decline, and new terms after a new start. All work, in light or in dark. Not run: `Decline` in the dialog, terms that the app cannot read, VoiceOver, a release binary. **Android:** not run.
+**iOS**, 2026-12-24, two temporary packages: the prompt one time for each start, the review and the dialog with their buttons, `Not now`, `Decline`, `Agree`, long terms, a link that opens Safari, the waiting text of a member, an acceptance on the web that opens the page of the member with no reload, a new start after a decline, and new terms after a new start. All work, in light or in dark. Not run: `Decline` in the dialog, terms that the app cannot read, VoiceOver, a release binary.
+
+**Android**, 2026-12-24, in light, the fixture package with terms: the dialog in the setup with **Not now**, then **Settings**, **App terms**, the dialog and **Agree**. The row changes from "Declined", which the seed of the fixture writes, to "Accepted". The dialog with **Not now** works in dark too. The prompt at a start, the review, **Decline** and a member did not run.
 
 ### Members, groups, labels and the profile
 
 iOS, 2026-12-24, the device of "The run on iOS of 2026-12-24".
 
-Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These parts work: invite a person and **Withdraw invite**, a reset link, disable and enable a member, create a group, create and delete a label, and an emoji of the profile. The other parts of the table did not run on Android.
+Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These parts work: invite a person and **Withdraw invite**, a reset link, disable and enable a member, create a group, create and delete a label, and an emoji of the profile. "Another person changed this to …" shows below the name in the dialog of a group and below the limit in **Storage**, and the typed text stays. For both, the same person was signed in on the web. The other parts of the table did not run on Android.
+
+**Open:** a refusal that comes after the user left the page. The server paused during a save in **Storage**, the user went back, and then the server stopped. The server had saved the limit before it stopped, so there was no refusal, and this run does not show what happens to one.
 
 | Step | iOS |
 |---|---|
@@ -498,6 +515,19 @@ Android, 2026-12-24, the device of "The run on Android of 2026-12-24". These par
 | Profile: the name saves with the return key, the color, an emoji by search | works |
 | Profile: a photo of the library, a drag, a turn with the dialog open, **Save**, **Remove** | works |
 | **Change email** | the note with the new address shows. No mail was sent |
+
+### The audit log
+
+**Not run on a device.** `tests/e2e/audit-log.spec.ts` covers the web at both sizes. By hand on iOS and Android, as an owner, with a second device of an admin:
+
+1. Open **Settings**, **Audit log**. The rows scroll, and no row is wider than the screen. The times are in the time zone and the format of the phone.
+2. Touch a change: it opens in place. Scroll it away and back: it is still open, and no other row is.
+3. Type three characters in the search, then touch a row while the keyboard is open. The first touch opens the row.
+4. **All types** opens a menu that scrolls when it is long. **All dates** opens a sheet with a calendar. Choose a day.
+5. Leave the log open, and change a label on the other device. **Show new changes** comes at the bottom, above the tab bar, and no row moves. Touch it: the list goes to the top, with the new change.
+6. Put the app in the background, change a label on the other device, and come back. The button comes.
+7. **Sign-in events**: a sign-in of the phone has the name "App on iOS" or "App on Android". Open another screen, sign in on the other device as a member, and come back: the new event shows.
+8. With VoiceOver and TalkBack: does the reader say that a row is open or closed, and does it say that new changes came? Touch **Show new changes**: does the cursor go to the list?
 
 ### The password, the second factor, the devices and the app passwords
 
@@ -581,11 +611,47 @@ Three repairs were necessary:
 | The "Back" control of the page | goes to the landing page, no error on the screen | goes to the landing page, no error on the screen |
 | The system back | the swipe from the left edge does nothing: the page stays | goes to the landing page, no error on the screen |
 
-"Goes to the landing page" in the table comes from the code and the web run. The screen of the device did not show it. The device did show the other results: no error, and a swipe that does nothing.
+"Goes to the landing page" in the table comes from the code and the web run. On that date, the screen of the device did not show it. On Android, on 2026-12-24, the "Back" control showed it: from **Servers**, "Add server" and "Back", the page of the first app opened, and not **Servers**. The device did show the other results: no error, and a swipe that does nothing.
 
 - **The user does not return to the page before.** The state of a private page goes away when a public page opens, so `router.back()` starts at `/a`, and that page sends the user to the landing target. In this run the target was also `/a/settings`, so the screen did not show the difference. An e2e test showed the address `/a` for the same call on web, which now uses the history of the browser.
 - The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
 - The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.
+
+**A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source: `linkTo` in `src/router/router.ts` and `getNativeStackReplaceAction.ts`. A `replace` opens its page as the only page of the app in three cases:
+
+- **The module of the page did not load yet since the start of the app.** One tests this itself (`linkToColdRoute.test.ts`). A trial of that source, with its native target in a document of a test, showed it, and an Android emulator did with `ferrobase dev`: see the first row of the table.
+- **The page is already open, also with another query.** So a move must not run two times. The trial showed it, and a device did in a development build: see "The setup steps".
+- **The move goes into or out of `/a`, `/a/settings` or `/a/help`,** from or to a page that is not in one of them. These pages are in the group `(app)`. This is on each such move, and from the source only.
+
+After that, the system back of Android closes the app. On iOS, the swipe has nothing to go back to. `push` and `navigate` do not have the fault, and the web does not have it. A patch of One is a decision of the owner, so the fault stays. The places in the app that replace a page:
+
+| Place | What is behind it |
+|---|---|
+| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** The first press on a tab opens the start page, and that page replaces itself with a page that did not load yet. Back then closes the app and does not open the first app again. A later visit is correct. Seen on Android on 2026-12-24 with temporary code in a fixture package: back closed the app at the first visit, and opened the app before at the second. On that day, no package in this repo has such a start page yet |
+| `/` (`Landing`) | At the start of the app, nothing |
+| `/a` (`Landing`) | After "Go to the start page", the logo of the rail or a press that leaves the terms: the page of that press. It is lost on each move to an app |
+| `/a/setup/next`, and a step that is hidden or not known | The step before. It stays: all steps are one page, which loaded already |
+| The end of the setup, and `/a/setup/<step>` for a user who is not an admin, to `/a` | The steps, or the page of the link |
+| `/a/setup` when the server has an owner (`Redirect`) | Usually nothing |
+| `AuthGate`, a switch or a disconnect of a server | Pages of another server, or of a user who is signed out. The user must not go back to them |
+| The current server in the list of `/a/connect` | The app of the same user. A public page already took away the state of the private page, so Back could open only the landing page |
+| "Continue as …", "Close" and "Cancel" on a page of a link | The same |
+| `LateLink`: a link that came late, or that opens again | The page that opened before the link |
+| Close of a rule that a notification opened (`RulesScreen`) | The page that the user came from. The page stays the same and only its query goes, so this is the second case on each close. Seen on Android on 2026-12-24, with the address of a rule that does not exist: after **Close**, back closed the app. With no rule in the address, back opened the app before |
+| `useNavigateBack` and "Back" of `/a/connect`, with no page to go back to | Nothing |
+
+The moves of the third case, the most frequent first. The order is an estimate from the code, and nobody measured it. The tabs and the links to the settings and the help open a page with `push` or `navigate`, so they are not in this list:
+
+1. A press on the logo of the rail (tablet), from `/a` to the first app.
+2. "Go to the start page" of an app that is turned off, from `/a` to the first app.
+3. A press that leaves the terms of an app with no decision, from `/a` to the first app.
+4. The start of the app when no app shows, or when an owner must decide on terms, from `/` to a page of the settings. Nothing is behind it.
+5. The end of the setup, from `/a/setup/done` to `/a`, and then to the first app. One time for each server.
+6. "Disconnect", from `/a/settings/servers` to `/a/connect`. The pages behind are of the server that goes.
+7. `AuthGate`, from a page of `(app)` to `/a/connect` or `/a/setup`. The user must not go back to the pages behind.
+8. `/a/setup/<step>` for a user who is not an admin, to `/a`. Only from a link or a typed address.
+
+A feature lane that needs the page before must open the last page itself with `openPage`, and not the start page of its package.
 
 **Not run:** a real phone, a release binary, a tablet or a phone in landscape, a change of the theme of the device while the app runs, the notice on iOS, and the return of the connection on a device: `ferrobase dev` loads the app again when it starts. The e2e specs test the last one on web.
 
@@ -1343,7 +1409,7 @@ The phone upright, the same device and bundle. A second client had a session of 
 | After that | the session on the second client ended, and the user cannot sign in |
 | The files of the app | the file of the drafts is gone, also with a text that was not saved. No file has the name or the email. The server stays in the list of servers. The keychain was not read: after a new start, the app is signed out |
 
-One thing stayed on the device in this run: `tinycld_theme.owner` and `tinycld_workspace.owner` kept the address of the server and the id of the deleted user, until the next user signed in. An ordinary sign-out also kept them. `lib/store-reset.ts` now removes them at a sign-out. No device ran this yet: delete an account, and look for its id in the files of the app.
+One thing stayed on the device in this run: `tinycld_theme.owner` and `tinycld_workspace.owner` kept the address of the server and the id of the deleted user, until the next user signed in. An ordinary sign-out also kept them. `lib/store-reset.ts` now removes them at a sign-out, and at the next start when the server ended the session while the app was closed. No device ran this yet: delete an account, and look for its id in these files. The id can stay in `ferrobase.user.<hash>`: Ferrobase keeps it after a session that the server ended.
 
 ## Gestures
 
@@ -1525,6 +1591,7 @@ The date of this run is 2026-12-23, at `b2088dee`, on a simulator iPhone 17 with
 | Back after Save | no question |
 
 - Not run: a drag of a field, a real phone, a tablet, a release bundle.
+- **Owed on iOS and Android: a late refusal.** Unit tests have it, with the real navigators and no device. Make the server slow, change a form on a page of the settings to a value that the server refuses, press Save, and open another page at once. The new page must show one message, "Something went wrong in the form you left". Then go back before the answer: the error must show in the form, with no message.
 - `idb` cannot press on the simulator of Xcode 27.2: it does not find `SimulatorKit`.
 
 ## The rule builder

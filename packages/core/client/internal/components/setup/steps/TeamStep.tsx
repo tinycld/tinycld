@@ -58,13 +58,18 @@ function tellLostLink(name: string) {
     })
 }
 
+const whereLinkIs = ({ link }: NewInvite) =>
+    link === null
+        ? 'The link did not arrive here. You can make a new link below the Invite button.'
+        : 'The link is below the Invite button.'
+
 /** The last invite of this step, and what tells the user about it. */
 function useNewInvite() {
     const { secret: invite, show } = useShownSecret<NewInvite>()
     const { announcement, announce } = useAnnouncement()
     const onInvited = (next: NewInvite) => {
         const name = memberName(next.person)
-        if (show(next)) announce(`${name} is invited. The link is below the Invite button.`)
+        if (show(next)) announce(`${name} is invited. ${whereLinkIs(next)}`)
         else tellLostLink(name)
     }
     return { invite, announcement, onInvited }
@@ -149,11 +154,11 @@ function SectionHeading({ text }: { text: string }) {
 /** The link of the last invite. The next one takes its place. */
 function NewLink({ invite }: { invite: NewInvite | null }) {
     if (invite === null) return null
-    const { person, link } = invite
+    const { person } = invite
     return (
         <View className="mb-6 gap-3 rounded-xl border border-border p-4">
             <SectionHeading text={`Invite link for ${memberName(person)}`} />
-            <InviteLinkPanel key={person.id} person={person} link={link} />
+            <InviteLinkPanel key={person.id} {...invite} />
         </View>
     )
 }
