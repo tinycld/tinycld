@@ -768,6 +768,29 @@ describe('withdraw', () => {
         await jobsDone()
         expect(await titled('Back again', reader)).toHaveLength(1)
     })
+
+    // The first run deletes two pages. Ferrobase knows a transaction with no key by its place in the run, so the next run
+    // would skip its first two pages of the rows that are left. The last test here, because the next run moves the clock
+    test('a run that ends in its third page leaves no row for good', async () => {
+        const note = await makeNote('Cut withdraw', stranger)
+        await send([stranger.id], about(note))
+        await jobsDone()
+        const [row] = await titled('Cut withdraw', stranger)
+        copyNotification(row, 499)
+        const run = (sql: string) => withDatabase(database => database.exec(sql))
+        run(`CREATE TRIGGER cut_run BEFORE DELETE ON core_notifications
+            WHEN (SELECT count(*) FROM core_notifications WHERE title = 'Cut withdraw') = 300
+            BEGIN SELECT RAISE(ABORT, 'cut in the third page'); END`)
+        try {
+            await post('widgets/delete', { address: 'widgets/notes', id: note.id })
+            await idle()
+            expect(countOf('Cut withdraw', stranger)).toBe(300)
+        } finally {
+            run('DROP TRIGGER cut_run')
+        }
+        await jobsDone('cut in the third page')
+        expect(countOf('Cut withdraw', stranger)).toBe(0)
+    })
 })
 
 describe('the access', () => {
