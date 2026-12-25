@@ -65,10 +65,25 @@ export class Checker {
     readonly #currencyProblems = new Map<string, Refused>()
     readonly #lookupIds = new Map<SpecNode, string>()
     readonly #lookupTexts = new Map<string, string>()
-    /** The values of the formula columns on a row. Many cells read one column, so each is checked one time. */
-    readonly rowValues = new Map<string, Value>()
+    readonly #columnValues = new Map<string, Value | Refused>()
 
     constructor(readonly plan: Plan) {}
+
+    /** The value of a formula column in one kind of place. Many formulas read one column, so each is checked one time. */
+    columnValue(place: 'key' | 'record' | 'row' | 'total', id: string, check: () => Value): Value {
+        const key = `${place}:${id}`
+        const known = this.#columnValues.get(key)
+        if (known instanceof Refused) throw known
+        if (known) return known
+        try {
+            const value = check()
+            this.#columnValues.set(key, value)
+            return value
+        } catch (error) {
+            if (error instanceof Refused) this.#columnValues.set(key, error)
+            throw error
+        }
+    }
 
     columnPlan(id: string, at: string): ColumnPlan {
         const plan = this.plan.byId.get(id)
@@ -127,8 +142,9 @@ export class Checker {
         }
         if (hasPath(plan)) return this.pathColumn(plan)
         const context = new FilterContext(this, this.plan.base, { open })
-        return enter(open, plan.column.id, at, () =>
-            evaluate(context, formulaOf(plan), formulaAt(plan))
+        const { id } = plan.column
+        return enter(open, id, at, () =>
+            this.columnValue('key', id, () => evaluate(context, formulaOf(plan), formulaAt(plan)))
         )
     }
 
@@ -306,7 +322,11 @@ class RecordFilterContext extends FilterContext {
     override column(id: string, at: string): Value {
         const plan = this.checker.columnPlan(id, at)
         if (plan.path || plan.nest > 0 || plan.column.aggregate) return super.column(id, at)
-        return enter(this.open, id, at, () => evaluate(this, formulaOf(plan), formulaAt(plan)))
+        return enter(this.open, id, at, () =>
+            this.checker.columnValue('record', id, () =>
+                evaluate(this, formulaOf(plan), formulaAt(plan))
+            )
+        )
     }
 
     override record(group: string, path: readonly SpecHop[], at: string): Value {
@@ -378,13 +398,11 @@ export class DetailContext extends RowContext {
                 `a total of "${id}", itself a total across a to-many link, would double-count: use the column's own aggregate`
             )
         }
-        return enter(this.open, id, at, () => {
-            const { rowValues } = this.checker
-            const key = `${this.isInTotal ? 'total' : 'row'}:${id}`
-            const value = rowValues.get(key) ?? evaluate(this, formulaOf(plan), formulaAt(plan))
-            rowValues.set(key, value)
-            return value
-        })
+        return enter(this.open, id, at, () =>
+            this.checker.columnValue(this.isInTotal ? 'total' : 'row', id, () =>
+                evaluate(this, formulaOf(plan), formulaAt(plan))
+            )
+        )
     }
 
     path(path: readonly SpecHop[], at: string): Value {
@@ -547,5 +565,9 @@ function lookUp(checker: Checker, around: Context, node: SpecNode, at: string): 
     }
     if (value.currency?.kind !== 'read') return picked
     const currency: Currency = { ...value.currency, id: checker.lookupCurrencyId(node) }
-    return { ...picked, currency: around.isGrouped ? currency : checker.keyed(currency) }
+    // Before the rows are grouped, an amount has no key, as in `FilterContext.path`: these values are kept, and the keys are
+    // found one after the other
+    const row = around instanceof LookupContext ? around.row : around
+    const hasKeys = !around.isGrouped && !(row instanceof FilterContext)
+    return { ...picked, currency: hasKeys ? checker.keyed(currency) : currency }
 }

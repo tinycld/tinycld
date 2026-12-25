@@ -337,6 +337,30 @@ describe('the time grows with the length of the definition', () => {
         expect(long / short).toBeLessThan(6)
     })
 
+    test('a long column is checked one time for all lookups and groups that read it', () => {
+        const big: SpecColumn = {
+            id: 'big',
+            formula: { op: 'coalesce', args: many(900, () => ({ value: 1 })) },
+        }
+        const reader = (i: number): SpecColumn => ({
+            id: `c${i}`,
+            aggregate: 'max',
+            formula: {
+                op: 'lookup',
+                source: 'zoo.animals',
+                value: { path: [{ field: 'fee' }] },
+                where: { op: 'gt', args: [{ col: 'big' }, { value: i }] },
+            },
+        })
+        const [short, long] = countSteps(
+            [6, 60].map(count => () => {
+                const columns = [name, big, ...many(count, reader)]
+                expect(problemsOf({ ...grouped, columns })).toEqual({})
+            })
+        )
+        expect(long / short).toBeLessThan(2)
+    })
+
     test('a count of the steps finds a cost of the square of the length', () => {
         const pairs = (list: readonly number[]) =>
             list.filter(a => list.filter(b => a === b).length > 0)
