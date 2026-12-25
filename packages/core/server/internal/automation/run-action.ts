@@ -7,6 +7,7 @@ import {
     type Escapes,
     type FoundAction,
     filledParams,
+    hasValue,
     LimitReached,
     RecordRefused,
     SkippedAction,
@@ -18,6 +19,7 @@ import {
     findAction,
     findTrigger,
 } from '@tinycld/core/server/internal/automation/entries'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { storedRow } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { fieldValues } from '@tinycld/core/server/internal/automation/field-values'
 import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
@@ -103,6 +105,22 @@ const MESSAGES: Readonly<Record<string, string>> = {
     not_found: 'The record does not exist, or the author of this rule may not see it.',
     invalid_row: 'The record does not accept these values.',
     conflict: RECORD_EXISTS,
+}
+
+const DENIED_VALUE = 'The author of this rule may not do this with these values.'
+/** For a record action, `record-action.ts` knows more: which field the server refused, and if a value is in it. */
+const REFUSALS_OF_NATIVE = new Set(['rejected', 'invalid_row', 'conflict'])
+
+/**
+ * Whether the database refused a write, and a value of the record in a param can be the cause. A visitor of a public form
+ * chooses such a value, and must not turn the rule off. The error does not say if the rights of the author are the cause:
+ * then the rule stays on, and each run shows the error.
+ */
+function isRefusalOfValue(error: unknown, { action, fields }: PlannedStep, isNative: boolean) {
+    if (!(error instanceof Error && 'code' in error)) return false
+    const code = String(error.code)
+    if (code !== 'rule_denied' && !(isNative && REFUSALS_OF_NATIVE.has(code))) return false
+    return Object.values(action.params).some(param => hasValue(param, fields))
 }
 
 /** What the history shows. The text of an error of the server or of a defect goes only to the log. */
@@ -287,7 +305,9 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
         await Promise.race([work(), end])
         return { ref, status: 'ok' }
     } catch (error) {
-        const message = messageOf(error, secret)
+        const isRefusal = isRefusalOfValue(error, step, isNative)
+        const isDenied = isRefusal && kindOfError(error).code === 'rule_denied'
+        const message = isDenied ? DENIED_VALUE : messageOf(error, secret)
         // Not by the value: the engine throws `null` or `undefined` when it has no memory for an error
         const hasCause = error instanceof RecordRefused && 'cause' in error
         const defect = hasCause ? error.cause : error
@@ -305,7 +325,7 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
             status: error instanceof SkippedAction ? 'skipped' : 'error',
             message: message ?? 'The action failed.',
             ...(error instanceof LimitReached && { limitReached: true as const }),
-            ...(error instanceof AnswerToValue && { ofValue: true as const }),
+            ...((isRefusal || error instanceof AnswerToValue) && { ofValue: true as const }),
         }
     } finally {
         clearTimeout(timer)

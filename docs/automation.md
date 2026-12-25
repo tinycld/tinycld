@@ -210,11 +210,11 @@ the load of the server code, so you see it at the first start.
   transaction writes: `{ key: 'close-order-' + order.id }`. It has 16 to 64
   characters of `A-Z a-z 0-9 _ -`.
 - **`onRun` runs at least one time.** A job makes the call, and it runs again
-  after a stop of the server. So give each notification a key of its own, such as
-  one with `runId`. An error of the function, or a call of more than 2 s, is
-  logged, and no call follows. A run that the server ends without its normal
-  work, such as one that it refused, lost or gave up, makes no call. So a missing
-  call does not say that there was no run.
+  after a stop of the server, an error of the function, or a call of more than
+  2 s. So give each notification a key of its own, such as one with `runId`. A
+  job has five attempts, and then the call is lost. A run that the server refused,
+  or that it ended after 30 days with no end, makes no call: nobody waits for
+  that event any more. So a missing call does not say that there was no run.
 - **An email or a webhook of core leaves at most one time.**
 - **Write all the records of one event in one transaction.** The rules start
   after its commit. With two transactions, an action can run between them, and
@@ -232,6 +232,7 @@ the load of the server code, so you see it at the first start.
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
+| The texts of one record that starts rules | About 2,400,000 characters of ASCII, 1,000,000 when one of them is no ASCII, or 800,000 Chinese ones. Above that, no rule runs: see "An event that is slow" |
 | The long texts of one action together, with the fields of the record that it does not use | 625,000 characters. Above that, it gets the start of a text |
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | One rule, with the config of its trigger, its conditions and all its actions | 100 actions, 1,500 JSON values and 65,536 characters of JSON. Each action is 4 values, and each param one more |
@@ -283,6 +284,10 @@ address.
   person together have a second limit. The next email is skipped. A rule that
   is deleted and made again does not start a new hour for the person. A rule of
   the organization has only its own limit.
+- So many events of other people, such as the submissions of a form, can use the
+  hour of a person, and the other personal rules of that person then send no
+  email. The history of each rule names the limit. For work of the organization,
+  make a rule of the organization: `limitReached` of `onRun` tells its package.
 - **An email of a rule has no `Auto-Submitted` header until G14 closes,**
   because `mail.send` takes no headers. So the automatic reply of another
   server can answer it, and can start the rule again. Until then, the limit of
@@ -323,10 +328,10 @@ address.
 - An address that a value makes wrong, or whose path a value changes, is
   `skipped`.
 - For a run with a record, some statuses are an error that does not count as a
-  failure of the rule: 400, 413 and 422; 414 and 431 when the address has a
+  failure of the rule: 400, 413, 422 and 500; 414 and 431 when the address has a
   placeholder of the record; and 404, 409, 410 and a 3xx when the path has one.
   A placeholder only in the query or the fragment does not excuse the last four.
-  401, 403, 5xx, no answer and a time limit count.
+  401, 403, 502, 503, 504, no answer and a time limit count.
 - The posts have the same two limits as the emails, with their own numbers.
 
 ### Check a post of a rule
@@ -433,6 +438,17 @@ yet. Each one gets the check when G10 closes.
 ## An event that is slow
 
 One job starts the rules for an event. It has five attempts, in about 150 s.
+
+**No job reads a record whose texts are too long for its memory**
+(`MAX_ROW_READ` in `memory-cost.ts`). Each rule gets a run with the error "The
+texts of this item are too long, so no rule can use it. No action was done. This
+does not count as a failure of the rule." This is also for a rule whose
+conditions do not use the text. `accepts`, `owners`, `wantsRule` and `onRun` get
+the record with the first 8 KiB of each text. It has a JSON value or files only in
+a field that the trigger or `ownerFields` names. `onRun` has the names of these
+texts in `cutFields`. A deleted record is different: its rules run, with the
+first 8 KiB of each text. A JSON value does not count
+for this limit, so a very large one ends the attempts as below.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
   job does the rest, and its size grows again when the writes are fast. It stays

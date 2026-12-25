@@ -180,7 +180,7 @@ provideAutomation(
                 },
                 fields: () => [{ key: 'total', label: 'Total', type: 'number', value: '12' }],
                 async onRun({ rule, record, matched, failed }) {
-                    await list('ended', { rule: rule.id, record: record?.name, color: record?.color, matched, failed })
+                    await list('ended', { rule: rule.id, record: record?.name ?? null, color: record?.color ?? null, matched, failed })
                 },
             },
             'person-added': { owners: async () => (await kv.get('owners')) ?? [] },

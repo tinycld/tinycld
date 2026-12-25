@@ -22,7 +22,8 @@ async function prepare({ row }: { row: object | null }) {
         keys.push(key)
         return run()
     }
-    const db = { get: async () => row, transaction }
+    // No rule is there, so a cut name stays cut
+    const db = { get: async () => row, aggregate: async () => [], transaction }
     const hooks = { beforeCommit: vi.fn(), after: vi.fn() }
     addEntries(
         'core',
@@ -125,7 +126,7 @@ test('a field that is complete at the event is not named as cut', async () => {
 })
 
 test('an onRun that does not end does not stop the others', async () => {
-    const { deliver, onRun, server } = await prepare({ row: null })
+    const { deliver, onRun, server, jobs } = await prepare({ row: null })
     vi.useFakeTimers()
     onRun.mockImplementationOnce(() => new Promise<void>(() => {}))
     const delivered = deliver(null, [NOTICE, { ...NOTICE, runId: 'second' }])
@@ -134,6 +135,8 @@ test('an onRun that does not end does not stop the others', async () => {
     vi.useRealTimers()
     expect(outcomes.map(({ runId }) => runId)).toEqual(['run', 'second'])
     expect(server.log.error).toHaveBeenCalledTimes(1)
+    // Its next job, the first of its own
+    expect(jobs.enqueue.mock.calls[1]?.[1]).toMatchObject({ notices: [{ runId: 'run' }] })
 })
 
 // A second attempt that stops at another notice makes its own next job, so a notice can come two times
@@ -146,14 +149,27 @@ test('the key of the next job names where it starts', async () => {
     expect(keys).toEqual(['notices-of-run-second'])
 })
 
-test('an error of one onRun does not stop the others', async () => {
-    const { deliver, onRun, server } = await prepare({ row: null })
+test('an error of one onRun gives that notice a job of its own, and the others go on', async () => {
+    const { deliver, onRun, server, jobs, keys } = await prepare({ row: null })
     onRun.mockImplementationOnce(() => {
         throw new Error('no')
     })
-    const { outcomes } = await deliver(null, [NOTICE, { ...NOTICE, runId: 'second' }])
+    const { payload, outcomes } = await deliver(null, [NOTICE, { ...NOTICE, runId: 'second' }])
     expect(outcomes).toHaveLength(2)
     expect(server.log.error).toHaveBeenCalledTimes(1)
+    const [first] = (payload as { notices: object[] }).notices
+    expect(jobs.enqueue.mock.calls[1]?.[1]).toEqual({ ...payload, notices: [first] })
+    // When the job runs again, it makes no second one
+    expect(keys).toEqual(['notice-alone-run'])
+})
+
+test('a job with one notice fails with the error of onRun, so it runs again', async () => {
+    const { deliver, onRun, jobs } = await prepare({ row: null })
+    onRun.mockImplementation(() => {
+        throw new Error('no')
+    })
+    await expect(deliver(null, [NOTICE])).rejects.toThrow('no')
+    expect(jobs.enqueue).toHaveBeenCalledTimes(1)
 })
 
 test('a job with no more time hands the rest to the next one', async () => {

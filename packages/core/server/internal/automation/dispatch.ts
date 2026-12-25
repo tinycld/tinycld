@@ -292,6 +292,7 @@ async function subjectOf(
             owners: await withinTime(PACKAGE_TIME, () => ownersOf(trigger, record, ofPackage)),
             depth: payload.depth,
             evenIfOff: false,
+            isTooLarge: change.cutFields !== undefined,
             cuts: new Map(),
         }
     } catch (error) {
@@ -399,8 +400,18 @@ async function dispatchChange(
             }
             await countFailedEvaluation(tx, rule.id, run, server)
         }
-        const record = { collection, id, atEvent: change.snapshot, gone: null }
-        await enqueueNotices(trigger, record, notices, server.jobs)
+        const { snapshot, cutFields } = change
+        const record =
+            cutFields === undefined
+                ? { collection, id, atEvent: snapshot, gone: null }
+                : {
+                      collection,
+                      id,
+                      atEvent: null,
+                      gone: { record: { ...snapshot, id }, cutFields },
+                  }
+        const isTooLarge = cutFields !== undefined
+        await enqueueNotices(trigger, { ...record, isTooLarge }, notices, server.jobs)
         const ms = Date.now() - start
         const room = nextRoom(roomOf(change, attempt), runs.length, ms, tooMany)
         await goOn(nextOf(change, part, runIds, { room, tooMany }), payload, server)
@@ -474,7 +485,7 @@ async function giveUp(
     const remaining = owners === null ? [] : await groupsFor(change, new Set(owners))
     const { next, failed, isAgain }: GivenUp =
         remaining.length > 0 ? await giveUpRule(remaining, change, db, server) : { next: {} }
-    const { id, collection, operation, changed } = change
+    const { id, collection, operation, changed, cutFields } = change
     if (failed !== undefined) {
         server.log.error('automation.dispatch', 'the rules of an event could not start', {
             trigger: trigger.ref,
@@ -493,7 +504,7 @@ async function giveUp(
         const ofRule: FailedEventPayload = {
             ...failed,
             triggerRef: trigger.ref,
-            change: { id, collection, operation, changed },
+            change: { id, collection, operation, changed, ...(cutFields && { cutFields }) },
             firedAt: Date.now(),
         }
         await server.jobs.enqueue(FAILED_EVENT_JOB, ofRule)

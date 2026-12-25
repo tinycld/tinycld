@@ -122,12 +122,12 @@ rpc.define('core.probeOutgoing', async ({ op, key, id, count, value }, ctx) => {
 })
 `
 const WIDGETS_SCHEMA = `
-import { and, collection, defineSchema, eq, inList, int, or, relation, text, user } from '@ferrobase/client/schema'
+import { and, collection, defineSchema, eq, inList, int, ne, or, relation, text, user } from '@ferrobase/client/schema'
 const isBoss = () => inList(user.role, ['owner', 'admin'])
 export default defineSchema({
     parts: collection({
         fields: { title: text(), pin: text(), owner: relation('users'), whole: relation('parts'), count: int() },
-        rules: { read: row => or(eq(row.owner, user.id), isBoss()), create: () => and(), update: () => and(), delete: () => and() },
+        rules: { read: row => or(eq(row.owner, user.id), isBoss()), create: () => and(), update: row => ne(row.title, 'denied'), delete: () => and() },
         fieldRules: { pin: { read: isBoss, write: () => and() } },
     }),
 })
@@ -1047,7 +1047,11 @@ describe('on a server that reaches the test servers', () => {
             [431, '/in', 1],
             [401, '/in/{{title}}', 1],
             [403, '/in/{{title}}', 1],
-            [500, '/in/{{title}}', 1],
+            // Many receivers have an error of their own for a value that they do not expect
+            [500, '/in', 0],
+            [502, '/in/{{title}}', 1],
+            [503, '/in/{{title}}', 1],
+            [504, '/in/{{title}}', 1],
         ])('status %i of the address %s counts %i failures', async (status, path, count) => {
             const refusing = await httpServer(response => response.writeHead(status).end())
             const { results, failedRuns } = await fired(webhookTo(`${refusing.url}${path}`))
@@ -1119,6 +1123,21 @@ describe('on a server that reaches the test servers', () => {
         ])('a record action with the fault in the rule counts: %o', async (action, message) => {
             const { results, failedRuns } = await fired(action)
             expect(results).toEqual([{ ref: action.ref, status: 'error', message }])
+            expect(failedRuns).toBe(1)
+        })
+
+        test('20 values that a rule of the collection refuses leave the rule on', async () => {
+            const action = retitle('{{title}}ied')
+            const { results, ...rule } = await fired(action, { title: 'den' }, 20)
+            const message = 'The author of this rule may not do this with these values.'
+            const expected = { ref: action.ref, status: 'error', message, ofValue: true }
+            expect(results).toEqual(Array(20).fill(expected))
+            expect(rule).toEqual({ enabled: true, failedRuns: 0 })
+        })
+
+        test('a refusal with no value of the record counts', async () => {
+            const { results, failedRuns } = await fired(retitle('denied'), { title: 'den' })
+            expect(results).toMatchObject([{ status: 'error' }])
             expect(failedRuns).toBe(1)
         })
 

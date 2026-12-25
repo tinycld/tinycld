@@ -1,5 +1,6 @@
 import type { BoundTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { MAX_EVENTS_OF_WRITE } from '@tinycld/core/server/internal/automation/limits'
+import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
 import {
     type ChangeContext,
     type DispatchPayload,
@@ -411,6 +412,29 @@ describe('the jobs', () => {
         const [job] = await run([deleted('c', values)], { triggers: [trigger] })
         expect(JSON.stringify(job).length).toBeLessThan(200 * 1024)
         expect(Object.keys(job?.changes[0]?.snapshot ?? {})).toHaveLength(40)
+    })
+
+    test('a record that is too large to read has a job of its own, with the starts of its texts', async () => {
+        const trigger = bound()
+        const owners = { owners: () => [], ownerFields: ['tags'] }
+        trigger.entry.triggerParts = new Map([[trigger.trigger.id, owners]])
+        const large = { title: '漢'.repeat(MAX_ROW_READ / 8), points: 1, scan: ['file'] }
+        const changes = [
+            created('small', { title: 'a' }),
+            created('large', { ...large, tags: ['x'] }),
+            created('with a large list', { ...large, tags: Array(100_000).fill('x') }),
+        ]
+        const jobs = await run(changes, { triggers: [trigger] })
+        const events = new Map(jobs.flatMap(job => job.changes).map(event => [event.id, event]))
+        expect(jobs).toHaveLength(3)
+        expect(events.get('small')?.cutFields).toBeUndefined()
+        const title = expect.stringMatching(/^漢{2000,2730}…$/)
+        const event = { cutFields: ['title'], snapshot: { title, points: 1, tags: ['x'] } }
+        expect(events.get('large')).toMatchObject(event)
+        expect(events.get('large')?.snapshot).not.toHaveProperty('scan')
+        expect(events.get('with a large list')).toMatchObject({
+            snapshot: { points: 1, tags: null },
+        })
     })
 
     test('have each value as the record has it', async () => {

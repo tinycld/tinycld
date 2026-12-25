@@ -6,6 +6,10 @@ import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { PLANS_COST, RULE_COST } from '@tinycld/core/server/internal/automation/limits'
+import {
+    DISPATCH_JOB,
+    type DispatchPayload,
+} from '@tinycld/core/server/internal/automation/on-changes'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
 import {
     insert,
@@ -115,10 +119,10 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${value})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'gadgets:note', 'params', json_object('title', \${text}))) FROM action
         ) WHERE id = \${id}\`)
-    // The hook sees a small row, and the job, which starts after the commit, sees the large one
     if (op === 'large label') return db.transaction(async tx => {
         const { id } = await tx.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
         await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(2000000)), '0', 'x') WHERE id = \${id}\`
+        return id
     })
     // Not the plan and the summary: the runs of large rules do not fit in one answer
     if (op === 'runs') return db.sql\`SELECT matched, error, record_id, finished_at FROM core_rule_runs WHERE rule = \${id}\`
@@ -424,9 +428,24 @@ const failuresOf = async (id: string) => {
     return { enabled: rule?.enabled, failed_runs: rule?.failed_runs }
 }
 
+// The hook of a write finds a text that is too long. A row that grows after the event still comes to a job: here the rows
+// are there before the rule, and the test makes the jobs
 test('20 records that fill the memory do not turn off a rule that a save takes', async () => {
-    const id = await make(member, { trigger_ref: 'gadgets:label-told' })
-    for (let record = 0; record < 20; record++) await probe({ op: 'large label' })
+    const records: unknown[] = []
+    for (let record = 0; record < 20; record++) records.push(await probe({ op: 'large label' }))
+    await settleJobs(server)
+    const triggerRef = 'gadgets:label-told'
+    const id = await make(member, { trigger_ref: triggerRef })
+    for (const record of records) {
+        const payload: DispatchPayload = {
+            triggerRef,
+            changes: JSON.stringify([[record, null]]),
+            facts: { collection: 'core/labels', operation: 'create', keys: ['name'] },
+            depth: 0,
+            sourceRule: null,
+        }
+        await probe({ op: 'enqueue', key: DISPATCH_JOB, value: payload })
+    }
     await settleJobs(server, { expected: 'out_of_memory', rounds: 400 })
     const error =
         'The server could not run this rule for this item. The item can be too large. This does not count as a failure of the rule.'
