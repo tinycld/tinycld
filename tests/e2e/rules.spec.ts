@@ -236,6 +236,9 @@ test.describe('Rules', () => {
         // A load again, because no link in the app has the address of a rule that is gone
         await page.goto('/a/settings/rules?rule=no-such-rule')
         await expect(history(page)).toContainText('This rule does not exist any more.')
+        await button(history(page), 'Close').click()
+        await expect(history(page)).toHaveCount(0)
+        await expect(page).toHaveURL(/\/a\/settings\/rules$/)
     })
 
     // On native, a replace of the page by itself lost the pages behind it. The web does not have this fault, so this test
@@ -243,8 +246,6 @@ test.describe('Rules', () => {
     test('after the close of a linked history, Back opens the page before', async ({ page }) => {
         await page.setViewportSize(PHONE)
         await login(page)
-        await openSettingsItem(page, 'About')
-        const about = page.getByRole('heading', { name: 'About', exact: true })
         const openNotification = async () => {
             await openUserMenu(page)
             await page.getByTestId('notification-bell').click()
@@ -259,6 +260,12 @@ test.describe('Rules', () => {
             await expect(history(page)).toHaveCount(0)
             await expect(page).toHaveURL(/\/a\/settings\/rules$/)
         }
+        // From a page outside the settings
+        await openNotification()
+        await close()
+
+        await openSettingsItem(page, 'About')
+        const about = page.getByRole('heading', { name: 'About', exact: true })
         await expect(about).toBeVisible()
         await openNotification()
         await close()
