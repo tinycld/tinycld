@@ -62,7 +62,7 @@ interface PageState {
     index?: number
     routes: { name: string; state?: PageState }[]
 }
-type PageNode = NonNullable<typeof routerStore.routeNode>
+type PageNode = NonNullable<(typeof routerStore)['routeNode']>
 
 /** The page of a state of One, in its tree of pages. The names of a state are those of the tree, one for each layout. */
 function nodeOf(state: PageState | undefined, parent: PageNode | null): PageNode | undefined {
