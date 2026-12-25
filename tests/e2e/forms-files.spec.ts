@@ -10,6 +10,7 @@ import {
     createForm,
     openFormsSettings,
     pageKeys,
+    pick,
     propControl,
     saveForm,
 } from './web-forms-helpers'
@@ -37,6 +38,21 @@ const textFile = (name: string, content = 'a note') => ({
     mimeType: 'text/plain',
     buffer: Buffer.from(content),
 })
+
+/** A form whose rule hides the file field while the notes say `hide`. */
+async function buildHidingForm(page: Page) {
+    const name = await buildForm(page)
+    await page.getByTestId('form-tab-rules').click()
+    await page.getByTestId('form-rule-add').click()
+    await page.getByTestId('form-cond-add-0').click()
+    await pick(page, 'form-cond-field-0-0', 'notes')
+    await page.getByRole('textbox', { name: 'Condition value' }).fill('hide')
+    await page.getByTestId('form-action-add-0').click()
+    await pick(page, 'form-action-target-0-0', 'attachment')
+    await pick(page, 'form-action-kind-0-0', 'hide')
+    await saveForm(page)
+    return name
+}
 
 /** 8 MB, so that a slow upload shows its progress */
 const BIG = { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(8 << 20) }
@@ -272,6 +288,53 @@ test('a second Create after a lost answer keeps the file that another person add
     await expectFiles(page, ['mine.txt', 'theirs.txt'])
     await reopen(page, renamed)
     await expectFiles(page, ['mine.txt', 'theirs.txt'])
+})
+
+test('another file after a lost answer takes the place of the one that was stored', async ({
+    page,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    const form = await buildForm(page)
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    await choose(page, textFile('first.txt'))
+    writes.start()
+    await page.getByTestId('formsstub-widget-create').click()
+    await writes.loseAnswer()
+    writes.stop()
+    await expect(page.getByTestId('formsstub-widget-create')).toBeEnabled()
+    // The server has the record and first.txt, which the next save must read to remove it
+    await choose(page, textFile('second.txt'))
+    await create(page)
+    await openWidget(page, name)
+    await expectFiles(page, ['second.txt'])
+    await reopen(page, name)
+    await expectFiles(page, ['second.txt'])
+})
+
+test('a field that a rule hides keeps its files', async ({ page }) => {
+    await login(page)
+    const form = await buildHidingForm(page)
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    await choose(page, textFile('kept.txt'))
+    await create(page)
+    await openWidget(page, name)
+    await expectFiles(page, ['kept.txt'])
+
+    await page.getByTestId('form-input-notes').fill('hide')
+    await expect(field(page)).toHaveCount(0)
+    const renamed = uniqueRecord('Renamed')
+    await page.getByTestId('form-input-name').fill(renamed)
+    await page.getByTestId('formsstub-widget-save').click()
+    await expect(page.getByTestId('formsstub-widget-list')).toContainText(renamed)
+    await page.reload()
+    await page.getByTestId('formsstub-widget-list').getByText(renamed, { exact: true }).click()
+    await expect(page.getByTestId('form-input-notes')).toHaveValue('hide')
+    await expect(field(page)).toHaveCount(0)
+    await page.getByTestId('form-input-notes').fill('')
+    await expectFiles(page, ['kept.txt'])
 })
 
 test('the last file of a required field stays', async ({ page }) => {

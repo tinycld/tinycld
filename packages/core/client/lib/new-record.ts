@@ -135,7 +135,7 @@ function hasWaitingFile(value: unknown): boolean {
     return Object.values(value).some(hasWaitingFile)
 }
 
-const rowCollectionOf =({ collection }: RowsOfRecord) =>
+const rowCollectionOf = ({ collection }: RowsOfRecord) =>
     collection as unknown as FerrobaseCollection<CollectionHandle>
 
 const isRefusal = () => false

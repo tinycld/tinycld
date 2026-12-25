@@ -19,7 +19,11 @@ import { withStoredRows } from '@tinycld/core/client/internal/lib/stored-row'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { atomic } from '@tinycld/core/client/lib/mutations'
-import { type NewRecord, type RowsOfRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
+import {
+    type NewRecord,
+    type RowsOfRecord,
+    saveNewRecord,
+} from '@tinycld/core/client/lib/new-record'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import {

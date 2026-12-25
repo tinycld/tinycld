@@ -2437,19 +2437,20 @@ provideTerms('widgets', terms)
 **Form hosts.** A form host is a kind of record that a person fills with a form that an owner or an admin can change. The old `formHosts` of the manifest is now two calls with the same data. The example is `tests/fixtures/packages/formsstub`.
 
 1. Put the hosts in `packages/widgets/shared/hosts.ts`, as plain data of the type `FormHostDefInput` of `@tinycld/core/shared/lib/forms/host`. Both sides import this file. **In server code, import it by the npm name** (`@tinycld/widgets/shared/hosts`): a relative import makes it server code, and the build of the app then stops with `server_code_imported`.
-2. In the server code, call `provideFormHost` at the top level of a module, and bind `formHostHooks` to the collection of each host.
+2. In the server code, call `bindFormHost` for each host at the top level of a module. It provides the host and binds all its hooks.
 3. In the client, give one entry to the slot `core.formHosts`. Its default export is a `FormHostContribution`: the hosts, and `ui`, which loads the components of the custom built-ins only when a form shows.
 
 ```ts
 // packages/widgets/server/index.ts
 import { hooks, log, reject } from 'ferrobase:server'
-import { formHostHooks, provideFormHost } from '@tinycld/core/server/forms'
+import { bindFormHost } from '@tinycld/core/server/forms'
 import { orderHost } from '@tinycld/widgets/shared/hosts'
 
-const order = formHostHooks({ reject, log }, provideFormHost(orderHost))
-hooks.before('widgets/orders', 'create', order.create)
-hooks.before('widgets/orders', 'update', order.update)
+// Gives the host, which `hostRowProblem` takes
+const order = bindFormHost({ hooks, reject, log }, orderHost)
 ```
+
+- **For a host with files, a `beforeCommit` hook of yours that writes the record comes before `bindFormHost`:** the hooks run in the order of their registration, and the other order fails each such write. The log of the server names both collections.
 
 ```ts
 // manifest.ts
@@ -2470,7 +2471,7 @@ export default contribution
 - **The hooks of core write nothing.** The record and the rows of its tables are written by your screen, in one `atomic`. See "Edit form of a form host".
 - **The collection of a table is yours, so its checks are yours.** In a `before` hook of the line collection, check each row with `hostRowProblem(host, table, row)` and compute the computed cells: a client can send anything. In a `beforeCommit` hook, compute a computed column over rows.
 - **Such a column needs a field rule,** and a test that a client write with a value that is not the default gets `rule_denied`. See "Computed field".
-- **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
+- **A bad host.** The server refuses it first: `bindFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
 - **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady, isFailed, retry }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
 - **A new record with rows:** `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with the rows in `values` and in `rows`, and an `atomic` in `insert`. See "Form over a stored row".
 - **The form column is a relation,** `form: relation('core/forms', { onDelete: 'restrict' })`, beside `fields: json()`. With a text column, a form that records use can be deleted, and their custom fields then have no definition.
@@ -3962,14 +3963,13 @@ export const widgetFiles = collection(
     }
 )
 
-// server/index.ts
-hooks.beforeCommit('widgets/widgets', widget.commit)
 ```
 
-- **Bind `commit`** of `formHostHooks` for a host with files. It refuses (`invalid_file`) a value that names a row of another record or another field. Without it, a client can write any id.
+- **`bindFormHost` binds the checks of the files** (see "Form hosts"). After a write of a client, a record names no file of another record or field and no row that is gone, and a file field names each of its rows (`invalid_file`). So a single field has one row, and of two people who change one field at the same time, the second is refused, tries again and loses no file of the first.
 - **Give no `update` rule,** so that no row moves to another record. The rules say who reads and writes the files: write them as those of the record.
 - **The stored record needs no code.** `FormRenderer` with a `recordId` shows the files and opens them. Each change saves at once, and not with the Save of the form: the upload, then one write of the row, the removal of the replaced row and the value. An upload goes on when the user leaves the record.
-- **A new record needs `useSaveRecordWithFiles(host)`** of `@tinycld/core/client/ui/forms`, in the place of `saveNewRecord`: the picked files wait in the page, and the save uploads them and writes the record and the rows in one `atomic`. The comment of the hook has the call.
+- **A new record needs `useSaveRecordWithFiles(host)`** of `@tinycld/core/client/ui/forms`, in the place of `saveNewRecord`: the picked files wait in the page, and the save uploads them and writes the record and the rows in one `atomic`. It takes `rows` for the lines of the record, as `saveNewRecord` does, but its `insert` must not call `atomic`. The comment of the hook has the call. `saveNewRecord` refuses a file that waits.
+- **A host with no `files`** cannot have a File field: the builder does not offer it, and a saved form with one is refused.
 - **The server does not check the types that the field takes (`accept`),** because a hook cannot read the data of a file. The app checks them before and after the upload. For a limit that the server must hold, give `types` and `maxBytes` to the `file` field of the collection.
 - A field of a host has no size limit of its own: **Largest file (MB)** is for web forms.
 - A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
