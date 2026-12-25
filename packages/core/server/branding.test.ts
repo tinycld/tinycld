@@ -46,7 +46,8 @@ describe('a wrong value that is stored already', () => {
         owner = await clients.signIn('owner')
         // No write of the app can store it
         const [path] = globSync(join(files.directory, '*/db/data.sqlite'))
-        const database = new DatabaseSync(path)
+        // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
+        const database = new DatabaseSync(path, { timeout: 5_000 })
         database.exec(`UPDATE "core_org_branding" SET brand_color = 'teal'`)
         database.close()
     })

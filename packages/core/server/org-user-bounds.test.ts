@@ -163,7 +163,8 @@ test('an API token and an administrator who works as a person do not go around t
 /** The database itself: a version of the server with no bound could have stored each value. */
 function openDatabase() {
     const [path = ''] = globSync('*/db/data.sqlite', { cwd: temporary })
-    const database = new DatabaseSync(join(temporary, path))
+    // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
+    const database = new DatabaseSync(join(temporary, path), { timeout: 5_000 })
     onTestFinished(() => database.close())
     return database
 }

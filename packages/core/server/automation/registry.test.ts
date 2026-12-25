@@ -267,7 +267,7 @@ describe('an entry that stops the load', () => {
         expect(() => provide(triggers({}), given('stub/boards'))).not.toThrow()
     })
 
-    test('a trigger that names what the schema does not have', () => {
+    test('a trigger that names what the schema does not have, or a delete that never comes', () => {
         for (const [values, message] of [
             [{ collection: 'stub/gone' }, /the schema has no collection 'stub\/gone'/],
             [{ fields: ['subject', 'gone'] }, /'stub\/cards' has no field 'gone'/],
@@ -277,6 +277,7 @@ describe('an entry that stops the load', () => {
             [{ on: 'update', watch: ['gone'] }, /'stub\/cards' has no field 'gone'/],
             [{ ownerField: 'gone' }, /'stub\/cards' has no field 'gone'/],
             [{ ownerField: 'board' }, /'board' is no relation to users/],
+            [{ collection: 'users', on: 'delete' }, /the delete of a user keeps the row/],
         ] as [Partial<CardTrigger>, RegExp][]) {
             expect(() => provide(triggers(values)), String(message)).toThrow(message)
         }
@@ -365,7 +366,8 @@ test('each package with a trigger has a function that tests the conditions of a 
 })
 
 describe('the hooks', () => {
-    test('one for each collection with a trigger, and an after hook for users', () => {
+    // Core binds those of `users` itself
+    test('one for each collection with a trigger, and none for users', () => {
         const { hooks, server } = fakeServer()
         const user = { collection: 'users', fields: ['name'] }
         provide(
@@ -383,10 +385,7 @@ describe('the hooks', () => {
             'stub/cards',
             'stub/boards',
         ])
-        expect(hooks.after.mock.calls.map(([...args]) => args.slice(0, 2))).toEqual([
-            ['users', 'create'],
-            ['users', 'update'],
-        ])
+        expect(hooks.after).not.toHaveBeenCalled()
     })
 
     test('one for the triggers of two packages on one collection', async () => {
@@ -411,31 +410,23 @@ describe('the hooks', () => {
     })
 
     test('the engine gets a change of users in the same form', async () => {
-        const { hooks, server } = fakeServer()
         const start = vi.fn(async (_triggers: unknown, _context: unknown) => {})
         registry.provideEngine(start)
-        const user = { collection: 'users', fields: ['name'] }
-        provide(
-            triggers(
-                { id: 'came', ...user },
-                { id: 'changed', on: 'update', ...user },
-                { id: 'went', on: 'delete', ...user }
-            ),
-            { ...parts, server }
-        )
+        provide(triggers({}, { id: 'came', collection: 'users', fields: ['name'] }))
         const [record, old] = [
             { id: 'u', name: 'b' },
             { id: 'u', name: 'a' },
         ]
-        const runs = hooks.after.mock.calls.map(([, , run]) => run)
-        await runs[0]({ record, user: null, db: {} })
-        await runs[1]({ record, old, user: null, db: {} })
-        await runs[2]({ record, user: null, db: {} })
-        expect(start.mock.calls.map(([, context]) => context)).toMatchObject([
-            { changes: [{ operation: 'create', id: 'u', record, old: null }] },
-            { changes: [{ operation: 'update', id: 'u', record, old }] },
-            { changes: [{ operation: 'delete', id: 'u', record: null, old: record }] },
-        ])
+        const ofWrite = { user: null, seq: 7, db: {} as never }
+        await registry.onUserChange('create', { record, ...ofWrite })
+        await registry.onUserChange('update', { record, old, ...ofWrite })
+        const commit = { seq: 7, db: ofWrite.db }
+        expect(start.mock.calls).toMatchObject(
+            [
+                { operation: 'create', id: 'u', record, old: null },
+                { operation: 'update', id: 'u', record, old },
+            ].map(change => [[{ ref: 'stub:came' }], { changes: [change], commit }])
+        )
     })
 })
 
