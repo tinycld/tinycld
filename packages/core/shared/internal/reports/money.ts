@@ -2,8 +2,42 @@
 // to 2^53-1, so a larger amount cannot be shown truthfully.
 export const MAX_STORED_AMOUNT = Number.MAX_SAFE_INTEGER
 
-export function groupDigits(magnitude: number): string {
-    return String(magnitude).replace(/\B(?=(\d{3})+$)/g, ',')
+export function groupDigits(whole: number | string): string {
+    return String(whole).replace(/\B(?=(\d{3})+$)/g, ',')
+}
+
+/** A number with every digit of its shortest text and no exponent. */
+export function plainNumber(value: number): string {
+    if (value === 0) return '0'
+    const text = String(value)
+    const exponent = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text)
+    if (!exponent) return text
+    const [, sign = '', first = '', rest = '', power = ''] = exponent
+    const digits = first + rest
+    const point = 1 + Number(power)
+    if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`
+    return `${sign}${digits}${'0'.repeat(Math.max(0, point - digits.length))}`
+}
+
+function addOne(digits: string): string {
+    const last = digits.length - 1
+    if (last < 0) return '1'
+    const head = digits.slice(0, last)
+    return digits[last] === '9' ? `${addOne(head)}0` : `${head}${Number(digits[last]) + 1}`
+}
+
+/**
+ * A number that is not negative at `places` (1 or more) decimals, half up on the digits of its shortest text. That is
+ * how Intl rounds (1.005 gives 1.01, `toFixed` gives 1.00), and the server has no Intl.
+ */
+export function roundedDecimal(
+    magnitude: number,
+    places: number
+): [whole: string, fraction: string] {
+    const [whole = '', fraction = ''] = plainNumber(magnitude).split('.')
+    const kept = whole + fraction.slice(0, places).padEnd(places, '0')
+    const digits = (fraction[places] ?? '0') >= '5' ? addOne(kept) : kept
+    return [digits.slice(0, -places), digits.slice(-places)]
 }
 
 const SAMPLE_DIGITS = '1.00'
@@ -14,7 +48,7 @@ const SAMPLE_DIGITS = '1.00'
  * here; Intl supplies only the layout (symbol, sign) of 1 or -1, whose "1.00" is
  * replaced. It does not use formatToParts: Hermes on iOS does not have it.
  */
-export function formatCents(format: Intl.NumberFormat, cents: number): string {
+export function formatCents(format: Pick<Intl.NumberFormat, 'format'>, cents: number): string {
     if (!Number.isSafeInteger(cents)) return format.format(cents / 100)
     const magnitude = Math.abs(cents)
     const whole = groupDigits(Math.floor(magnitude / 100))
@@ -26,17 +60,63 @@ export function formatCents(format: Intl.NumberFormat, cents: number): string {
     return sample.replace(SAMPLE_DIGITS, `${whole}.${fraction}`)
 }
 
-const formats = new Map<string, Intl.NumberFormat>()
+// What en-US Intl writes before the digits of a currency, where that is not the code and a no-break space.
+const CURRENCY_PREFIXES: ReadonlyMap<string, string> = new Map(
+    Object.entries({
+        AUD: 'A$',
+        BRL: 'R$',
+        CAD: 'CA$',
+        CNY: 'CN¥',
+        EUR: '€',
+        GBP: '£',
+        HKD: 'HK$',
+        ILS: '₪',
+        INR: '₹',
+        JPY: '¥',
+        KRW: '₩',
+        MXN: 'MX$',
+        NZD: 'NZ$',
+        PHP: '₱',
+        TWD: 'NT$',
+        USD: '$',
+        VND: '₫',
+        XAF: 'FCFA\u00a0',
+        XCD: 'EC$',
+        XCG: 'Cg.\u00a0',
+        XOF: 'F\u202fCFA\u00a0',
+        XPF: 'CFPF\u00a0',
+    })
+)
+
+// The same layout as en-US Intl, for the server, which has no Intl.
+function ownFormat(currency: string): Pick<Intl.NumberFormat, 'format'> {
+    if (currency !== '' && !/^[A-Za-z]{3}$/.test(currency))
+        throw new RangeError(`no currency code: ${currency}`)
+    const code = currency.toUpperCase()
+    const prefix = code === '' ? '' : (CURRENCY_PREFIXES.get(code) ?? `${code}\u00a0`)
+    return {
+        format: value => {
+            const amount = Number(value)
+            const [whole, fraction] = roundedDecimal(Math.abs(amount), 2)
+            return `${amount < 0 ? '-' : ''}${prefix}${groupDigits(whole)}.${fraction}`
+        },
+    }
+}
+
+const formats = new Map<string, Pick<Intl.NumberFormat, 'format'>>()
+
+function intlFormat(currency: string): Intl.NumberFormat {
+    const digits = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    return currency === ''
+        ? new Intl.NumberFormat('en-US', digits)
+        : new Intl.NumberFormat('en-US', { style: 'currency', currency, ...digits })
+}
 
 // One formatter per currency: building one per cell is slow on a large report. It holds no value of a user.
-function numberFormat(currency: string): Intl.NumberFormat {
+function numberFormat(currency: string): Pick<Intl.NumberFormat, 'format'> {
     const cached = formats.get(currency)
     if (cached) return cached
-    const digits = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-    const format =
-        currency === ''
-            ? new Intl.NumberFormat('en-US', digits)
-            : new Intl.NumberFormat('en-US', { style: 'currency', currency, ...digits })
+    const format = typeof Intl === 'undefined' ? ownFormat(currency) : intlFormat(currency)
     formats.set(currency, format)
     return format
 }

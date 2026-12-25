@@ -99,7 +99,7 @@ export function bind(
         derived: new Set(),
         percents: new Map(),
         drills: [],
-        read: new Set([base]),
+        usedSources: new Set([base]),
         lookups,
         detailTypes: new Map(),
         levelTypes: new Map(),

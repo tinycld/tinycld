@@ -70,6 +70,16 @@ export function divide(a: ExpressionPart, b: ExpressionPart, scale: number): Exp
         FROM (SELECT ${a} AS a, ${b} AS b))`
 }
 
+/** SQLite makes a real number of a whole result past the largest integer, which loses its last digits. */
+const checked = (a: ExpressionPart, b: ExpressionPart, result: Expression): Expression =>
+    sql`(SELECT CASE WHEN typeof(${result}) = 'real' AND typeof(a) = 'integer' AND typeof(b) = 'integer'
+            THEN ${TOO_LARGE} ELSE ${result} END
+        FROM (SELECT ${a} AS a, ${b} AS b))`
+
+export const add = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a + b`)
+export const subtract = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a - b`)
+export const multiply = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a * b`)
+
 /** `part` as a percentage of `whole`. A share of nothing has no figure: null. */
 export function percent(part: ExpressionPart, whole: ExpressionPart, scale: number): Expression {
     return sql`(SELECT CASE WHEN g IS NULL OR g = 0 THEN NULL

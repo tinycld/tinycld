@@ -1,8 +1,11 @@
 import { hooks } from 'ferrobase:server'
 import { auditCollection } from '@tinycld/core/server/audit'
 import './catalog-route'
+import './current'
+import './routes'
 import './saved'
 import './shares'
+import './validate-route'
 
 // After the other `beforeCommit` hooks, which the imports register
 auditCollection({ hooks }, 'core/reports', {

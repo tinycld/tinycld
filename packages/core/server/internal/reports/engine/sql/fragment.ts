@@ -42,7 +42,8 @@ class Fragment<K extends Kind> {
     constructor(key: typeof MAKE, kind: K, shape: Shape) {
         if (key !== MAKE) throw new TypeError('a fragment is made with a tag')
         this.kind = kind
-        this.shape = shape
+        // Its text is checked one time only, so it cannot change after that
+        this.shape = Object.freeze(shape)
         Object.freeze(this)
     }
 
@@ -52,6 +53,9 @@ class Fragment<K extends Kind> {
 }
 
 export const isFragment = Fragment.isFragment
+
+const isAlias = (value: unknown): value is Fragment<'alias'> =>
+    isFragment(value) && value.kind === 'alias'
 
 export type Table = Fragment<'table'>
 export type Name = Fragment<'field' | 'alias'>
@@ -79,9 +83,55 @@ export function alias(name: string): Name {
     return new Fragment(MAKE, 'alias', { type: 'alias', name })
 }
 
-/** Only the engine of JavaScript makes a frozen list with the field `raw`, for a template in the code. */
+/** The name that an expression is, when there is nothing else in it. */
+export function nameOf({ shape }: Expression): Name | undefined {
+    if (shape.type !== 'text' || shape.parts.length !== 1) return
+    const [part] = shape.parts
+    return isAlias(part) && shape.strings.every(text => text === '') ? part : undefined
+}
+
+/** The text of a name, to compare two of them. It makes no part of a statement. */
+export const aliasText = ({ shape }: Name) => (shape.type === 'alias' ? shape.name : '')
+
+/** The two parts give the same text with the same values. */
+export function isSameText(a: Value | AnyFragment, b: Value | AnyFragment): boolean {
+    if (a === b || !isFragment(a) || !isFragment(b)) return a === b
+    const [one, other] = [a.shape, b.shape]
+    const areSame = (
+        list: readonly (Value | AnyFragment)[],
+        others: readonly (Value | AnyFragment)[]
+    ) =>
+        list.length === others.length &&
+        list.every((part, i) => isSameText(part, others[i] ?? null))
+    if (one.type === 'alias') return other.type === 'alias' && one.name === other.name
+    if (one.type === 'text') {
+        // One template in the code has one list of texts
+        const isTemplate = other.type === 'text' && one.strings === other.strings
+        return isTemplate && areSame(one.parts, other.parts)
+    }
+    if (one.type !== 'list' || other.type !== 'list') return false
+    return one.separator === other.separator && areSame(one.items, other.items)
+}
+
+/**
+ * A template in the code gives a frozen list with the field `raw`. Code can make such a list too, and `scripts/sql-text.mjs`
+ * looks for that. JSON cannot: its lists are not frozen and have no `raw`.
+ */
 function isTemplate(strings: unknown): strings is TemplateStringsArray {
     return Array.isArray(strings) && Object.isFrozen(strings) && Object.hasOwn(strings, 'raw')
+}
+
+const STAR = /\(\s*\*\s*\)/
+/** The server looks for the names of tables in the text. With other white space or a comment, it could miss one. */
+const PLAIN = /^[\t\n\x20-\x7e]*$/
+const COMMENT = /--|\/\*/
+
+function checkText(kind: Kind, strings: TemplateStringsArray) {
+    if (strings.some(text => !PLAIN.test(text) || COMMENT.test(text)))
+        throw new TypeError('the text of a statement is printable ASCII with no comment')
+    // In a subquery of `sql/numbers` it would count the one row of the subquery
+    if (kind !== 'rows' && strings.some(text => STAR.test(text)))
+        throw new TypeError('write count(<a column>)')
 }
 
 function checkValue(value: unknown) {
@@ -94,8 +144,14 @@ function tagOf<K extends Kind, P extends Value | AnyFragment>(kind: K, takes: re
     const checkFragment = (part: AnyFragment) => {
         if (!takes.includes(part.kind)) throw new TypeError(`${kind} takes no ${part.kind}`)
     }
+    // A template in the code has one list of texts, which cannot change, so each needs one check
+    const checked = new WeakSet<TemplateStringsArray>()
     function tag(strings: TemplateStringsArray, ...parts: readonly P[]): Fragment<K> {
         if (!isTemplate(strings)) throw new TypeError('the text of a statement is a template')
+        if (!checked.has(strings)) {
+            checkText(kind, strings)
+            checked.add(strings)
+        }
         for (const part of parts) {
             if (isFragment(part)) checkFragment(part)
             else checkValue(part)
@@ -119,10 +175,31 @@ const STORED: readonly Kind[] = ['field', 'alias', 'stored']
 
 export const storedSql = tagOf<'stored', StoredPart>('stored', STORED)
 export const sql = tagOf<'sql', ExpressionPart>('sql', [...STORED, 'sql'])
+
+/** `(a OR b)`, with each term one time. Terms that are such a list themselves give their own terms. */
+export function anyTerm(terms: readonly Expression[]): Expression | undefined {
+    const known: Expression[] = []
+    for (const term of terms.flatMap(termsOf)) {
+        if (!known.some(one => isSameText(one, term))) known.push(term)
+    }
+    return known.length > 1 ? sql`(${sql.join(known, ' OR ')})` : known[0]
+}
+
+const isExpression = (part: unknown): part is Expression => isFragment(part) && part.kind === 'sql'
+
+function termsOf(term: Expression): readonly Expression[] {
+    const { shape } = term
+    if (shape.type !== 'text' || shape.strings.join() !== '(,)') return [term]
+    const [list] = shape.parts
+    if (!isExpression(list)) return [term]
+    if (list.shape.type !== 'list' || list.shape.separator !== ' OR ') return termsOf(list)
+    return list.shape.items.filter(isExpression)
+}
+
 export const rowsSql = tagOf<'rows', RowsPart>('rows', [...STORED, 'table', 'rows'])
 
 /** Only for `statement`: these take the rows and the formulas. */
-const barrier = tagOf<'statement', Name | Rows>('statement', ['alias', 'rows'])
+const barrier = tagOf<'statement', Name | Rows | Expression>('statement', ['alias', 'rows', 'sql'])
 const whole = tagOf<'statement', Statement | Expression | Rows>('statement', [
     'statement',
     'sql',
@@ -135,6 +212,12 @@ export interface Source {
     readonly rows: Rows
 }
 
+/** Values that more than one place reads, computed one time for each row. It reads sources and the steps before it. */
+export interface Step {
+    readonly name: Name
+    readonly select: Expression
+}
+
 /**
  * The one form of a statement with a formula: `WITH v AS MATERIALIZED (… LIMIT -1) SELECT … FROM v`. The formula sees only the
  * rows that passed the read rules. Without this, an error of a formula can tell that a hidden row exists.
@@ -142,11 +225,17 @@ export interface Source {
  * `MATERIALIZED` and `LIMIT -1` each keep SQLite from moving a condition into the rows. Both are always there, for each
  * source: each collection that a lookup or a link reads is a source of its own.
  */
-export function statement(sources: readonly Source[], select: Expression): Statement {
+export function statement(
+    sources: readonly Source[],
+    select: Expression,
+    steps: readonly Step[] = []
+): Statement {
     if (sources.length === 0) throw new TypeError('a statement reads one or more sources')
-    const parts = sources.map(
-        ({ name, rows }) => barrier`${name} AS MATERIALIZED (${rows} LIMIT -1)`
-    )
+    const parts = [
+        ...sources.map(({ name, rows }) => barrier`${name} AS MATERIALIZED (${rows} LIMIT -1)`),
+        // SQLite would write the text of a step again in each place that reads it
+        ...steps.map(step => barrier`${step.name} AS MATERIALIZED (${step.select} LIMIT -1)`),
+    ]
     const list: Statement = new Fragment(MAKE, 'statement', {
         type: 'list',
         items: Object.freeze(parts),

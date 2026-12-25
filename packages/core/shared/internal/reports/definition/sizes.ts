@@ -69,6 +69,12 @@ function hasTotal(plan: Plan, node: SpecNode): boolean {
     return (node.args ?? []).some(arg => hasTotal(plan, arg))
 }
 
+/** The cell of the column on a group is a figure over the rows of the group, so with no row it is 0. */
+export const hasRowTotal = (plan: Plan, { column, totalsRows }: ColumnPlan): boolean =>
+    column.total === 'rows' ||
+    totalsRows ||
+    (column.rollup !== undefined && hasTotal(plan, column.rollup))
+
 /**
  * The size of each column with the columns that it reads in their place. A column is measured after all that it reads, with
  * a list of its own, so a long chain of columns does not use the stack: the later checks go down such a chain by recursion,
@@ -175,7 +181,7 @@ export function checkSizes(binding: Binding) {
         if (size.nodes <= MOST_NODES && !isTooDeep) continue
         problems.bad(
             part === 'column' ? at.replace(/\.formula$/, '') : at,
-            `with the columns that it reads, a formula has at most ${MOST_LEVELS} levels and ${MOST_NODES} nodes, and a chain of at most ${MOST_LEVELS} columns`
+            `with the columns that it reads, a formula has at most ${MOST_LEVELS} levels and ${MOST_NODES} nodes, and it reads a chain of at most ${MOST_LEVELS} columns`
         )
     }
 }
