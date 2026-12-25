@@ -29,6 +29,7 @@ const SCHEMA = `
     CREATE TABLE zoo_feedings (
         id TEXT PRIMARY KEY, animal TEXT, cost INTEGER, currency TEXT, grams INTEGER, fed INTEGER, note TEXT, due TEXT
     ) STRICT;
+    CREATE TABLE zoo_treats (id TEXT PRIMARY KEY, label TEXT) STRICT;
     INSERT INTO zoo_animals VALUES ('leo', 'Leo', 'lion', 190), ('zed', 'Zed', 'zebra', 300),
         ('eli', 'Eli', 'lion', 90), ('odd', 'Odd', NULL, 5);
     INSERT INTO zoo_feedings VALUES
@@ -80,6 +81,21 @@ const animalSource: ReportSource = {
     ],
     links: [],
 }
+const mealSource: ReportSource = {
+    key: 'zoo.meals',
+    label: 'Meals',
+    reads: {
+        parts: [
+            { collection: 'zoo/feedings', columns: { note: 'note', grams: 'grams' } },
+            { collection: 'zoo/treats', columns: { note: 'label' } },
+        ],
+    },
+    fields: [
+        { key: 'note', label: 'Note', type: 'text' },
+        { key: 'grams', label: 'Grams', type: 'number', aggregates: [...amounts] },
+    ],
+    links: [],
+}
 
 const field = (name: string) => ({ path: [{ field: name }] })
 const call = (op: string, ...args: unknown[]) => ({ op, args })
@@ -121,7 +137,7 @@ interface Setup {
 
 function setUp(spec: Record<string, unknown>, setup: Setup = {}) {
     const { db = makeDatabase(), visible, input } = setup
-    const sources = buildSources([feedingSource, animalSource], null)
+    const sources = buildSources([feedingSource, animalSource, mealSource], null)
     const loaded = loadSpec({ version: 4, source: 'zoo.feedings', ...spec }, sources.sources)
     if ('refusal' in loaded) throw new Error(JSON.stringify(loaded.refusal))
     const { read: reading, seen } = observed(nodeRead(db, visible))
@@ -295,6 +311,16 @@ describe('the pages', () => {
         }
     })
 
+    test('6,004 groups are on pages to the last one', async () => {
+        const { db, run } = setUp(byNote)
+        feedLeo(db, 6000)
+        const pages = await pagesOf(run, { limit: 1000 })
+        const labels = joined(pages).flatMap(({ kind, label }) => (kind === 'group' ? [label] : []))
+        expect(pages).toHaveLength(7)
+        expect(new Set(labels).size).toBe(6004)
+        expect(labels).toEqual(labels.toSorted())
+    })
+
     test('a group that is new or gone between two pages hides no other', async () => {
         const { db, run } = setUp(byNote)
         feedLeo(db, 4)
@@ -369,6 +395,7 @@ describe('the statements', () => {
     // When SQLite reads the rows again for each open group, this takes some 27 s. Never raise the limit to pass
     test.each([
         ['one level', byNote],
+        ['a union', { ...byNote, source: 'zoo.meals', columns: [note, grams] }],
         [
             'two levels',
             {
