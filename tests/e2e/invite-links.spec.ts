@@ -84,6 +84,8 @@ test('an invite signs the user out only at the end of the sign-in, or with "Back
     await acceptInvite(page)
     await page.getByTestId('enroll-back').click()
     await expect(page.getByTestId('identifier')).toBeVisible()
+    // The user ended the session, and not the server
+    await expect(page.getByTestId('sign-in-notice')).toHaveCount(0)
     await page.goto(server.url)
     await expect(page.getByTestId('identifier')).toBeVisible()
     await expect(appShell(page)).toHaveCount(0)
@@ -128,6 +130,7 @@ test('a reset link sets a new password', async ({ page, server }) => {
     await expect.poll(() => hashOf(page)).toBe('')
     await setPassword(page, 'Changed1234567!')
     await expect(page.getByTestId('sign-in-notice')).toContainText('Your new password is set')
+    await expect(page.getByTestId('sign-in-notice')).toHaveRole('alert')
 
     await signInWith(page, email, NEW_PASSWORD)
     await expect(page.getByTestId('sign-in-error')).toContainText('Failed to authenticate')
@@ -240,6 +243,8 @@ test('a server that requires a second factor sets it up after the invite', async
     // The codes show one time, so the app waits until the user has them
     await expect(page.getByTestId('recovery-codes')).toBeVisible()
     await expect(appShell(page)).toHaveCount(0)
+    const heading = page.getByRole('heading', { name: 'Two-step verification is on', level: 1 })
+    await expect(heading).toBeFocused()
     const shown = await page.getByTestId('recovery-codes').innerText()
     const codes = shown.match(RECOVERY_CODE) ?? []
     expect(codes.length).toBeGreaterThan(1)

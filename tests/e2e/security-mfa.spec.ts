@@ -39,6 +39,8 @@ async function giveProof(page: Page, { password }: NewMember, secret: string) {
 
 async function shownCodes(page: Page): Promise<string[]> {
     await expect(page.getByTestId('recovery-codes')).toBeVisible()
+    // The form or the dialog before them is gone
+    await expect(page.getByRole('heading', { name: 'Save your recovery codes' })).toBeFocused()
     const codes = (await page.getByTestId('recovery-codes').innerText()).match(RECOVERY_CODE) ?? []
     expect(codes).toHaveLength(10)
     return codes
@@ -166,6 +168,8 @@ test('a wrong code shows its reason, and a cancelled proof keeps the setup', asy
 }) => {
     await openSecurity(page, await newMember())
     await page.getByTestId('totp-start').click()
+    // The button goes away, and the focus goes to the heading of what comes in its place
+    await expect(page.getByRole('heading', { name: 'Set up an authenticator app' })).toBeFocused()
     const secret = await secretText(page)
     const code = page.getByTestId('totp-confirm-code')
     const wrong = String((Number(totpCode(secret)) + 1) % 1_000_000).padStart(6, '0')

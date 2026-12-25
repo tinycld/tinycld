@@ -41,6 +41,7 @@ export function SidebarItem({
     return (
         <Pressable
             testID={testID}
+            accessibilityRole="button"
             // Tells a screen reader (and a test) which item is the screen on show.
             aria-current={isActive ? 'page' : undefined}
             onPress={handlePress}
