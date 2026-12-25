@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -2299,6 +2299,33 @@ A Go package called a `Register…` function of core. Now it calls a function of
 | (b) A `provide…` call: it checks the entry, binds its hooks, and adds it to a list of core | A list, which a function of core reads | `provideAutomation`, below |
 
 For client code there is a slot in the manifest: see "Client slot".
+
+**Event source, a registry of client code.** A package gives items to the event grid of another package, its host. The slot is `core.eventSources`, and its default export is a list:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.eventSources': 'client/event-sources' } },
+```
+
+```ts
+// client/event-sources.ts
+import type { EventSources } from '@tinycld/core/client/lib/event-sources/types'
+
+export default [
+    { target: 'sprockets', id: 'due', label: 'Widgets', position: 1, load: () => import('./due-source') },
+] satisfies EventSources
+```
+
+`client/due-source.ts` exports `useEventSource(range)`, which gives `{ items, isLoading }`. The `href` of an item comes from `packageHref`. The host is not a peer, and the source imports nothing of it.
+
+| Old | New |
+|---|---|
+| `eventSources: [{ target, id, label, color, order, module }]` of the manifest | The list above. `order` is `position`, and `module` is `load` |
+| `packageEventSources[target]` | `usePackageEventSources(target)` of `@tinycld/core/client/lib/event-sources/registry`. It leaves out the sources of a closed package |
+| `useEventSourceModule(target, id)` | `useEventSourceModule(target, source.key)` of `…/lib/event-sources/use-event-source-module`: two packages can use one `id` |
+| `href: Href`, built with `useOrgHref` | `href: string`, built with `packageHref` |
+
+The host mounts one component for each source, with `key={source.key}`. That component reads the module, and mounts a child that calls `module.useEventSource` when the module is there. `tests/fixtures/packages/notestub/client/SourceList.tsx` is an example. A list or a module that does not load has one line in the log, and the other sources show. A later mount of the host loads it again.
 
 **Example of form (b): the triggers and actions of automation.** `packages/widgets/server/automation.ts`. The file `automation.ts` of the old package becomes `definitions`, and `index.ts` has the line `import './automation'`:
 
