@@ -32,8 +32,16 @@ export function showsCell(
 ): boolean {
     if (row.kind === 'detail') return key !== row.labelColumn
     if (row.kind !== 'group' || !endsInSubtotal(row, spec)) return true
-    return groupOnly.some(id => key === id || key.startsWith(`${id}@`))
+    return isGroupOnlyKey(key, groupOnly)
 }
+
+/** True for a cell of a group-only column: `<id>` and `<id>@…`. */
+export const isGroupOnlyKey = (key: string, groupOnly: readonly string[]) =>
+    groupOnly.some(id => key === id || key.startsWith(`${id}@`))
+
+/** A result with no detail row and no group row is empty: totals alone do not count. */
+export const hasRows = (rows: readonly ResultRow[]) =>
+    rows.some(row => row.kind === 'detail' || row.kind === 'group')
 
 /** For the rows of one result in order: true for a computed row inside a section that is folded. */
 export function foldedSections(): (row: ResultRow) => boolean {
