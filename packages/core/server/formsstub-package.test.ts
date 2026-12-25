@@ -98,18 +98,13 @@ test('a widget with no form gets the default form of its host', async () => {
 })
 
 test('a client write that breaks a check of the form is refused', async () => {
-    const form = await createForm(
-        'formsstub:widget',
-        field('size', 'number', { label: 'Size' }),
-        field('who', 'user', { label: 'Who', multiple: false })
-    )
+    const form = await createForm('formsstub:widget', field('size', 'number', { label: 'Size' }))
     const id = await createWidget({ form })
     const refusals: [Row, Row][] = [
         [{ form: 'no-such-form' }, { reason: 'unknown_form', field: 'form' }],
         [{ name: '' }, { reason: 'invalid_record', field: 'name' }],
         [{ fields: { size: 'large' } }, { reason: 'invalid_record', field: 'fields.size' }],
         [{ fields: { ghost: 1 } }, { reason: 'field_not_in_form', field: 'fields.ghost' }],
-        [{ fields: { who: newId() } }, { reason: 'unknown_user', field: 'fields.who' }],
     ]
     for (const [set, refusal] of refusals) {
         await expect(createWidget({ form, ...set })).rejects.toMatchObject(refusal)

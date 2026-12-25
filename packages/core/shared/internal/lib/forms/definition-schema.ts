@@ -498,13 +498,25 @@ export function definitionIssues(def: CheckedDefinition): DefinitionIssue[] {
     return issues
 }
 
+// The kinds with no input yet: a form would show "not available yet", and a required one would block each new record.
+// Task 15 of the forms lane builds them and takes them out of this list
+const KINDS_NOT_BUILT: readonly CustomKind[] = ['user', 'richtext', 'markdown']
+
 /**
  * False for a custom kind that a form of this host cannot have. The files of a record are rows of a collection of the
  * host, so a host that names none has nowhere to keep them.
  */
 export function hostAllowsKind(host: FormHostDef, kind: CustomKind): boolean {
+    if (KINDS_NOT_BUILT.includes(kind)) return false
     if (kind === 'file' && host.files === undefined) return false
     return host.kinds?.includes(kind) ?? true
+}
+
+function refusedKind(host: FormHostDef, kind: CustomKind): string {
+    if (host.kinds && !host.kinds.includes(kind))
+        return `${KIND_NAMES[kind]} fields are not allowed in ${host.label}`
+    if (KINDS_NOT_BUILT.includes(kind)) return `${KIND_NAMES[kind]} fields are not available yet`
+    return `${host.label} has no file storage, so it cannot have a File field`
 }
 
 /**
@@ -539,15 +551,8 @@ export function validateDefinitionForHost(
             seen.add(f.key)
             return
         }
-        if (!hostAllowsKind(host, f.kind)) {
-            const isListed = host.kinds?.includes(f.kind) ?? true
-            issues.push({
-                path: ['fields', i, 'kind'],
-                message: isListed
-                    ? `${host.label} has no file storage, so it cannot have a File field`
-                    : `${KIND_NAMES[f.kind]} fields are not allowed in ${host.label}`,
-            })
-        }
+        if (!hostAllowsKind(host, f.kind))
+            issues.push({ path: ['fields', i, 'kind'], message: refusedKind(host, f.kind) })
         if (builtins.has(f.key))
             issues.push({
                 path: ['fields', i, 'key'],
