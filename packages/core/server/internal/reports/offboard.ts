@@ -4,6 +4,7 @@
 import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
 import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { removerOf, SERVER_MANAGER } from '@tinycld/core/server/internal/offboard/remover'
 import { isTooMuchToMove } from '@tinycld/core/server/internal/reports/move-bound'
 
 /** The most values that `_in` takes. */
@@ -18,7 +19,6 @@ const ID_LENGTH = 26
 const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 
-const SERVER_MANAGER = 'the person who manages the server'
 // The refusal comes only when there is no other owner or admin, so nobody in the organization can remove the account
 const OWN_ACCOUNT = `You own published reports, and no admin can take them. Ask ${SERVER_MANAGER} to remove your account.`
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
@@ -161,15 +161,6 @@ export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to
             ? 'The reports of this user are too large to move at once. Delete published reports of this user, then remove the user with no new owner.'
             : 'The reports of this user are too large to move at once. Remove the user with no new owner. The drafts then stay with the removed user.'
     )
-}
-
-/**
- * Who can surely remove the account of `userId`. An owner removes neither another owner nor a person who manages the
- * server. `AccountAccessScreen.tsx` says the same.
- */
-async function removerOf(userId: string, db: Tx) {
-    const row = await db.get('users', userId)
-    return row?.role === 'owner' || row?.superuser ? SERVER_MANAGER : 'an owner'
 }
 
 /** The refusal of a delete with no new owner. `remover` is who can remove the own account, and null for another person. */

@@ -61,7 +61,8 @@ const CASES = Object.keys(LOWER).flatMap(lower =>
 
 describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionName, place) => {
     /** Opens the two layers, and closes both, by default in one commit. */
-    async function closeBoth({ isOpenerGone = false, onRestoreFocus, order }: CloseOptions) {
+    async function closeBoth(options: CloseOptions) {
+        const { isOpenerGone = false, isFocusLost = false, onRestoreFocus, order } = options
         const root = (
             isLowerOpen: boolean,
             isQuestionOpen: boolean,
@@ -96,6 +97,7 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
         await settle()
         focus('discard')
         expect(focused()).toBe('discard')
+        if (isFocusLost) document.getElementById('discard')?.blur()
         if (order) rerender(root(false, true, !isOpenerGone))
         if (order === 'some frames later') await settle()
         rerender(root(false, false, !isOpenerGone, order === undefined))
@@ -103,6 +105,8 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
     }
     interface CloseOptions {
         isOpenerGone?: boolean
+        /** The browser takes the focus from a button that goes off while its action works. */
+        isFocusLost?: boolean
         onRestoreFocus?: () => void
         /** The lower one closes first, and its content goes with the question this much later. */
         order?: 'one commit later' | 'some frames later'
@@ -123,6 +127,17 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
             await closeBoth({ order, onRestoreFocus })
             expect(onRestoreFocus).toHaveBeenCalledOnce()
             expect(focused()).toBe('other')
+        })
+
+        // Until the question goes, the page is inert, and an inert element takes no focus
+        it('asks the owner only when the page can take the focus', async () => {
+            const wasInert: boolean[] = []
+            const onRestoreFocus = () => {
+                const isInert = document.getElementById('other')?.closest('[inert]') != null
+                wasInert.push(isInert)
+            }
+            await closeBoth({ order, onRestoreFocus, isFocusLost: true })
+            expect(wasInert).toEqual([false])
         })
     })
 
@@ -145,6 +160,73 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
         const onRestoreFocus = vi.fn()
         await closeBoth({ onRestoreFocus })
         expect(onRestoreFocus).toHaveBeenCalledOnce()
+    })
+})
+
+// A drawer, a question in it, and the question for the password above that one
+describe.each(
+    CASES.filter(([, , place]) => place === 'beside it')
+)('a %s below two questions, each a %s', (lowerName, questionName) => {
+    type Name = 'lower' | 'middle' | 'top'
+
+    it.each([
+        ['the lowest first', [['middle', 'top'], ['top']]],
+        ['the middle one first', [['lower', 'top'], ['top']]],
+        ['in one commit', [['top']]],
+    ] as [
+        string,
+        Name[][],
+    ][])('asks the owner of the lowest one after the close of the top one, %s', async (_, steps) => {
+        const wasInert: boolean[] = []
+        const onRestoreFocus = () => {
+            const isInert = document.getElementById('other')?.closest('[inert]') != null
+            wasInert.push(isInert)
+            focus('other')
+        }
+        const question = QUESTION[questionName]
+        const root = (...open: Name[]) =>
+            page(
+                button('opener'),
+                button('other'),
+                h(
+                    View,
+                    { key: 'lower' },
+                    LOWER[lowerName]({
+                        isOpen: open.includes('lower'),
+                        onRestoreFocus,
+                        children: button('delete'),
+                    })
+                ),
+                h(
+                    View,
+                    { key: 'middle' },
+                    question({ isOpen: open.includes('middle'), children: button('yes') })
+                ),
+                h(
+                    View,
+                    { key: 'top' },
+                    question({ isOpen: open.includes('top'), children: button('confirm') })
+                )
+            )
+        const { rerender } = render(root())
+        const show = async (...open: Name[]) => {
+            rerender(root(...open))
+            await settle()
+        }
+        focus('opener')
+        await show('lower')
+        focus('delete')
+        await show('lower', 'middle')
+        focus('yes')
+        await show('lower', 'middle', 'top')
+        focus('confirm')
+        expect(focused()).toBe('confirm')
+        document.getElementById('confirm')?.blur()
+        for (const open of steps) await show(...open)
+        expect(wasInert).toEqual([])
+        await show()
+        expect(wasInert).toEqual([false])
+        expect(focused()).toBe('other')
     })
 })
 

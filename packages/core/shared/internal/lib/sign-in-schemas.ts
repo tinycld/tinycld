@@ -43,8 +43,19 @@ export const proofSchemas = {
     recovery: z.object({ ...proofFields, recoveryCode: recoveryCodeSchema.shape.recoveryCode }),
 }
 
+const PASSWORD_MAX_BYTES = 256
+
+// The server counts the characters of the NFKC form, where a letter and its accent are one, and a ligature is two. It
+// counts the bytes of the text as typed.
 const newPasswordFields = {
-    password: z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`),
+    password: z
+        .string()
+        .refine(text => [...text.normalize('NFKC')].length >= PASSWORD_MIN_LENGTH, {
+            message: `Use at least ${PASSWORD_MIN_LENGTH} characters`,
+        })
+        .refine(text => new TextEncoder().encode(text).byteLength <= PASSWORD_MAX_BYTES, {
+            message: 'This password is too long. Use a shorter one.',
+        }),
     confirmPassword: z.string(),
 }
 

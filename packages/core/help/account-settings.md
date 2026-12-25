@@ -26,9 +26,12 @@ A row with **An administrator, as you** is a person who manages the server and w
 
 ## If you lose a device
 
-1. Select **Sign out** beside the device. It is signed out at once.
-2. Change your password if another person can know it.
-3. Revoke the app passwords that the device used.
+1. In **Settings → Security → Signed-in devices**, select **Sign out everywhere**, and select it again in the dialog. Each device is signed out, also the one in front of you, and gets no push messages until somebody signs in there again.
+2. Wait until the sign-in page says "You are signed out on each device.", then sign in again. This can take a minute. If the page says that the other devices can still be signed in, sign in and do step 1 again. If no text comes, sign in and look at **Signed-in devices**.
+3. Change your password if another person can know it.
+4. Revoke the app passwords that the device used. **Sign out everywhere** does not stop them.
+
+To sign out only one device that you know, for example a computer that you borrowed, select **Sign out** beside it.
 
 ## To delete your account
 
@@ -36,8 +39,9 @@ A row with **An administrator, as you** is a person who manages the server and w
 the account back.
 
 Your name, your picture and your work stay in the organization. Your published reports
-go to an owner or an admin. Nobody gets the rest of your work as its new owner. To take
-your picture away,
+go to an owner or an admin. Nobody gets the rest of your work as its new owner. Only
+people with a share can open your report drafts, and nobody can open or delete a draft
+with no share. To take your picture away,
 [remove it](help://core:personalizing-your-avatar) before you delete the account.
 
 To give your work to another person, do not delete the account. Ask somebody to

@@ -1,3 +1,4 @@
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { FormMessage } from '@tinycld/core/client/internal/components/connect/FormMessage'
 import { PreAuthCard } from '@tinycld/core/client/internal/components/connect/PreAuthCard'
 import { SubmitButton } from '@tinycld/core/client/internal/components/connect/SubmitButton'
@@ -71,5 +72,13 @@ function StartButton({ isVisible, isStarting, onPress }: StartButtonProps) {
 
 function SetupPanel({ setup }: { setup: { secret: string; otpauthUrl: string } | null }) {
     if (setup === null) return null
-    return <TotpSetupPanel setup={setup} onConfirm={confirmEnrolment} />
+    return (
+        <View className="gap-3">
+            {/* The button that the user pressed is gone */}
+            <ContentHeading aria-level={2} className="text-base font-semibold text-foreground">
+                Set up an authenticator app
+            </ContentHeading>
+            <TotpSetupPanel setup={setup} onConfirm={confirmEnrolment} />
+        </View>
+    )
 }

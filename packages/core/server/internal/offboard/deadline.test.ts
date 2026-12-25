@@ -1,5 +1,3 @@
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import {
@@ -8,31 +6,38 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    changeCore,
+    importClock,
+    makeScratchApp,
+    type ScratchApp,
+    setOffboardClock,
+} from '@tinycld/core/server/internal/scratch-app'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-/** The limit of the time in the copy of the app, so that a part can use all of it before Ferrobase ends the hook. */
-const TIME = 2_000
+/** The limit of the product, in ms. */
+const TIME = 3_500
 
 const OTHER =
     'The server needed too much time to hand over all that this person owns. Try again. If it fails again, first delete some of the rules of the organization that run as this person in Settings → Rules → Organization'
 const TEXTS = {
-    own: 'The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization and some of your published reports, or ask an admin to do it.',
+    own: (remover: string) =>
+        `The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization, or ask ${remover} to remove your account and to give your work to another person.`,
     withHeir: `${OTHER}.`,
     noHeir: `${OTHER}, and some of the published reports of this person. When there are many reports, it also helps to choose a person who gets the work.`,
 }
 
 /** So many rules or reports of one person use about half of the time and a little more. */
 const MANY = 20
-// Each write of an offboard takes a fixed time, as on a slow server. The mark `reassign` runs no such hook
+// Each write of an offboard takes a fixed time of the clock, as on a slow server. The mark `reassign` runs no such hook
 const SLOW_WRITES = `
 import { hooks } from 'ferrobase:server'
 
 for (const collection of ['core/rules', 'core/reports']) {
     hooks.before(collection, 'update', ({ origin }) => {
-        const end = Date.now() + (origin === 'hook' ? ${(TIME / 2 / MANY) * 1.1} : 0)
-        while (Date.now() < end);
+        if (origin === 'hook') pass(${(TIME / 2 / MANY) * 1.1})
     })
 }
 `
@@ -42,37 +47,21 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 let boss: SignedInClient
 
-/** Changes a file of core in the copy of the app. */
-function change(path: string, changes: readonly (readonly [string, string])[]) {
-    const file = join(app.dir, 'packages/core/server/internal/offboard', path)
-    let text = readFileSync(file, 'utf8')
-    for (const [from, to] of changes) {
-        expect(text.split(from), from).toHaveLength(2)
-        text = text.replace(from, () => to)
-    }
-    writeFileSync(file, text)
-}
-
 beforeAll(async () => {
-    app = makeScratchApp({ 'server/index.ts': SLOW_WRITES })
+    app = makeScratchApp({})
     addPage(app)
-    change('deadline.ts', [['const TIME = 3_500\n', `const TIME = ${TIME}\n`]])
+    setOffboardClock(app, SLOW_WRITES)
     // Three slow parts of core, between those that are there
     const checks = '    const writeRules = await offboardRules('
     const reports = '    const reports = await writeReports('
     const notifications = '    await offboardNotifications('
-    const use = `const use = (ms: unknown = 0) => {
-    const end = Date.now() + Number(ms)
-    while (Date.now() < end);
-}
-`
-    const start = '// The one `hooks.offboard`'
-    change('index.ts', [
+    const start = '// In the phase `before`'
+    changeCore(app, 'offboard/index.ts', [
+        [start, `${importClock('pass')}\n${start}`],
         ['hooks.offboard(async ({ user,', 'hooks.offboard(async ({ options, user,'],
-        [checks, `    use(options.first)\n${checks}`],
-        [reports, `    use(options.before)\n${reports}`],
-        [notifications, `    use(options.after)\n${notifications}`],
-        [start, `${use}${start}`],
+        [checks, `    pass(options.first)\n${checks}`],
+        [reports, `    pass(options.before)\n${reports}`],
+        [notifications, `    pass(options.after)\n${notifications}`],
     ])
     server = await startWithJobs(() =>
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
@@ -198,6 +187,12 @@ test('many rules and many reports of one person use the same time', async () => 
     })
 })
 
+test('an owner reads who can remove the account of an owner', async () => {
+    const owner = await clients.signIn('owner')
+    const answer = await remove(owner, 'me', { options: { first: TIME }, isDryRun: true })
+    expect(answer).toMatchObject(refused(TEXTS.own('the person who manages the server')))
+})
+
 test.each([
     ['before the checks', { first: TIME }],
     ['between the writes of the rules and of the reports', { before: TIME }],
@@ -212,7 +207,7 @@ test.each([
     const ofOther = refused(TEXTS.withHeir)
     expect(await remove(boss, path, { to, options, isDryRun: true })).toMatchObject(ofOther)
     expect(await remove(boss, path, { to, options })).toMatchObject(ofOther)
-    expect(await remove(leaver, 'me', { options })).toMatchObject(refused(TEXTS.own))
+    expect(await remove(leaver, 'me', { options })).toMatchObject(refused(TEXTS.own('an owner')))
     await settleJobs(server)
     expect(await stateOf(leaver)).toEqual(before)
 

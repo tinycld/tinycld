@@ -24,6 +24,7 @@ import {
     login,
     loginAs,
     memberRow,
+    openAccountSecurity,
     openMembers,
     openSettings,
     openSettingsItem,
@@ -34,6 +35,7 @@ import {
     TEST_USER_NAME,
 } from './helpers'
 import { addNote, addNotes, notesOf, typeNote } from './note-stub'
+import { watchErrors } from './web-forms-helpers'
 
 type Account = Pick<NewMember, 'email' | 'password'>
 
@@ -183,6 +185,35 @@ test('a disabled member cannot sign in, an enabled one can', async ({
     await expect(page.getByTestId('member-send-reset')).toBeVisible()
     await signInWith(member.page, account.email, account.password)
     await expectSignedInAs(member.page, account.email)
+    await member.close()
+})
+
+test('an admin disables a member, whose open page goes to the sign-in and says why', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const admin = await newMember('admin')
+    const account = await newMember()
+    const member = await openAs(browser, account)
+    await openAccountSecurity(member.page)
+    const errors = watchErrors(member.page)
+    await loginAs(page, admin.email, admin.password)
+    await openMembers(page)
+    const drawer = await openMember(page, account.email)
+
+    await page.getByTestId('member-disable').click()
+    await dialog(page, 'Disable the account')
+        .getByRole('button', { name: /^Disable/ })
+        .click()
+    await expect(drawer).toContainText('Disabled')
+
+    await expect(member.page.getByTestId('identifier')).toBeVisible()
+    const notice = member.page.getByTestId('sign-in-notice')
+    await expect(notice).toHaveRole('alert')
+    await expect(notice).toContainText('Your session ended')
+    await expect(notice).toContainText('an administrator can have disabled or removed your account')
+    expect(errors).toEqual([])
     await member.close()
 })
 
@@ -702,6 +733,53 @@ test('a member with read-only access to an app reads there, and the server refus
     await addNote(member.page, 'Permitted again')
     await expect(notesOf(member.page)).toHaveCount(2)
     await member.close()
+})
+
+test('an arrow key only moves in the role and in the access, and Space or Enter saves', async ({
+    page,
+    newMember,
+}) => {
+    const { email } = await newMember()
+    const saves = watchSaves(page)
+    await login(page)
+    await openMembers(page)
+    const drawer = await openMember(page, email)
+    const level = (name: string) => page.getByTestId(`package-access-notestub-${name}`)
+    const group = drawer.getByRole('radiogroup', { name: 'Access to Note Stub' })
+
+    await expect(level('default')).toBeChecked()
+    await level('default').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(level('full')).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(level('none')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(level('readonly')).toBeFocused()
+    // The person did not lose an app on the way
+    await expect(level('default')).toBeChecked()
+    await page.keyboard.press('Space')
+    await expect(level('readonly')).toBeChecked()
+    await expect.poll(() => saves).toHaveLength(1)
+    expect(saves[0]).toContain('"readonly"')
+    await expect(level('readonly')).toBeEnabled()
+    await expect(level('readonly')).toBeFocused()
+
+    // The group has one stop for Tab, also with the focus beside the choice
+    await page.keyboard.press('ArrowRight')
+    await expect(level('none')).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(group.locator(':focus')).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await expect(level('readonly')).toBeFocused()
+
+    await expect(role(page, 'member')).toBeChecked()
+    await role(page, 'member').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(role(page, 'guest')).toBeFocused()
+    await expect(role(page, 'member')).toBeChecked()
+    await page.keyboard.press('Enter')
+    await expect(role(page, 'guest')).toBeChecked()
+    await expect(role(page, 'guest')).toBeFocused()
 })
 
 test('the drawer shows the groups of the member, and sets the access to an app', async ({

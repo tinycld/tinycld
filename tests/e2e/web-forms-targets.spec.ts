@@ -50,7 +50,8 @@ const EDITOR = '[data-testid="form-editor"]'
 
 async function closeSheet(page: Page) {
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-    await expect(page.getByTestId('form-properties')).toHaveCount(0)
+    // Not only its content: the sheet and its Close stay in the page while it slides out
+    await expect(page.getByTestId('form-panel-sheet')).toHaveCount(0)
 }
 
 test('the public page', async ({ page, browser }) => {

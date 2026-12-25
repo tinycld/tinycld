@@ -11,7 +11,12 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    makeScratchApp,
+    type ScratchApp,
+    setOffboardClock,
+} from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -28,7 +33,7 @@ rpc.define('core.probeReports', async ({ op, collection, record, writes, args, e
     if (op === 'batch') return db.transaction(tx => tx.batch(writes))
     if (op === 'find') return db.find(collection)
     return db.transaction(async tx => {
-        const deadline = offboardDeadline(args)
+        const deadline = offboardDeadline({ remover: null, to: args.to })
         let isWriting = false
         if (!endsAtMove) return (await offboardReports({ ...args, db: tx, deadline }))()
         let written = 0
@@ -86,6 +91,8 @@ let app: ScratchApp
 beforeAll(() => {
     app = makeScratchApp({ 'server/index.ts': WIDGETS })
     addPage(app)
+    // This file checks what moves, and `deadline.test.ts` checks the limit of the time
+    setOffboardClock(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
@@ -333,12 +340,15 @@ describe('the reports of a user who is deleted', () => {
                 expect(await org.shareIds(id)).toHaveLength(1)
             }
             // What the dialog tells the manager
+            const denied = { code: 'rule_denied' }
             await update(guest, REPORTS, published, { title: 'of a guest' })
             const share = { id: newId(), report: published, user: youngAdmin.id, role: 'viewer' }
             await insert(guest, SHARES, share)
-            await expect(update(guest, REPORTS, draft, { published: true })).rejects.toMatchObject({
-                code: 'rule_denied',
-            })
+            await expect(update(guest, REPORTS, draft, { published: true })).rejects.toMatchObject(
+                denied
+            )
+            await remove(guest, REPORTS, draft)
+            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(denied)
             // A manager still has a way to take a published report away
             await remove(boss, REPORTS, published)
         })

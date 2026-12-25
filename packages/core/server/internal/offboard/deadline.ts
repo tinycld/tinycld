@@ -18,11 +18,12 @@ const TIME = 3_500
 
 // Each part can use the time, so the texts name no cause. They name what a person can delete. With a new owner, the reports
 // move before our start, so fewer reports do not help. Nobody can delete a shipped report, so with no new owner the text
-// also names that way
+// also names that way. In a delete of the own account nobody can choose a new owner, so that text says who can
 const OTHER =
     'The server needed too much time to hand over all that this person owns. Try again. If it fails again, first delete some of the rules of the organization that run as this person in Settings → Rules → Organization'
 const TEXTS = {
-    own: 'The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization and some of your published reports, or ask an admin to do it.',
+    own: (remover: string) =>
+        `The server needed too much time to hand over all that you own. Try again. If it fails again, first delete some of your rules of the organization in Settings → Rules → Organization, or ask ${remover} to remove your account and to give your work to another person.`,
     withHeir: `${OTHER}.`,
     noHeir: `${OTHER}, and some of the published reports of this person. When there are many reports, it also helps to choose a person who gets the work.`,
 }
@@ -34,18 +35,21 @@ export interface OffboardDeadline {
     check(): void
 }
 
+interface Leave extends Pick<OffboardContext, 'to'> {
+    /** Who can remove the own account (`removerOf`), and null for the delete of another person. */
+    remover: string | null
+}
+
 /** Call it one time, at the start of the `hooks.offboard` of core, and give it to each part. */
-export function offboardDeadline({
-    self,
-    to,
-}: Pick<OffboardContext, 'self' | 'to'>): OffboardDeadline {
+export function offboardDeadline({ remover, to }: Leave): OffboardDeadline {
     const end = Date.now() + TIME
     const left = () => Math.max(0, end - Date.now())
     const ofOther = to === null ? TEXTS.noHeir : TEXTS.withHeir
+    const text = remover === null ? ofOther : TEXTS.own(remover)
     return {
         left,
         check() {
-            if (left() === 0) throw reject('too_much_work', self ? TEXTS.own : ofOther)
+            if (left() === 0) throw reject('too_much_work', text)
         },
     }
 }
