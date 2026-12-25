@@ -8,6 +8,7 @@ import { useLocalSearchParams } from 'one'
 import { Text, View } from 'react-native'
 import { FormsHostList } from './FormsHostList'
 import { FormsList } from './FormsList'
+import { HostsLoadError } from './HostsLoadError'
 
 function openForm(formId: string) {
     openPage(appHref(`settings/forms/${formId}`))
@@ -38,14 +39,15 @@ function HostHeading({ hosts, hostKey }: { hosts: readonly FormHost[]; hostKey?:
 }
 
 function Body() {
-    const { hosts, isReady } = useOpenFormHosts()
+    const { hosts, isReady, isFailed, retry } = useOpenFormHosts()
     const params = useLocalSearchParams<{ host?: string }>()
     // Not before the hosts of the packages are there: with one host now, more can come
-    const only = isReady && hosts.length === 1 ? hosts[0].key : undefined
+    const only = isReady && !isFailed && hosts.length === 1 ? hosts[0].key : undefined
     const hostKey = params.host ?? only
     const isLoading = !isReady && hostKey !== undefined && !hosts.some(h => h.key === hostKey)
     return (
         <>
+            <HostsLoadError isVisible={isFailed} onRetry={retry} />
             <HostHeading hosts={hosts} hostKey={hostKey} />
             <HostContent hosts={hosts} hostKey={hostKey} isVisible={!isLoading} />
         </>

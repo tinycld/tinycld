@@ -6,10 +6,12 @@ import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { LOOK_MS } from '@tinycld/core/client/internal/lib/stored-row'
+import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
+import { atomic } from '@tinycld/core/client/lib/mutations'
+import { rowChangesSince, saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import schema from '@tinycld/core/schema'
-import { insert, rows, update } from '@tinycld/core/server/internal/schema-client'
+import { insert, remove, rows, update } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -215,7 +217,142 @@ test('a value goes back to that of the first lost save when the second one is lo
     expect(await savedGroups(mark)).toMatchObject([{ name: `First ${mark}` }])
 })
 
+interface Line {
+    id: string
+    record_id: string
+}
+
+/** A label with rows that belong to it: the things that have the label. */
+function openLabelForm({ namesRows = true } = {}) {
+    const labels = db.context.collection({ package: 'core', collection: schema.labels })
+    const items = db.context.collection({ package: 'core', collection: schema.label_assignments })
+    const { result } = renderHook(() => useNewRecordId())
+    const rowOf = (line: Line) => ({ ...line, user: db.userId, collection: 'tests' })
+    const save = (lines: Line[]) => {
+        const values = { name: `Lines ${result.current.id}`, lines: lines.map(rowOf) }
+        return saveNewRecord(labels, result.current, {
+            values,
+            rows: namesRows
+                ? { lines: { collection: items, parent: 'label', position: null } }
+                : undefined,
+            insert: id =>
+                atomic(() => {
+                    labels.insert({ id, name: values.name, color: 'red', scope: 'shared' })
+                    for (const line of values.lines) items.insert({ ...line, label: id })
+                }),
+            change: (id, changed) =>
+                labels.update(id, draft => {
+                    if (changed.name !== undefined) draft.name = changed.name
+                }),
+        })
+    }
+    return { record: result, save }
+}
+
+const linesOf = async (label: string) =>
+    (await rows(reader(), 'core/label_assignments'))
+        .filter(row => row.label === label)
+        .map(row => String(row.record_id))
+        .sort()
+
+async function labelAfterLostAnswer(lines: Line[], { isStored = true, namesRows = true } = {}) {
+    const form = openLabelForm({ namesRows })
+    const { id } = form.record.current
+    loseNextAnswer({ isStored })
+    await act(() => expect(form.save(lines)).rejects.toBe(NO_ANSWER))
+    return { ...form, id }
+}
+
+describe('a save of rows after a lost answer', () => {
+    test.each([true, false])('has each change of the user, stored: %s', async isStored => {
+        const [kept, changed, removed, added] = [newId(), newId(), newId(), newId()]
+        const sent = [
+            { id: kept, record_id: 'kept' },
+            { id: changed, record_id: 'before' },
+            { id: removed, record_id: 'removed' },
+        ]
+        const { id, save } = await labelAfterLostAnswer(sent, { isStored })
+        await act(() =>
+            save([
+                { id: kept, record_id: 'kept' },
+                { id: changed, record_id: 'after' },
+                { id: added, record_id: 'added' },
+            ])
+        )
+        expect(await linesOf(id)).toEqual(['added', 'after', 'kept'])
+    })
+
+    test('keeps what another person did to the rows that the user did not change', async () => {
+        const [mine, theirs, gone] = [newId(), newId(), newId()]
+        const sent = [
+            { id: mine, record_id: 'mine' },
+            { id: theirs, record_id: 'their before' },
+            { id: gone, record_id: 'gone' },
+        ]
+        const { id, save } = await labelAfterLostAnswer(sent)
+        await update(reader(), 'core/label_assignments', theirs, { record_id: 'their after' })
+        await remove(reader(), 'core/label_assignments', gone)
+        const added = { id: newId(), label: id, user: db.userId, collection: 'tests' }
+        await insert(reader(), 'core/label_assignments', { ...added, record_id: 'their new' })
+        await act(() => save([{ id: mine, record_id: 'changed' }, ...sent.slice(1)]))
+        expect(await linesOf(id)).toEqual(['changed', 'their after', 'their new'])
+    })
+
+    test('is refused when rows changed and nothing names their collection', async () => {
+        const row = newId()
+        const { id, record, save } = await labelAfterLostAnswer(
+            [{ id: row, record_id: 'before' }],
+            { namesRows: false }
+        )
+        await act(() => expect(save([{ id: row, record_id: 'after' }])).rejects.toThrow('rows'))
+        expect(await linesOf(id)).toEqual(['before'])
+        expect(record.current).toMatchObject({ id, isMaybeSaved: true })
+    })
+})
+
+describe('the changes of rows with a position column', () => {
+    const a = { id: 'a', qty: 1, position: 0 }
+    const b = { id: 'b', qty: 1, position: 1 }
+    const without =
+        (...gone: string[]) =>
+        (id: string) =>
+            !gone.includes(id)
+
+    test('a sent row that only moved does not come back after another person removed it', () => {
+        const changes = rowChangesSince([{ ...b, position: 0 }], [[a, b]], without('b'), 'position')
+        expect(changes).toEqual({ insert: [], update: [], remove: ['a'] })
+    })
+
+    test('a stored row that moved gets its new position', () => {
+        const changes = rowChangesSince([{ ...b, position: 0 }], [[a, b]], without(), 'position')
+        expect(changes.update).toEqual([{ id: 'b', changed: { position: 0 } }])
+    })
+
+    test('a row that the user changed, or that not each lost save had, is inserted', () => {
+        const changed = { ...b, qty: 2, position: 0 }
+        expect(rowChangesSince([changed], [[a, b]], without('b'), 'position').insert).toEqual([
+            changed,
+        ])
+        const moved = { ...b, position: 0 }
+        expect(rowChangesSince([moved], [[a], [a, b]], without('b'), 'position').insert).toEqual([
+            moved,
+        ])
+    })
+})
+
 // The refusal of an index on two fields names no field, as the one of a used id
+// The value of a picked file is an id of the page, which no record can take
+test('a value with a file that waits for its upload is refused before anything is stored', async () => {
+    const [waiting = ''] = usePendingFiles
+        .getState()
+        .add([{ name: 'a.txt', type: 'text/plain', size: 1, file: new File(['a'], 'a.txt') }])
+    const writes = vi.spyOn(db.connection, 'write')
+    const { save } = openGroupForm()
+    await act(() => expect(save('waiting', waiting)).rejects.toThrow('useSaveRecordWithFiles'))
+    expect(writes).not.toHaveBeenCalled()
+    usePendingFiles.getState().clear()
+})
+
 test('a clash of an index on two fields is told at once', async () => {
     const setting = { app: 'core', name: newId(), value: 'first' }
     await insert(reader(), 'core/settings', { id: newId(), ...setting })

@@ -48,18 +48,26 @@ async function contributionOf(entry: FormHostEntry): Promise<FormHostContributio
     return { hosts, ui }
 }
 
-function parsed(input: FormHostDefInput, name: string) {
-    const result = hostDefSchema.safeParse(input)
-    if (result.success) return [result.data]
-    log.error(CONTEXT, new Error('A form host is not valid'), {
-        package: name,
-        key: input?.key,
-        issues: result.error.issues.slice(0, 3),
-    })
+function refuse(why: string, name: string, key: unknown, issues?: unknown) {
+    log.error(CONTEXT, new Error(why), { package: name, key, issues })
     return []
 }
 
-async function hostsOf(entry: FormHostEntry, packageName: string): Promise<FormHost[]> {
+function parsed(input: FormHostDefInput, name: string) {
+    const result = hostDefSchema.safeParse(input)
+    if (!result.success) {
+        const issues = result.error.issues.slice(0, 3)
+        return refuse('A form host is not valid', name, input?.key, issues)
+    }
+    // Stored forms name their host by its key, so no package can take that of core or of another package
+    if (!result.data.key.startsWith(`${name}:`)) {
+        return refuse('A form host has the key of another package', name, result.data.key)
+    }
+    return [result.data]
+}
+
+/** `null` when a file of the package did not come, which a later call can get. */
+async function hostsOf(entry: FormHostEntry, packageName: string): Promise<FormHost[] | null> {
     try {
         const contribution = await contributionOf(entry)
         const ui = uiOf(contribution)
@@ -67,32 +75,37 @@ async function hostsOf(entry: FormHostEntry, packageName: string): Promise<FormH
             .flatMap(input => parsed(input, entry.package))
             .map(host => ({ ...host, package: entry.package, packageName, ui }))
     } catch (error) {
-        // The query tries again, and also when the network comes back
-        if (isChunkLoadError(error)) throw error
+        if (isChunkLoadError(error)) {
+            const extra = { package: entry.package }
+            log.warn(CONTEXT, 'The form hosts of a package did not load', extra)
+            return null
+        }
         log.error(CONTEXT, error, { package: entry.package })
         return []
     }
 }
 
+export interface LoadedFormHosts {
+    hosts: readonly FormHost[]
+    /** The hosts of at least one package are not there, because a file did not come. */
+    isFailed: boolean
+}
+
 /**
- * The hosts of core, then those of the packages in the order of their entries. A host that the schema refuses, and one
- * whose key another host has already, is left out. The server refuses both when it loads.
+ * The hosts of core, then those of the packages in the order of their entries. A host that the schema refuses, one with
+ * a key that has not the prefix of its package, and one whose key another host of the package has, is left out.
  */
 export async function formHostsOf(
     entries: readonly FormHostEntry[],
     packageNameOf: (name: string) => string
-): Promise<FormHost[]> {
+): Promise<LoadedFormHosts> {
     const given = await Promise.all(
         entries.map(entry => hostsOf(entry, packageNameOf(entry.package)))
     )
     const byKey = new Map(coreFormHosts.map(host => [host.key, host]))
-    for (const host of given.flat()) {
-        if (byKey.has(host.key)) {
-            log.error(CONTEXT, new Error('A form host is provided twice'), {
-                package: host.package,
-                key: host.key,
-            })
-        } else byKey.set(host.key, host)
+    for (const host of given.flatMap(hosts => hosts ?? [])) {
+        if (byKey.has(host.key)) refuse('A form host is provided twice', host.package, host.key)
+        else byKey.set(host.key, host)
     }
-    return [...byKey.values()]
+    return { hosts: [...byKey.values()], isFailed: given.includes(null) }
 }

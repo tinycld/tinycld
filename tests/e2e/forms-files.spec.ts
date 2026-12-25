@@ -240,6 +240,40 @@ test('a file of a new record is stored with it, also after a lost answer', async
     await expectFiles(page, ['a.txt', 'b.txt'])
 })
 
+test('a second Create after a lost answer keeps the file that another person added', async ({
+    page,
+    browser,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    const form = await buildForm(page, { isMultiple: true })
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    await choose(page, textFile('mine.txt'))
+    writes.start()
+    await page.getByTestId('formsstub-widget-create').click()
+    await writes.loseAnswer()
+    writes.stop()
+    await expect(page.getByTestId('formsstub-widget-create')).toBeEnabled()
+
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await login(other)
+    await navigateToPackage(other, 'formsstub')
+    await openWidget(other, name)
+    await choose(other, textFile('theirs.txt'))
+    await expectFiles(other, ['mine.txt', 'theirs.txt'])
+    await context.close()
+
+    const renamed = uniqueRecord('Renamed')
+    await page.getByTestId('form-input-name').fill(renamed)
+    await create(page)
+    await openWidget(page, renamed)
+    await expectFiles(page, ['mine.txt', 'theirs.txt'])
+    await reopen(page, renamed)
+    await expectFiles(page, ['mine.txt', 'theirs.txt'])
+})
+
 test('the last file of a required field stays', async ({ page }) => {
     await login(page)
     const form = await buildForm(page, { isRequired: true })

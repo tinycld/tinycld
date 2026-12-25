@@ -36,34 +36,29 @@ export async function withStoredRow<C extends CollectionHandle>(
     }
 }
 
-const columnOf = (row: object, name: string) => (row as Record<string, string>)[name]
-
-/** The most rows that `withStoredRows` reads. */
-const MOST_ROWS = 1000
-
 /**
- * As `withStoredRow`, for the rows of the server whose `column` has `value`: `work` gets them while the store holds them,
- * which a change or a delete of one needs.
+ * Asks the server for the rows that have `value` in `column`, and runs `work` with them while the store holds them, which
+ * a change and a removal need.
  */
-export async function withStoredRows<C extends CollectionHandle, T>(
+export async function withStoredRows<C extends CollectionHandle>(
     collection: FerrobaseCollection<C>,
-    { column, value }: { column: string; value: string },
-    work: (rows: Record<string, unknown>[]) => Promise<T>
-): Promise<T> {
-    // The column is a name that a form host gives at run time
-    const rows = collection as unknown as Collection<Record<string, unknown>, string>
-    // A subscription of its own, as above
+    column: string,
+    value: string,
+    work: (found: Record<string, unknown>[]) => Promise<void>
+): Promise<void> {
+    // The type of the column is not known here, and its name is a field of each row
+    const rows = collection as unknown as Collection<{ id: string; parent: string }, string>
+    // With an order, it is a subscription of its own, for the reason of `withStoredRow`
     const found = createLiveQueryCollection({
         query: q =>
             q
                 .from({ row: rows })
-                .where(({ row }) => eq(columnOf(row, column), value))
-                .orderBy(({ row }) => columnOf(row, 'id'))
-                .limit(MOST_ROWS),
+                .where(({ row }) => eq(row[column as 'parent'], value))
+                .orderBy(({ row }) => row.id),
     })
     try {
         await answerOf(found.toArrayWhenReady())
-        return await work([...found.toArray] as Record<string, unknown>[])
+        await work([...found.toArray] as unknown as Record<string, unknown>[])
     } finally {
         await found.cleanup()
     }

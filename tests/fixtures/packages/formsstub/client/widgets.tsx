@@ -1,6 +1,7 @@
 import { usePackage } from '@ferrobase/client/react'
 import { useLiveQuery } from '@tanstack/react-db'
-import { type FormHost, useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { LoadingState } from '@tinycld/core/client/components/LoadingState'
+import { type FormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
@@ -17,6 +18,7 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import schema from '../schema'
 import { WIDGET_HOST_KEY } from '../shared/hosts'
+import { LoadFailed } from './load-failed'
 import { RecordList } from './record-list'
 import { useFormContext } from './use-form-context'
 import { WidgetEdit } from './widget-edit'
@@ -49,11 +51,10 @@ function useWidgetCreate(host: FormHost, onCreated: () => void) {
                 insert: (id, values) => {
                     widgets.insert({ id, ...values })
                 },
-                change: (id, changed) => {
+                change: (id, changed) =>
                     widgets.update(id, draft => {
                         Object.assign(draft, changed)
-                    })
-                },
+                    }),
             })
         },
         onSuccess: onCreated,
@@ -125,16 +126,21 @@ function WidgetCreate({ host, onCreated }: { host: FormHost; onCreated: () => vo
 
 function useWidgetList() {
     const widgets = usePackage('formsstub').collection(schema.widgets)
-    const { data } = useLiveQuery({
+    const {
+        data,
+        isLoading,
+        isLoadingError: isError,
+    } = useLiveQuery({
         queryKey: ['formsstub-widgets'],
         query: q => q.from({ widget: widgets }).orderBy(({ widget }) => widget.name, 'asc'),
     })
-    return data ?? []
+    return { records: data ?? [], isLoading, isError }
 }
 
 export function Widgets() {
-    const host = useFormHost(WIDGET_HOST_KEY)
-    const records = useWidgetList()
+    const { hosts, isReady, isFailed, retry } = useFormHosts()
+    const host = hosts.find(found => found.key === WIDGET_HOST_KEY)
+    const { records, isLoading, isError } = useWidgetList()
     // 0 while no draft is open. Each draft has its own record id and its own form
     const [draft, setDraft] = useState(0)
     const [count, setCount] = useState(0)
@@ -149,6 +155,9 @@ export function Widgets() {
         setDraft(0)
     }
     const open = records.find(record => record.id === openId)
+    if (isLoading || !isReady) return <LoadingState size="small" />
+    if (isError) return <LoadFailed what="widgets" />
+    if (isFailed && !host) return <LoadFailed what="widget form" onRetry={retry} />
     return (
         <View className="gap-3">
             <RecordList
