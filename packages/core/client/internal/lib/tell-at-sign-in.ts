@@ -1,0 +1,13 @@
+import type { Auth } from '@ferrobase/client/auth'
+import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { currentSession } from '@tinycld/core/client/lib/session'
+
+/**
+ * Shows a text on the sign-in form after the session of `auth` ended. When the next sign-in is at work or done, nobody
+ * reads a notice now, and the next sign-out would show it. The app can also show another server now, whose form must not
+ * tell about this account.
+ */
+export function tellAtSignIn(auth: Auth, text: string): void {
+    if (currentSession()?.auth !== auth || auth.state !== 'signedOut') return
+    useSignInNoticeStore.getState().setNotice(text)
+}

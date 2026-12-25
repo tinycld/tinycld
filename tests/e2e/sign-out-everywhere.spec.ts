@@ -1,0 +1,108 @@
+// "Sign out everywhere" of the own account. Each test has a user of its own, because it ends each session of the user.
+// `sign-out-everywhere.test.ts` of core has the push messages, the app passwords and each answer of the server.
+import type { Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import {
+    appShell,
+    loginAs,
+    openAccountSecurity,
+    PHONE,
+    signInWith,
+    signOut,
+} from './helpers'
+
+const SIGN_OUT_ALL = '**/api/auth/sign-out-all'
+const ENDED = 'You are signed out on each device.'
+const NOT_ENDED =
+    'This device is signed out. The other devices can still be signed in, because the server did not answer. Sign in and try again.'
+
+const button = (page: Page) => page.getByTestId('sign-out-everywhere')
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Sign out everywhere?' })
+const confirm = (page: Page) => page.getByTestId('sign-out-everywhere-confirm')
+const notice = (page: Page) => page.getByTestId('sign-in-notice')
+const form = (page: Page) => page.getByTestId('identifier')
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    test(`it signs out this device and another one, at ${viewport.width} px`, async ({
+        page,
+        browser,
+        baseURL,
+        newMember,
+    }) => {
+        const { email, password } = await newMember()
+        await page.setViewportSize(viewport)
+        await loginAs(page, email, password)
+        const other = await browser.newContext({ baseURL })
+        const otherPage = await other.newPage()
+        await loginAs(otherPage, email, password)
+
+        await openAccountSecurity(page)
+        await button(page).click()
+        await expect(dialog(page)).toContainText('This device and each other device are signed out')
+        await expect(dialog(page)).toContainText('app passwords continue to work')
+
+        // A cancel changes nothing
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(button(page)).toBeFocused()
+        await expect(appShell(page)).toBeVisible()
+        await otherPage.reload()
+        await expect(appShell(otherPage)).toBeVisible()
+
+        await button(page).click()
+        await confirm(page).click()
+        await expect(form(page)).toBeVisible()
+        await expect(notice(page)).toHaveText(ENDED)
+        // With no reload
+        await expect(form(otherPage)).toBeVisible()
+        await expect(otherPage.getByText(ENDED)).toHaveCount(0)
+
+        // The notice does not come back after the next sign-in
+        await signInWith(page, email, password)
+        await expect(appShell(page)).toBeVisible()
+        await signOut(page)
+        await expect(notice(page)).toHaveCount(0)
+        await other.close()
+    })
+}
+
+test('another tab of the browser is signed out, and has no text of its own', async ({
+    page,
+    context,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    const tab = await context.newPage()
+    await tab.goto('/a/settings')
+    await expect(appShell(tab)).toBeVisible()
+    await openAccountSecurity(page)
+    await button(page).click()
+    await confirm(page).click()
+    await expect(notice(page)).toHaveText(ENDED)
+    await expect(form(tab)).toBeVisible()
+    await expect(notice(tab)).toHaveCount(0)
+})
+
+test('with no answer of the server, the form says that the other devices can still be signed in', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openAccountSecurity(page)
+    await page.route(SIGN_OUT_ALL, route => route.abort())
+    await button(page).click()
+    await confirm(page).click()
+    await expect(form(page)).toBeVisible()
+    await expect(notice(page)).toHaveText(NOT_ENDED)
+
+    // The user does what the text says
+    await page.unroute(SIGN_OUT_ALL)
+    await signInWith(page, email, password)
+    await expect(appShell(page)).toBeVisible()
+    await openAccountSecurity(page)
+    await button(page).click()
+    await confirm(page).click()
+    await expect(notice(page)).toHaveText(ENDED)
+})

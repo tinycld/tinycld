@@ -26,9 +26,12 @@ A row with **An administrator, as you** is a person who manages the server and w
 
 ## If you lose a device
 
-1. Select **Sign out** beside the device. It is signed out at once.
-2. Change your password if another person can know it.
-3. Revoke the app passwords that the device used.
+1. In **Settings → Security → Signed-in devices**, select **Sign out everywhere**, and select it again in the dialog. Each device is signed out, also the one in front of you, and gets no push messages until somebody signs in there again.
+2. Sign in again. If the sign-in page says that the server did not answer, the lost device can still be signed in: do step 1 again.
+3. Change your password if another person can know it.
+4. Revoke the app passwords that the device used. **Sign out everywhere** does not stop them.
+
+To sign out only one device that you know, for example a computer that you borrowed, select **Sign out** beside it.
 
 ## To delete your account
 
