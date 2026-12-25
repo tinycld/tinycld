@@ -38,6 +38,7 @@ export function SubmissionDestinations({ formId, submissionId }: SubmissionDesti
             run={runs?.find(run => run.rule === rule.id)}
             labels={labels}
             isLoaded={runs !== undefined}
+            isFailed={isError}
             submissionId={submissionId}
         />
     ))
@@ -74,10 +75,12 @@ interface DestinationRunProps {
     run: DeliveryRun | undefined
     labels: ReadonlyMap<string, string>
     isLoaded: boolean
+    isFailed: boolean
     submissionId: string
 }
 
-function DestinationRun({ rule, run, labels, isLoaded, submissionId }: DestinationRunProps) {
+function DestinationRun(props: DestinationRunProps) {
+    const { rule, run, labels, isLoaded, isFailed, submissionId } = props
     const isOn = rule.enabled ?? false
     // A retry runs a rule again for a record that it ran for, so with no run the server refuses one
     const isNotDelivered = run?.state === 'failed' || run?.state === 'skipped'
@@ -92,7 +95,7 @@ function DestinationRun({ rule, run, labels, isLoaded, submissionId }: Destinati
                 </Text>
                 <OffMark isVisible={!isOn} />
             </View>
-            <RunSummary run={run} labels={labels} isLoaded={isLoaded} />
+            <RunSummary run={run} labels={labels} isLoaded={isLoaded} isFailed={isFailed} />
             <RetryButton
                 isVisible={isOn && isNotDelivered}
                 ruleId={rule.id}
@@ -120,9 +123,12 @@ interface RunSummaryProps {
     run: DeliveryRun | undefined
     labels: ReadonlyMap<string, string>
     isLoaded: boolean
+    /** The call failed, and the error above says so. */
+    isFailed: boolean
 }
 
-function RunSummary({ run, labels, isLoaded }: RunSummaryProps) {
+function RunSummary({ run, labels, isLoaded, isFailed }: RunSummaryProps) {
+    if (!isLoaded && isFailed) return null
     if (!isLoaded) return <Text className="text-xs text-muted-foreground">Loading…</Text>
     if (run === undefined) {
         // Also a submission so old that the history of the rule no longer has its run
