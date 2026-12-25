@@ -8,7 +8,10 @@ import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-ta
 import { useDeliveries } from '@tinycld/core/client/internal/lib/web-forms/use-deliveries'
 import { useDestinations } from '@tinycld/core/client/internal/lib/web-forms/use-destinations'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
-import type { DeliveryRun, DeliveryState } from '@tinycld/core/server/internal/forms/web/deliveries'
+import type {
+    DeliveryRun,
+    DeliveryState,
+} from '@tinycld/core/shared/internal/lib/web-forms/delivery-run'
 import { formatDateTime } from '@tinycld/core/shared/lib/format-utils'
 import { Text, View } from 'react-native'
 

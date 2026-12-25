@@ -1,4 +1,4 @@
-import type { DeliveryRun } from '@tinycld/core/server/internal/forms/web/deliveries'
+import type { DeliveryRun } from '@tinycld/core/shared/internal/lib/web-forms/delivery-run'
 import { describe, expect, it } from 'vitest'
 import { deliveriesOf, versionOf, waitBefore } from './delivery-status'
 

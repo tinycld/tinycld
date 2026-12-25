@@ -12,7 +12,7 @@ import { useDb } from '@tinycld/core/client/lib/data-context'
 import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import type { Rpc } from '@tinycld/core/ferrobase-rpc'
 import schema from '@tinycld/core/schema'
-import type { DeliveryRun } from '@tinycld/core/server/internal/forms/web/deliveries'
+import type { DeliveryRun } from '@tinycld/core/shared/internal/lib/web-forms/delivery-run'
 import { useRef, useState } from 'react'
 
 /** The most submissions of one call of the function. */

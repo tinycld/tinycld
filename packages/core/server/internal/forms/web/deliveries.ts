@@ -2,6 +2,10 @@
 // finished has all its values, up to 900 KB, and a subscription gives each client all of them. So this gives the newest
 // run of each destination in a few short values.
 import { type CallerDb, reject, rpc } from 'ferrobase:server'
+import type {
+    DeliveryRun,
+    DeliveryState,
+} from '@tinycld/core/shared/internal/lib/web-forms/delivery-run'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 const MANAGERS: ReadonlySet<string> = new Set(['owner', 'admin'])
@@ -14,18 +18,6 @@ const argsSchema = z.object({
     /** Also the results and the error of each run, for the one submission that a person reads. */
     detail: z.boolean(),
 })
-
-/** `unmatched` is a run whose conditions did not match. `skipped` has an action that the server did not do. */
-export type DeliveryState = 'delivered' | 'failed' | 'skipped' | 'running' | 'unmatched'
-
-export interface DeliveryRun {
-    submission: string
-    rule: string
-    firedAt: number
-    state: DeliveryState
-    error?: string | null
-    results?: unknown
-}
 
 export interface FormDeliveries {
     runs: DeliveryRun[]
