@@ -30,6 +30,14 @@ async function boxOf(target: Locator) {
     return box
 }
 
+/** From the handle of a lifted row to the handle of its copy, in whole pixels. */
+const distanceOfCopy = (grips: Locator) =>
+    grips.evaluateAll(nodes => {
+        const [row, copy] = nodes.map(node => node.getBoundingClientRect())
+        const whole = (value: number) => Math.round(Math.abs(value))
+        return { x: whole(copy.x - row.x), y: whole(copy.y - row.y) }
+    })
+
 /** The list and the bar have this order. */
 async function expectOrder(page: Page, names: string[], inBar = Number.POSITIVE_INFINITY) {
     await expect.poll(() => namesOf(page, 'app-order')).toEqual(names)
@@ -67,6 +75,7 @@ for (const { layout, options, inBar } of LAYOUTS) {
             await page.mouse.down()
             // The row is lifted: its copy follows the pointer. A long first move before that ends the drag.
             await expect(grip).toHaveCount(2)
+            await expect.poll(() => distanceOfCopy(grip)).toEqual({ x: 0, y: 0 })
             await page.mouse.move(from.x + 5, to.y - 4, { steps: 12 })
             await page.mouse.up()
             const changed = [last, ...first.slice(0, -1)]

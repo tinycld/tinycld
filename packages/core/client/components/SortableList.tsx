@@ -30,12 +30,10 @@ interface SortableListProps<T> {
     /**
      * Renders a row. Place a <SortableDragHandle/> at the start of the row to
      * start a drag — activation is handle-only, so interactive controls
-     * elsewhere in the row stay tappable. At the end of the row it does not
-     * work: Drax takes the place of the press in the handle as the place in the
-     * row, and the hover copy is then beside the list. The handle brings the
-     * buttons that move the row with a keyboard or a screen reader. While a row
-     * is being dragged Drax hides it and shows a floating hover copy, so the
-     * row itself never needs to render an "active" state of its own.
+     * elsewhere in the row stay tappable. The handle brings the buttons that
+     * move the row with a keyboard or a screen reader. While a row is being
+     * dragged Drax hides it and shows a floating hover copy, so the row itself
+     * never needs to render an "active" state of its own.
      *
      * The hover copy is drawn above the providers of the data, so a component
      * of the row must not call `usePackage`, a live query or a mutation hook:
