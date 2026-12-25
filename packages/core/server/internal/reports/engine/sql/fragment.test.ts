@@ -1,5 +1,6 @@
 import {
     alias,
+    anyTerm,
     field,
     isFragment,
     type Rows,
@@ -36,6 +37,18 @@ test('a name is a quoted name, and a list has one separator', () => {
     })
 })
 
+test('a list of terms has each term one time, also of a list in the list', () => {
+    const isAbove = (value: number) => sql`(${v} > ${value})`
+    const [one, two] = [isAbove(1), isAbove(2)]
+    expect(anyTerm([])).toBeUndefined()
+    expect(anyTerm([one, isAbove(1)])).toBe(one)
+    const both = anyTerm([one, two])
+    const all = anyTerm([two, both ?? one, isAbove(3)])
+    const rows = rowsSql`SELECT 1 FROM ${teams}`
+    const made = statement([{ name: v, rows }], sql`SELECT ${all ?? one} FROM ${v}`)
+    expect(plainStatement(made).values).toEqual([2, 1, 3])
+})
+
 describe('no text from a variable makes a fragment', () => {
     // A cast is the only way to such a call: the type of a tag takes only a template
     const call = (tag: unknown, ...values: unknown[]) =>
@@ -64,6 +77,15 @@ describe('no text from a variable makes a fragment', () => {
         expect(() => Reflect.construct(Fragment, [undefined, 'sql', {}])).toThrow('with a tag')
     })
 
+    test('the text of a fragment cannot change after its check', () => {
+        const list = storedSql.join([storedSql`1`, storedSql`2`], ', ')
+        const select = rowsSql`SELECT ${list}`
+        const before = plain(select)
+        expect(() => Object.assign(list.shape, { separator: ' FROM ' })).toThrow(TypeError)
+        expect(() => Object.assign(select.shape, { strings: ['SELECT 3'] })).toThrow(TypeError)
+        expect(plain(select)).toEqual(before)
+    })
+
     test.each([
         undefined,
         Number.NaN,
@@ -79,9 +101,48 @@ describe('no text from a variable makes a fragment', () => {
         expect(() => alias(name)).toThrow('is no alias')
     })
 
+    // In a subquery of `sql/numbers` it would count the one row of the subquery
+    test('a count names its column', () => {
+        expect(() => sql`count(*)`).toThrow('count(<a column>)')
+        expect(() => storedSql`count( * ) > 1`).toThrow('count(<a column>)')
+    })
+
     test('a separator is one of the list', () => {
         expect(() => sql.join([sql`1`], '; ' as never)).toThrow('separator')
         expect(() => sql.join([], ', ')).toThrow('not empty')
+    })
+})
+
+// The server looks for names of tables in the text, and it did not see one after U+FEFF
+describe('the text of a template has only plain characters and no comment', () => {
+    const refused = 'printable ASCII'
+
+    test.each([
+        ['U+FEFF', () => rowsSql`SELECT 1 FROM\u{feff}zoo_teams`],
+        ['U+FEFF at the start', () => sql`\u{feff}SELECT 1`],
+        ['U+00A0', () => sql`1\u{a0}+ 1`],
+        ['U+2028', () => storedSql`1 +\u{2028}1`],
+        ['U+3000', () => rowsSql`SELECT\u{3000}1`],
+        ['a letter with an accent', () => sql`'é'`],
+        ['a control character', () => sql`1\u{0}`],
+        ['a return', () => sql`1\r`],
+        ['the last text', () => sql`${1} + ${2}\u{feff}`],
+        ['a comment', () => rowsSql`SELECT 1 FROM/* */zoo_teams`],
+        ['a comment to the end of the line', () => sql`1 -- one`],
+    ])('%s', (_, make) => {
+        expect(make).toThrow(refused)
+        // The check of a template runs one time, and a refused one is never known as sound
+        expect(make).toThrow(refused)
+    })
+
+    test('a tab and a new line are plain', () => {
+        const { text, values } = plain(rowsSql`SELECT\t1,\n${2}`)
+        expect({ text, values }).toEqual({ text: 'SELECT 1, ?', values: [2] })
+    })
+
+    test('a value has any character', () => {
+        const value = '\u{feff}zoo_teams -- /* */'
+        expect(plain(rowsSql`SELECT ${value}`)).toEqual({ text: 'SELECT ?', values: [value] })
     })
 })
 
@@ -119,6 +180,16 @@ describe('a formula gets no table', () => {
         )
         expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
             'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "l" AS MATERIALIZED ( SELECT * FROM "zoo_sales" LIMIT -1) SELECT "v" .name || ? FROM "v"'
+        )
+    })
+
+    test('a step has a formula, and it stands after the sources', () => {
+        const rows = rowsSql`SELECT * FROM ${teams}`
+        const made = statement([{ name: v, rows }], sql`SELECT a FROM ${alias('s1')}`, [
+            { name: alias('s1'), select: sql`SELECT ${formula} AS a FROM ${v}` },
+        ])
+        expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
+            'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "s1" AS MATERIALIZED ( SELECT "v" .name || ? AS a FROM "v" LIMIT -1) SELECT a FROM "s1"'
         )
     })
 

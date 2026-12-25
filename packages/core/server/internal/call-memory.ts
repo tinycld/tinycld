@@ -81,16 +81,22 @@ export async function partsOfCallMemory(): Promise<{ part: string; kib: number }
 }
 
 /** The imports of `server/index.ts`. Each one must be `import '<module>'`, or the table would miss a part. */
-function importsOf(index: string): string[] {
+export function importsOf(index: string): string[] {
     const imports = index.match(/^import '.*'$/gm) ?? []
-    const count = index.match(/^\s*(import|export)\b/gm)?.length ?? 0
+    // An `export` with no `from` imports nothing. The braces of one with a `from` can be on more than one line
+    const entries = /^\s*(import\b|export(\s+type)?\s*(\{[^}]*\}|\*(\s+as\s+\w+)?)\s*from\b)/gm
+    const count = index.match(entries)?.length ?? 0
     if (imports.length === 0 || imports.length !== count)
         throw new Error(`server/index.ts has ${count} imports, and ${imports.length} can be read`)
     return imports
 }
 
+// The export is for the build: it refuses lazy code that shares a part with an entry with no export
 const setIndex = (app: ScratchApp, text: string) =>
-    writeFileSync(join(app.dir, 'packages/core/server/index.ts'), `${text}\n`)
+    writeFileSync(
+        join(app.dir, 'packages/core/server/index.ts'),
+        `${text}\nexport const hasLazyFiles = true\n`
+    )
 
 function removeCore(app: ScratchApp) {
     for (const path of ['packages/core', 'migrations', 'users.ts'])

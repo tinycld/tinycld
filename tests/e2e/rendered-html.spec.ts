@@ -851,19 +851,6 @@ async function countLoads(page: Page, text: string) {
     return () => page.evaluate(countOf, text)
 }
 
-/**
- * The clock of Playwright never has idle time left, and the store of the rows asks again until it gets some. So `runFor`
- * ran hundreds of callbacks for each second of the page, and 10 seconds took 16 on a busy machine. A browser gives time.
- */
-async function installClock(page: Page) {
-    await page.clock.install()
-    await page.addInitScript(() => {
-        window.requestIdleCallback = callback =>
-            window.setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 1)
-        window.cancelIdleCallback = id => window.clearTimeout(id)
-    })
-}
-
 /** From now on, the time of the page goes on only by `runFor`. A slow machine cannot bring the sentence early. */
 const stopClock = (page: Page) => page.clock.pauseAt(Date.now() + 60_000)
 
@@ -872,7 +859,7 @@ const retryButton = (page: Page) => page.getByRole('button', { name: 'Try again'
 test('a sentence is in place of a document whose script did not come, until the user tries again', async ({
     page,
 }) => {
-    await installClock(page)
+    await page.clock.install()
     await openPage(page)
     const loads = await countLoads(page, 'The document')
     await page.context().route(SCRIPT, route => route.abort())
@@ -913,7 +900,7 @@ test('a sentence is in place of a document whose script did not come, until the 
 })
 
 test('the sentence does not take the focus from another part of the page', async ({ page }) => {
-    await installClock(page)
+    await page.clock.install()
     await openPage(page)
     const loads = await countLoads(page, '<p>Text')
     await page.context().route(SCRIPT, route => route.abort())
@@ -932,7 +919,7 @@ test('the sentence does not take the focus from another part of the page', async
 })
 
 test('the next document has no sentence of the last one', async ({ page }) => {
-    await installClock(page)
+    await page.clock.install()
     await openPage(page)
     const loads = await countLoads(page, '<p>First')
     await page.context().route(SCRIPT, route => route.abort())
@@ -949,7 +936,7 @@ test('the next document has no sentence of the last one', async ({ page }) => {
 })
 
 test('a document whose script or image is slow gets no sentence', async ({ page }) => {
-    await installClock(page)
+    await page.clock.install()
     await openPage(page)
     const answers: (() => Promise<void>)[] = []
     await page.context().route(SCRIPT, route => {
@@ -1037,7 +1024,7 @@ test('the print has the full document with its name, and no script, and leaves n
 })
 
 test('an image that never answers does not stop the print', async ({ page }) => {
-    await installClock(page)
+    await page.clock.install()
     await openPage(page)
     // No answer, also not a failure
     await page.context().route('**/never.png', () => {})

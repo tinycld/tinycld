@@ -57,7 +57,7 @@ export interface ReportSource {
     notLive?: boolean
     /** Why a slow read rule does no harm here, such as "it has less than 100 rows". Without it, `pnpm run check` fails. */
     slowRule?: string
-    /** Throws for a reader whom the package cannot serve. It runs before the report reads a row. */
+    /** Throws a `ReaderRefused` for a reader whom the package cannot serve. It runs before the report reads a row. */
     admit?(reader: ReportReader): Promise<void>
     /** The name above the title of a report that starts from this source. Without it, the name of the organization. */
     heading?(reader: ReportReader): Promise<string>
@@ -65,7 +65,12 @@ export interface ReportSource {
     currency?(reader: ReportReader): Promise<string>
     /** 1 to 12. Without it, 1. */
     fiscalStartMonth?(reader: ReportReader): Promise<number>
-    /** The rows that a page with this query is about. Each report of this source has these conditions. */
+    /**
+     * The rows that a page with this query is about. Each read of this source has these conditions, also by a link, in a
+     * lookup and for the options of a param. No condition, or one whose value is undefined, empty or `NaN`, gives no row: a
+     * query without its part never shows the rows of all pages. `Number('')` is 0, so test for an empty text first:
+     * `year ? [{ field: 'year', equals: Number(year) }] : []`.
+     */
     scope?(query: Readonly<Record<string, string>>): readonly SourceCondition[]
 }
 

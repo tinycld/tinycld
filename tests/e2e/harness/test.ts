@@ -3,6 +3,7 @@
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { type Browser, type BrowserContext, test as base } from '@playwright/test'
 import { type NewMember, type NewMemberRole, newMemberOf, nextAddress } from './accounts'
+import { giveIdleTime } from './clock'
 import { prepareTraces } from './frame-trace'
 import {
     attachFreezes,
@@ -102,6 +103,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
             workerBrowser.browser = browser
             browser.on('context', context => {
                 giveAddress(context)
+                giveIdleTime(context)
                 workerBrowser.watch?.(context)
             })
             // Nothing waits for it, so it delays no test. A browser that closes before its end has no problem.

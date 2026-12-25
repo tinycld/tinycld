@@ -433,16 +433,28 @@ routes.post('/add', async (request, { admin: { db } }) => {
         const stays = await server.signIn({ role: 'member' })
         await insert(owner, 'group_members', seat(group, stays.id))
         const report = await shareReport(author, group)
+        // A second report with a share for the person, which the role does not take away
+        const direct = {
+            id: newId(),
+            owner: author.id,
+            title: 'Direct',
+            spec: { source: 'widgets.orders' },
+        }
+        await insert(author, 'core/reports', direct)
+        const directShare = { id: newId(), report: direct.id, user: user.id, role: 'editor' }
+        await insert(author, 'core/report_shares', directShare)
 
         await giveRole(user.id, 'guest', true)
 
         const person = { id: user.id, connection: await connectAs(server, user) }
         onTestFinished(() => person.connection.close())
-        expect(await rows(person, 'core/reports')).toEqual([])
-        expect(await rows(person, 'core/report_shares')).toEqual([])
+        const idsOf = async (address: string) => (await rows(person, address)).map(row => row.id)
+        expect(await idsOf('core/reports')).toEqual([direct.id])
+        expect(await idsOf('core/report_shares')).toEqual([directShare.id])
         await expect(
             update(person, 'core/reports', report, { title: 'By the guest' })
         ).rejects.toMatchObject(unseen)
+        await update(person, 'core/reports', direct.id, { title: 'By the guest' })
 
         const found = await live(owner, 'group_members')
         await sweep()

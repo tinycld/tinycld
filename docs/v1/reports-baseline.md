@@ -893,9 +893,33 @@ The barriers did not make large reads slower. Only the SQL ran, in the SQLite of
 
 The parts overlap. The share of each part depends on the order in which they are changed, so no part is proved to be the largest. Not measured: the whole call of the Go engine on a database with statistics. Not proved: whether the database of an old installation has statistics. If it has them, the advantage of v1 is smaller than three times.
 
+**The whole real call of a flat report (information, not the gate).** Measured one time on 2026-12-24 with the gate data, 500,000 lines, on a busy machine (load 23 to 29). The call loads, checks, compiles and runs a definition with 9 columns, two links, a param of accounts with its header line and a total. Whole call at the client, median of 20 (slowest):
+
+| Case | Limit, ms | No idle runtime, ms | `--shared-idle-runtimes 1`, ms |
+|---|---|---|---|
+| Month of one account, 201 rows | 1,000 | 59 (64) | 68 (114) |
+| Page of 200 rows of the year, all accounts, with its total | none | 1,457 (1,792) | 1,734 (2,857) |
+| Empty call | | 34.7 (35.7) | 1.0 (40.1) |
+
+- **The idle runtime did not help the report.** At this pin, Ferrobase keeps a runtime only when at most 8 of its 16 MiB are in use after the call. A counter in the module showed a new runtime for each report. So the two columns measure the same work, and their difference is only the load of the machine.
+- **Memory of the call, of 16 MiB:** 6.3 MiB in a runtime with no report, 8.2 after the `import()` of the engine, 8.6 after the report of the month with its JSON. The import alone passes the 8 MiB. This was found with the largest number of blocks of 16 KiB that the same call could still take.
+- **Planned at Ferrobase, not a fact at this pin:** 2 idle runtimes by default, and a runtime stays when its use is at most its loaded size and 4 MiB, where an `import()` raises the loaded size.
+
+**The whole real call of a Balance Sheet and of a year with a running balance.** Measured on 2026-12-25 with the gate data, 500,000 lines, 10 calls each. The call loads, checks, compiles and runs the definition. Median (least to most), and the load of the machine:
+
+| Case | Limit, ms | No idle runtime, ms | Load | `--shared-idle-runtimes 1`, ms | Load |
+|---|---|---|---|---|---|
+| Balance Sheet, two dates, first form | 2,000 | 2,997 (2,807 to 3,365) | 12 | 2,964 (2,878 to 3,553) | 12 |
+| The same, the totals add up from the innermost groups | 2,000 | 2,681 (2,518 to 3,469) | 7.9 | 2,789 (2,684 to 3,011) | 11.7 |
+| The same, and the lookups share one read | 2,000 | **1,462** (1,403 to 1,539) | 10.0 | **1,426** (1,399 to 1,498) | 9.3 |
+| Year, all accounts, running balance, first form | 2,000 | 869 (795 to 968) | 9 | 770 (707 to 848) | 9 |
+| The same, last form | 2,000 | **684** (664 to 789) | 9.0 | **766** (745 to 911) | 8.7 |
+
+The last step has three parts: one read of the lines for the four lookups, each part of a row computed one time, and no index for the read of all lines up to a day. That read took about 190 ms without the index and 530 ms with it (count of the rows behind the barrier, in Node).
+
 **What the gate does not say:**
 
-- **Not measured: the load, the check and the compile of a report definition.** The gate ran recorded statements. The least time left is 805 ms (the year), so this work must stay far below it. A later test must time the whole real call.
+- **The gate did not measure the load, the check and the compile of a report definition.** It ran recorded statements. The least time left is 805 ms (the year), so this work must stay far below it. For a flat report, see the whole real call above. A later test must time the other reports.
 - Not measured: more than one reader at a time.
 - Not measured: a reader who may read only a small part of a large table. In the main form one company has all rows, so the rule hides nothing.
 - Not measured: Excel, the accrual form of the Balance Sheet, the General Ledger and the Transaction Detail.
@@ -904,6 +928,31 @@ The parts overlap. The share of each part depends on the order in which they are
 - **SQLite 3.54.1 refuses the statement of the Balance Sheet** (`VIEWs and/or subqueries nested too deep`). By experiment, it counts each use of a CTE against a limit of 1,000. The SQLite of the server does not. So an update of SQLite in the server can stop this report.
 
 **To repeat it:** check out commit `22eefb147`, the last one with the code of the gate (`docs/v1/reports-baseline/gate/` and `scripts/reports-gate.ts`). The scripts do not work with a later commit. `scratch/gate3` on the machine of the measurement has `turn.sh`, which takes the window, compares the answers and measures, and the scripts that make the statements. `scratch/gate3/spike` has a copy of all of it. The results are in `scratch/gate/turn-full-1224-095848`, and the output of the parts of the Balance Sheet in `scratch/gate3/why/output.txt`.
+
+### The speed of the real route
+
+`FERROBASE_BIN=<release build> node scripts/reports-speed.mjs` measures the route `reports/run` in a quiet window and prints the lines for the tables of this page. A time is the whole call at the client: the session, the check of the definition, the statements with the read rule, and the JSON. It is the median of 5 calls after one warm-up call. `packages/core/server/internal/reports/speed.test.ts` has the cases and their limits. Without the script, it does not measure: it holds the list, and it runs each definition on 3,000 lines.
+
+**The runs**, measured on 2026-12-25 at 06:59 with a release build of the pin `6fcd7676a`. The load was 5.8 to 8.1, so this was not a quiet window:
+
+| Case | Limit, ms | v1, median of 5, ms | Slowest, ms |
+|---|---|---|---|
+| Trial Balance, 300 lines | 50 | **60**, above its limit | 62 |
+| Trial Balance, 3,000 lines | 70 | 62 | 64 |
+| Trial Balance, 30,000 lines | 400 | 89 | 90 |
+| Balance Sheet, 300 lines | 300 | 112 | 113 |
+| Balance Sheet, 3,000 lines | 350 | 118 | 118 |
+| Balance Sheet, 30,000 lines | 1,000 | 190 | 190 |
+| Balance Sheet, 500,000 lines | 2,000 | 1,378 | 1,388 |
+| Ledger, 60 accounts | none | 104 | 107 |
+| Ledger, 200 accounts | none | 122 | 123 |
+| Year with a running balance, 50,000 lines | 2,000 | 224 | 226 |
+| Year with a running balance, 500,000 lines | 2,000 | 1,467 | 1,626 |
+| One month of one account, 50,000 lines | 1,000 | 136 | 140 |
+| One month of one account, 500,000 lines | 1,000 | 451 | 460 |
+
+- The Trial Balance takes 60 ms with 300 lines and 62 ms with 3,000. So this is the fixed cost of a call, and not the work on the lines.
+- Not measured: the first call after a start of the server, the network, the drawing in the client, more than one user at the same time, and Linux.
 
 ### Make the data again
 
