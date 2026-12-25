@@ -16,6 +16,9 @@ const SWEEP_JOB = 'core.guest-groups'
  * Deletes each membership of these users, and writes its entry of the audit log in the same write. `auditCollection`
  * writes no entry here: a write of an `after` hook and of a job has no user. The entry names no person, because
  * Ferrobase gives no hook the person who changed a role. The list of sign-in events names that person.
+ *
+ * Full authority: it skips the rules of `group_members`, which let only a manager delete a row. This is safe: it deletes
+ * only the rows of users whose role is or became guest, and a guest is in no group.
  */
 async function removeMemberships(db: AdminDb, userIds: readonly string[]) {
     for (;;) {
@@ -64,7 +67,12 @@ jobs.define(SWEEP_JOB, async ({ db }) => {
 })
 cron.schedule(SWEEP_JOB, '*/5 * * * *', SWEEP_JOB, { payload: {} })
 
-/** The read is in the transaction of the write, so a change of the role cannot come between them. */
+/**
+ * The read is in the transaction of the write, so a change of the role cannot come between them.
+ *
+ * Full authority: it skips the read rule of `users.role`. This is safe: the role only refuses the write, and each user
+ * who can write a membership is a manager or server code.
+ */
 async function refuseGuest(userId: string, db: ReadDb) {
     const account = await db.get('users', userId)
     if (account?.role !== 'guest') return

@@ -301,24 +301,26 @@ export const listedTexts = content =>
         .map(line => line.trim().split(/\s+/)[0])
         .filter(text => text !== '' && !text.startsWith('#'))
 
-const SCHEMA_PART = /^packages\/[^/]+\/(schema\.ts|schema\/.+|.*-schema\.fixture\.ts)$/
 const GROUP_HELPER = 'schema/through-group.ts'
-const COMMENTS = /\/\*[\s\S]*?\*\/|\/\/.*$/gm
+// A rule names the collection by these two words. The client says `ferrobaseSchema`
+const GROUP_READ = [/\bferrobaseTables\b/, /\bgroup_members\b/]
 
 /**
  * A rule that reads `group_members` gives a right to a guest whose row is not deleted yet. So only the helper reads it,
  * and each feature has a copy of the helper of core: Ferrobase lets a schema import no file of another package.
- * `files` has each source file and its text.
+ * `files` has each source file and its text. A comment counts too: a pattern that removes comments can remove a rule.
  */
 export function groupRuleProblems(files) {
     const helper = files.get(CORE + GROUP_HELPER)
     return [...files].flatMap(([file, text]) => {
-        if (!SCHEMA_PART.test(file)) return []
+        if (!file.startsWith('packages/') || TEST.test(file) || GENERATED.test(file)) return []
         if (file.endsWith(`/${GROUP_HELPER}`)) {
             return text === helper ? [] : [`${file} is not the same as ${CORE}${GROUP_HELPER}`]
         }
-        if (!/\bgroup_members\b/.test(text.replace(COMMENTS, ''))) return []
-        return [`${file} reads group_members: use throughGroup of ${GROUP_HELPER}`]
+        if (!GROUP_READ.every(word => word.test(text))) return []
+        return [
+            `${file} reads group_members of ferrobaseTables: use throughGroup of ${GROUP_HELPER}`,
+        ]
     })
 }
 

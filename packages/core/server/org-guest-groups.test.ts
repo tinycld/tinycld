@@ -430,6 +430,8 @@ routes.post('/add', async (request, { admin: { db } }) => {
         const group = await makeGroup(owner)
         const membership = seat(group, user.id)
         await insert(owner, 'group_members', membership)
+        const stays = await server.signIn({ role: 'member' })
+        await insert(owner, 'group_members', seat(group, stays.id))
         const report = await shareReport(author, group)
 
         await giveRole(user.id, 'guest', true)
@@ -446,6 +448,7 @@ routes.post('/add', async (request, { admin: { db } }) => {
         await sweep()
 
         expect(await groupsOf(owner, user.id)).toEqual([])
+        expect(await groupsOf(owner, stays.id)).toEqual([group])
         await vi.waitFor(() => expect(found).not.toContain(membership.id))
         expect(await auditOf(owner, membership.id)).toMatchObject([
             { resource_type: 'group_members', actor: null, metadata: { reason: 'guest' } },

@@ -163,7 +163,7 @@ read: row => or(eq(row.user, user.id), throughGroup(row.group_id)),
 **The duty of each package with group shares: a guest gets nothing from a group.** Core refuses a guest as a new member, and deletes the memberships of a person who becomes a guest. But it deletes them after the change of the role, not in it (G135). Until then only your rules protect your data. So:
 
 - Copy `packages/core/schema/through-group.ts` to `schema/through-group.ts` of your package, with no change. A schema cannot import a file of another package.
-- Use `throughGroup` for each right that comes from a group. Never read `group_members` in a schema yourself: `pnpm run check` refuses it, and a copy that is not the same as the one of core.
+- Use `throughGroup` for each right that comes from a group. Never read `ferrobaseTables.group_members` yourself, in a schema or in a helper of one: `pnpm run check` refuses it, and a copy that is not the same as the one of core.
 - Server code that gives a right through a group must also check the role of the user.
 - Test it in a server test: a member is in a group that has an editor share of a row. A raw SQL write of a fixture app gives the person the role `guest`, so that no hook removes the membership. Then the person cannot read and cannot change the row, and a direct share still works. `packages/core/server/org-guest-groups.test.ts` shows the fixture.
 
