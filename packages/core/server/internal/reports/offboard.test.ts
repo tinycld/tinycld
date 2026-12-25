@@ -853,6 +853,16 @@ describe('a user with large reports', () => {
         expect(await org.remove(leaver, boss)).toMatchObject(counted(20, 0, 0, 150))
         // `remove` waits for the job
         expect(await draftsOf(leaver)).toBe(0)
+        // Each entry, also of the job, names the person who removed
+        const named = databaseIn(directory, database =>
+            database
+                .prepare(
+                    `SELECT count(*) AS n FROM core_audit_logs
+                    WHERE verb = 'deleted' AND resource_type = 'core/reports' AND actor = ?`
+                )
+                .get(boss.id)
+        )
+        expect(named?.n).toBe(150)
     })
 
     // A job that stops, because its time ended or the server stopped, is made again by the next one
