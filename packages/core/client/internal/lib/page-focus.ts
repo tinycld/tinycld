@@ -3,9 +3,11 @@
 import type { PageReader } from '@tinycld/core/client/internal/lib/page-focus-reader'
 import { pageOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
 import {
+    canTakeFocus,
     hasOpenLayer,
     isInLayer,
     isInSameLayer,
+    isLayerOpen,
     isUncovered,
     setPageFocus,
 } from '@tinycld/core/client/ui/overlay/focus'
@@ -357,7 +359,10 @@ function hold(opener: HTMLElement, end: Promise<boolean>): void {
     })
 }
 
-/** `isFree` tells that nobody chose the element that has the focus now. */
+/**
+ * To the held opener, or to the start of the page when that one is gone. `isFree` tells that nobody chose the element that
+ * has the focus now.
+ */
 function giveBack(isFree = () => isNowhere(document.activeElement)): void {
     if (held === null) return
     const opener = held
@@ -367,7 +372,9 @@ function giveBack(isFree = () => isNowhere(document.activeElement)): void {
         return
     }
     held = null
-    if (opener.isConnected && isFree()) opener.focus()
+    if (!isFree()) return
+    if (canTakeFocus(opener)) opener.focus()
+    else focusStart()
 }
 
 setPageFocus({
@@ -377,17 +384,22 @@ setPageFocus({
             moveFocus({ isNewPage: isWaiting })
             return true
         }
-        // It goes to the layer below
-        if (hasOpenLayer()) return false
-        // The layer opened while the region had the focus, and the region has no `tabindex` now
-        if (opener !== null && opener === region) {
+        // The region has no `tabindex` now
+        const isRegion = opener !== null && opener === region
+        const isLost = opener !== null && (isRegion || !canTakeFocus(opener))
+        // It goes to the layer below. A layer that closes together with this one gives the focus to nothing, so an opener
+        // that is lost does not wait for it.
+        if (isLost ? isLayerOpen() : hasOpenLayer()) return false
+        // The layer opened while the region had the focus
+        if (isRegion) {
             isWaiting = false
             focusStart()
             return true
         }
         if (isWaiting) {
             // The page has an element that a dialog with its own address came from
-            if (opener !== null && region?.contains(opener) && !isLeft(opener)) return false
+            if (opener !== null && !isLost && region?.contains(opener) && !isLeft(opener))
+                return false
             moveFocus({ isNewPage: true })
             return true
         }
@@ -396,9 +408,15 @@ setPageFocus({
             hold(opener, end)
             return true
         }
-        // The question of a guard of unsaved work opened while nothing had the focus. It can still have it, while it slides
-        // out.
-        if (opener === null) giveBack(() => true)
+        // The layer can still have the focus, while it slides out
+        const isFree = () => true
+        if (isLost) {
+            held ??= opener
+            giveBack(isFree)
+            return true
+        }
+        // The question of a guard of unsaved work opened while nothing had the focus
+        if (opener === null) giveBack(isFree)
         returned = opener
         return false
     },
@@ -406,11 +424,12 @@ setPageFocus({
         if (surface?.contains(content)) content = null
     },
     layerClosed(surface) {
-        // The user chose a field after the content came, and this closed the layer
+        // The user chose a field after the content came, and this closed the layer. Content
+        // below the layer of the field still waits for the end of that layer
         const field = fieldInUse()
-        if (field !== content && field && isUncovered(field) && !surface?.contains(field)) {
-            content = null
-        }
+        const isChosen =
+            field !== null && field !== content && isUncovered(field) && !surface?.contains(field)
+        if (isChosen && content && isInSameLayer(field, content)) content = null
         if (isWaiting || isContentFree()) moveFocus({ isNewPage: isWaiting })
     },
 })
