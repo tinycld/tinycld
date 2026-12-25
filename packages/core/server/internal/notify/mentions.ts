@@ -1,4 +1,5 @@
 import type { Tx } from 'ferrobase:server'
+import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
 import { fitText, type TextLimits } from '@tinycld/core/server/internal/notify/fit-text'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { MENTIONS, mentionedOf } from '@tinycld/core/server/internal/notify/mention-rows'
@@ -37,7 +38,9 @@ export interface MentionInput {
     isOfServer?: boolean
 }
 
-type Send = (
+type Log = Pick<NotifyServer['log'], 'warn'>
+
+export type SendMention = (
     userIds: readonly string[],
     request: NotificationRequest,
     comment: RecordRef
@@ -78,10 +81,19 @@ function previewOf(body: string, names: Map<string, string>): string {
 }
 
 /** The people of the body who have no mention from an earlier save of the comment. */
-async function newlyMentioned(db: Tx, { comment, isOfServer }: MentionInput): Promise<string[]> {
+async function newlyMentioned(
+    db: Tx,
+    { comment, isOfServer }: MentionInput,
+    log: Log
+): Promise<string[]> {
     const mentions = parseMentions(comment.body)
-    // A package that asks `commentProblem` first tells the user. This file cannot: only a package has `reject`
-    if (mentions.length > MAX_MENTIONS && !isOfServer) throw new Error(tooManyMentions)
+    if (mentions.length > MAX_MENTIONS) {
+        // A package that asks `commentProblem` first tells the user. This file cannot: only a package has `reject`
+        if (!isOfServer) throw new Error(tooManyMentions)
+        const { collection, id } = comment
+        const text = 'the text mentions too many people, and only the first ones are notified'
+        log.warn('notify.mentions', text, { collection, id, count: mentions.length })
+    }
     const ids = mentions
         .slice(0, MAX_MENTIONS)
         .map(({ userId }) => userId)
@@ -107,10 +119,11 @@ export async function sendMentions(
     db: Tx,
     pkg: string,
     input: MentionInput,
-    send: Send
+    send: SendMention,
+    log: Log
 ): Promise<void> {
     const { type, comment, target, path } = input
-    const people = await newlyMentioned(db, input)
+    const people = await newlyMentioned(db, input, log)
     if (people.length === 0 || !(await canMention(db, input))) return
 
     const decisions = await decideFor(db, pkg, { type, userIds: people, record: target })

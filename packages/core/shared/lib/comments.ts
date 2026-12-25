@@ -121,7 +121,9 @@ export function commentProblem(body: string, maxCharacters = MAX_CHARACTERS): st
     }
     if (body.trim() === '') return 'Write a comment first.'
     if (length > maxCharacters) {
-        return `A comment has at most ${maxCharacters.toLocaleString('en-US')} characters.`
+        // Not `toLocaleString`: the server and the client have different engines, and the text must be the same
+        const limit = String(maxCharacters).replace(/\B(?=(\d{3})+$)/g, ',')
+        return `A comment has at most ${limit} characters.`
     }
     if (parseMentions(body).length > MAX_MENTIONS) return tooManyMentions
     return null

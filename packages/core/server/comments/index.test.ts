@@ -250,10 +250,14 @@ describe('a new comment', () => {
     })
 
     test('needs a text, and has the limit of its package', async () => {
-        for (const body of [' ', 'a'.repeat(4001)]) {
-            await expect(write(by.member, { body })).rejects.toMatchObject(
-                refusal('bad_comment', 'body')
-            )
+        for (const [body, message] of [
+            [' ', 'Write a comment first.'],
+            ['a'.repeat(4001), 'A comment has at most 4,000 characters.'],
+        ]) {
+            await expect(write(by.member, { body })).rejects.toMatchObject({
+                ...refusal('bad_comment', 'body'),
+                message,
+            })
         }
         const long = { note, author: by.member.id, count: 1 }
         await post('remarks', { ...long, body: 'a'.repeat(10_000) })

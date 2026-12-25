@@ -9,7 +9,11 @@ import {
 } from '@tinycld/core/server/internal/notify/deliver'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { mentionKey } from '@tinycld/core/server/internal/notify/mention-rows'
-import { type MentionInput, sendMentions } from '@tinycld/core/server/internal/notify/mentions'
+import {
+    type MentionInput,
+    type SendMention,
+    sendMentions,
+} from '@tinycld/core/server/internal/notify/mentions'
 import { addOwnSender } from '@tinycld/core/server/internal/notify/own-senders'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import {
@@ -180,11 +184,13 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
     }
     return {
         notifyUsers,
-        notifyMentions: (db, input) =>
-            sendMentions(db, pkg, input, (userIds, request, comment) => {
+        notifyMentions(db, input) {
+            const send: SendMention = (userIds, request, comment) => {
                 const call = checkedCall(request, { key: mentionKey(comment) })
                 return enqueueDeliveries(userIds, { ...call, comment })
-            }),
+            }
+            return sendMentions(db, pkg, input, send, log)
+        },
         withdrawMentions: comments => enqueueWithdrawMentions(comments, pkg, server),
         async notifyAdministrators(request, options) {
             await jobs.enqueue(administratorsJob(pkg), checkedCall(request, options))

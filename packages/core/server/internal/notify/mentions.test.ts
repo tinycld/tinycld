@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -9,6 +11,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     settleJobs,
     startWithJobs,
@@ -116,11 +119,14 @@ async function manage({ id }: { id: string }, method: 'PATCH' | 'DELETE', change
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
-async function join(name: string) {
+async function newMember(name: string) {
     const client = await clients.signIn('member')
     await manage(client, 'PATCH', { name })
     return client
 }
+
+/** Beside the app, so `app.remove()` removes it too. */
+const logs = () => join(dirname(app.dir), 'logs')
 
 const makeNote = async (hiddenFrom: string | null = null): Promise<string> =>
     (await post('create', { address: 'widgets/notes', record: { hidden_from: hiddenFrom } })).id
@@ -129,8 +135,9 @@ beforeAll(async () => {
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    mkdirSync(logs())
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs(), binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
     clients = testClients(server)
     for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
@@ -224,7 +231,7 @@ describe('a new comment', () => {
     })
 
     test('a person who switched mentions off is stored, and gets no notification', async () => {
-        const quiet = await join('Quin Quiet')
+        const quiet = await newMember('Quin Quiet')
         await insert(quiet, 'core/user_preferences', {
             id: newId(),
             user: quiet.id,
@@ -285,13 +292,18 @@ describe('a text of the server with no author', () => {
         await save(`${token(by.admin)} ${others} ${token(by.owner)}`)
         expect(await noticesOf(by.admin)).toHaveLength(1)
         expect(await noticesOf(by.owner)).toEqual([])
+        const [line, ...more] = linesOf(logs(), 'only the first ones are notified')
+        expect(more).toEqual([])
+        expect(line).toContain(note)
+        expect(line).toMatch(/count\D+42/)
+        expect(line).not.toContain(by.admin.id)
     })
 })
 
 describe('the text of the notification', () => {
     let olga: SignedInClient
     beforeAll(async () => {
-        olga = await join('Olga Owner')
+        olga = await newMember('Olga Owner')
     })
 
     const bodyOf = async (body: string) => {
@@ -338,7 +350,7 @@ describe('an edit', () => {
 
 describe('a deleted person', () => {
     test('keeps the mention from before, also after an edit, and gets no new one', async () => {
-        const leaver = await join('Lee Leaver')
+        const leaver = await newMember('Lee Leaver')
         const id = await comment(by.member, `Hi ${token(leaver)}`)
         await manage(leaver, 'DELETE')
         await edit(by.member, id, `Hi ${token(leaver)} and ${token(by.owner)}`)
@@ -349,7 +361,7 @@ describe('a deleted person', () => {
     })
 
     test('stays the author of a comment, with the name', async () => {
-        const leaver = await join('Lou Leaver')
+        const leaver = await newMember('Lou Leaver')
         const id = await comment(leaver, 'Hello')
         await manage(leaver, 'DELETE')
         const found = await rows(by.member, COMMENTS)
