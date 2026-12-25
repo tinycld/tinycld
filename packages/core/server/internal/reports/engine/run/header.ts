@@ -1,4 +1,5 @@
 import { withFacts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
+import { type Bucket, bucketed } from '@tinycld/core/server/internal/reports/engine/compile/keys'
 import { codeSql } from '@tinycld/core/server/internal/reports/engine/compile/operators'
 import { RunPlace } from '@tinycld/core/server/internal/reports/engine/compile/place'
 import type { SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
@@ -47,13 +48,16 @@ function runValues(values: readonly SqlValue[], facts: RunFacts): Statement {
 }
 
 export async function readRunValues(
-    formulas: readonly { node: SpecNode; at: string }[],
+    formulas: readonly { node: SpecNode; at: string; bucket?: Bucket }[],
     facts: RunFacts
 ): Promise<RunValue[]> {
     if (formulas.length === 0) return []
     const { values, text } = await withFacts(() => {
         const place = new RunPlace(new Checker(facts.plan), facts)
-        const compiled = formulas.map(({ node, at }) => evaluate(place, node, at))
+        const compiled = formulas.map(({ node, at, bucket }) => {
+            const value = evaluate<SqlValue>(place, node, at)
+            return bucket && !value.isUnset ? bucketed(value, bucket, facts) : value
+        })
         return { values: compiled, text: runValues(compiled, facts) }
     })
     const [row = {}] = await facts.all<Record<string, CellValue>>(text)

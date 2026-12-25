@@ -7,6 +7,8 @@ export interface Facts {
     readonly params: ReadonlyMap<string, RunParam>
     /** The clock of the reader. */
     readonly zone: Zone
+    /** The first month of a fiscal year of the reader. */
+    readonly fiscalStart: number
     /** The one currency of a source, or '' when it has none. */
     currencyOf(source: SourceDefinition): string
     /** The values of a choice whose groups are picked. */

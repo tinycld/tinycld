@@ -1,0 +1,206 @@
+import {
+    keyName,
+    levelNames,
+    listOf,
+} from '@tinycld/core/server/internal/reports/engine/compile/keys'
+import type { Levels } from '@tinycld/core/server/internal/reports/engine/compile/levels'
+import { RowPlace } from '@tinycld/core/server/internal/reports/engine/compile/place'
+import type { RowSet } from '@tinycld/core/server/internal/reports/engine/compile/rows'
+import { NotBuilt, type SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import {
+    alias,
+    type Expression,
+    type Name,
+    type Step,
+    sql,
+} from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import {
+    evaluate,
+    isAggregate,
+    isRunning,
+} from '@tinycld/core/shared/internal/reports/definition/context'
+import type { GroupPlan, Plan } from '@tinycld/core/shared/internal/reports/definition/plan'
+import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
+
+// A group with a `fill` also has the records of its link that no row of the report names: each of them under each open group
+// above it, and in each currency of the report.
+
+interface Fill {
+    readonly level: number
+    readonly rows: RowSet
+    readonly where?: Expression
+    /** The keys of the groups above as values of the record itself. */
+    readonly parents?: readonly Expression[]
+}
+
+/** The groups that a level adds to those of the rows. */
+export interface FilledKeys {
+    readonly name: Name
+    readonly steps: readonly Step[]
+}
+
+/** Only a link from the rows to one record: the groups above can be formulas on that record. */
+function linkOf({ column }: GroupPlan): SpecHop[] | undefined {
+    const { path } = column.column
+    return path?.length && path.every(hop => hop.link && !hop.mode) ? path : undefined
+}
+
+/** A formula of the rows as one of the record at the end of `link`, or null when it reads more than the record. */
+function onRecord(plan: Plan, node: SpecNode, link: readonly SpecHop[]): SpecNode | null {
+    const { op = '', record, link: exists, outer, where, args = [] } = node
+    if (record || exists || outer || where || op === 'lookup') return null
+    if (isAggregate(node) || isRunning(node)) return null
+    if (node.col) {
+        const bound = plan.byId.get(node.col)
+        if (!bound || bound.column.aggregate || bound.nest > 0) return null
+        const { path, formula } = bound.column
+        const own = path ? { path } : formula
+        return own ? onRecord(plan, own, link) : null
+    }
+    if (node.path) {
+        const isOfRecord =
+            node.path.length > link.length &&
+            link.every(({ link: key }, i) => node.path?.[i]?.link === key) &&
+            node.path.every(hop => !hop.mode)
+        return isOfRecord ? { ...node, path: node.path.slice(link.length) } : null
+    }
+    const parts = args.map(arg => onRecord(plan, arg, link))
+    if (parts.includes(null)) return null
+    return node.args ? { ...node, args: parts.filter(part => part !== null) } : node
+}
+
+export class Fills {
+    readonly #fills = new Map<number, Fill>()
+    /** The first level with a `fill`, when its records name their own parents. */
+    readonly #own?: Fill
+    #ownStep?: Step
+
+    constructor(readonly all: Levels) {
+        const { groups } = all.plan
+        const first = groups.findIndex(({ group }) => group.fill)
+        for (const [i, group] of groups.entries()) {
+            if (group.group.fill) this.#fills.set(i + 1, this.#compile(group, i, i === first))
+        }
+        const own = this.#fills.get(first + 1)
+        if (own?.parents) this.#own = own
+    }
+
+    /** A total can tell in which currency it is. */
+    get hasCurrencies() {
+        const { isEmpty } = this.all.input
+        return !isEmpty || this.all.keys.currencies.every((_, i) => this.all.emptyCurrency(i))
+    }
+
+    /** The groups of this level can have no row of the report. */
+    adds(level: number) {
+        return this.#fills.has(level) || (this.#own !== undefined && level < this.#own.level)
+    }
+
+    /**
+     * The keys of the groups above the record, when each is a formula on the record alone: then a record with no row still
+     * shows under its own parents, and not under each group above.
+     */
+    #parentNodes(group: GroupPlan, index: number): SpecNode[] | undefined {
+        const { plan, keys } = this.all
+        const link = linkOf(group)
+        if (!link || index === 0) return
+        const nodes = plan.groups.slice(0, index).map(({ group: above, column }, i) => {
+            const key = keys.groups[i]
+            if (above.bucket || key?.isShownText || key?.type === 'money') return null
+            return onRecord(plan, { col: column.column.id }, link)
+        })
+        return nodes.includes(null) ? undefined : nodes.filter(node => node !== null)
+    }
+
+    #compile(group: GroupPlan, index: number, isFirst: boolean): Fill {
+        const { rows, plan, keys } = this.all
+        const target = keys.groups[index]?.target
+        if (!target) throw new Error('only a group of records has a fill')
+        const records = rows.addRows(target.key)
+        records.id([])
+        const nodes = isFirst ? this.#parentNodes(group, index) : undefined
+        const place = new RowPlace(rows, records, target)
+        const parents = nodes?.map((node, i) => {
+            const above = plan.groups[i]
+            const { fragment: key } = evaluate<SqlValue>(place, node, `${above?.at}.col`)
+            return above?.group.blank === 'skip' ? sql`NULLIF(${key}, '')` : key
+        })
+        const fill = { level: index + 1, rows: records, parents }
+        const where = group.group.fill?.where
+        if (!where) return fill
+        const inFill = new FillPlace(this.all, records, target, index, parents)
+        const condition = evaluate<SqlValue>(inFill, where, `${group.at}.fill.where`)
+        if (condition.isUnset) return fill
+        for (const bound of condition.bounds ?? []) records.bound(bound)
+        return { ...fill, where: condition.fragment }
+    }
+
+    /** The cells of the rows below are added also under a closed group, so it needs all its records. */
+    #isOpen(level: number): Expression {
+        const addsRows = this.all.plan.columns.some(({ column }) => column.total === 'rows')
+        return addsRows ? sql`1` : this.all.input.expansion.canShowUnder(level, this.all.currencies)
+    }
+
+    #records({ level, rows, where, parents }: Fill): Step {
+        const { all } = this
+        const above = parents ? 0 : level - 1
+        const names = all.names(above)
+        const own = (parents ?? []).map((key, i) => sql`${key} AS ${alias(keyName(i))}`)
+        const list = [
+            ...names.map(name => sql`${alias(name)}`),
+            ...own,
+            sql`${rows.id([])} AS ${alias(keyName(level - 1))}`,
+        ]
+        const tests = [where ?? sql`1`]
+        if (!parents) tests.push(this.#isOpen(level - 1))
+        else if (!this.hasCurrencies) tests.push(sql`0`)
+        // The groups above are the outer loop: their rows are few, and the other order would read them for each record
+        const from = sql`${all.level(above).groupsName} CROSS JOIN ${rows.name}`
+        const select = sql`SELECT ${sql.join(list, ', ')} FROM ${from} WHERE ${sql.join(tests, ' AND ')}`
+        return { name: all.rows.names.next('s'), select }
+    }
+
+    /** All groups that the fill gives to a level, also those that the rows have. */
+    keys(level: number): FilledKeys | undefined {
+        const own = this.#own
+        if (!own || level > own.level) {
+            const fill = this.#fills.get(level)
+            const step = fill && this.#records(fill)
+            return step && { name: step.name, steps: [step] }
+        }
+        if (level === 0) return
+        const isFirst = !this.#ownStep
+        const records = this.#ownStep ?? this.#records(own)
+        this.#ownStep = records
+        const name = this.all.rows.names.next('s')
+        const list = listOf(levelNames(level, this.all.currencies))
+        const select = sql`SELECT ${list} FROM ${records.name} WHERE ${this.#isOpen(level - 1)}`
+        return { name, steps: [...(isFirst ? [records] : []), { name, select }] }
+    }
+}
+
+/** The records of a fill. It knows the keys of the groups above. */
+class FillPlace extends RowPlace {
+    constructor(
+        readonly all: Levels,
+        rows: RowSet,
+        source: SourceDefinition,
+        readonly index: number,
+        readonly parents: readonly Expression[] | undefined
+    ) {
+        super(all.rows, rows, source)
+    }
+
+    override column(id: string, at: string): SqlValue {
+        const above = this.all.plan.groups.slice(0, this.index)
+        const i = above.findIndex(({ column }) => column.column.id === id)
+        if (i < 0) return super.column(id, at)
+        const key = this.all.key(i)
+        return { ...key, fragment: this.parents?.[i] ?? key.fragment }
+    }
+
+    override record(): SqlValue {
+        throw new NotBuilt('field of a group record')
+    }
+}

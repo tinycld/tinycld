@@ -37,6 +37,8 @@ export interface SqlValue extends Value {
     /** The days of a date range param. Both are '' for all dates. */
     readonly range?: { readonly from: string; readonly to: string }
     readonly code?: Code
+    /** True where the value is blank because it would add amounts of two currencies. */
+    readonly isMixed?: Expression
     readonly stored?: StoredField
     /** What a condition says of the stored fields. */
     readonly bounds?: readonly ColumnBound[]

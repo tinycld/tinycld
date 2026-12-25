@@ -1,5 +1,6 @@
 import { type Expression, sql } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { Refused } from '@tinycld/core/shared/internal/reports/definition/problems'
+import type { CellValue } from '@tinycld/core/shared/internal/reports/types'
 
 export type KeyValue = string | number | null
 
@@ -22,18 +23,31 @@ export function pageLimit(limit: number | undefined, most = MOST_ROWS): number {
     return limit === undefined || limit <= 0 ? DEFAULT_PAGE : Math.min(limit, most)
 }
 
-const orderText = (keys: readonly SortKey[]) =>
+export const orderText = (keys: readonly SortKey[]) =>
     JSON.stringify(keys.map(({ of, isDescending }) => (isDescending ? [of, 'desc'] : [of])))
 
-export function cursorOf(keys: readonly SortKey[], row: Readonly<Record<string, unknown>>): string {
-    const values = keys.map(({ name }) => row[name] ?? null)
-    const bytes = new TextEncoder().encode(JSON.stringify({ k: orderText(keys), v: values }))
-    return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
-}
+export const encoded = (cursor: unknown): string =>
+    new TextEncoder()
+        .encode(JSON.stringify(cursor))
+        .toBase64({ alphabet: 'base64url', omitPadding: true })
 
-const badCursor = () => new Refused('options.cursor', 'the cursor is not one this report gave')
+/** The values of a row that a cursor holds. */
+export const keyValuesOf = (
+    keys: readonly SortKey[],
+    row: Readonly<Record<string, CellValue>>
+): KeyValue[] =>
+    keys.map(({ name }) => {
+        const value = row[name] ?? null
+        return typeof value === 'boolean' ? Number(value) : value
+    })
 
-function decoded(text: string): unknown {
+export const cursorOf = (keys: readonly SortKey[], row: Readonly<Record<string, CellValue>>) =>
+    encoded({ k: orderText(keys), v: keyValuesOf(keys, row) })
+
+export const badCursor = () =>
+    new Refused('options.cursor', 'the cursor is not one this report gave')
+
+export function decoded(text: string): unknown {
     if (!/^[A-Za-z0-9_-]+$/.test(text)) throw badCursor()
     try {
         const bytes = Uint8Array.fromBase64(text, { alphabet: 'base64url' })
@@ -45,7 +59,10 @@ function decoded(text: string): unknown {
     }
 }
 
-function isKeyValue(value: unknown, { kind }: SortKey): value is KeyValue {
+export function isKeyValue(
+    value: unknown,
+    { kind }: Pick<SortKey, 'kind'> = {}
+): value is KeyValue {
     if (value === null) return true
     if (typeof value === 'number') return kind !== 'text'
     return typeof value === 'string' && kind !== 'number'

@@ -23,10 +23,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 
 // The recorded runs of the Go engine give the same results here. `docs/v1/reports-baseline.md` tells how they were made.
 
-const AREAS = ['flat'] as const
-
-// The column of these reports has no total
-const NO_COST = { cost: null, 'cost@currency': 'USD', type: null }
+const AREAS = ['flat', 'groups'] as const
 
 /** What the engine gives in another way than the Go engine did, with the reason. The report of Task 7 has the list. */
 const CHANGED: Record<string, (recorded: Answer) => Answer> = {
@@ -35,17 +32,8 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     TestARunNamesTheCollectionsItReadRowsFrom: withTopics('zoo/animals'),
     TestClosedToScopes: withTopics('zoo/animals', 'zoo/vault'),
     'TestClosedToScopes #2': withTopics('zoo/animals', 'zoo/vault'),
-    // Go left the cells of the total away when a source of more than one collection had no rows. With one collection it did not
-    TestAUnionReaderWithNoRowsSeesAnEmptyReport: withTotal({
-        cost: 0,
-        'cost@currency': 'USD',
-        grams: 0,
-        note: null,
-        type: null,
-    }),
-    'TestPartBoundsKeepTheResult #7': withTotal(NO_COST),
-    'TestPartBoundsKeepTheResult #11': withTotal(NO_COST),
-    'TestPartBoundsKeepTheResult #12': withTotal(NO_COST),
+    // Go gave the day of an instant in UTC. For the reader in Chicago it is 2026-10-31, one second before midnight
+    'TestDatePartsAndDayBucketsKeepTheUTCDay #2': withText('2026-11-01', '2026-10-31'),
     // No row of the collection `zoo/treats` can have this kind, so we do not read it
     'TestASelectInAListOnOtherSourcesKeepsItsResult/a_select_of_a_union_source': ({
         result,
@@ -74,12 +62,29 @@ function withTopics(...more: string[]) {
     }
 }
 
-function withTotal(cells: RunResult['rows'][number]['cells']) {
-    return ({ result }: Answer & { result?: unknown }): Answer => {
-        const { rows, ...others } = result as RunResult
-        const total = rows.map(row => (row.kind === 'total' ? { ...row, cells } : row))
-        return { result: { ...others, rows: total } }
-    }
+function withText(from: string, to: string) {
+    return (recorded: Answer): Answer => JSON.parse(JSON.stringify(recorded).replaceAll(from, to))
+}
+
+/**
+ * Go left the cells of the total away when no row of a report with groups or of a source with more than one collection passed.
+ * A report with no groups had them. Here each total has them.
+ */
+function withTotalCells(recorded: Answer): Answer {
+    if (!('result' in recorded)) return recorded
+    const { rows, columns, ...others } = recorded.result as RunResult
+    const filled = rows.map(row => {
+        if (row.kind !== 'total' || Object.keys(row.cells).length > 0) return row
+        const [currency = null] = JSON.parse(row.id.slice('total:'.length) || '[]')
+        const cells: typeof row.cells = {}
+        for (const { id, aggregate, currencyCell, labelCell } of columns) {
+            cells[id] = aggregate === 'sum' ? 0 : null
+            if (currencyCell) cells[currencyCell] = currency
+            if (labelCell) cells[labelCell] = null
+        }
+        return { ...row, cells }
+    })
+    return { result: { ...others, columns, rows: filled } }
 }
 
 type Answer = { result: unknown } | { refusal: unknown }
@@ -178,6 +183,7 @@ class Corpus {
                 collections: () => withRules(this.file, fixture, reading.collections()),
             },
             sources,
+            limits: { foldCap: one.limits?.foldCap },
         }
         try {
             return { result: await runReport(input) }
@@ -192,7 +198,8 @@ class Corpus {
 function comparable(answer: Answer, recorded: Answer): Answer {
     if (!('result' in answer) || !('result' in recorded)) return answer
     const result = answer.result as RunResult
-    const { next, ...page } = result.page ?? { size: 0 }
+    if (!result.page) return answer
+    const { next, ...page } = result.page
     return { result: { ...result, page: { ...page, ...(next && { next: '<cursor>' }) } } }
 }
 
@@ -229,7 +236,7 @@ describe.each(AREAS)('%s', area => {
 
     test.each(corpus.file.cases)('$name', async one => {
         const answer = await corpus.answer(one)
-        const recorded = wantedOf(corpus.file, one, answer)
+        const recorded = withTotalCells(wantedOf(corpus.file, one, answer))
         const wanted = CHANGED[one.name]?.(recorded) ?? recorded
         expect(comparable(answer, wanted)).toEqual(wanted)
     })

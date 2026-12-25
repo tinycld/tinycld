@@ -58,7 +58,11 @@ export interface RecordedCase {
         limit?: number
         timeZone?: string
         sort?: { col: string; dir?: string }[]
+        expandAll?: boolean
+        expand?: unknown[][]
+        collapse?: unknown[][]
     }
+    limits?: { foldCap?: number }
     cursor?: { area: string; case: string } | { text: string }
     hooks?: number
     result?: { page: unknown; rows: number[] } & Record<string, unknown>

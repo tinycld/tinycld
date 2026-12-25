@@ -1,6 +1,7 @@
 import type { Facts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
 import {
     type CurrencyUse,
+    codeOfPath,
     RowPlace,
     readPath,
     SourceRows,
@@ -19,13 +20,14 @@ import {
     type Step,
     sql,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
-import { divide } from '@tinycld/core/server/internal/reports/engine/sql/numbers'
+import { divide, round } from '@tinycld/core/server/internal/reports/engine/sql/numbers'
 import {
     Checker,
     formulaOf,
     hasPath,
 } from '@tinycld/core/shared/internal/reports/definition/checker'
 import { evaluate } from '@tinycld/core/shared/internal/reports/definition/context'
+import { bindPath } from '@tinycld/core/shared/internal/reports/definition/paths'
 import {
     type BoundPath,
     type ColumnPlan,
@@ -35,6 +37,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/definition/plan'
 import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
+import { aggregateType } from '@tinycld/core/shared/internal/reports/definition/values'
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
 
 /** The rows at the end of a link to more than one record, totalled for each parent. */
@@ -117,6 +120,44 @@ export class ReportRows extends SourceRows {
         if ('id' in code && !this.currencyKeys.has(code.id)) {
             this.currencyKeys.set(code.id, code)
         }
+    }
+
+    /**
+     * Finds the currencies of the amounts in the formulas, after those of the columns. Each statement of a report calls it
+     * first, so its groups have the same currencies in the same order.
+     */
+    findCurrencies() {
+        const { columns, groups, sort, spec } = this.plan
+        const seen = new Set<string>()
+        const find = (node: SpecNode | undefined) => {
+            // A lookup and an `exists` have amounts of other rows
+            if (!node || node.record || ['lookup', 'exists', 'notExists'].includes(node.op ?? ''))
+                return
+            if (node.path) {
+                const path = bindPath(this.plan, this.plan.base, node.path, '')
+                const code = codeOfPath(this.rows, path)
+                if (code) this.addCurrency(code)
+            }
+            const column = node.col && !seen.has(node.col) && this.plan.byId.get(node.col)
+            if (column) {
+                seen.add(column.column.id)
+                find(column.column.formula)
+            }
+            for (const arg of node.args ?? []) find(arg)
+        }
+        for (const plan of columns) {
+            if (hasPath(plan) || plan.nest > 0) continue
+            find(formulaOf(plan))
+        }
+        for (const { column } of columns) find(column.rollup)
+        for (const { group } of groups) {
+            const { label, having, inline, muted, opening } = group
+            for (const node of [label, having, inline, muted]) find(node)
+            for (const node of Object.values(opening?.cells ?? {})) find(node)
+        }
+        for (const { formula } of sort) find(formula)
+        find(spec.detail?.label)
+        find(spec.detail?.open)
     }
 
     #link(path: BoundPath, index: number): LinkTotals {
@@ -304,5 +345,18 @@ class ReportPlace extends RowPlace {
 
     override record(): SqlValue {
         throw new NotBuilt('field of a group record')
+    }
+
+    /** On one row, a total is that of its one value. */
+    override aggregate(op: Aggregate, arg: SpecNode, scale: number, at: string): SqlValue {
+        const value = evaluate<SqlValue>(this, arg, `${at}.args.0`)
+        const type = aggregateType(op, value.type, scale)
+        const shared = { type, code: type === 'money' ? value.code : undefined }
+        if (op === 'count' || op === 'countDistinct') {
+            return { ...shared, fragment: sql`(${value.fragment} IS NOT NULL)` }
+        }
+        if (op === 'sum') return { ...shared, fragment: sql`coalesce(${value.fragment}, 0)` }
+        if (op === 'avg') return { ...shared, fragment: round(value.fragment, scale) }
+        return { ...shared, fragment: value.fragment }
     }
 }

@@ -3,9 +3,8 @@ import {
     type LabelPlan,
     OPEN,
     type PagePlan,
-    ROW_ID,
-    type TotalsPlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
+import { ROW_ID } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import type { Code } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import {
     firstLabel,
@@ -37,11 +36,19 @@ export interface Shape {
     /** The columns that `showWhen` leaves out of this run. */
     readonly left: ReadonlySet<string>
     readonly headings: ReadonlyMap<string, Heading>
+    /** The columns whose amounts have a currency of their own on some row above the detail rows. */
+    readonly carried: ReadonlySet<string>
     readonly currencyOf: (source: SourceDefinition) => string
 }
 
-const cellValue = (value: CellValue, type: ResultType | undefined) =>
+export const cellValue = (value: CellValue, type: ResultType | undefined) =>
     type === 'bool' && value !== null ? Boolean(value) : value
+
+const FIGURES: readonly (ResultType | undefined)[] = ['number', 'money', 'percent']
+
+/** The column is blank on the detail rows, and on its group it is no total: it names the group. */
+export const isGroupOnly = ({ plan }: Shape, { column }: ColumnPlan) =>
+    column.detail === 'blank' && !column.hidden && !FIGURES.includes(plan.levelTypes.get(column.id))
 
 export const shownCells = ({ page, left }: Shape) =>
     page.cells.filter(({ plan: { column } }) => !column.hidden && !left.has(column.id))
@@ -61,7 +68,8 @@ export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
     const type = cell.type || totalType || 'text'
     const heading = shape.headings.get(id)
     const isPercent = PERCENTS.includes(formula?.op ?? '')
-    const currency = code && 'source' in code ? shape.currencyOf(code.source) : ''
+    const hasOwnCode = (code && 'id' in code) || shape.carried.has(id)
+    const currency = code && 'source' in code && !hasOwnCode ? shape.currencyOf(code.source) : ''
     return {
         id,
         label: columnLabel(plan),
@@ -72,22 +80,29 @@ export function resultColumn(shape: Shape, cell: CellPlan): ResultColumn {
         ...(isPercent && formula?.scale !== undefined && { scale: formula.scale }),
         ...(options && { options: [...options] }),
         ...(currency && { currency }),
-        ...(code && 'id' in code && { currencyCell: `${id}@currency` }),
+        ...(hasOwnCode && { currencyCell: `${id}@currency` }),
         ...(label && { labelCell: `${id}@label`, labelType: label.type || 'text' }),
         ...(label?.type === 'money' && { labelCurrencyCell: `${id}@labelCurrency` }),
         ...(writeIn ? { writeIn: true } : { sortable: true }),
         ...(plan.blankReadLevel > 0 && { blankAbove: true }),
+        ...(isGroupOnly(shape, plan) && { groupOnly: true }),
         ...(heading && { heading }),
     }
 }
 
-function codeText(shape: Shape, code: Code | undefined, name: string | undefined, row: RawRow) {
+/** The currency of an amount: the one in the row, or that of its source. */
+export function codeText(
+    shape: Shape,
+    code: Code | undefined,
+    name: string | undefined,
+    row: RawRow
+): CellValue {
     if (name) return row[name] ?? null
     return code && 'source' in code ? shape.currencyOf(code.source) || null : null
 }
 
 /** The label of a record in a cell. */
-function linkedLabel(label: LabelPlan, id: CellValue | undefined, row: RawRow): CellValue {
+export function linkedLabel(label: LabelPlan, id: CellValue | undefined, row: RawRow): CellValue {
     const shown = recordLabel(
         id !== null && id !== undefined,
         row[label.value] ?? null,
@@ -129,19 +144,22 @@ interface LabelOfRow {
     readonly column?: string
 }
 
-function detailLabel(shape: Shape, plan: LabelPlan, node: SpecNode, row: RawRow): LabelOfRow {
+/** The label that a formula or a record gives to a row. */
+export function labelOfPlan(shape: Shape, plan: LabelPlan, row: RawRow): RowLabel {
     const { id, value, options, code, codeName, type } = plan
     const raw = row[value] ?? null
     const ownValue = options?.length ? firstLabel(raw, type, options) : raw
     const shown = id ? linkedLabel(plan, row[id], row) : ownValue
     const currency = textOf(codeText(shape, code, codeName, row))
-    return { label: typedLabel(shown, type, currency), column: repeatedColumn(node) }
+    return typedLabel(shown, type, currency)
 }
 
 function labelOfRow(shape: Shape, row: RawRow): LabelOfRow {
     const { page, plan } = shape
     const node = plan.spec.detail?.label
-    if (page.label && node) return detailLabel(shape, page.label, node, row)
+    if (page.label && node) {
+        return { label: labelOfPlan(shape, page.label, row), column: repeatedColumn(node) }
+    }
     const [first] = page.cells
     if (!first) return { label: { label: '' } }
     const { label, type, options, value } = first
@@ -161,7 +179,12 @@ export function openPath(slug: string, value: string): string | undefined {
     return rest && isPath ? value : undefined
 }
 
-export function detailRow(shape: Shape, row: RawRow): ResultRow {
+/** `place`: its depth, and the id of the group that it is in. */
+export function detailRow(
+    shape: Shape,
+    row: RawRow,
+    place: Pick<ResultRow, 'depth' | 'section'> = { depth: 0 }
+): ResultRow {
     const cells = detailCells(shape, row)
     const { label, column } = labelOfRow(shape, row)
     const blank = column === undefined ? undefined : cells[`${column}@blank`]
@@ -170,59 +193,11 @@ export function detailRow(shape: Shape, row: RawRow): ResultRow {
     return {
         id: `d:${textOf(row[ROW_ID])}`,
         kind: 'detail',
-        depth: 0,
+        ...place,
         ...label,
         ...(typeof blank === 'string' && { label: blank }),
         ...(column && { labelColumn: column }),
         ...(open && { open }),
         cells,
     }
-}
-
-export function totalRow(shape: Shape, totals: TotalsPlan, row: RawRow): ResultRow {
-    const cells: ResultRow['cells'] = {}
-    const currencies = totals.names.map(name => row[name] ?? null)
-    for (const { plan, code, label } of shownCells(shape)) {
-        const { id, writeIn } = plan.column
-        if (writeIn) continue
-        const name = totals.totals.get(id)
-        const type = shape.plan.levelTypes.get(id)
-        cells[id] = cellValue(name ? (row[name] ?? null) : null, type)
-        if (code && 'id' in code && type === 'money') {
-            const index = totals.currencies.findIndex(currency => currency.id === code.id)
-            cells[`${id}@currency`] = currencies[index] ?? null
-        }
-        if (label) cells[`${id}@label`] = null
-        if (label?.type === 'money') cells[`${id}@labelCurrency`] = null
-    }
-    const id = currencies.length > 0 ? `total:${JSON.stringify(currencies)}` : 'total'
-    return { id, kind: 'total', depth: 0, label: 'Total', cells }
-}
-
-/** The totals of no rows. No row gives them a currency, so the sources of the amounts do. */
-export function emptyTotals({ plan, currencyOf }: Shape, totals: TotalsPlan): RawRow {
-    const row: Record<string, CellValue> = {}
-    for (const [i, { of }] of totals.currencies.entries()) {
-        const name = totals.names[i]
-        if (name) row[name] = (of && currencyOf(of)) || null
-    }
-    for (const [id, name] of totals.totals) {
-        const aggregate = plan.byId.get(id)?.column.aggregate
-        const isCount = aggregate === 'count' || aggregate === 'countDistinct'
-        row[name] = aggregate === 'sum' || isCount ? 0 : null
-    }
-    return row
-}
-
-/** The columns whose totals are apart for two currencies or more. */
-export function mixedColumns(shape: Shape, totals: TotalsPlan, rows: readonly RawRow[]): string[] {
-    const isMixed = (id: string) => {
-        const name = totals.names[totals.currencies.findIndex(currency => currency.id === id)]
-        const seen = new Set(rows.map(row => (name ? row[name] : null)))
-        seen.delete(null)
-        return seen.size > 1
-    }
-    return shownCells(shape).flatMap(({ plan, code }) =>
-        code && 'id' in code && isMixed(code.id) ? [plan.column.id] : []
-    )
 }

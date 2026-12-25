@@ -1,6 +1,10 @@
 import type { Facts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
 import { operatorSql } from '@tinycld/core/server/internal/reports/engine/compile/operators'
-import { Names, RowSet } from '@tinycld/core/server/internal/reports/engine/compile/rows'
+import {
+    Names,
+    type Parent,
+    RowSet,
+} from '@tinycld/core/server/internal/reports/engine/compile/rows'
 import {
     type Code,
     conditionOf,
@@ -29,6 +33,7 @@ import type { BoundPath, Hop } from '@tinycld/core/shared/internal/reports/defin
 import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
 import { pathValue, type Value } from '@tinycld/core/shared/internal/reports/definition/values'
+import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
 
 // The places of a formula, with the SQL of its parts. The classes of `definition/checker` are the same places for the checks:
 // `loadSpec` ran them, so a formula here is correct. The types come from the same functions as there.
@@ -52,16 +57,21 @@ export class SourceRows {
     /** The rows at the end of a link to more than one record. `hops` are the links to the records that have it. */
     linkedRows(parent: RowSet, hops: readonly Hop[], { link, to }: Hop): RowSet {
         if (!link.backField) throw new Error(`the link ${link.key} has no field back`)
-        const rows = new RowSet(this.names, this.tables, to.key, {
+        return this.addRows(to.key, {
             name: parent.name,
             ids: parent.id(hops),
             backField: link.backField,
         })
+    }
+
+    /** The rows of another source: all, or those of a parent. */
+    addRows(source: string, parent?: Parent): RowSet {
+        const rows = new RowSet(this.names, this.tables, source, parent)
         this.#sets.push(rows)
         return rows
     }
 
-    /** Each set behind its barrier, with the values that the formulas read. A set comes after its parent. */
+    /** Each set behind its barrier, with the values that the formulas read. */
     sources(): Source[] {
         return this.#sets.map(set => set.source())
     }
@@ -69,6 +79,16 @@ export class SourceRows {
 
 /** The amounts here keep their currency for the totals, or only for a comparison. */
 export type CurrencyUse = 'key' | 'read'
+
+/** The currency of the amount at the end of a path. */
+export function codeOfPath(rows: RowSet, path: BoundPath): Code | undefined {
+    const { field, source, hops } = path
+    const currency = amountCurrency(path, 'read')
+    if (!currency) return
+    if (!field.currency) return { source }
+    const holder = requireField(source, field.currency, '')
+    return { id: currency.id, of: source, fragment: sql`${rows.field(hops, holder)}` }
+}
 
 /** The value of the field at the end of a path. */
 export function readPath(
@@ -81,7 +101,7 @@ export function readPath(
     }: { type?: Value; before?: readonly Hop[]; addKey?: (code: Code) => void } = {}
 ): SqlValue {
     const hops = [...before, ...path.hops]
-    const { field, source, target } = path
+    const { field, target } = path
     const currency = amountCurrency({ ...path, hops }, 'read')
     const value: Value = type ?? pathValue(path, currency)
     const [first] = hops
@@ -92,17 +112,8 @@ export function readPath(
             : isIdOfLink
               ? { key: first?.link.field ?? '', isLink: true, field }
               : undefined
-    let code: Code | undefined
-    if (currency) {
-        code = field.currency
-            ? {
-                  id: currency.id,
-                  of: source,
-                  fragment: sql`${rows.field(hops, requireField(source, field.currency, ''))}`,
-              }
-            : { source }
-        addKey?.(code)
-    }
+    const code = codeOfPath(rows, { ...path, hops })
+    if (code) addKey?.(code)
     const label = target && {
         label: (chosen?: string): SqlValue => {
             const shown = labelFieldOf(target, chosen)
@@ -183,7 +194,7 @@ export abstract class SqlPlace extends Context<SqlValue> {
         throw new NotBuilt('lookup')
     }
 
-    aggregate(): SqlValue {
+    aggregate(_op: Aggregate, _arg: SpecNode, _scale: number, _at: string): SqlValue {
         throw new NotBuilt('total in a formula')
     }
 

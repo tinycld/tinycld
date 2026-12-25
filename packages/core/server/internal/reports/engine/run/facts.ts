@@ -19,6 +19,7 @@ export interface FactsInput {
     readonly plan: Plan
     readonly params: ReadonlyMap<string, RunParam>
     readonly zone: Zone
+    readonly fiscalStart: number
     readonly tables: ReadonlyMap<string, SourceTable>
     readonly reader: ReportReader
     readonly reading: Read
@@ -29,6 +30,7 @@ export interface FactsInput {
 export class RunFacts implements Facts {
     readonly params: ReadonlyMap<string, RunParam>
     readonly zone: Zone
+    readonly fiscalStart: number
     readonly plan: Plan
     readonly tables: ReadonlyMap<string, SourceTable>
     readonly #input: FactsInput
@@ -41,6 +43,7 @@ export class RunFacts implements Facts {
         this.#input = input
         this.params = input.params
         this.zone = input.zone
+        this.fiscalStart = input.fiscalStart
         this.plan = input.plan
         this.tables = input.tables
     }

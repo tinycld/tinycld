@@ -1,13 +1,26 @@
+import {
+    Expansion,
+    type FoldOptions,
+    type GroupKey,
+} from '@tinycld/core/server/internal/reports/engine/compile/expansion'
 import { withFacts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
 import {
     compilePage,
-    compileTotals,
+    type PagePlan,
     type ViewSort,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
+import { compileTotals } from '@tinycld/core/server/internal/reports/engine/compile/group-page'
+import type { LevelPlan } from '@tinycld/core/server/internal/reports/engine/compile/levels'
 import { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import { NotBuilt } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import { type Read, ReadFailure } from '@tinycld/core/server/internal/reports/engine/read'
+import {
+    assemble,
+    type GroupedShape,
+    mixedColumns,
+} from '@tinycld/core/server/internal/reports/engine/run/assemble'
 import { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/facts'
+import { readGrouped, readOpenings } from '@tinycld/core/server/internal/reports/engine/run/grouped'
 import {
     paramLines,
     readRunValues,
@@ -18,14 +31,11 @@ import { cursorOf, pageLimit } from '@tinycld/core/server/internal/reports/engin
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import {
     detailRow,
-    emptyTotals,
     type Heading,
-    mixedColumns,
     type RawRow,
     resultColumn,
     type Shape,
     shownCells,
-    totalRow,
 } from '@tinycld/core/server/internal/reports/engine/run/result'
 import type { BuiltSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import type { ReportReader } from '@tinycld/core/server/internal/reports/source-types'
@@ -37,10 +47,11 @@ import {
 } from '@tinycld/core/shared/internal/reports/definition/params'
 import type { Plan } from '@tinycld/core/shared/internal/reports/definition/plan'
 import { Refused } from '@tinycld/core/shared/internal/reports/definition/problems'
-import type { Notice, ResultRow, RunResult } from '@tinycld/core/shared/internal/reports/types'
+import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
+import type { Notice, RunResult } from '@tinycld/core/shared/internal/reports/types'
 import { dayBounds, type Zone } from '@tinycld/core/shared/internal/reports/zone'
 
-export interface RunOptions {
+export interface RunOptions extends FoldOptions {
     /** The day of the reader. Without it, the day of now on the clock of the reader. */
     readonly today?: string
     /** The clock of the reader. Without it, UTC. */
@@ -58,6 +69,10 @@ export interface RunLimits {
     readonly timeoutMs?: number
     /** The most rows of one page. */
     readonly pageCap?: number
+    /** The most groups that a run opens or closes by their keys. */
+    readonly foldCap?: number
+    /** Stop with `PastRows` before the detail rows are read, when the answer has more rows than this. */
+    readonly refuseOver?: number
 }
 
 export interface RunInput {
@@ -95,7 +110,7 @@ function todayOf({ today, zone = UTC }: RunOptions): string {
     return days.find(isNow) ?? dayAt(now)
 }
 
-async function fiscalStart({ sources, reader }: RunInput, { base }: Plan): Promise<number> {
+async function fiscalStartOf({ sources, reader }: RunInput, { base }: Plan): Promise<number> {
     const month = (await sources.tables.get(base.key)?.entry.fiscalStartMonth?.(reader)) ?? 1
     return Number.isInteger(month) && month >= 1 && month <= 12 ? month : 1
 }
@@ -163,7 +178,8 @@ function topicsOf({ sources, reading, live }: RunInput): Pick<RunResult, 'topics
     return { topics: [...topics].sort() }
 }
 
-function noticesOf({ aliased }: LoadedSpec, mixed: string[]): Notice[] {
+/** `mixed`: the columns with totals apart for each currency. `blank`: those with a cell that would add two currencies. */
+function noticesOf({ aliased }: LoadedSpec, mixed: string[], blank: string[]): Notice[] {
     const notices: Notice[] = []
     if (aliased.length > 0) {
         notices.push({
@@ -176,83 +192,175 @@ function noticesOf({ aliased }: LoadedSpec, mixed: string[]): Notice[] {
         notices.push({
             code: 'mixedCurrency',
             message: 'Amounts in different currencies are totalled apart, one row per currency.',
-            columns: mixed,
+            columns: [...new Set([...mixed, ...blank])],
+        })
+    } else if (blank.length > 0) {
+        notices.push({
+            code: 'mixedCurrency',
+            message: 'A looked-up total mixes currencies, so it shows no value.',
+            columns: blank,
         })
     }
     return notices
 }
 
-const byId = (a: ResultRow, b: ResultRow) => (a.id < b.id ? -1 : Number(a.id > b.id))
+/** What the run reads before its rows. */
+type RunParts = Pick<Shape, 'headings' | 'left'>
 
-/** The rows of a report with no groups: a page of detail rows, then the totals. */
-async function flatResult(input: RunInput, facts: RunFacts, viewSort: readonly ViewSort[]) {
-    const { spec, options, limits, sources } = input
-    const { plan } = spec
-    const { headings, left } = await readHeadings(facts)
-    const reportRows = () => new ReportRows(plan, sources.tables, facts)
+/** What the rows of the levels give to the shape of the result. */
+interface LevelParts {
+    readonly levels: readonly LevelPlan[]
+    readonly currencies: readonly string[]
+}
 
-    const totals = await withFacts(() => compileTotals(reportRows()))
-    // Without a total row, the totals only show if there is more than one currency
-    const hasTotals = !plan.spec.noTotal || totals.names.length > 1
-    const totalRows = hasTotals ? await facts.all<RawRow>(totals.statement) : []
+/** The columns whose totals can have another currency than the source of the column. */
+function carriedColumns({ levels }: LevelParts): Set<string> {
+    const cells = levels.flatMap(({ cells, opening }) => [...cells, ...opening])
+    return new Set(cells.filter(cell => cell.codeName).map(cell => cell.plan.column.id))
+}
 
-    const limit = pageLimit(options.limit, limits?.pageCap)
-    const shownSort = viewSort.filter(({ column }) => !left.has(column.column.id))
-    const page = await withFacts(() =>
-        compilePage(reportRows(), { viewSort: shownSort, limit, cursor: options.cursor })
-    )
-    const found = await facts.all<RawRow>(page.statement)
-    const rows = found.slice(0, limit)
-    const last = rows.at(-1)
-    const next = found.length > limit && last && cursorOf(page.keys, last)
-    const lines = await valueLines(facts)
+class ReportRun {
+    readonly #expansion: Expansion
 
-    const currencyOf: Shape['currencyOf'] = source => facts.currencyOf(source)
-    const shape: Shape = { plan, page, left, headings, currencyOf }
-    const mixed = mixedColumns(shape, totals, totalRows)
-    // A source tells its currency only when a part of the answer needs it
-    const { columns, shown } = await withFacts(() => {
-        const totalled = totalRows.length > 0 ? totalRows : [emptyTotals(shape, totals)]
-        const ends = plan.spec.noTotal ? [] : totalled.map(row => totalRow(shape, totals, row))
-        return {
-            columns: shownCells(shape).map(cell => ({
-                ...resultColumn(shape, cell),
-                ...(mixed.includes(cell.plan.column.id) && { mixedCurrency: true }),
-            })),
-            shown: [...rows.map(row => detailRow(shape, row)), ...ends.sort(byId)],
-        }
-    })
-    return {
-        columns,
-        rows: shown,
-        notices: noticesOf(spec, mixed),
-        page: { size: rows.length, ...(next && { next }) },
-        lines,
+    constructor(
+        readonly input: RunInput,
+        readonly facts: RunFacts,
+        readonly viewSort: readonly ViewSort[],
+        readonly limit: number
+    ) {
+        this.#expansion = new Expansion(input.spec.plan, input.options, input.limits?.foldCap)
     }
+
+    #rows() {
+        return new ReportRows(this.facts.plan, this.facts.tables, this.facts)
+    }
+
+    /** The totals. With no row at all, the sources tell their currency. */
+    async #readTotals() {
+        const read = async (isEmpty: boolean) => {
+            const input = { expansion: this.#expansion, isEmpty }
+            const totals = await withFacts(() => compileTotals(this.#rows(), input))
+            return { ...totals, rows: await this.facts.all<RawRow>(totals.statement) }
+        }
+        const totals = await read(false)
+        return totals.rows.length > 0 ? totals : read(true)
+    }
+
+    /** The rows of a report with no groups: a page of detail rows, then the totals. */
+    async flat(parts: RunParts) {
+        const { facts, viewSort, limit } = this
+        const { cursor } = this.input.options
+        const { rows: totals, level, currencies } = await this.#readTotals()
+        const page = await withFacts(() =>
+            compilePage(this.#rows(), {
+                viewSort,
+                limit,
+                rows: cursor === undefined ? undefined : { cursor },
+            })
+        )
+        const found = await facts.all<RawRow>(page.statement)
+        const rows = found.slice(0, limit)
+        const last = rows.at(-1)
+        const next = found.length > limit && last && cursorOf(page.keys, last)
+        const shape: GroupedShape = {
+            ...this.#shape(page, { levels: [level], currencies }, parts),
+            openings: new Map(),
+            isFilled: () => false,
+        }
+        const ends = await withFacts(() =>
+            assemble(shape, { levels: totals, details: [], leaves: [] })
+        )
+        return {
+            shape,
+            totals,
+            entries: ends,
+            details: rows,
+            page: { size: rows.length, ...(next && { next }) },
+        }
+    }
+
+    #shape(page: PagePlan, parts: LevelParts, { headings, left }: RunParts) {
+        const { facts } = this
+        return {
+            ...parts,
+            headings,
+            left,
+            page,
+            plan: facts.plan,
+            carried: carriedColumns(parts),
+            currencyOf: (source: SourceDefinition) => facts.currencyOf(source),
+            isOpen: (key: GroupKey, level: number) => this.#expansion.has(key, level),
+        }
+    }
+
+    async grouped(parts: RunParts) {
+        const { facts, viewSort, limit, input } = this
+        const openings = await readOpenings(facts)
+        const result = await readGrouped({
+            facts,
+            viewSort,
+            limit,
+            expansion: this.#expansion,
+            cursor: input.options.cursor,
+            refuseOver: input.limits?.refuseOver,
+            shapeOf: (page, { levels, currencies, isFilled }) => ({
+                ...this.#shape(page, { levels, currencies }, parts),
+                openings,
+                isFilled,
+            }),
+        })
+        return { ...result, details: [] }
+    }
+}
+
+async function resultOf(input: RunInput, facts: RunFacts) {
+    const { spec, options, limits } = input
+    const { plan } = spec
+    const viewSort = viewSortOf(plan, options.sort)
+    const parts = await readHeadings(facts)
+    const shownSort = viewSort.filter(({ column }) => !parts.left.has(column.column.id))
+    const report = new ReportRun(input, facts, shownSort, pageLimit(options.limit, limits?.pageCap))
+    const { shape, totals, entries, details, page } =
+        plan.groups.length > 0 ? await report.grouped(parts) : await report.flat(parts)
+    const lines = await valueLines(facts)
+    const mixed = mixedColumns(shape, totals, shape.currencies)
+    // A source tells its currency only when a part of the answer needs it
+    const { columns, rows } = await withFacts(() => ({
+        columns: shownCells(shape).map(cell => ({
+            ...resultColumn(shape, cell),
+            ...(mixed.includes(cell.plan.column.id) && { mixedCurrency: true }),
+        })),
+        rows: [...details.map(row => detailRow(shape, row)), ...entries.map(({ row }) => row)],
+    }))
+    const blank = new Set(entries.flatMap(entry => entry.mixed))
+    const inOrder = shownCells(shape).flatMap(({ plan: { column } }) =>
+        blank.has(column.id) ? [column.id] : []
+    )
+    return { columns, rows, notices: noticesOf(spec, mixed, inOrder), page, lines }
 }
 
 async function run(input: RunInput): Promise<RunResult> {
     const { spec, reader, reading, sources, options, limits, signal } = input
     const { plan } = spec
-    if (plan.groups.length > 0 || plan.pivot || plan.nest.length > 0 || plan.spec.layout) {
-        throw new NotBuilt('group, pivot, child row or layout')
+    if (plan.pivot || plan.nest.length > 0 || plan.spec.layout) {
+        throw new NotBuilt('pivot, child row or layout')
     }
     for (const { key } of plan.usedSources) await sources.tables.get(key)?.entry.admit?.(reader)
     const defs = plan.spec.params ?? []
-    const params = resolveParams(defs, input.params, {
-        today: todayOf(options),
-        fiscalStart: await fiscalStart(input, plan),
-    })
+    const today = todayOf(options)
+    const fiscalStart = await fiscalStartOf(input, plan)
+    const params = resolveParams(defs, input.params, { today, fiscalStart })
     const facts = new RunFacts({
         plan,
         params,
+        fiscalStart,
         zone: options.zone ?? UTC,
         tables: sources.tables,
         reader,
         reading,
         limits: { timeoutMs: limits?.timeoutMs ?? TIMEOUT_MS, signal },
     })
-    const { lines, ...result } = await flatResult(input, facts, viewSortOf(plan, options.sort))
+    const { lines, ...result } = await resultOf(input, facts)
     const headerLines = [...(await paramLines(facts)), ...lines]
     const heading = await sources.tables.get(plan.base.key)?.entry.heading?.(reader)
     return {

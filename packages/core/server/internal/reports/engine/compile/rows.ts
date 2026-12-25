@@ -33,12 +33,12 @@ export class Names {
     }
 }
 
-/** The rows of another set that these rows belong to. */
-interface Parent {
+/** The rows of another set, or of a step, that these rows belong to. */
+export interface Parent {
     readonly name: Name
-    /** The ids of the parents, in that set. */
+    /** Their name in those rows. */
     readonly ids: Name
-    /** The field here that holds the id of the parent. */
+    /** The field here that holds the id of the parent: `id` for the records that the parents name. */
     readonly backField: string
 }
 
