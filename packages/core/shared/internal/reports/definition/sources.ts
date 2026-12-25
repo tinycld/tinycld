@@ -19,7 +19,6 @@ export interface SourceField {
     sameCurrencyAs?: string
     /** The column holds a day as text. */
     textDay?: boolean
-    column?: string
 }
 
 export interface SourceLink {
@@ -45,11 +44,10 @@ export interface SourceDefinition {
 
 export type SourceMap = ReadonlyMap<string, SourceDefinition>
 
-const ID_FIELD: SourceField = {
+export const ID_FIELD: SourceField = {
     key: 'id',
     label: 'ID',
     type: 'relation',
-    column: 'id',
     aggregates: ['count', 'countDistinct'],
 }
 
@@ -63,7 +61,8 @@ export function linkOf(source: SourceDefinition, key: string): SourceLink | unde
     return source.links.find(link => link.key === key)
 }
 
-const PLAIN_AGGREGATES: readonly Aggregate[] = ['count', 'countDistinct']
+/** The aggregates of a field that names none. */
+export const PLAIN_AGGREGATES: readonly Aggregate[] = ['count', 'countDistinct']
 
 export function allowsAggregate(field: SourceField, aggregate: Aggregate): boolean {
     return (field.aggregates ?? PLAIN_AGGREGATES).includes(aggregate)

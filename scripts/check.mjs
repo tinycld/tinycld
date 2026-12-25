@@ -246,6 +246,8 @@ function guards(features) {
 
 const terms = features => run(process.execPath, ['scripts/package-terms.mjs', ...features])
 
+const reportSources = features => run(process.execPath, ['scripts/report-sources.mjs', ...features])
+
 function biome() {
     // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
     const unmatched = only === undefined ? [] : ['--no-errors-on-unmatched']
@@ -281,6 +283,7 @@ export const steps = [
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
+    ['sources of the reports', () => withFeatures(reportSources)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, outDirsOf(APP_DIR).maps)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
     ['imports of configs and specs', () => withTypes(types, proveTestingImports)],
