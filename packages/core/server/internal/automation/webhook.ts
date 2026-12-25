@@ -55,12 +55,22 @@ function addressOf(ofRule: unknown, filled: string, isOfValue: boolean) {
 
 // The statuses with which a receiver refuses the content of a request
 const OF_CONTENT = new Set([400, 413, 422])
+// Too long an address, or too long headers, which the address is part of
+const OF_LENGTH = new Set([414, 431])
+// The answers about the thing at a path. A 3xx is one too
+const OF_PATH = new Set([404, 409, 410])
 
 /** Whether a value of the record can be why the address answered with this status. */
 function isAnswerToValue(status: number, { action, fields }: PlannedStep) {
     // With no record, the post has no value
     if (fields === null) return false
-    return OF_CONTENT.has(status) || (status === 404 && hasValue(action.params.url, fields))
+    if (OF_CONTENT.has(status)) return true
+    const address = String(action.params.url)
+    if (OF_LENGTH.has(status)) return hasValue(address, fields)
+    if (!OF_PATH.has(status) && (status < 300 || status >= 400)) return false
+    // Not the query or the fragment: a value there does not choose what the receiver looks for
+    const [path] = address.split(/[?#]/)
+    return hasValue(path, fields)
 }
 
 /** What the rule may see of the event, and no more. */

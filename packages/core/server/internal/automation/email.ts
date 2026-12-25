@@ -78,6 +78,15 @@ async function checkGuards(step: PlannedStep) {
     }
 }
 
+/**
+ * A failed send with a filled param does not count as a failure of the rule. The mail server can refuse an address or a
+ * content for good or for a time, and a mail server that is down is no fault of the rule.
+ */
+const failedSend = (text: string, { action, fields }: PlannedStep) =>
+    Object.values(action.params).some(param => hasValue(param, fields))
+        ? new AnswerToValue(text)
+        : new Error(text)
+
 async function send(
     message: { to: string; subject: string; text: string },
     step: PlannedStep,
@@ -91,8 +100,7 @@ async function send(
             throw new RateLimited('The server sends too many emails now, so this one was not sent.')
         }
         if (kind.code === 'mail_refused') {
-            const refused = 'The mail server refused this email.'
-            throw isOfValue ? new AnswerToValue(refused) : new Error(refused)
+            throw failedSend('The mail server refused this email.', step)
         }
         // `mail.send` can refuse an address that our check takes
         if (kind.code === 'invalid_request' && isOfValue) throw new SkippedAction(NO_ADDRESS)
@@ -100,7 +108,8 @@ async function send(
             ruleId: step.rule.id,
             ...kind,
         })
-        throw new Error('The email could not be sent.')
+        const failed = 'The email could not be sent.'
+        throw kind.code === 'mail_failed' ? failedSend(failed, step) : new Error(failed)
     }
 }
 

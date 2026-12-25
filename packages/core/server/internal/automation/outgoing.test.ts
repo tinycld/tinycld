@@ -246,6 +246,10 @@ async function smtpServer({ isSilent = false } = {}) {
                     return
                 }
                 isData = false
+                if (mail.data.includes('SPAMMY')) {
+                    mail = { to: [], data: '' }
+                    return void say('554 5.7.1 content refused')
+                }
                 smtp.messages.push(mail)
                 mail = { to: [], data: '' }
                 say('250 ok')
@@ -255,6 +259,7 @@ async function smtpServer({ isSilent = false } = {}) {
             if (command === 'RCPT') {
                 const [, address = ''] = line.match(/<(.*)>/) ?? []
                 if (address === 'refused@x.test') return void say('550 no such person')
+                if (address === 'later@x.test') return void say('450 4.1.2 try again later')
                 mail.to.push(address)
             }
             if (command === 'DATA') {
@@ -511,7 +516,7 @@ describe('on a server that reaches the test servers', () => {
         })
 
         test('says that the mail server refused it, and not why', async () => {
-            expect(await run(member, emailTo('refused@x.test'))).toEqual({
+            expect(await run(member, emailTo('refused@x.test', { subject: 'New' }))).toEqual({
                 ref: 'core:send-email',
                 status: 'error',
                 message: 'The mail server refused this email.',
@@ -1009,6 +1014,20 @@ describe('on a server that reaches the test servers', () => {
             [422, '/in', 0],
             [404, '/in/{{title}}', 0],
             [404, '/in', 1],
+            // A value only in the query or the fragment does not excuse a receiver that is gone
+            [404, '/in?name={{title}}', 1],
+            [404, '/in#{{title}}', 1],
+            [409, '/in/{{title}}', 0],
+            [409, '/in?name={{title}}', 1],
+            [410, '/in/{{title}}', 0],
+            [410, '/in', 1],
+            [302, '/in/{{title}}', 0],
+            [302, '/in?name={{title}}', 1],
+            [414, '/in/{{title}}', 0],
+            [414, '/in?name={{title}}', 0],
+            [414, '/in', 1],
+            [431, '/in#{{title}}', 0],
+            [431, '/in', 1],
             [401, '/in/{{title}}', 1],
             [403, '/in/{{title}}', 1],
             [500, '/in/{{title}}', 1],
@@ -1022,14 +1041,22 @@ describe('on a server that reaches the test servers', () => {
             expect(failedRuns).toBe(count)
         })
 
+        const REFUSED = 'The mail server refused this email.'
+        const NOT_SENT = 'The email could not be sent.'
+        const fixed = { subject: 'New', body: 'It is here.' }
+
+        // The mail server refuses `refused@` and a text with `SPAMMY` for good, and `later@` for now
         test.each([
-            ['{{title}}@x.test', 'refused', 0],
-            ['refused@x.test', 'a part', 1],
-        ])('a mail that the server refuses, to %s', async (to, title, count) => {
-            const { results, failedRuns } = await fired(emailTo(to), { title })
-            expect(results).toMatchObject([
-                { status: 'error', message: 'The mail server refused this email.' },
-            ])
+            ['a filled recipient, for good', '{{title}}@x.test', {}, 'refused', REFUSED, 0],
+            ['a filled recipient, for now', '{{title}}@x.test', {}, 'later', NOT_SENT, 0],
+            ['a filled body', 'a@x.test', { body: '{{title}}' }, 'SPAMMY', REFUSED, 0],
+            ['a filled subject', 'refused@x.test', { subject: '{{title}}' }, 'x', REFUSED, 0],
+            ['no filled param, for good', 'refused@x.test', {}, 'x', REFUSED, 1],
+            ['no filled param, for now', 'later@x.test', {}, 'x', NOT_SENT, 1],
+        ])('a failed send with %s', async (_what, to, params, title, message, count) => {
+            const action = emailTo(to, { ...fixed, ...params })
+            const { results, failedRuns } = await fired(action, { title })
+            expect(results).toMatchObject([{ status: 'error', message }])
             expect(failedRuns).toBe(count)
         })
 

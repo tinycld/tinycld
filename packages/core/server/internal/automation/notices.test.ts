@@ -1,5 +1,6 @@
 import type { Db } from 'ferrobase:server'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
+import { PACKAGE_TIME } from '@tinycld/core/server/internal/automation/limits'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { RunOutcome } from '@tinycld/core/server/internal/automation/parts'
 import { CORE_AUTOMATION } from '@tinycld/core/shared/internal/lib/automation/core-defs'
@@ -16,7 +17,12 @@ async function prepare({ row }: { row: object | null }) {
         '@tinycld/core/server/internal/automation/entries'
     )
     const notices = await import('@tinycld/core/server/internal/automation/notices')
-    const db = { get: async () => row, transaction: (run: () => unknown) => run() }
+    const keys: string[] = []
+    const transaction = (run: () => unknown, { key }: { key: string }) => {
+        keys.push(key)
+        return run()
+    }
+    const db = { get: async () => row, transaction }
     const hooks = { beforeCommit: vi.fn(), after: vi.fn() }
     addEntries(
         'core',
@@ -42,7 +48,7 @@ async function prepare({ row }: { row: object | null }) {
         await notices.runNotices(payload as never, db as unknown as Db, server)
         return { payload, outcomes: onRun.mock.calls.map(([outcome]) => outcome) }
     }
-    return { deliver, onRun, server, jobs }
+    return { deliver, onRun, server, jobs, keys }
 }
 
 type Notices = typeof import('@tinycld/core/server/internal/automation/notices')
@@ -88,6 +94,40 @@ test('values and names that are too large for a job are cut', async () => {
     expect(bytesOf(payload)).toBeLessThan(256 * 1024)
     expect(outcomes).toHaveLength(100)
     expect(outcomes[0]).toMatchObject({ record: { username: 'ada' }, cutFields: ['name'] })
+})
+
+// The row of a deleted record is gone, so the values at the event are all that there is
+test('large values at the event are cut, and not lost', async () => {
+    const { deliver } = await prepare({ row: null })
+    const atEvent = Object.fromEntries(
+        Array.from({ length: 24 }, (_, index) => [`f${index}`, 'x'.repeat(8000)])
+    )
+    const { payload, outcomes } = await deliver({ ...GONE, atEvent, gone: null }, [NOTICE])
+    expect(bytesOf(payload)).toBeLessThan(256 * 1024)
+    expect(outcomes[0]?.record?.f23).toMatch(/^x{1000,}…$/)
+    expect(outcomes[0]?.cutFields).toEqual(Object.keys(atEvent))
+})
+
+test('an onRun that does not end does not stop the others', async () => {
+    const { deliver, onRun, server } = await prepare({ row: null })
+    vi.useFakeTimers()
+    onRun.mockImplementationOnce(() => new Promise<void>(() => {}))
+    const delivered = deliver(null, [NOTICE, { ...NOTICE, runId: 'second' }])
+    await vi.advanceTimersByTimeAsync(PACKAGE_TIME)
+    const { outcomes } = await delivered
+    vi.useRealTimers()
+    expect(outcomes.map(({ runId }) => runId)).toEqual(['run', 'second'])
+    expect(server.log.error).toHaveBeenCalledTimes(1)
+})
+
+// With one key for all, an attempt that stops at another notice would get the stored answer, and lose the rest
+test('the key of the next job names where it starts', async () => {
+    const { deliver, onRun, keys } = await prepare({ row: null })
+    vi.useFakeTimers()
+    onRun.mockImplementationOnce(() => void vi.advanceTimersByTime(60_000))
+    await deliver(null, [NOTICE, { ...NOTICE, runId: 'second' }])
+    vi.useRealTimers()
+    expect(keys).toEqual(['notices-of-run-second'])
 })
 
 test('an error of one onRun does not stop the others', async () => {

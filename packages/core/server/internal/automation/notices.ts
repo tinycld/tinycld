@@ -6,10 +6,12 @@ import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { storedRow } from '@tinycld/core/server/internal/automation/evaluate-rule'
+import { PACKAGE_TIME } from '@tinycld/core/server/internal/automation/limits'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row, RunOutcome } from '@tinycld/core/server/internal/automation/parts'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
+import { withinTime } from '@tinycld/core/server/internal/time-limit'
 
 export const NOTICE_JOB = 'automation-on-run'
 export const NOTICE_ATTEMPTS = 5
@@ -28,6 +30,9 @@ export type Notice = Omit<RunOutcome, 'record' | 'cutFields'>
 /** `isNameCut`: the job has only the start of the name. */
 type QueuedNotice = Notice & { isNameCut: boolean }
 
+/** `cutAtEvent` names the values at the event that have only their start in the job. */
+type QueuedRecord = NoticeRecord & { cutAtEvent: readonly string[] }
+
 export interface NoticeRecord {
     collection: string
     id: string
@@ -40,7 +45,7 @@ export interface NoticeRecord {
 export interface NoticePayload {
     triggerRef: string
     /** Null for a run with no record. */
-    record: NoticeRecord | null
+    record: QueuedRecord | null
     notices: QueuedNotice[]
 }
 
@@ -66,7 +71,18 @@ function fittedRecord(gone: NonNullable<NoticeRecord['gone']>): NonNullable<Noti
         if (fits(fitted)) return { record: fitted, cutFields: [...cut] }
     }
     // Values that are no texts, such as long lists
-    return { record: { id: record.id }, cutFields: [] }
+    return { record: { id: record.id }, cutFields: Object.keys(record).filter(key => key !== 'id') }
+}
+
+/** The record of the job, with its values cut to the room that a job has. */
+function queuedRecord({ atEvent, gone, ...record }: NoticeRecord): QueuedRecord {
+    const event = atEvent && fittedRecord({ record: { ...atEvent, id: record.id }, cutFields: [] })
+    return {
+        ...record,
+        atEvent: event?.record ?? null,
+        cutAtEvent: event?.cutFields ?? [],
+        gone: gone && fittedRecord(gone),
+    }
 }
 
 /**
@@ -82,12 +98,7 @@ export async function enqueueNotices(
     if (notices.length === 0 || entry.triggerParts.get(trigger.id)?.onRun === undefined) return
     const payload: NoticePayload = {
         triggerRef: ref,
-        record: record && {
-            ...record,
-            // Too large for the job: the row has the values
-            atEvent: fits(record.atEvent) ? record.atEvent : null,
-            gone: record.gone && fittedRecord(record.gone),
-        },
+        record: record && queuedRecord(record),
         notices: notices.map(notice => {
             const { id, name } = notice.rule
             const start = fitText(name, NAME)
@@ -100,18 +111,22 @@ export async function enqueueNotices(
 /** The record with all its fields. The values of the job are there when the row is gone. */
 async function recordOf(
     { entry }: Trigger,
-    record: NoticeRecord | null
+    record: QueuedRecord | null
 ): Promise<Pick<RunOutcome, 'record' | 'cutFields'>> {
     if (record === null) return { record: null, cutFields: [] }
-    const { collection, id, atEvent, gone } = record
+    const { collection, id, atEvent, cutAtEvent, gone } = record
     const stored = await storedRow(entry, collection, id)
     const base = stored ?? gone?.record ?? null
     if (base === null && atEvent === null) return { record: null, cutFields: [] }
-    const cutFields = stored === null ? (gone?.cutFields ?? []) : []
+    const ofGone = stored === null ? (gone?.cutFields ?? []) : []
+    const cutFields = [...new Set([...ofGone, ...cutAtEvent])]
     return { record: { ...base, ...atEvent, id }, cutFields }
 }
 
-/** The job of `enqueueNotices`. An error in the function of a package does not stop the other notices. */
+/**
+ * The job of `enqueueNotices`. An error in the function of a package, or a call that does not end in time, does not stop
+ * the other notices.
+ */
 export async function runNotices(
     payload: NoticePayload,
     db: Db,
@@ -123,11 +138,12 @@ export async function runNotices(
     if (trigger === undefined || onRun === undefined) return
     const ofRecord = await recordOf(trigger, payload.record)
     for (const [index, { isNameCut, ...notice }] of payload.notices.entries()) {
-        // Else a job with many slow calls would run again from the first one, and never tell the last ones
+        // Else a job with many slow calls would run again from the first one, and never tell the last ones. The key
+        // names the start: a new attempt can stop at another notice
         if (index > 0 && Date.now() >= end) {
             const rest: NoticePayload = { ...payload, notices: payload.notices.slice(index) }
             await db.transaction(() => jobs.enqueue(NOTICE_JOB, rest), {
-                key: 'notices-of-next-job',
+                key: `notices-of-run-${notice.runId}`,
             })
             return
         }
@@ -135,9 +151,9 @@ export async function runNotices(
         const rule = isNameCut ? await db.get('core/rules', notice.rule.id) : null
         const named = rule === null ? notice.rule : { id: rule.id, name: rule.name }
         try {
-            await onRun(
-                { ...notice, rule: named, ...ofRecord },
-                { db: trigger.entry.parts.server.db }
+            const outcome = { ...notice, rule: named, ...ofRecord }
+            await withinTime(PACKAGE_TIME, () =>
+                onRun(outcome, { db: trigger.entry.parts.server.db })
             )
         } catch (error) {
             log.error('automation.on_run', 'the trigger could not handle the end of a run', {
