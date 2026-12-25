@@ -19,6 +19,11 @@ export interface ShareLink {
     expiresAt: number | null
     /** The id of the shared record. */
     target: string
+    /**
+     * Whether the owner of the link can hold it now: `() => shareOwnerCanHold(…)` of `sharing/owner`. It is a function,
+     * so that a link that is closed already costs no read, and each row of a link must name its owner.
+     */
+    ownerCanHold: () => Promise<boolean>
 }
 
 declare const checked: unique symbol
