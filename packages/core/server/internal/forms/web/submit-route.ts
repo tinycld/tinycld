@@ -7,6 +7,7 @@ import {
     HOUR_MS,
     NETWORK_SUBMIT_MS,
     NETWORK_SUBMITS,
+    NETWORK_TRIES,
     SUBMITS,
 } from '@tinycld/core/server/internal/forms/web/limits'
 import { checkProof } from '@tinycld/core/server/internal/forms/web/pow'
@@ -148,6 +149,9 @@ async function filesOf({ publication, definition }: LivePublication, body: Submi
     return { tickets, values, errors }
 }
 
+const networkFull = () =>
+    tooMany(NETWORK_SUBMIT_MS, 'Too many submissions from your network. Try again in 10 minutes.')
+
 /** A refusal inside the transaction, which must end with no write. */
 class Refused {
     constructor(readonly response: Response) {}
@@ -173,6 +177,15 @@ function save(ctx: RouteContext<true>, stored: Stored) {
     return ctx.admin.db.transaction(async tx => {
         // Another request of the same page can have stored it since the look-up
         if (await isStored(tx, publication.id, body.clientId)) return
+        // In the transaction, so that a refusal below takes the counts back, and requests at one time cannot pass them.
+        // The network first, so that the limit of the form counts only what it let through
+        if (!(await allowNetwork(ctx, NETWORK_SUBMITS, publication.id))) {
+            throw new Refused(networkFull())
+        }
+        if (!(await allowRequest({ db: tx, kv }, SUBMITS, publication.id))) {
+            const text = 'This form has received too many submissions. Try again in an hour.'
+            throw new Refused(tooMany(HOUR_MS, text))
+        }
         const once = { ttl: POW_LIFE_MS, ifAbsent: true }
         if (proofKey !== null && !(await kv.set(`forms.pow:${proofKey}`, 1, once))) {
             throw new Refused(invalidProof())
@@ -219,15 +232,8 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     if (stamp === 'too_fast') return tooFast()
     if (stamp === 'invalid') return invalidStamp()
     if (await isStored(ctx.admin.db, publication.id, body.clientId)) return accepted()
-    // The network first, so that the limit of the form counts only what it let through
-    if (!(await allowNetwork(ctx, NETWORK_SUBMITS, publication.id))) {
-        const text = 'Too many submissions from your network. Try again in 10 minutes.'
-        return tooMany(NETWORK_SUBMIT_MS, text)
-    }
-    if (!(await allowRequest({ db: ctx.admin.db, kv }, SUBMITS, publication.id))) {
-        const text = 'This form has received too many submissions. Try again in an hour.'
-        return tooMany(HOUR_MS, text)
-    }
+    // Before the checks, which cost the most. The limits of the stored submissions are in the write
+    if (!(await allowNetwork(ctx, NETWORK_TRIES, publication.id))) return networkFull()
 
     const excess = tooManyFiles(definition, body.files)
     if (excess !== null) return refusal(400, 'invalid_submission', 'The form has errors', excess)
