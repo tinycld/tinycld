@@ -104,6 +104,39 @@ describe('no text from a variable makes a fragment', () => {
     })
 })
 
+// The server looks for names of tables in the text, and it did not see one after U+FEFF
+describe('the text of a template has only plain characters and no comment', () => {
+    const refused = 'printable ASCII'
+
+    test.each([
+        ['U+FEFF', () => rowsSql`SELECT 1 FROM\u{feff}zoo_teams`],
+        ['U+FEFF at the start', () => sql`\u{feff}SELECT 1`],
+        ['U+00A0', () => sql`1\u{a0}+ 1`],
+        ['U+2028', () => storedSql`1 +\u{2028}1`],
+        ['U+3000', () => rowsSql`SELECT\u{3000}1`],
+        ['a letter with an accent', () => sql`'é'`],
+        ['a control character', () => sql`1\u{0}`],
+        ['a return', () => sql`1\r`],
+        ['the last text', () => sql`${1} + ${2}\u{feff}`],
+        ['a comment', () => rowsSql`SELECT 1 FROM/* */zoo_teams`],
+        ['a comment to the end of the line', () => sql`1 -- one`],
+    ])('%s', (_, make) => {
+        expect(make).toThrow(refused)
+        // The check of a template runs one time, and a refused one is never known as sound
+        expect(make).toThrow(refused)
+    })
+
+    test('a tab and a new line are plain', () => {
+        const { text, values } = plain(rowsSql`SELECT\t1,\n${2}`)
+        expect({ text, values }).toEqual({ text: 'SELECT 1, ?', values: [2] })
+    })
+
+    test('a value has any character', () => {
+        const value = '\u{feff}zoo_teams -- /* */'
+        expect(plain(rowsSql`SELECT ${value}`)).toEqual({ text: 'SELECT ?', values: [value] })
+    })
+})
+
 // Each line has a type error, so `tsc` proves the first half, and the run the second half
 describe('a formula gets no table', () => {
     const formula = sql`${v}.name || ${'x'}`
