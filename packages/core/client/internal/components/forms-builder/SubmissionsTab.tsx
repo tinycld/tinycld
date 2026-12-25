@@ -1,6 +1,15 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { downloadFile } from '@tinycld/core/client/file-viewer/download'
+import {
+    DeliveryFailure,
+    SubmissionDestinations,
+} from '@tinycld/core/client/internal/components/forms-builder/SubmissionDestinations'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import {
+    type Delivery,
+    deliveriesOf,
+} from '@tinycld/core/client/internal/lib/web-forms/delivery-status'
+import { useDeliveries } from '@tinycld/core/client/internal/lib/web-forms/use-deliveries'
 import {
     type SubmissionSummary,
     useDeleteSubmission,
@@ -45,9 +54,18 @@ function useSubmissionsPanel(formId: string, definition: FormDefinition) {
     // Which submission is open: local to this panel
     const [openId, setOpenId] = useState<string | null>(null)
     const focus = useFocusAfterClose(pages.submissions)
+    // One call for the whole list, and none for a row
+    const deliveries = useDeliveries({
+        formId,
+        submissionIds: pages.submissions.map(submission => submission.id),
+    })
+    const delivered = deliveriesOf(deliveries.runs ?? [])
     return {
         ...pages,
         ...focus,
+        delivered,
+        hasNoDelivery: deliveries.isError,
+        retryDelivery: deliveries.retry,
         isMobile,
         openId,
         open: (id: string) => {
@@ -98,6 +116,8 @@ function SubmissionsPanel({ formId, definition }: Omit<SubmissionsTabProps, 'isV
             submission={submission}
             definition={definition}
             isCard={p.isMobile}
+            delivery={p.delivered.get(submission.id)}
+            hasDeliveryColumn={p.delivered.size > 0}
             onOpen={p.open}
             rowRef={p.rowRef(submission.id)}
         />
@@ -117,10 +137,15 @@ function SubmissionsPanel({ formId, definition }: Omit<SubmissionsTabProps, 'isV
             <Note text="Loading…" isVisible={!p.isLoaded && !p.isError} />
             <Note text="No submissions yet." isVisible={p.isLoaded && rows.length === 0} />
             <LoadError isVisible={p.isError} onRetry={p.retry} />
-            <TableHead isVisible={!p.isMobile && rows.length > 0} />
+            <DeliveryFailure isVisible={p.hasNoDelivery} onRetry={p.retryDelivery} />
+            <TableHead
+                isVisible={!p.isMobile && rows.length > 0}
+                hasDeliveryColumn={p.delivered.size > 0}
+            />
             <View className={p.isMobile ? 'gap-2' : ''}>{rows}</View>
             <ShowMore isVisible={p.hasMore} isDisabled={p.isLoading} onPress={p.loadMore} />
             <SubmissionDialog
+                formId={formId}
                 id={p.openId}
                 definition={definition}
                 onClose={p.close}
@@ -150,27 +175,42 @@ function LoadError({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => 
 }
 
 const DATE_COLUMN = 'w-28'
+const DELIVERY_COLUMN = 'w-32'
 
-function TableHead({ isVisible }: { isVisible: boolean }) {
+interface TableHeadProps {
+    isVisible: boolean
+    hasDeliveryColumn: boolean
+}
+
+function TableHead({ isVisible, hasDeliveryColumn }: TableHeadProps) {
     if (!isVisible) return null
     return (
         <View className="flex-row gap-3 px-3 pb-1 border-b border-border">
             <Text className={`${DATE_COLUMN} text-xs text-muted-foreground`}>Received</Text>
             <Text className="flex-1 text-xs text-muted-foreground">Answers</Text>
+            <DeliveryHead isVisible={hasDeliveryColumn} />
         </View>
     )
+}
+
+function DeliveryHead({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <Text className={`${DELIVERY_COLUMN} text-xs text-muted-foreground`}>Delivery</Text>
 }
 
 interface SummaryRowProps {
     submission: SubmissionSummary
     definition: FormDefinition
     isCard: boolean
+    delivery: Delivery | undefined
+    hasDeliveryColumn: boolean
     onOpen: (id: string) => void
     rowRef: (row: HostInstance | null) => void
 }
 
 /** A row of the table, and a card on a phone. */
-function SummaryRow({ submission, definition, isCard, onOpen, rowRef }: SummaryRowProps) {
+function SummaryRow(props: SummaryRowProps) {
+    const { submission, definition, isCard, delivery, hasDeliveryColumn, onOpen, rowRef } = props
     const target = useFingerTarget()
     const preview = previewOf(definition, submission.texts) || 'No text answers'
     const shape = isCard
@@ -190,7 +230,32 @@ function SummaryRow({ submission, definition, isCard, onOpen, rowRef }: SummaryR
             <Text className={`${isCard ? '' : 'flex-1'} text-sm text-foreground`} numberOfLines={1}>
                 {preview}
             </Text>
+            <DeliveryCell
+                // A table keeps the place of the column in a row with no destination
+                isVisible={isCard ? delivery !== undefined : hasDeliveryColumn}
+                submissionId={submission.id}
+                delivery={delivery}
+                width={isCard ? '' : DELIVERY_COLUMN}
+            />
         </Pressable>
+    )
+}
+
+interface DeliveryCellProps {
+    isVisible: boolean
+    submissionId: string
+    delivery: Delivery | undefined
+    width: string
+}
+
+function DeliveryCell({ isVisible, submissionId, delivery, width }: DeliveryCellProps) {
+    if (!isVisible) return null
+    if (delivery === undefined) return <View className={width} />
+    const color = delivery.failed > 0 ? 'text-danger' : 'text-muted-foreground'
+    return (
+        <Text className={`${width} text-xs ${color}`} testID={`web-form-delivery-${submissionId}`}>
+            {`${delivery.delivered} of ${delivery.total} delivered`}
+        </Text>
     )
 }
 
@@ -218,6 +283,7 @@ function ShowMore({ isVisible, isDisabled, onPress }: ShowMoreProps) {
 }
 
 interface SubmissionDialogProps {
+    formId: string
     id: string | null
     definition: FormDefinition
     onClose: () => void
@@ -240,11 +306,11 @@ function SubmissionDialog({ onClose, onRestoreFocus, ...props }: SubmissionDialo
     )
 }
 
-type DetailProps = Pick<SubmissionDialogProps, 'id' | 'definition' | 'onDeleted'>
+type DetailProps = Pick<SubmissionDialogProps, 'formId' | 'id' | 'definition' | 'onDeleted'>
 
-function SubmissionDetail({ id, definition, onDeleted }: DetailProps) {
+function SubmissionDetail({ id, ...props }: DetailProps) {
     if (id === null) return null
-    return <OpenSubmission key={id} id={id} definition={definition} onDeleted={onDeleted} />
+    return <OpenSubmission key={id} id={id} {...props} />
 }
 
 function useOpenSubmission(id: string, definition: FormDefinition) {
@@ -265,10 +331,12 @@ function useOpenSubmission(id: string, definition: FormDefinition) {
 }
 
 function OpenSubmission({
+    formId,
     id,
     definition,
     onDeleted,
 }: {
+    formId: string
     id: string
     definition: FormDefinition
     onDeleted: () => void
@@ -283,6 +351,7 @@ function OpenSubmission({
                 <AnswerList answers={s.answers} />
                 <RemovedAnswers answers={s.removed} />
                 <FileList files={s.files} />
+                <SubmissionDestinations formId={formId} submissionId={id} />
             </Dialog.Body>
             <Dialog.Footer>
                 <DeleteSubmission

@@ -42,6 +42,21 @@ A web developer can listen for the `tinycld:form-submitted` event of the iframe,
 
 A form with more than one page shows one page at a time. While a file uploads, the page shows its progress. A required field that is empty shows an error, and nothing is sent. If the answer of the server is lost, the visitor can select **Send** again: the form is not stored two times.
 
+## Destinations of a web form
+
+A **destination** says what happens with each submission of one form, for example a notification or an email. It is a rule of the organization that starts with **A web form is sent**.
+
+1. Open the **Publish** tab of the form.
+2. Below **Destinations**, select **Add destination**. The rule builder opens with this form.
+3. If it is necessary, add conditions on the answers. Add one or more actions. Write `{{fields.name}}` to put an answer into a text. The name after `fields.` is the key of the field.
+4. Select **Save**.
+
+The switch beside a destination turns it off. The menu changes it, shows its run history or deletes it. A destination shows also in **Settings**, **Rules**, **Organization**. At present, at most 20 destinations of one form can be on. To turn on one more, turn one off.
+
+An email to an address that a visitor typed needs **Ask the browser to prove it is not a bot**. When the builder refuses such a destination, select **Turn on the proof for this form** there. This check reads only the rules of the form, and only actions of installed packages. It does not see a chain: when a destination writes a record, and another rule sends email to a value of that record, turn the proof on yourself. Do the same before you install again a package that a destination uses.
+
+The owner and the admins get a notification when a destination fails, or when a limit for one hour stops it. A skipped action sends none, for example an email to a wrong address that a visitor typed. Each destination sends at most one notification a day, also when a later failure has another cause: look at the **Submissions** tab.
+
 ## To read the submissions of a web form
 
 The owner and the admins can read what visitors sent.
@@ -50,7 +65,9 @@ The owner and the admins can read what visitors sent.
 2. Open the **Submissions** tab. The newest submission is first. A new one shows with no reload, and **Show more** loads older ones.
 3. Select a submission to read its answers. An answer to a field that you removed shows below **Removed fields**.
 4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
-5. To remove a submission and its files, select **Delete**, then confirm.
+5. To remove a submission and its files, select **Delete**, then confirm. Records that a rule already made from it stay.
+
+When the form has destinations, the list shows how many got each submission, for example **1 of 2 delivered**. A destination whose conditions did not match does not count. Select the submission to see what each destination did. An action that the server did not do is not delivered, and the submission shows the reason, for example an email over the limit for one hour, or a record that exists already. **Retry** runs a destination that failed again. A submission with more than about 300,000 characters of text is too large for a destination: it is not delivered. A destination that is off shows **Off** and has no **Retry**. A destination also has no **Retry** when it did not run for the submission, for example because you made it later.
 
 If another admin saves the **Publish** tab while you edit it, your changes stay. A message under a setting names the value that the other admin saved.
 
