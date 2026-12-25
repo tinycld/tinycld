@@ -1,7 +1,7 @@
 // What the hook of a changed record does: it puts the changes that a rule waits for in jobs. It is in the transaction of
 // the write and shares the 100 ms of all the hooks of the collection, so it reads as little as it can.
 
-import type { Caller, Db, ReadDb } from 'ferrobase:server'
+import type { AggregateDb, Caller, Db } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { eventFields } from '@tinycld/core/server/internal/automation/checks'
 import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
@@ -14,6 +14,7 @@ import {
     tooManyRecords,
 } from '@tinycld/core/server/internal/automation/limits'
 import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
+import { countRules } from '@tinycld/core/server/internal/automation/rule-reads'
 import type { Notifications } from '@tinycld/core/server/internal/notify/bind'
 
 /** The objects of `ferrobase:server` of core, and its delivery. The engine gets them, so that a test can give others. */
@@ -35,7 +36,7 @@ interface Change {
 export interface ChangeContext {
     readonly changes: readonly Change[]
     readonly user: Caller | null
-    readonly db: Pick<ReadDb, 'find'>
+    readonly db: AggregateDb
     /**
      * Only an `after` hook gives it: that hook can run again for the same commit. A `beforeCommit` hook runs in the
      * transaction of the write, so its jobs are there one time or not at all.
@@ -43,12 +44,14 @@ export interface ChangeContext {
     readonly commit?: { readonly seq: number; readonly db: Pick<Db, 'transaction'> }
 }
 
-/** What the earlier jobs did for a change. `room` and `cut` are there only with `after`. */
+/** What the earlier jobs did for a change. `room`, `tooMany` and `cut` are there only with `after`. */
 interface Progress {
     /** The last group of rules that an earlier job took for this change. This job goes on after it. */
     after?: Place
     /** The most rules that fit in one transaction, when an earlier job could not write more. */
     room?: number
+    /** With so many rules, the server ended an earlier job, as for its memory. `room` stays below it. */
+    tooMany?: number
     /** Only when `after` is inside the rules of a person. */
     cut?: {
         /** The runs that wait: the actions of a person go in the order of the rules, so one list starts them all. */
@@ -118,10 +121,10 @@ const eventRow = (id: string, values: unknown[] | null, changed: string[]): Even
 
 /** The `changes` of a next job, for events that `eventsOf` gave with the same facts. */
 export function rowsText(events: readonly EventChange[], { keys }: EventFacts): string {
-    const rows = events.map(({ id, snapshot, changed, after, room, cut }): EventRow => {
+    const rows = events.map(({ id, snapshot, changed, after, room, tooMany, cut }): EventRow => {
         const values = snapshot && keys.map(key => snapshot[key])
         if (after === undefined) return eventRow(id, values, changed)
-        return [id, values, changed, { after, room, cut }]
+        return [id, values, changed, { after, room, tooMany, cut }]
     })
     return JSON.stringify(rows)
 }
@@ -373,11 +376,9 @@ export async function onChanges(
         const { ref, entry, trigger } = bound
         if (entry.waiting.has(trigger.id) && !entry.triggerParts.has(trigger.id)) continue
         if (!changes.some(change => isConcerned(bound, change))) continue
-        const [rule] = await db.find('core/rules', {
-            where: { _and: [{ trigger_ref: { _eq: ref } }, { enabled: { _eq: true } }] },
-            limit: 1,
-        })
-        if (rule === undefined) continue
+        // No rule itself: it can be of another person, and a large one would refuse the write
+        const { org, personal } = await countRules(db, ref)
+        if (org + personal === 0) continue
         waiting.push({ bound, changes: changes.filter(change => isConcerned(bound, change)) })
     }
     const [first] = waiting

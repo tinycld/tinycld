@@ -21,6 +21,7 @@ import { fieldValues } from '@tinycld/core/server/internal/automation/field-valu
 import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
+import { readAsOwner } from '@tinycld/core/server/internal/automation/owner-reads'
 import type {
     ActionContext,
     Row,
@@ -123,9 +124,13 @@ function messageOf(error: unknown, secret: string | null): string | undefined {
  * The trigger record as it is now, for a function of the package of `entry`. For a personal rule it is as the owner sees
  * it: else a member could send a file, or a name from a field, that the read rules hide from this member.
  */
-export async function currentRecord(
-    { trigger: { collection }, record, rule, owner }: PlannedStep,
-    entry: Entry
+export const currentRecord = (step: PlannedStep, entry: Entry): Promise<Row | null> =>
+    readAsOwner(step, owner => recordFor(step, entry, owner))
+
+async function recordFor(
+    { trigger: { collection }, record, rule }: PlannedStep,
+    entry: Entry,
+    owner: Actor
 ): Promise<Row | null> {
     if (record === null || collection === null) return null
     return rule.scope === 'personal'
@@ -134,24 +139,25 @@ export async function currentRecord(
 }
 
 /** Whether `currentRecord` gives a record. It does not read the record, whose texts can fill the memory of the step. */
-export async function hasCurrentRecord(
-    { trigger: { collection }, record, rule, owner }: PlannedStep,
-    { parts }: Entry
-): Promise<boolean> {
+export async function hasCurrentRecord(step: PlannedStep, { parts }: Entry): Promise<boolean> {
+    const { trigger, record, rule } = step
+    const { collection } = trigger
     if (record === null || collection === null) return false
     const { db } = parts.server
-    const reader = rule.scope === 'personal' ? db.as(owner) : db
-    const found = await reader.aggregate(collection as Address, {
-        where: { id: { _eq: record.id } },
-        groupBy: ['id'],
-        measures: [{ fn: 'count', as: 'records' }],
+    const found = await readAsOwner(step, owner => {
+        const reader = rule.scope === 'personal' ? db.as(owner) : db
+        return reader.aggregate(collection as Address, {
+            where: { id: { _eq: record.id } },
+            groupBy: ['id'],
+            measures: [{ fn: 'count', as: 'records' }],
+        })
     })
     return found.length > 0
 }
 
 /** The files of the record, for a rule that may see the record now. */
 async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
-    const { trigger, rule, owner } = step
+    const { trigger, rule } = step
     const found = findTrigger(trigger.ref)
     if (found === undefined || trigger.collection === null) return []
     const { entry } = found
@@ -159,9 +165,11 @@ async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
         entry.triggerParts.get(found.trigger.id)?.files ??
         ownValue(entry.parts.files, trigger.collection)
     if (give === undefined) return []
-    const row = await currentRecord(step, entry)
-    const ownerId = rule.scope === 'personal' ? owner.id : null
-    return row === null ? [] : give(row, { db: entry.parts.server.db, ownerId })
+    return readAsOwner(step, async owner => {
+        const row = await recordFor(step, entry, owner)
+        const ownerId = rule.scope === 'personal' ? owner.id : null
+        return row === null ? [] : await give(row, { db: entry.parts.server.db, ownerId })
+    })
 }
 
 const SECOND_WRITE =
@@ -174,7 +182,6 @@ export function makeActionContext(
     { params, values, signal }: SendGiven
 ): ActionContext {
     const { rule, owner, trigger, record, depth, server } = step
-    const db = parts.server.db.as(owner)
     let hasWritten = false
     return {
         rule,
@@ -184,8 +191,10 @@ export function makeActionContext(
         record,
         cutFields: cutFieldsOf(step.fields),
         db: {
-            get: (collection, id) => db.get(collection, id),
-            find: (collection, query) => db.find(collection, query),
+            get: (collection, id) =>
+                readAsOwner(step, actor => parts.server.db.as(actor).get(collection, id)),
+            find: (collection, query) =>
+                readAsOwner(step, actor => parts.server.db.as(actor).find(collection, query)),
         },
         signal,
         async write(run) {

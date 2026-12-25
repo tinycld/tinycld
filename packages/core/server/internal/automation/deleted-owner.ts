@@ -268,8 +268,12 @@ export async function cleanUp(
         _or: [{ size: { _gt: LARGEST_SIZE } }, { size: { _is_null: true } }],
     } as const
     // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it stays
-    // on, and counts as done: it never runs, and its secrets are gone. No index has `size`, so this reads each rule that is
-    // still on. The job writes each of them after that, which costs more
+    // on, and counts as done: it never runs, and its secrets are gone.
+    //
+    // No index has `size` here, so this reads each rule that is still on: 16 ms for 20,000 rules of 3,000 characters in
+    // SQLite alone, and 83 ms with 60,000 characters. Ferrobase takes `id` only as the last field of an index. With `size`
+    // before it, each part of `idPartsOf` reads all entries of the person, which costs more. SQLite does not use a second
+    // index with `size`
     const tooLarge = new Set(await idsOf(db, 'core/rules', where))
     const toTurnOff = rulesOn.filter(id => !tooLarge.has(id))
     for (const [index, id] of toTurnOff.entries()) {

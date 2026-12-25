@@ -201,7 +201,11 @@ export const ended = (values: Partial<Evaluated>): Evaluated => ({
  * Who runs the rule, and the fields that it may see. Null when the owner of the rule may not hear of the event. Ask it
  * before the functions of the package: also a run with an error tells the owner about the record.
  */
-export async function accessOf(rule: Rule, subject: Subject, db: AggregateDb) {
+export async function accessOf(
+    rule: Pick<Rule, 'scope' | 'owner'>,
+    subject: Subject,
+    db: AggregateDb
+) {
     const isPersonal = rule.scope === 'personal'
     if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
     const actor = await ruleActor(db, rule)
@@ -324,7 +328,9 @@ export async function ownersOf(
             record[key] ?? null,
         ])
         const ofEvent = { ...Object.fromEntries(values), id: record.id }
-        return new Set(await given.owners(ofEvent, { db }))
+        // An event before a new field of the package can have no value for it, and a filter refuses null
+        const people: Iterable<unknown> = await given.owners(ofEvent, { db })
+        return new Set([...people].filter(id => typeof id === 'string'))
     }
     const field = ownerFieldOf(parts.schema, trigger)
     const owner = field === undefined ? undefined : record[field]
@@ -362,7 +368,7 @@ type EndedRecord = Pick<RunOutcome, 'record' | 'cutFields'>
  */
 export async function tellRunEnded(
     { entry, trigger }: Subject['trigger'],
-    rule: Rule,
+    rule: Pick<Rule, 'id' | 'name'>,
     run: Pick<Run, 'matched'> & { failed: boolean },
     recordOf: () => EndedRecord | Promise<EndedRecord>,
     { log }: EngineServer

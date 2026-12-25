@@ -5,11 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import { endLostRuns } from '@tinycld/core/server/internal/automation/lost-runs'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { startRequested } from '@tinycld/core/server/internal/automation/request-run'
 import { runStep } from '@tinycld/core/server/internal/automation/run-step'
-import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
@@ -347,10 +347,13 @@ describe('when the last attempt cannot write the end of a run', () => {
 
     function broken(run: typeof RUN) {
         const get = async (collection: string) => (collection === 'core/rules' ? RULE : run)
-        const aggregate = aggregateUsers(() => [{ id: RULE.owner, role: 'admin' }])
+        const reads = fakeRuleReads(
+            () => [RULE],
+            () => [{ id: RULE.owner, role: 'admin' }]
+        )
         const transaction = () => Promise.reject(new Error('the disk is full'))
         const log = { warn: vi.fn(), error: vi.fn() }
-        const db = { get, aggregate, transaction } as unknown as Db
+        const db = { ...reads, get, transaction } as unknown as Db
         const kv = { set: transaction }
         const server = { log, kv, checkOffRule: vi.fn() }
         return { db, log, server: server as unknown as EngineServer & typeof server }

@@ -13,6 +13,14 @@ import { describe, expect, test, vi } from 'vitest'
 
 const START = 100
 
+/** The trigger is gone, so nothing here reads a related record in `db`. */
+const OF_ADA = {
+    db: {} as Parameters<typeof fieldValues>[0]['db'],
+    rule: { id: 'rule', scope: 'org' },
+    owner: { id: 'ada' },
+    trigger: { ref: 'gadgets:gone' },
+} as const
+
 interface Given {
     /** How much of each text the plan has. */
     kept?: number
@@ -39,8 +47,7 @@ function valuesOf(
     )
     const readRecord = vi.fn(async () => now && { id: 'note', ...now })
     const rowSize = sizeOfRow({ id: 'note', ...texts, ...unseen })
-    const owner = { id: 'ada' } as never
-    const step = { trigger: { ref: 'gadgets:gone' }, owner, fields, rowSize }
+    const step = { ...OF_ADA, fields, rowSize }
     return { values: fieldValues(step, readRecord), readRecord }
 }
 
@@ -138,15 +145,7 @@ const answer = (value: string): PlannedField => ({
     value,
 })
 const answersOf = (value: string) =>
-    fieldValues(
-        {
-            trigger: { ref: 'gadgets:gone' },
-            owner: { id: 'ada' } as never,
-            fields: [answer(value)],
-            rowSize: 0,
-        },
-        async () => null
-    )
+    fieldValues({ ...OF_ADA, fields: [answer(value)], rowSize: 0 }, async () => null)
 
 test('the copies of a value of a function share the bound too', async () => {
     const value = 'x'.repeat(65_536)

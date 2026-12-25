@@ -90,6 +90,7 @@ rpc.define('core.probeLargest', async ({ op, collection, where, id, set, key, va
     if (op === 'enqueue') return jobs.enqueue(key, value)
     if (op === 'start') return db.transaction(tx => startRun(tx, request))
     if (op === 'get') return kv.get(key)
+    if (op === 'delete') return kv.delete(key)
 })
 `
 
@@ -196,8 +197,14 @@ async function make(client: SignedInClient, values: Row = {}) {
 /** As long as the mark that the rule holds in place of a secret. */
 const secretOf = (character: string) => character.repeat(SAVED_SECRET.length)
 
-/** At each of the limits at one time, with a secret in each action. Another `mark` gives each action another uid. */
-function largestActions(secret: string, mark = 'u') {
+/**
+ * At each of the limits at one time, with a secret in each action. Another `mark` gives each action another uid. `others`
+ * are the other values of the rule.
+ */
+function largestActions(
+    secret: string,
+    { mark = 'u', others = {} }: { mark?: string; others?: Row } = {}
+) {
     const { actions: count, values, characters } = RULE_LIMITS
     const actions = Array.from({ length: count }, (_, index) => ({
         uid: `${mark}${index}`,
@@ -206,11 +213,11 @@ function largestActions(secret: string, mark = 'u') {
     }))
     const partsOf = (rule: ReturnType<typeof ruleWith>) =>
         [rule.trigger_config, rule.conditions, rule.actions] as const
-    let left = values - countOf(...partsOf(ruleWith('', { actions }))).values
+    let left = values - countOf(...partsOf(ruleWith('', { ...others, actions }))).values
     for (const param of PARAMS) {
         for (const { params } of actions) if (left-- > 0) params[param] = ''
     }
-    const full = ruleWith('', { actions })
+    const full = ruleWith('', { ...others, actions })
     const length = JSON.stringify([full.name, ...partsOf(full)]).length
     const [first] = actions
     if (first) first.params.p0 = 'x'.repeat(characters - length)
@@ -292,7 +299,7 @@ describe('the largest rule', () => {
         const idsOf = async () =>
             (await find('core/rule_secrets', { rule: { _eq: id } })).map(row => row.id).sort()
         const before = await idsOf()
-        const actions = largestActions(secretOf('n'), 'n')
+        const actions = largestActions(secretOf('n'), { mark: 'n' })
         await inTime(() => update(boss, 'core/rules', id, { actions }))
         expect(await secretsOf(id)).toEqual(eachHas(secretOf('n')))
         // Each row has another secret now. New rows would be a create and a delete for each
@@ -328,6 +335,37 @@ describe('the largest rule', () => {
             reason: 'too_large',
         })
     })
+
+    test.each([
+        ['an event', { trigger_ref: 'gadgets:label-added' }],
+        ['a schedule', { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }],
+    ])(
+        'runs all its actions for %s',
+        async (what, trigger) => {
+            const member = await clients.signIn('member')
+            const values = { ...PERSONAL, ...trigger }
+            const actions = largestActions(secretOf('s'), { others: values })
+            expect(problemOfSize(ruleWith('', { ...values, actions }))).toBeNull()
+            const id = await make(member, { ...values, actions })
+            if (what === 'an event') {
+                await probe({ op: 'label', value: member.id })
+            } else {
+                await probe({ op: 'on', id })
+                await probe({ op: 'enqueue', key: 'automation-schedules', value: {} })
+            }
+            await settleJobs(server, { rounds: 400 })
+            const [run, ...more] = await find('core/rule_runs', { rule: { _eq: id } })
+            expect(more).toEqual([])
+            expect(run).toMatchObject({
+                matched: true,
+                error: null,
+                finished_at: expect.any(Number),
+            })
+            const { results } = run as { results: { status: string }[] }
+            expect(results.map(({ status }) => status)).toEqual(actions.map(() => 'ok'))
+        },
+        120_000
+    )
 
     test('goes off after its owner is deleted', async () => {
         const leaver = await clients.signIn('admin')
@@ -403,6 +441,8 @@ describe('a rule above the limits', () => {
     const DAILY = { trigger_ref: 'core:schedule', trigger_config: { cron: '0 0 1 1 *' } }
     /** So many actions that one write needs more than the time of a hook here. */
     const VERY_MANY = 18_000
+    /** So few that Ferrobase can copy the row in the time of a hook here. */
+    const ABOVE = RULE_LIMITS.actions + 1
     async function makeAbove(
         client: SignedInClient,
         values: Row = {},
@@ -435,6 +475,31 @@ describe('a rule above the limits', () => {
         )
     })
 
+    test.each([
+        ['not known', null],
+        ['known', SIZE],
+    ])('cannot be turned on, and the text says why, when its size is %s', async (_what, size) => {
+        const id = await make(boss, { enabled: false })
+        await probe({ op: 'fill', id, count: ABOVE, size })
+        const refused = {
+            reason: 'too_large',
+            message: expect.stringContaining(
+                `This rule has ${ABOVE} actions. A rule has at most ${RULE_LIMITS.actions}.`
+            ),
+        }
+        await withLog(server, () =>
+            expect(update(boss, 'core/rules', id, { enabled: true })).rejects.toMatchObject(refused)
+        )
+        expect(await stateOf(id)).toMatchObject({ is_on: 0 })
+        // One save can make it smaller and turn it on
+        await update(boss, 'core/rules', id, { enabled: true, actions: SMALL })
+        expect(await ruleOf(id)).toMatchObject({ enabled: true, actions: SMALL })
+        await probe({ op: 'fill', id, count: ABOVE, size })
+        await update(boss, 'core/rules', id, { enabled: false })
+        await remove(boss, 'core/rules', id)
+        expect(await stateOf(id)).toBeUndefined()
+    })
+
     const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
     const NOT_ADMIN =
         'The author of this rule is not an admin any more. An admin must save it again.'
@@ -442,6 +507,8 @@ describe('a rule above the limits', () => {
         ['personal', NOT_ACTIVE],
         ['org', NOT_ADMIN],
     ])('never runs after the delete of its owner: %s', async (scope, error) => {
+        // The rules of other tests act
+        await probe({ op: 'delete', key: 'acted' })
         const leaver = await clients.signIn('admin')
         // So few that a job can read the rule and write its next time: then only `ruleActor` stops it
         const few = { count: 5 * RULE_LIMITS.actions }

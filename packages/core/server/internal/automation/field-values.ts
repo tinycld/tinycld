@@ -11,6 +11,7 @@ import {
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { BYTES_OF_CHARACTER, sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
+import { type OfOwner, readAsOwner } from '@tinycld/core/server/internal/automation/owner-reads'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
 import { shortText } from '@tinycld/core/server/internal/automation/run-bounds'
 import {
@@ -73,9 +74,8 @@ interface TextUse {
     hasFull?: boolean
 }
 
-interface FieldsOfStep {
+interface FieldsOfStep extends OfOwner {
     trigger: { ref: string }
-    owner: Actor
     fields: readonly PlannedField[] | null
     /** The `sizeOfRow` of what `readRecord` gives, at the event. */
     rowSize: number
@@ -86,10 +86,8 @@ interface FieldsOfStep {
  * may see it now. It runs one time at most, and only when an action uses a text that is cut in the plan, and this text
  * and the row have room.
  */
-export function fieldValues(
-    { trigger, owner, fields, rowSize }: FieldsOfStep,
-    readRecord: () => Promise<Row | null>
-) {
+export function fieldValues(step: FieldsOfStep, readRecord: () => Promise<Row | null>) {
+    const { trigger, fields, rowSize } = step
     const found = findTrigger(trigger.ref)
     const names = new Map<string, Promise<string | null>>()
     let current: Promise<Row | null> | undefined
@@ -193,9 +191,11 @@ export function fieldValues(
         const shape = fieldOf(schema, found.trigger.collection, key)
         // A value that is no field of the record does not say of which collection it is
         if (shape?.type !== 'relation') return null
-        const reader: ReadDb = server.db.as(owner)
-        const record: Row | null = await reader.get(shape.target as Address, id)
-        return record && (await nameOf(shape.target, record, owner))
+        return await readAsOwner(step, async owner => {
+            const reader: ReadDb = server.db.as(owner)
+            const record: Row | null = await reader.get(shape.target as Address, id)
+            return record && (await nameOf(shape.target, record, owner))
+        })
     }
 
     async function cellOf(field: PlannedField): Promise<Cell> {

@@ -48,6 +48,12 @@ import {
     SCHEDULES_JOB,
     type SchedulesPayload,
 } from '@tinycld/core/server/internal/automation/schedules'
+import {
+    TOO_LARGE_ATTEMPTS,
+    TOO_LARGE_JOB,
+    type TooLargePayload,
+    turnOff,
+} from '@tinycld/core/server/internal/automation/too-large'
 import { notifyAdministrators, notifyUsers } from '@tinycld/core/server/internal/notify'
 
 // The jobs and the marks belong to core, also when the hook of another package calls the engine
@@ -82,6 +88,11 @@ jobs.define<StepPayload>(
     { attempts: STEP_ATTEMPTS }
 )
 
+jobs.define<TooLargePayload>(
+    TOO_LARGE_JOB,
+    ({ payload, job, db }) => turnOff(payload, job.attempt, db, server),
+    { attempts: TOO_LARGE_ATTEMPTS }
+)
 jobs.define<DeletedOwnerPayload>(DELETED_OWNER_JOB, ({ payload, db }) =>
     cleanUp(payload, db, server)
 )
