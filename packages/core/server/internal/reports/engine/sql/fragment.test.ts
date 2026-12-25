@@ -1,5 +1,6 @@
 import {
     alias,
+    anyTerm,
     field,
     isFragment,
     type Rows,
@@ -34,6 +35,18 @@ test('a name is a quoted name, and a list has one separator', () => {
         text: 'SELECT "name", ? + ? FROM "zoo_teams" AS "v"',
         values: [1, 2],
     })
+})
+
+test('a list of terms has each term one time, also of a list in the list', () => {
+    const isAbove = (value: number) => sql`(${v} > ${value})`
+    const [one, two] = [isAbove(1), isAbove(2)]
+    expect(anyTerm([])).toBeUndefined()
+    expect(anyTerm([one, isAbove(1)])).toBe(one)
+    const both = anyTerm([one, two])
+    const all = anyTerm([two, both ?? one, isAbove(3)])
+    const rows = rowsSql`SELECT 1 FROM ${teams}`
+    const made = statement([{ name: v, rows }], sql`SELECT ${all ?? one} FROM ${v}`)
+    expect(plainStatement(made).values).toEqual([2, 1, 3])
 })
 
 describe('no text from a variable makes a fragment', () => {

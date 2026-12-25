@@ -53,6 +53,9 @@ class Fragment<K extends Kind> {
 
 export const isFragment = Fragment.isFragment
 
+const isAlias = (value: unknown): value is Fragment<'alias'> =>
+    isFragment(value) && value.kind === 'alias'
+
 export type Table = Fragment<'table'>
 export type Name = Fragment<'field' | 'alias'>
 export type Stored = Fragment<'stored'>
@@ -77,6 +80,36 @@ const ALIAS = /^[a-z][a-z0-9]{0,30}$/
 export function alias(name: string): Name {
     if (!ALIAS.test(name)) throw new TypeError(`${JSON.stringify(name)} is no alias`)
     return new Fragment(MAKE, 'alias', { type: 'alias', name })
+}
+
+/** The name that an expression is, when there is nothing else in it. */
+export function nameOf({ shape }: Expression): Name | undefined {
+    if (shape.type !== 'text' || shape.parts.length !== 1) return
+    const [part] = shape.parts
+    return isAlias(part) && shape.strings.every(text => text === '') ? part : undefined
+}
+
+/** The text of a name, to compare two of them. It makes no part of a statement. */
+export const aliasText = ({ shape }: Name) => (shape.type === 'alias' ? shape.name : '')
+
+/** The two parts give the same text with the same values. */
+export function isSameText(a: Value | AnyFragment, b: Value | AnyFragment): boolean {
+    if (a === b || !isFragment(a) || !isFragment(b)) return a === b
+    const [one, other] = [a.shape, b.shape]
+    const areSame = (
+        list: readonly (Value | AnyFragment)[],
+        others: readonly (Value | AnyFragment)[]
+    ) =>
+        list.length === others.length &&
+        list.every((part, i) => isSameText(part, others[i] ?? null))
+    if (one.type === 'alias') return other.type === 'alias' && one.name === other.name
+    if (one.type === 'text') {
+        // One template in the code has one list of texts
+        const isTemplate = other.type === 'text' && one.strings === other.strings
+        return isTemplate && areSame(one.parts, other.parts)
+    }
+    if (one.type !== 'list' || other.type !== 'list') return false
+    return one.separator === other.separator && areSame(one.items, other.items)
 }
 
 /** Only the engine of JavaScript makes a frozen list with the field `raw`, for a template in the code. */
@@ -124,6 +157,27 @@ const STORED: readonly Kind[] = ['field', 'alias', 'stored']
 
 export const storedSql = tagOf<'stored', StoredPart>('stored', STORED)
 export const sql = tagOf<'sql', ExpressionPart>('sql', [...STORED, 'sql'])
+
+/** `(a OR b)`, with each term one time. Terms that are such a list themselves give their own terms. */
+export function anyTerm(terms: readonly Expression[]): Expression | undefined {
+    const known: Expression[] = []
+    for (const term of terms.flatMap(termsOf)) {
+        if (!known.some(one => isSameText(one, term))) known.push(term)
+    }
+    return known.length > 1 ? sql`(${sql.join(known, ' OR ')})` : known[0]
+}
+
+const isExpression = (part: unknown): part is Expression => isFragment(part) && part.kind === 'sql'
+
+function termsOf(term: Expression): readonly Expression[] {
+    const { shape } = term
+    if (shape.type !== 'text' || shape.strings.join() !== '(,)') return [term]
+    const [list] = shape.parts
+    if (!isExpression(list)) return [term]
+    if (list.shape.type !== 'list' || list.shape.separator !== ' OR ') return termsOf(list)
+    return list.shape.items.filter(isExpression)
+}
+
 export const rowsSql = tagOf<'rows', RowsPart>('rows', [...STORED, 'table', 'rows'])
 
 /** Only for `statement`: these take the rows and the formulas. */
