@@ -191,8 +191,10 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "6fcd7676a2c59111db35cf2d5523ef259974b19a" }
+{ "commit": "fb8af7ebf47e57d9bf243054125c0f83d7038ae4" }
 ```
+
+**At this pin, a data directory of an older pin does not start.** The start stops with the code `storage`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
