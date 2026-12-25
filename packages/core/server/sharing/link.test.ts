@@ -9,7 +9,7 @@ import {
     shareRoleAtMost,
 } from '@tinycld/core/server/sharing/link'
 import type { EditorRole } from '@tinycld/core/shared/lib/editor/editor-mount-types'
-import { describe, expect, expectTypeOf, test } from 'vitest'
+import { describe, expect, expectTypeOf, test, vi } from 'vitest'
 
 const token = `${'aB3'.repeat(21)}z`
 const link: ShareLink = {
@@ -19,6 +19,7 @@ const link: ShareLink = {
     isActive: true,
     expiresAt: null,
     target: 'record-1',
+    ownerCanHold: async () => true,
 }
 const find = (change: Partial<ShareLink>) => async () => ({ ...link, ...change })
 const findNothing = async () => null
@@ -117,6 +118,21 @@ describe('`resolveShareLink`', () => {
     test.each(['false', 1, {}])('a link whose `isActive` is %j is gone', async isActive => {
         const wrong = find({ isActive: isActive as boolean })
         await expect(resolveShareLink(token, wrong)).rejects.toMatchObject(gone)
+    })
+
+    test('a link whose owner cannot hold it is gone', async () => {
+        const wrong = find({ ownerCanHold: async () => false })
+        await expect(resolveShareLink(token, wrong)).rejects.toMatchObject(gone)
+    })
+
+    test.each([
+        { isActive: false },
+        { expiresAt: 1 },
+    ])('a link that is closed already costs no read of its owner: %j', async change => {
+        const ownerCanHold = vi.fn(async () => true)
+        const closed = find({ ...change, ownerCanHold })
+        await expect(resolveShareLink(token, closed)).rejects.toMatchObject(gone)
+        expect(ownerCanHold).not.toHaveBeenCalled()
     })
 
     test('a token with no link is not found', async () => {

@@ -179,6 +179,9 @@ the load of the server code, so you see it at the first start.
 - An action writes with the rules of the owner. Put each check in the `create`,
   `update` and `delete` rules of the collection. In `run`, use `db` and `write` of
   the context, not `db` of `ferrobase:server`: that one has full authority.
+- **Each read of the context asks for the owner again.** When the owner is
+  deleted, disabled or without the role during the action, `db.get`, `db.find`,
+  `files` and `write` throw, and the action ends with this reason.
 - **A rule of the organization sees each field that the trigger names,** also a
   field with a read rule. So name such a field only when a rule needs it. Its
   actions have the access of the owner or admin who has the rule.
@@ -399,7 +402,8 @@ yet. Each one gets the check when G10 closes.
 One job starts the rules for an event. It has five attempts, in about 150 s.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
-  job does the rest, and its size grows again when the writes are fast. The
+  job does the rest, and its size grows again when the writes are fast. It stays
+  below a size with which the server ended an attempt, as for its memory. The
   rules and their actions keep their order.
 - **A slow record does not stop the others.** After a failure, each record of the
   job gets a job of its own. This needs one record for which `accepts` and
@@ -407,8 +411,14 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   records end. The other records of the job get one more job, one time only.
 - **The last attempt evaluates no rule.** It starts the rules that come next.
   The rule at which the attempts ended gets an error in its history:
-  - "The server could not finish this rule in time." The evaluation of the rule
-    ended the attempts. This counts as a failure of the rule.
+  - "The server could not run this rule for this item. The item can be too large.
+    This does not count as a failure of the rule." The evaluation of the rule
+    ended the attempts, the rule is not larger than a save permits, and the record
+    takes more than about 500,000 bytes of memory (`LARGE_RECORD`). That is a text
+    of 250,000 characters, or a JSON value with about 2,000 numbers.
+  - "The server could not finish this rule in time." The same, for a larger rule
+    or a smaller record. For example, a function of the package does not end for
+    this rule. This counts as a failure of the rule.
   - "The server was too slow to run this rule. The rule did not cause this." The
     write of the run ended the attempts. This does not count.
 
@@ -422,6 +432,11 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
   count. Each rule gets it one time in an hour at most.
   - A personal rule gets it only if `owners` works, and if its owner can read the
     record. If `owners` fails, only the log says it.
+  - One job at a time writes these errors, and a next job goes on where it
+    stopped. So each rule gets its error, also when very many people have a rule.
+    `owners` gets one call for each record, and not one in each job. When a job
+    can write no error in all its attempts, no next job comes, and the log says
+    where it stopped.
   - The owner and the admins of the organization get a notification of the type
     `automation_disabled`. It comes one time in a day at most for each trigger.
     It names the package and the trigger, and no record.
@@ -438,6 +453,22 @@ history of the rule. When a rule of the organization goes off, and its owner is
 disabled or is no owner or admin of the organization any more, each
 administrator gets the notification. A rule that goes off again later tells
 again.
+
+**A rule that is too large to run goes off at its first event.** No save takes
+such a rule, so only a write past the server can make one. The engine reads the
+field `size` of the rule before the rule itself, because a full rule can use all
+the memory of a job, and that ends the job for the rules of all people. The most
+is `RULE_COST` in `limits.ts`, and a rule with no `size` counts as too large. The
+rule gets one run with the reason and no record, and its owner gets the same
+notification. The owner can make it smaller or delete it. When the server cannot
+turn it off, because the write of the row takes too long, the rule stays on and
+does not run. Its owner hears it one time in a day at most. When the notification
+fails each time, the rule is off all the same: the history of the rule and a line
+in the log say it. A personal rule of a deleted person stays as it is, and no job
+tries to turn it off for its size. A save that turns such a rule on again gets the
+refusal `too_large`, if it does not also make the rule smaller. A save that turns
+it off is permitted, and so is its delete. But with more than about 10,000
+actions, these take longer than a hook has, and the server refuses them.
 
 ## Receiving webhooks
 

@@ -10,6 +10,7 @@ import {
 } from '@tinycld/core/server/internal/automation/checks'
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
+import { type OfOwner, readAsOwner } from '@tinycld/core/server/internal/automation/owner-reads'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
 import type { PlannedField } from '@tinycld/core/server/internal/automation/runs'
 
@@ -26,14 +27,14 @@ async function nameOf(address: string, record: Row, owner: Actor): Promise<strin
     return NAME_FIELDS.map(key => record[key]).find(isText) ?? record.id
 }
 
-interface FieldsOfStep {
+interface FieldsOfStep extends OfOwner {
     trigger: { ref: string }
-    owner: Actor
     fields: readonly PlannedField[] | null
 }
 
 /** Reads the values of the fields, each related record one time. */
-export function fieldValues({ trigger, owner, fields }: FieldsOfStep) {
+export function fieldValues(step: FieldsOfStep) {
+    const { trigger, fields } = step
     const found = findTrigger(trigger.ref)
     const names = new Map<string, Promise<string | null>>()
 
@@ -51,9 +52,11 @@ export function fieldValues({ trigger, owner, fields }: FieldsOfStep) {
         const shape = fieldOf(schema, found.trigger.collection, key)
         // A value that is no field of the record does not say of which collection it is
         if (shape?.type !== 'relation') return null
-        const reader: ReadDb = server.db.as(owner)
-        const record: Row | null = await reader.get(shape.target as Address, id)
-        return record && (await nameOf(shape.target, record, owner))
+        return await readAsOwner(step, async owner => {
+            const reader: ReadDb = server.db.as(owner)
+            const record: Row | null = await reader.get(shape.target as Address, id)
+            return record && (await nameOf(shape.target, record, owner))
+        })
     }
 
     async function cellOf({ key, type, value }: PlannedField): Promise<Cell> {

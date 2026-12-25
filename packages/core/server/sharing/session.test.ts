@@ -39,7 +39,8 @@ const post = (path, run) =>
 const findIn = link => async key => {
     if (link === 'fails') throw new Error('the lookup ran')
     const isIt = link !== null && ('id' in key ? link.id === key.id : link.token === key.token)
-    return isIt ? link : null
+    // A function cannot be in the request of the test
+    return isIt ? { ...link, ownerCanHold: async () => true } : null
 }
 
 post('/probe/open', ({ scope, link, visitorId }) => openShareSession({ tokens }, scope, link, visitorId))
@@ -52,7 +53,10 @@ post('/probe/sign', async options => ({ sessionToken: await tokens.sign(options)
 
 const HOUR = 3_600_000
 const token = `${'aB3'.repeat(21)}z`
-const editorLink: ShareLink = {
+/** A link as a request of the test can hold it. */
+type SentLink = Omit<ShareLink, 'ownerCanHold'>
+
+const editorLink: SentLink = {
     id: 'link-1',
     token,
     role: 'editor',
@@ -89,7 +93,7 @@ afterAll(async () => {
 const post = (path: string, body: unknown) =>
     fetch(`${server.url}/api/core/probe/${path}`, { method: 'POST', body: JSON.stringify(body) })
 
-async function open(change: Partial<ShareLink> = {}, id: string | undefined = visitorId) {
+async function open(change: Partial<SentLink> = {}, id: string | undefined = visitorId) {
     const link = { ...editorLink, ...change }
     const response = await post('open', { scope: 'widgets', link, visitorId: id })
     expect(response.status, await response.clone().text()).toBe(200)
@@ -100,7 +104,7 @@ async function open(change: Partial<ShareLink> = {}, id: string | undefined = vi
 interface Check {
     scope?: string
     sessionToken: string
-    link?: ShareLink | null | 'fails'
+    link?: SentLink | null | 'fails'
     now?: number
 }
 const check = ({ scope = 'widgets', link = editorLink, ...rest }: Check) =>
@@ -173,7 +177,7 @@ describe('`checkShareSession`', () => {
         ['has an unknown role', { role: 'owner' as 'editor' }, INVALID],
     ] satisfies [
         string,
-        Partial<ShareLink>,
+        Partial<SentLink>,
         unknown[],
     ][])('refuses an open session when its link %s', async (_case, change, expected) => {
         const { sessionToken } = await open()
