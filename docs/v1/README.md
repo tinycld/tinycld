@@ -77,6 +77,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 **Open until G33 merges:** the pages of a package are at `/<package>`, outside `/a`, and a package has no public route. The PR that raises the pin to the commit with G33 closes this item (also see "Next pin raise" in `FERROBASE-GAPS.md`):
 
 - In the app config, mount the routes of packages at `a/(app)`, and the public routes at `p`.
+- Remove `atMount` of `packages/core/client/internal/lib/notify/open-notification.ts`: the pages are then at the address that the server writes.
 - Give `tests/fixtures/packages/shortcutstub` one public route, `open`.
 - Add two cases to `tests/e2e/deep-link.spec.ts`: `/a/shortcutstub` opens inside the frame (the rail is visible), and `/p/shortcutstub/open` opens with no session and no frame.
 - Move the page of `tests/fixtures/packages/sharestub` to a public route, and open it in `tests/e2e/public-share.spec.ts` with nobody signed in.

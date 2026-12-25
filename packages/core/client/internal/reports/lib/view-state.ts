@@ -1,0 +1,15 @@
+import type { ReportSpec } from '@tinycld/core/shared/internal/reports/definition/schema'
+
+/** What a report view shows: a saved report, or a draft that is not saved. */
+export type ViewSource = { kind: 'saved'; reportId: string } | { kind: 'draft'; spec: ReportSpec }
+
+export type ViewState =
+    | 'loading'
+    | 'incomplete'
+    | 'error'
+    | 'timeout'
+    | 'invalid'
+    | 'missing'
+    | 'no-access'
+    | 'empty'
+    | 'ready'

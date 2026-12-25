@@ -86,8 +86,11 @@ async function openApps(role: 'owner' | 'member') {
     })
     const operations = () => write.mock.calls.map(([ops]) => ops.map(({ op }) => op).join())
     /** Waits for the answer to each write. */
-    const settled = () =>
-        act(() => Promise.allSettled(write.mock.results.map(({ value }) => value)))
+    const settled = async () => {
+        // A mutation sends its write some microtasks after the call, so at first there is nothing to wait for
+        await act(() => new Promise(done => setTimeout(done)))
+        await act(() => Promise.allSettled(write.mock.results.map(({ value }) => value)))
+    }
     return { ...view, operations, settled }
 }
 
