@@ -1,6 +1,12 @@
 // The order in which one event takes its rules, and where a next job goes on.
 
-import type { Rule } from '@tinycld/core/server/internal/automation/runs'
+import type { AggregateDb } from 'ferrobase:server'
+import {
+    type RuleCounts,
+    type RuleHead,
+    rulesOfOrg,
+    rulesOfPeople,
+} from '@tinycld/core/server/internal/automation/rule-reads'
 
 /** The place of a group in the order. The JSON of a job has it. */
 export type Place =
@@ -20,14 +26,14 @@ interface RulePlace {
 /** One rule of the organization, or all the rules of one person. */
 export interface RuleGroup {
     place: Place
-    rules: Rule[]
+    rules: RuleHead[]
 }
 
 /** The place after this rule, inside its group. */
-export const placeInGroup = (place: Place, { id, position }: Rule): Place =>
+export const placeInGroup = (place: Place, { id, position }: RuleHead): Place =>
     place.scope === 'org' ? place : { ...place, rule: { position: position ?? 0, id } }
 
-const placeOf = ({ id, scope, owner, position }: Rule): Place =>
+const placeOf = ({ id, scope, owner, position }: RuleHead): Place =>
     scope === 'org' ? { scope, position: position ?? 0, id } : { scope, owner }
 
 const compareTexts = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1)
@@ -41,7 +47,7 @@ function comparePlaces(a: Place, b: Place): number {
     return b.scope === 'org' ? 1 : compareTexts(a.owner, b.owner)
 }
 
-export function groupsOf(rules: readonly Rule[]): RuleGroup[] {
+function groupsOf(rules: readonly RuleHead[]): RuleGroup[] {
     const groups: RuleGroup[] = []
     const inOrder = rules.toSorted(
         (a, b) =>
@@ -66,19 +72,56 @@ export function groupsOf(rules: readonly Rule[]): RuleGroup[] {
  * can do. No other change moves a rule: the owner has no part in the place of a rule of the organization, and a save
  * refuses another scope.
  */
-export function groupsAfter(
-    groups: readonly RuleGroup[],
-    after: Place | undefined
-): readonly RuleGroup[] {
+function groupsAfter(groups: readonly RuleGroup[], after: Place | undefined): readonly RuleGroup[] {
     if (after === undefined) return groups
     const next = groups.filter(({ place }) => comparePlaces(place, after) > 0)
     if (after.scope === 'org' || after.rule === undefined) return next
     const last = after.rule
-    const isLater = ({ id, position }: Rule) =>
+    const isLater = ({ id, position }: RuleHead) =>
         compareRules({ id, position: position ?? 0 }, last) > 0
     const rest = groups
         .filter(({ place }) => comparePlaces(place, after) === 0)
         .map(({ place, rules }) => ({ place, rules: rules.filter(isLater) }))
         .filter(({ rules }) => rules.length > 0)
     return [...rest, ...next]
+}
+
+/** The groups that remain for an event of these owners after a place, in their order. */
+export type GroupsReader = (
+    event: { after?: Place },
+    owners: ReadonlySet<string>
+) => Promise<readonly RuleGroup[]>
+
+/**
+ * Gives the reader for one job. It reads each rule of the organization and of a person one time, because the events of
+ * one job often have the same owners.
+ */
+export function groupsReader(
+    db: AggregateDb,
+    { triggerRef, sourceRule }: { triggerRef: string; sourceRule: string | null },
+    counts: RuleCounts
+): GroupsReader {
+    // A rule does not start itself
+    const isOther = ({ id }: RuleHead) => id !== sourceRule
+    const ofPerson = new Map<string, RuleHead[]>()
+    let ofOrg: RuleHead[] | undefined
+    async function readOrg(after: Place | undefined) {
+        // All of them come before the rules of a person
+        if (counts.org === 0 || after?.scope === 'personal') return []
+        ofOrg ??= (await rulesOfOrg(db, triggerRef)).filter(isOther)
+        return ofOrg
+    }
+    async function readPeople(owners: ReadonlySet<string>) {
+        const unknown = new Set([...owners].filter(owner => !ofPerson.has(owner)))
+        if (counts.personal === 0 || unknown.size === 0) return
+        const found = await rulesOfPeople(db, triggerRef, unknown, counts.personal)
+        for (const owner of unknown) ofPerson.set(owner, [])
+        for (const head of found.filter(isOther)) ofPerson.get(head.owner)?.push(head)
+    }
+    return async ({ after }, owners) => {
+        const org = await readOrg(after)
+        await readPeople(owners)
+        const personal = [...owners].flatMap(owner => ofPerson.get(owner) ?? [])
+        return groupsAfter(groupsOf([...org, ...personal]), after)
+    }
 }

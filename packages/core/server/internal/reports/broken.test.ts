@@ -182,21 +182,27 @@ test('a job does nothing while another one does the same work', async () => {
     expect((await one(id)).broken).not.toBeNull()
 })
 
-// The text of 108 definitions is 12 MiB, and the 3,000 small objects of each one take much more: a call of 16 MiB cannot
-// hold them. More than 100 are broken, so `validate` needs two calls. This test takes some seconds: it writes them
+// Each large definition has a text of 90 KB and 3,000 small objects, and a call cannot hold all of them. The small ones make
+// more than 100 broken reports, so `validate` needs two calls
 test('many large reports of two users are checked, one definition at a time', async () => {
     await build()
     const before = (await allReports()).length
     for (const user of [owner, member]) {
-        for (let page = 0; page < 18; page++) {
+        for (let page = 0; page < 7; page++) {
             // One transaction, which has 1 s: 15 of them needed more than 300 ms on a busy laptop
-            await probe('many', { owner: user.id, count: 3, size: 90_000 })
+            const large = { title: 'Large', count: 3, size: 90_000, parts: 3000 }
+            await probe('many', { owner: user.id, ...large })
         }
+        await probe('many', { owner: user.id, title: 'Small', count: 35, size: 10, parts: 1 })
     }
+    const where = { title: { _eq: 'Large' } }
+    expect(await probe('hold', { where, count: 5 })).toBe(5)
+    await expect(probe('hold', { where, count: 42 })).rejects.toThrow('could not answer')
     await build()
     const found = await allReports()
-    expect(found).toHaveLength(before + 108)
-    expect(found.filter(report => report.title === 'Large' && !report.broken)).toEqual([])
+    expect(found).toHaveLength(before + 112)
+    const isMade = ({ title }: Stored) => title === 'Large' || title === 'Small'
+    expect(found.filter(report => isMade(report) && !report.broken)).toEqual([])
     const calls = await validateAll()
     // A call lists at most 100 broken reports
     expect(calls.length).toBeGreaterThan(1)

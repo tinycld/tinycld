@@ -229,6 +229,19 @@ test('too many rules are refused before each write', async () => {
     expect(started).toEqual([NOTHING, NOTHING])
 })
 
+test('exactly the most rules pass', async () => {
+    const leaver = await makeLeaver({ rules: MOST_RULES, reports: 0 })
+    await settleJobs(server)
+    leaver.connection.close()
+    const start = writes()
+    expect(await remove(leaver, false)).toMatchObject({
+        status: 200,
+        body: { packages: { core: { orgRulesOff: MOST_RULES } } },
+    })
+    expect(since(start).rules).toBe(MOST_RULES)
+    await settleJobs(server)
+})
+
 test('too many reports are refused before each write', async () => {
     const started = await refuse({ rules: 2, reports: MOST_REPORTS + 1 }, 'too_many_reports')
     expect(started).toEqual([NOTHING, NOTHING])

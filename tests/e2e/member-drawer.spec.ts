@@ -304,6 +304,90 @@ test('the reset of two-step verification signs the member out, and the next sign
     await member.close()
 })
 
+/**
+ * React Query tells the screen about an answer in a timer of 0 ms. This holds those timers, and gives the function that
+ * lets them go.
+ */
+async function holdAnswersOnScreen(page: Page) {
+    const release = await page.evaluateHandle(() => {
+        const setTimer = window.setTimeout
+        const held: (() => void)[] = []
+        const hold = (run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+            ms ? setTimer(run, ms, ...args) : held.push(() => run(...args))
+        window.setTimeout = hold as typeof window.setTimeout
+        return () => {
+            window.setTimeout = setTimer
+            for (const run of held) run()
+        }
+    })
+    return () => release.evaluate(run => run())
+}
+
+/** Holds the reset of two-step verification on its way to the server. */
+async function holdMfaReset(page: Page) {
+    const arrived = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    await page.route('**/api/auth/admin/users/*/mfa-reset', async route => {
+        arrived.resolve()
+        await released.promise
+        await route.continue()
+    })
+    return { arrived: arrived.promise, release: released.resolve }
+}
+
+test('the focus after the reset of two-step verification goes to a button that stays', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const account = await newMember()
+    await addTotp(server, account)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    const reset = page.getByTestId('member-mfa-reset')
+    const confirm = dialog(page, 'Reset two-step verification')
+    await reset.click()
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(reset).toBeFocused()
+
+    await reset.click()
+    await expect(confirm).toBeVisible()
+    const showAnswers = await holdAnswersOnScreen(page)
+    await confirm.getByRole('button', { name: /^Reset/ }).click()
+    await expect(confirm).toHaveCount(0)
+    // The dialog closed before the button goes away
+    await expect(reset).toBeVisible()
+    await showAnswers()
+    await expect(reset).toHaveCount(0)
+    await expect(page.getByTestId('member-send-reset')).toBeFocused()
+})
+
+test('the focus also goes to that button when the reset ends after its dialog closed', async ({
+    page,
+    server,
+    newMember,
+}) => {
+    const account = await newMember()
+    await addTotp(server, account)
+    const { arrived, release } = await holdMfaReset(page)
+    await login(page)
+    await openMembers(page)
+    await openMember(page, account.email)
+    const reset = page.getByTestId('member-mfa-reset')
+    const confirm = dialog(page, 'Reset two-step verification')
+    await reset.click()
+    await confirm.getByRole('button', { name: /^Reset/ }).click()
+    await arrived
+    await page.keyboard.press('Escape')
+    await expect(confirm).toHaveCount(0)
+    await expect(reset).toBeFocused()
+    release()
+    await expect(reset).toHaveCount(0)
+    await expect(page.getByTestId('member-send-reset')).toBeFocused()
+})
+
 async function expectEndedLink(page: Page) {
     await expect(linkUrl(page)).toHaveCount(0)
     await expect(page.getByTestId('reset-link-ended')).toContainText('does not work now')
@@ -370,13 +454,7 @@ test('a reset that ends after its dialog closed also takes the link away', async
 }) => {
     const account = await newMember()
     await addTotp(server, account)
-    const arrived = Promise.withResolvers<void>()
-    const released = Promise.withResolvers<void>()
-    await page.route('**/api/auth/admin/users/*/mfa-reset', async route => {
-        arrived.resolve()
-        await released.promise
-        await route.continue()
-    })
+    const { arrived, release } = await holdMfaReset(page)
     await login(page)
     await openMembers(page)
     await openMember(page, account.email)
@@ -384,12 +462,12 @@ test('a reset that ends after its dialog closed also takes the link away', async
     await page.getByTestId('member-mfa-reset').click()
     const confirm = dialog(page, 'Reset two-step verification')
     await confirm.getByRole('button', { name: /^Reset/ }).click()
-    await arrived.promise
+    await arrived
     await page.keyboard.press('Escape')
     await expect(confirm).toHaveCount(0)
     await page.getByTestId('member-send-reset').click()
     await expect(page.getByTestId('reset-link-email')).toBeFocused()
-    released.resolve()
+    release()
     await expectEndedLink(page)
     await expect(page.getByTestId('reset-link-email')).toBeVisible()
 })
