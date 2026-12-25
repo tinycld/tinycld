@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login } from './helpers'
-import { cellOf, pressToolbar, rowOf } from './report-view-helpers'
+import { cellOf, inStatement, pressToolbar, rowOf } from './report-view-helpers'
 import {
     addSale,
     addTeam,
@@ -170,6 +170,30 @@ test.describe('reports: report tone, count view and natural order', () => {
                 .poll(async () => (await yOf(counted)) >= (await bottomOf(labelText(customer))) - 1)
                 .toBe(true)
         }
+    })
+
+    test('a natural option list shows A-2 before A-10', async ({ page }) => {
+        const stem = uniqueName('Teams')
+        const ten = `${stem} A-10`
+        const two = `${stem} A-2`
+        await login(page)
+        await openReportStub(page)
+        await addTeam(page, ten)
+        await addTeam(page, two)
+        await page.setViewportSize(DESKTOP)
+        await openDrilled(page, NATURAL_TITLE)
+
+        // The opening steps of chooseParamOption (report-view-helpers.ts), for a
+        // param that is not set yet.
+        await inStatement(page, 'report-add-filter').click()
+        await page.getByTestId('report-add-filter-teams').click()
+        const picker = page.getByTestId('report-filter-picker')
+        await expect(picker).toBeVisible()
+        await picker.getByTestId('report-filter-search').fill(stem)
+        await expect(picker.locator('[data-testid^="report-filter-option-"]')).toHaveText([
+            two,
+            ten,
+        ])
     })
 
     test('the natural order lists A-2 before A-10', async ({ page }) => {

@@ -10,6 +10,7 @@ const HUB = '/a/reports'
 const WIDE = { width: 1440, height: 900 }
 const RUN = '**/api/salesstub/reports/run**'
 const NOTE = { id: 'note', type: 'text', label: 'Note' }
+const SALES = { source: 'salesstub.sales', field: 'customer' }
 
 /** Answers each run with two rows, and returns the bodies that the runs sent. */
 async function answerRuns(page: Page, drillTo = '', moreColumns = 0): Promise<string[]> {
@@ -65,7 +66,7 @@ async function reload(page: Page, bodies: string[]) {
 
 test('an option and a sort that are cleared leave the address', async ({ page, server }) => {
     const [id = ''] = await seedReports(server, [
-        { title: uniqueName('Address'), source: 'salesstub.sales', params: [NOTE] },
+        { title: uniqueName('Address'), ...SALES, params: [NOTE] },
     ])
     const bodies = await answerRuns(page)
     await login(page, { startAt: `${HUB}/${id}` })
@@ -96,8 +97,8 @@ test('an option and a sort that are cleared leave the address', async ({ page, s
 
 test('a drill panel and a record panel that are closed stay closed', async ({ page, server }) => {
     const [target = '', id = ''] = await seedReports(server, [
-        { title: 'Detail', source: 'salesstub.sales' },
-        { title: 'Summary', source: 'salesstub.sales' },
+        { title: 'Detail', ...SALES },
+        { title: 'Summary', ...SALES },
     ])
     const bodies = await answerRuns(page, target)
     await page.setViewportSize(WIDE)
@@ -128,9 +129,7 @@ test('a drill panel and a record panel that are closed stay closed', async ({ pa
 })
 
 test('on a phone a sort that is cleared leaves the address', async ({ page, server }) => {
-    const [id = ''] = await seedReports(server, [
-        { title: uniqueName('Phone address'), source: 'salesstub.sales' },
-    ])
+    const [id = ''] = await seedReports(server, [{ title: uniqueName('Phone address'), ...SALES }])
     const bodies = await answerRuns(page, '', 5)
     await page.setViewportSize(PHONE)
     await login(page, { startAt: `${HUB}/${id}` })

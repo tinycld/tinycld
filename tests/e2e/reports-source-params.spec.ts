@@ -1,15 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
-import { createInvitedUser, login, skipWithoutReportsStub } from './helpers'
-import { expect, test } from './member-fixtures'
+import { login, signInAsCollaborator, TEST_COLLABORATOR_NAME } from './helpers'
+import { expect, test } from './report-fixtures'
+import { chooseParamOption, pressToolbar, rowOf } from './report-view-helpers'
 import {
     addColumn,
     chooseOption,
-    chooseParamOption,
     hubRow,
     loginAsShippedOwner,
     openReportsHub,
-    pressToolbar,
-    rowOf,
     SALES_SOURCE,
     SHIPPED_TITLE,
     STUB_HEADING,
@@ -26,10 +24,9 @@ import {
  * Choice params whose options come from a source (E8), the source heading (E9)
  * and an unpublished shipped report reached through a share (E10), against the
  * stub's "Stub team totals" and a draft over sales. A shipped report is owned by
- * the first owner (shipped.go firstAdmin), the seed's admin app user, so the specs
- * that open it sign in as that user; it is unpublished, so no one else sees it
- * until it is shared. Each user reads only their own stub sales, but every
- * signed-in user reads every stub team (salesstub_teams listRule), and both are
+ * the first owner, the seeded user, so the specs that open it sign in as that user;
+ * it is unpublished, so no one else sees it until it is shared. Each user reads only
+ * their own stub sales, but every signed-in user reads every stub team, and both are
  * shared by several tests, so rows are found by team names unique to the test.
  */
 
@@ -133,7 +130,7 @@ type SheetWatch = { entrance?: Promise<SheetEntrance>; exit?: Promise<number> }
 // offset whatever the sheet's height. The backdrop is the layer's other child
 // (core/ui/sheet draws the backdrop, then the surface, in one layer; on web the
 // surface sits in the gesture detector's `display: contents` wrapper), found by
-// the Close press it holds, and read for its opacity. A missing backdrop is
+// the backdrop's mark it holds, and read for its opacity. A missing backdrop is
 // recorded, not thrown: a throw here would leave the promise pending and the
 // test would hang until its timeout instead of failing on the assertion. Awaited before the press that
 // opens the sheet, so the watch is in place first; readSheetEntrance collects it.
@@ -150,7 +147,7 @@ function watchSheetEntrance(p: Page, testId: string) {
                     seen.offsets.push(Math.round(surface.getBoundingClientRect().top - restTop))
                     const backdrop = [...layer.children].find(child => !child.contains(surface))
                     seen.backdropFound.push(
-                        backdrop?.querySelector('[role="button"][aria-label="Close"]') != null
+                        backdrop?.querySelector('[data-overlay-backdrop]') != null
                     )
                     seen.opacities.push(backdrop ? getComputedStyle(backdrop).opacity : '')
                 }
@@ -224,20 +221,12 @@ async function expectSheetOpensAtRest(p: Page, testId: string, open: () => Promi
 }
 
 test.describe('params from a source, headings and unpublished shipped reports', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('an unpublished shipped report prints its heading and reaches only who it is shared with', async ({
         page,
     }) => {
-        // A fresh reader each run, with a name no one else has, so a re-run on the
-        // same database finds them as a candidate (F24). The shared test user
-        // invites; the shipped report's owner then signs in on the same page.
-        const readerName = uniqueName('Reader')
-        const { inviteePage: c, close } = await createInvitedUser(page, 'rptshr', {
-            name: readerName,
-        })
+        await loginAsShippedOwner(page)
+        const { page: c, close } = await signInAsCollaborator(page)
         try {
-            await loginAsShippedOwner(page)
             await expectNotPublished(page)
             await openTeamTotals(page)
             await expect(page.getByTestId('report-business-name')).toHaveText(STUB_HEADING)
@@ -245,11 +234,11 @@ test.describe('params from a source, headings and unpublished shipped reports', 
             await expectNotPublished(c)
 
             await pressToolbar(page, 'report-share-open', 'Share')
-            await page.getByTestId('report-share-search').fill(readerName)
+            await page.getByTestId('report-share-search').fill(TEST_COLLABORATOR_NAME.slice(0, 6))
             await page
                 .getByTestId('report-share-dialog')
                 .locator('[data-testid^="report-share-candidate-"]')
-                .filter({ hasText: readerName })
+                .filter({ hasText: TEST_COLLABORATOR_NAME })
                 .click()
             await page.getByTestId('report-share-done').click()
 
@@ -329,13 +318,14 @@ test.describe('params from a source, headings and unpublished shipped reports', 
             .toBeLessThanOrEqual(390)
     })
 
-    // Reduced motion (the e2e config's `reducedMotion: 'reduce'`, the OS setting
-    // for a person): a sheet is drawn at rest from its first frame, with its
+    // Reduced motion (the OS setting for a person): a sheet is drawn at rest from its first frame, with its
     // backdrop fully shown, so Playwright never waits for it to stop moving.
     // Closed, it leaves at once and a press beneath it lands.
     test('on a phone with reduced motion the sheet does not slide, and closed it lets a press through', async ({
         page,
     }) => {
+        // Before the app loads: it reads the setting one time
+        await page.emulateMedia({ reducedMotion: 'reduce' })
         await loginAsShippedOwner(page)
         await openTeamTotals(page)
         await page.setViewportSize({ width: 390, height: 844 })
@@ -396,7 +386,7 @@ test.describe('params from a source, headings and unpublished shipped reports', 
             release = resolve
         })
         const afters: string[] = []
-        await page.route('**/api/reports/param-options', async route => {
+        await page.route('**/api/salesstub/reports/param-options', async route => {
             const body = route.request().postDataJSON()
             if (body.search !== stem || body.values || body.limit) return route.continue()
             if (body.after) {
@@ -480,9 +470,10 @@ test.describe('params from a source, headings and unpublished shipped reports', 
             search: stem,
             labels: [`${stem} N1`, `${stem} N2`],
         })
+        // Sol first: until the pick applies, the table holds the rows of each team
+        await expect(table.getByText('Sol', { exact: true })).toHaveCount(0)
         await expect(table.getByText('Nia', { exact: true })).toBeVisible()
         await expect(table.getByText('Ned', { exact: true })).toBeVisible()
-        await expect(table.getByText('Sol', { exact: true })).toHaveCount(0)
     })
 
     // R30: a builder-made ask lists its records in groups when "Group the list by"
@@ -521,6 +512,9 @@ test.describe('params from a source, headings and unpublished shipped reports', 
         await expect(table.getByText('Sol', { exact: true })).toHaveCount(0)
 
         // The group pick can have its own text, with {group} for the group's name.
+        // The pick is in the address. Writing it there does not leave the unsaved draft
+        await expect(p).toHaveURL(/[?&]p-team=/)
+        await expect(p.getByText('Discard changes?')).toHaveCount(0)
         const groupText = p.getByTestId('report-builder-filter-0-group-label')
         await groupText.fill('Every team')
         await expect(p.getByText('Write {group} where the group’s name goes')).toBeVisible()
@@ -538,43 +532,41 @@ test.describe('params from a source, headings and unpublished shipped reports', 
 
     // A team with no region has no group: it is listed first, under no head, and
     // there is no "(none)" head or "All (none)" pick. It is picked on its own.
-    test('Ask when run lists a team with no region first, under no head', async ({ page }) => {
-        const { inviteePage: p, close } = await createInvitedUser(page, 'rptaskblank')
-        try {
-            const stem = uniqueName('Blank')
-            await seedRegions(
-                p,
-                stem,
-                'north',
-                [{ team: `${stem} X1`, customer: 'Xan', amount: 100, cost: 0, day: '2026-01-05' }],
-                [{ name: `${stem} X1`, region: 'none' }]
-            )
-            await askTeamsByRegion(p)
+    test('Ask when run lists a team with no region first, under no head', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        const stem = uniqueName('Blank')
+        await seedRegions(
+            p,
+            stem,
+            'north',
+            [{ team: `${stem} X1`, customer: 'Xan', amount: 100, cost: 0, day: '2026-01-05' }],
+            [{ name: `${stem} X1`, region: 'none' }]
+        )
+        await askTeamsByRegion(p)
 
-            await p.getByTestId('report-add-filter').click()
-            await p.getByTestId('report-add-filter-team').click()
-            const picker = p.getByTestId('report-filter-picker')
-            await picker.getByTestId('report-filter-search').fill(stem)
-            // The options and whole-group picks, in the order the picker shows them.
-            await expect(picker.getByRole('checkbox')).toHaveText([
-                `${stem} X1`,
-                'All North',
-                `${stem} N1`,
-                `${stem} N2`,
-                'All South',
-                `${stem} S1`,
-            ])
-            await expect(picker.getByText('(none)', { exact: true })).toHaveCount(0)
-            await picker.getByRole('checkbox', { name: `${stem} X1`, exact: true }).click()
-            await picker.getByTestId('report-filter-apply').click()
-            await expect(picker).toBeHidden()
+        await p.getByTestId('report-add-filter').click()
+        await p.getByTestId('report-add-filter-team').click()
+        const picker = p.getByTestId('report-filter-picker')
+        await picker.getByTestId('report-filter-search').fill(stem)
+        // The options and whole-group picks, in the order the picker shows them.
+        await expect(picker.getByRole('checkbox')).toHaveText([
+            `${stem} X1`,
+            'All North',
+            `${stem} N1`,
+            `${stem} N2`,
+            'All South',
+            `${stem} S1`,
+        ])
+        await expect(picker.getByText('(none)', { exact: true })).toHaveCount(0)
+        await picker.getByRole('checkbox', { name: `${stem} X1`, exact: true }).click()
+        await picker.getByTestId('report-filter-apply').click()
+        await expect(picker).toBeHidden()
 
-            const table = p.getByTestId('report-table')
-            await expect(table.getByText('Xan', { exact: true })).toBeVisible()
-            await expect(table.getByText('Nia', { exact: true })).toHaveCount(0)
-        } finally {
-            await close()
-        }
+        const table = p.getByTestId('report-table')
+        await expect(table.getByText('Xan', { exact: true })).toBeVisible()
+        await expect(table.getByText('Nia', { exact: true })).toHaveCount(0)
     })
 
     // E1: "Order the groups by" orders the regions a team list is grouped in: by

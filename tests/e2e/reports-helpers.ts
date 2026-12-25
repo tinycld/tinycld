@@ -87,10 +87,12 @@ const reportRow = (input: {
     title: string
     description?: string
     source?: string
+    /** The field of the one column. A report of a real source takes a field of that source, or it is broken. */
+    field?: string
     params?: readonly unknown[]
 }) => {
-    const { source = 'widgets.orders', params, ...row } = input
-    const columns = [{ id: 'name', path: [{ field: 'name' }] }]
+    const { source = 'widgets.orders', field = 'name', params, ...row } = input
+    const columns = [{ id: 'name', path: [{ field }] }]
     return {
         collection: 'core/reports',
         row: { ...row, spec: { version: 4, source, columns, params } },
@@ -119,6 +121,7 @@ export async function seedReports(
         title: string
         source?: string
         description?: string
+        field?: string
         params?: readonly unknown[]
     }[],
     email?: string

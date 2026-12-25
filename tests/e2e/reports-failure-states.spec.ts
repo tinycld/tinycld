@@ -88,4 +88,28 @@ test.describe('report failure states', () => {
         await expect(rowOf(page, team)).toBeVisible()
         await expect(page.getByTestId('report-timeout')).toHaveCount(0)
     })
+
+    test('options that fail to load say so in the picker, and its Retry loads them', async ({
+        page,
+    }) => {
+        const team = await seedTeam(page)
+        await openTeamTotals(page)
+        await expect(rowOf(page, team)).toBeVisible()
+        const lift = await failUntilLifted(
+            page,
+            '**/api/salesstub/reports/param-options',
+            NOT_FOUND
+        )
+        await page.getByTestId('report-add-filter').click()
+        await page.getByTestId('report-add-filter-teams').click()
+        const picker = page.getByTestId('report-filter-picker')
+        await expect(picker.getByTestId('report-filter-load-error')).toHaveText(
+            'The options could not be loaded.'
+        )
+        lift()
+        await picker.getByTestId('report-filter-retry').click()
+        await expect(picker.getByTestId('report-filter-load-error')).toHaveCount(0)
+        await picker.getByTestId('report-filter-search').fill(team)
+        await expect(picker.getByRole('checkbox', { name: team, exact: true })).toBeVisible()
+    })
 })
