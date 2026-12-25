@@ -302,6 +302,26 @@ it('leaves the cursor to an autoFocus field that comes before the event goes out
     expect(sent()).toEqual([])
 })
 
+/** A layer over the page, with a field that asks for the focus. */
+const layerWithField = () =>
+    h(LayerScope, { key: 'layer-scope', onEscape: () => {} }, h(Layer), field())
+
+it.each([
+    ['of new content', () => step(1), 'Step 1'],
+    ['of a new page', () => screen('B'), 'B'],
+])('gives the heading %s the cursor after a layer with an autoFocus field', (_, below, name) => {
+    Platform.OS = 'android'
+    const goTo = start()
+    goTo(layer())
+    goTo(layer(), below())
+    goTo(layerWithField(), below())
+    expect(sent()).toEqual([])
+    // Native takes the focus from a field that goes away
+    input.focused = null
+    goTo(below())
+    expect(sent()).toEqual([[name]])
+})
+
 it('leaves the cursor to an autoFocus field of a new page, and of new content under a layer', () => {
     Platform.OS = 'android'
     const goTo = start(screen('A'))

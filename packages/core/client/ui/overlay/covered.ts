@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef } from 'react'
+import { useIsInLayer } from './escape'
 import { noteAutoFocusField } from './user-field'
 
 /**
@@ -84,7 +85,8 @@ export function useCoveredInputProps(props: InputFocusProps): InputFocusProps {
  */
 function useNoteAutoFocus(isAsked: boolean): void {
     const atMount = useRef(isAsked)
+    const isInLayer = useRef(useIsInLayer())
     useLayoutEffect(() => {
-        if (atMount.current) noteAutoFocusField()
+        if (atMount.current) noteAutoFocusField(isInLayer.current)
     }, [])
 }

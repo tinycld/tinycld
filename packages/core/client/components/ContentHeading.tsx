@@ -1,5 +1,5 @@
 import { fieldInUse, useShowContent } from '@tinycld/core/client/internal/lib/page-focus'
-import { useLayerActive } from '@tinycld/core/client/ui/overlay/escape'
+import { useIsInLayer, useLayerActive } from '@tinycld/core/client/ui/overlay/escape'
 import { autoFocusFieldCount } from '@tinycld/core/client/ui/overlay/user-field'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Text, type TextInstance, type TextProps } from 'react-native'
@@ -36,9 +36,10 @@ function useFocusOfStep(
     const show = useShowContent(ref)
     // A sheet keeps its content while it slides out
     const isLayerActive = useLayerActive()
+    const isInLayer = useIsInLayer()
     useInsertionEffect(() => {
-        start.current = { step, field: fieldInUse(), asked: autoFocusFieldCount() }
-    }, [step])
+        start.current = { step, field: fieldInUse(), asked: autoFocusFieldCount(isInLayer) }
+    }, [step, isInLayer])
     useEffect(() => {
         if (shown.current !== null && shown.current.step === step) return
         shown.current = { step }

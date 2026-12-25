@@ -89,7 +89,7 @@ function showContent(
 ): void {
     const heading = ref.current
     if (heading === null) return
-    const hasNewField = autoFocusFieldCount() !== asked
+    const hasNewField = autoFocusFieldCount(isInLayer) !== asked
     if (!hasNewField && !isInLayer && isPageCovered()) {
         waiting = ref
         return
@@ -98,7 +98,7 @@ function showContent(
     isContentShown = !isInLayer && !isPageKnown()
     if (hasNewField || !isFieldFree(before)) return
     moved = heading
-    giveCursor(heading, before)
+    giveCursor(heading, before, isInLayer)
 }
 
 /**
@@ -125,11 +125,11 @@ function isFieldFree(before: HostInstance | null): boolean {
 }
 
 /** Not while the user types, and not from a field with `autoFocus`, also one that came with the heading of the page. */
-function giveCursor(heading: Heading, before: HostInstance | null = null): void {
-    const asked = autoFocusFieldCount()
+function giveCursor(heading: Heading, before: HostInstance | null = null, isInLayer = false): void {
+    const asked = autoFocusFieldCount(isInLayer)
     const askedWithPage = askedBefore.get(heading)
     if (askedWithPage !== undefined && askedWithPage !== asked) return
-    const isFree = () => isFieldFree(before) && autoFocusFieldCount() === asked
+    const isFree = () => isFieldFree(before) && autoFocusFieldCount(isInLayer) === asked
     if (isFree()) moveFocus(heading, isFree)
 }
 
@@ -170,7 +170,7 @@ export function usePageHeading() {
     const asked = useRef(0)
     // Before the layout effects of the fields of the same commit
     useInsertionEffect(() => {
-        if (isShown) asked.current = autoFocusFieldCount()
+        if (isShown) asked.current = autoFocusFieldCount(false)
     }, [isShown])
     useEffect(() => (ref.current ? mountHeading(ref.current) : undefined), [])
     useEffect(() => {
