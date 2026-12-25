@@ -331,6 +331,22 @@ describe('the text', () => {
         await failure
     })
 
+    test('of a page that starts again with the last text has no more time: there is no Markdown to read', async () => {
+        show(surface(1, 'one'))
+        await pass()
+        crash()
+        boot()
+        vi.spyOn(page ?? { receive: () => {} }, 'receive').mockImplementation(() => {})
+        show(surface(1, 'one'))
+        const failed = vi.fn()
+        void host.handleOf(1, false).getMarkdown().catch(failed)
+        await pass(2900)
+        expect(failed).not.toHaveBeenCalled()
+        await pass(200)
+        expect(failed).toHaveBeenCalledOnce()
+        expect(failed.mock.calls[0]?.[0]).toHaveProperty('message', 'the editor did not answer')
+    })
+
     test('a box that was emptied while the page is gone comes back empty', async () => {
         show(surface(1, 'sent'))
         await pass()
