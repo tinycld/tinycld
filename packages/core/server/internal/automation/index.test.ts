@@ -32,9 +32,17 @@ const param = (key: string, label: string, marks = {}) => ({
 })
 
 describe('core.automationCatalog', () => {
-    test('has the triggers of core, without the one that waits for its parts', async () => {
+    test('has the triggers of core', async () => {
         const { triggers } = await catalogOf(await clients.signIn('member'))
         expect(triggers).toEqual([
+            {
+                ref: 'core:form-submitted',
+                pkg: 'core',
+                label: 'A web form is sent',
+                collection: 'core/form_submissions',
+                orgOnly: true,
+                fields: [{ key: 'created', label: 'Sent at', type: 'date' }],
+            },
             {
                 ref: 'core:manual',
                 pkg: 'core',

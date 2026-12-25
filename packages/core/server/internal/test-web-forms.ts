@@ -266,9 +266,15 @@ export interface Submissions {
     fileCount?: number
 }
 
-/** A server of a copy of the app with the probe. `env` has settings of the server. */
-export async function startFormsServer(env: Record<string, string> = {}): Promise<FormsServer> {
-    const app = makeScratchApp({})
+/**
+ * A server of a copy of the app with the probe. `env` has settings of the server, and `packageFiles` the files of the
+ * fictional package of the app.
+ */
+export async function startFormsServer(
+    env: Record<string, string> = {},
+    packageFiles: Record<string, string> = {}
+): Promise<FormsServer> {
+    const app = makeScratchApp(packageFiles)
     addPage(app)
     writeFileSync(join(app.dir, 'packages/core/server/forms-probe.ts'), PROBE)
     appendFileSync(join(app.dir, 'packages/core/server/index.ts'), "\nimport './forms-probe'\n")
