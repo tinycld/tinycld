@@ -1,3 +1,4 @@
+import { firstTopMargin } from '@tinycld/core/client/internal/lib/markdown/marker-box'
 import { costsTooMuch } from '@tinycld/core/client/internal/lib/markdown/parse-cost'
 import { TokenRenderer } from '@tinycld/core/client/internal/lib/markdown/renderer'
 import {
@@ -10,8 +11,15 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { isApplePlatform } from '@tinycld/core/client/lib/shortcuts/keys'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { type MarkdownPurpose, markdownScale } from '@tinycld/core/shared/lib/markdown-scale'
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { Text } from 'react-native'
+import {
+    type ComponentProps,
+    type ReactNode,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+} from 'react'
+import { type FlatListProps, Text, View } from 'react-native'
 import Markdown from 'react-native-marked'
 
 /** A handler of a link press. True means that it did the work, and that nothing else opens the link. */
@@ -86,6 +94,24 @@ const LIST_PROPS = {
     style: { backgroundColor: 'transparent' },
 }
 
+type CellProps = ComponentProps<NonNullable<FlatListProps<ReactNode>['CellRendererComponent']>>
+
+/**
+ * The first block has nothing above it to be spaced from, as `.ProseMirror > :first-child` in the editor. The library
+ * draws each block without its place in the text, so the cell of the first one takes its top margin away.
+ */
+function BlockCell({ index, item, children, style, onLayout }: CellProps) {
+    const atTop = index === 0 ? { marginTop: -firstTopMargin([item]) } : null
+    return (
+        <View style={[style, atTop]} onLayout={onLayout}>
+            {children}
+        </View>
+    )
+}
+
+// For the places of an editor. A help topic has no editor, and its first heading keeps its space.
+const EDITED_LIST_PROPS = { ...LIST_PROPS, CellRendererComponent: BlockCell }
+
 const PLAIN_TEXT = { paddingBottom: MARKDOWN_TRAILING_SPACE }
 
 /**
@@ -158,5 +184,6 @@ export function MarkdownRenderer({
             </Text>
         )
     }
-    return <Markdown value={body} styles={styles} flatListProps={LIST_PROPS} {...drawing} />
+    const listProps = purpose === 'documentation' ? LIST_PROPS : EDITED_LIST_PROPS
+    return <Markdown value={body} styles={styles} flatListProps={listProps} {...drawing} />
 }

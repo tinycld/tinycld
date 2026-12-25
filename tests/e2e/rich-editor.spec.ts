@@ -65,6 +65,25 @@ for (const { layout, viewport } of [
     })
 }
 
+test('the text does not move when the edit opens', async ({ page, newMember }) => {
+    const saves = watchSaves(page)
+    await openNote(page, await newMember())
+    await writeBody(page, saves, 'The first text')
+    // The place of the letters, not of their element: the two views have other elements around the text
+    const topOfLetters = (element: Element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        return range.getBoundingClientRect().y
+    }
+    const read = await bodyOf(page)
+        .getByText('The first text', { exact: true })
+        .evaluate(topOfLetters)
+
+    await editBody(page)
+    const edited = await bodyField(page).locator('p').first().evaluate(topOfLetters)
+    expect(edited).toBe(read)
+})
+
 test('a press in the middle of a word puts the caret there', async ({ page, newMember }) => {
     const saves = watchSaves(page)
     await openNote(page, await newMember())
