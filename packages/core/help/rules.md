@@ -101,4 +101,6 @@ When the actions of a rule and the answers of a form are very large, about 300,0
 
 A rule that fails 20 times in a row goes off, and its owner gets a notification. Read the run history, correct the cause, and turn the rule on again in the list.
 
+A value of an item does not turn a rule off. For example, a person types a wrong email address in a form, and the rule sends an answer to that address. The action is skipped, or the history shows an error that does not count. A skipped run does not set the number of failures back to zero.
+
 Some errors are not the fault of the rule, and they do not count. For example, an item can be too large for the server. The run history says so, and the rule stays on.
