@@ -16,6 +16,7 @@ import {
     forgetServer,
     openSession,
     type Session,
+    signOutOf,
     subscribeSession,
     subscribeTabSignOuts,
     subscribeUsers,
@@ -98,6 +99,49 @@ test('a sign-out stays for the next start of the app', async () => {
     const again = open(first.url, storage)
     await again.auth.start()
     expect(again.auth.state).toBe('signedOut')
+})
+
+// The key store of Android removes the key of an item with the item, so a read that still decrypts it fails (G141)
+test('a sign-out reaches the server when the key store loses the key of a running read', async () => {
+    let token: string | null = null
+    let isHeld = false
+    const running: (() => void)[] = []
+    let removals = 0
+    const keyStore: TokenStorage = {
+        get: async () => {
+            const found = token
+            if (!isHeld) return found
+            const before = removals
+            return new Promise((resolve, reject) => {
+                running.push(() => {
+                    if (removals === before) resolve(found)
+                    else reject(new Error('Empty key extracted!'))
+                })
+            })
+        },
+        set: async (_key, value) => {
+            if (value === null) removals += 1
+            token = value
+        },
+    }
+    const session = open(first.url, keyStore)
+    await session.auth.signIn(EMAIL, PASSWORD)
+    const sent = token
+    isHeld = true
+
+    const done = signOutOf(session.auth)
+    // The writes of the sign-out are asked for, and the read still runs
+    await new Promise(setImmediate)
+    for (const end of running) end()
+
+    await expect((await done).isEnded).resolves.toBe(true)
+    expect(token).toBeNull()
+    const again = await fetch(`${first.url}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: sent }),
+    })
+    expect(again.status).toBe(401)
 })
 
 test.each([

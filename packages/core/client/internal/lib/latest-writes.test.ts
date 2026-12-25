@@ -1,6 +1,6 @@
-import type { TokenStorage } from '@ferrobase/client/auth'
+import { STORAGE_TIMEOUT_MS, type TokenStorage } from '@ferrobase/client/auth'
 import { latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
-import { expect, test } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 
 /** A store whose writes land only when the test says so. */
 function slowStore() {
@@ -102,6 +102,87 @@ test('a read gives a value that the store has not saved, and later the one of th
     // Nothing of the token stays in this process once the store has it
     store.values.set('token', 'of the store')
     expect(await storage.get('token')).toBe('of the store')
+})
+
+/** A key store of Android: a read that runs when its item is written fails. A read ends only when the test says so. */
+function keyStore() {
+    const values = new Map<string, string>([['token', 'T1']])
+    const reads: { end: () => void }[] = []
+    const written: (string | null)[] = []
+    return {
+        values,
+        reads,
+        written,
+        get: (key: string) =>
+            new Promise<string | null>((resolve, reject) => {
+                const before = written.length
+                reads.push({
+                    end() {
+                        if (written.length === before) resolve(values.get(key) ?? null)
+                        else reject(new Error('Empty key extracted!'))
+                    },
+                })
+            }),
+        set: async (key: string, value: string | null) => {
+            written.push(value)
+            if (value === null) values.delete(key)
+            else values.set(key, value)
+        },
+    }
+}
+
+test('a write starts when the reads of its key have ended', async () => {
+    const store = keyStore()
+    const { storage } = latestWrites(store).open()
+    const first = storage.get('token')
+    const second = storage.get('token')
+    // Two reads run together
+    expect(store.reads).toHaveLength(2)
+
+    const removal = storage.set('token', null)
+    // A later read has the value of the write, with no read of the store
+    expect(await storage.get('token')).toBeNull()
+    expect(store.reads).toHaveLength(2)
+    expect(store.written).toEqual([])
+
+    store.reads[0]?.end()
+    await expect(first).resolves.toBe('T1')
+    await turn()
+    expect(store.written).toEqual([])
+    store.reads[1]?.end()
+    await expect(second).resolves.toBe('T1')
+    await removal
+    expect(store.written).toEqual([null])
+})
+
+test('a read that fails holds no write back', async () => {
+    const store = keyStore()
+    const { storage } = latestWrites(store).open()
+    const read = storage.get('token')
+    // A write of the store that did not come through here
+    store.written.push('other')
+    const removal = storage.set('token', null)
+    store.reads[0]?.end()
+    await expect(read).rejects.toThrow('Empty key extracted!')
+    await removal
+    expect(store.values.has('token')).toBe(false)
+})
+
+test('a read that never ends holds a write back only for the time limit of a read', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+        vi.useRealTimers()
+    })
+    const store = keyStore()
+    const { storage } = latestWrites(store).open()
+    void storage.get('token')
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS / 2)
+    const removal = storage.set('token', null)
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS / 2 - 1)
+    expect(store.written).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    await removal
+    expect(store.written).toEqual([null])
 })
 
 test('the keys do not know each other', async () => {
