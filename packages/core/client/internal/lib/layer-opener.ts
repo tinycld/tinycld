@@ -19,7 +19,7 @@ export function focusNotificationOpener(): void {
 
 let helpOpener: Opener | undefined
 
-/** `undefined`: the help closes to go to another page, which takes the cursor itself. */
+/** `undefined`: the help opens by another way, so an opener of before must not get the cursor. */
 export function noteHelpOpener(opener: Opener | undefined): void {
     helpOpener = opener
 }

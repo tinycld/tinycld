@@ -11,7 +11,7 @@ import { RootErrorBoundary } from '@tinycld/core/client/internal/components/Root
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useHelpStore } from '@tinycld/core/client/internal/lib/help/store'
 import { useHelpGroup, useHelpTopic } from '@tinycld/core/client/internal/lib/help/use-help-topics'
-import { focusHelpOpener, noteHelpOpener } from '@tinycld/core/client/internal/lib/layer-opener'
+import { focusHelpOpener } from '@tinycld/core/client/internal/lib/layer-opener'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
@@ -146,7 +146,6 @@ function ReadAllLink() {
     const close = useHelpStore(state => state.close)
     const padding = useCoarsePointer() ? 'py-3.5' : 'py-1.5'
     const readAll = () => {
-        noteHelpOpener(undefined)
         // The page can be open already, and then no change of the page closes the drawer
         close()
         openPage(appHref('help'), { action: 'navigate' })

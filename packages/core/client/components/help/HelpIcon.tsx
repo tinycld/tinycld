@@ -23,8 +23,9 @@ export function HelpIcon({ topic, size = 16, tone = 'muted' }: HelpIconProps) {
     const padding = useCoarsePointer() ? 'p-3.5' : 'p-1.5'
     const button = useRef<ViewInstance>(null)
     const open = () => {
-        noteHelpOpener(button)
         openHelp(topic)
+        // After the call, which forgets an older one
+        noteHelpOpener(button)
     }
     return (
         <Pressable

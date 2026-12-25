@@ -44,21 +44,11 @@ export function NotificationDrawer() {
     const isOpen = useWorkspaceStore(s => s.isNotificationsOpen)
     const setOpen = useWorkspaceStore(s => s.setNotificationsOpen)
     const isPhone = useBreakpoint() === 'mobile'
-    // After a row that opens a page, the heading of that page takes the cursor, and not the bell
-    const isLeaving = useRef(false)
-    const restore = () => {
-        if (!isLeaving.current) focusNotificationOpener()
-        isLeaving.current = false
-    }
     const props = {
         isOpen,
         mutations,
         onClose: () => setOpen(false),
-        onLeave: () => {
-            isLeaving.current = true
-            setOpen(false)
-        },
-        onRestoreFocus: Platform.OS === 'web' ? undefined : restore,
+        onRestoreFocus: Platform.OS === 'web' ? undefined : focusNotificationOpener,
     }
     return isPhone ? <PhoneSheet {...props} /> : <SidePanel {...props} />
 }
@@ -66,8 +56,6 @@ export function NotificationDrawer() {
 interface ListProps {
     mutations: ReturnType<typeof useNotificationMutations>
     onClose: () => void
-    /** Closes for a row that opens a page. */
-    onLeave: () => void
 }
 
 interface PanelProps extends ListProps {
@@ -134,7 +122,7 @@ function DrawerList(props: ListProps) {
 }
 
 /** The rows, and where the focus goes when the button that has it goes away. */
-function useNotificationList({ mutations, onClose, onLeave }: ListProps) {
+function useNotificationList({ mutations, onClose }: ListProps) {
     const { rows, ...state } = useNewestNotifications()
     const unreadCount = useUnreadCount()
     const closeButton = useRef<ViewInstance>(null)
@@ -149,7 +137,7 @@ function useNotificationList({ mutations, onClose, onLeave }: ListProps) {
     const open = (item: NotificationItem) => {
         read(item)
         // The page can be open already, and then no change of the page closes the list
-        onLeave()
+        onClose()
     }
     const dismissRow = (item: NotificationItem) => {
         const index = rows.indexOf(item)

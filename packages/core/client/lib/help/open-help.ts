@@ -1,9 +1,16 @@
 import { helpLinkTarget } from '@ferrobase/client/packages'
 import { useHelpStore } from '@tinycld/core/client/internal/lib/help/store'
+import { noteHelpOpener } from '@tinycld/core/client/internal/lib/layer-opener'
 import type { HelpTopicId } from '@tinycld/core/client/lib/help/types'
+
+/** A link in the open drawer keeps the control that opened it. From the closed one, an older control is not the opener. */
+function forgetOpener(): void {
+    if (!useHelpStore.getState().isOpen) noteHelpOpener(undefined)
+}
 
 /** Opens a topic in the help drawer. For an event handler, and for code outside a component. */
 export function openHelp(id: HelpTopicId): void {
+    forgetOpener()
     useHelpStore.getState().open(id)
 }
 
@@ -22,6 +29,7 @@ export function openHelpLink(href: string): boolean {
 
 /** Opens the list of the topics of a package in the help drawer. A topic that opens from the list has a way back to it. */
 export function openHelpPackage(name: string): void {
+    forgetOpener()
     useHelpStore.getState().openPackage(name)
 }
 

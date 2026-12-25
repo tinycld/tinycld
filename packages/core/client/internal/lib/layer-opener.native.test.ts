@@ -1,4 +1,6 @@
+import { openHelp } from '@tinycld/core/client/lib/help/open-help'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useHelpStore } from './help/store'
 import {
     focusHelpOpener,
     focusNotificationOpener,
@@ -9,7 +11,10 @@ import {
 
 const { cursor } = vi.hoisted(() => ({ cursor: vi.fn() }))
 
-// Node cannot load its native files
+// Node cannot load its native files, and the same for those of the key store that this imports
+vi.mock('@ferrobase/client/packages', () => ({ helpLinkTarget: () => null }))
+vi.mock('react-native-keychain', () => ({ getAllGenericPasswordServices: async () => [] }))
+vi.mock('@ferrobase/client/auth/native', () => ({ secureStorage: () => ({}) }))
 vi.mock('react-native', () => ({
     Platform: { OS: 'android' },
     AccessibilityInfo: { sendAccessibilityEvent: (target: unknown) => cursor(target) },
@@ -54,4 +59,13 @@ it('gives the cursor to the opener of the help one time, and not to one that is 
     noteHelpOpener({ current: null })
     focusHelpOpener()
     expect(sent()).toEqual([icon.current])
+})
+
+it('forgets an opener that got no cursor back when the help opens by another way', () => {
+    // A path change closes the help with no restore, so the opener stays noted
+    noteHelpOpener({ current: {} } as never)
+    openHelp('core:getting-started')
+    focusHelpOpener()
+    expect(sent()).toEqual([])
+    useHelpStore.getState().close()
 })

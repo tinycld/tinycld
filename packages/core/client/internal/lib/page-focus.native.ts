@@ -6,6 +6,7 @@ import type { PageReader } from '@tinycld/core/client/internal/lib/page-focus-re
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useIsInLayer } from '@tinycld/core/client/ui/overlay/escape'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
+import { setPagePath } from '@tinycld/core/client/ui/overlay/page-path'
 import { autoFocusFieldCount, isUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { type RefObject, use, useCallback, useEffect, useInsertionEffect, useRef } from 'react'
 import { type HostInstance, Platform, TextInput, type TextInstance } from 'react-native'
@@ -214,8 +215,9 @@ export function pageStayed(): void {
     isContentShown = false
 }
 
-export function setPageReader({ isKnown }: PageReader): void {
+export function setPageReader({ isKnown, readPath }: PageReader): void {
     isPageKnown = isKnown
+    setPagePath(readPath)
 }
 
 /** Web only: a stack of native keeps its pages. */
