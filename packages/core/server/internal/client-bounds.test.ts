@@ -336,6 +336,24 @@ describe('the options of the classifier', () => {
         ).rejects.toMatchObject(refused('name_too_long', 'name'))
     })
 
+    // The form tests with the same texts are in `taxonomy-schema.test.ts`
+    test('have texts in which an emoji counts as two', async () => {
+        const person = await clients.signIn('member')
+        const collection = 'core/classifier_labels'
+        const label = await newLabel(person)
+        const texts = (name: number, assignWhen: number) => ({
+            name: '😀'.repeat(name),
+            assign_when: '😀'.repeat(assignWhen),
+        })
+        await expect(
+            insert(person, collection, option(person, label, texts(40, 1000)))
+        ).rejects.toMatchObject(refused('name_too_long', 'name'))
+        await expect(
+            insert(person, collection, option(person, label, texts(30, 1001)))
+        ).rejects.toMatchObject(refused('assign_when_too_long', 'assign_when'))
+        await insert(person, collection, option(person, label, texts(30, 1000)))
+    })
+
     test('have a short name of the app', async () => {
         const person = await clients.signIn('member')
         const label = await newLabel(person)
@@ -438,6 +456,17 @@ describe('a label', () => {
         expect(await make('row', { collection: 'core/labels', record: label(long) })).toBe(
             'too_long'
         )
+    })
+
+    // The form tests with the same texts are in `label-schema.test.ts`
+    test.each([
+        ['name', 30, 40],
+        ['color', 16, 17],
+    ])('has a %s in which an emoji counts as two', async (field, most, tooMany) => {
+        await insert(boss, 'core/labels', label({ [field]: '😀'.repeat(most) }))
+        await expect(
+            insert(boss, 'core/labels', label({ [field]: '😀'.repeat(tooMany) }))
+        ).rejects.toMatchObject(refused('too_long', field))
     })
 
     test.each([

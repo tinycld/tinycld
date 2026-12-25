@@ -3,7 +3,7 @@ import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/set
 
 export function LabelsScreen() {
     return (
-        <CoreSettingsScreen id="account-labels" title="Labels" help="core:labels">
+        <CoreSettingsScreen id="account-labels" title="Labels" help="core:labels" isVirtualList>
             <LabelManagerPanel />
         </CoreSettingsScreen>
     )

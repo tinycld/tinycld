@@ -1,7 +1,9 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
+import { LabelManagerDialog } from '@tinycld/core/client/components/LabelManagerDialog'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { useState } from 'react'
 import { View } from 'react-native'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -12,7 +14,21 @@ export default function AutomationStubLanding() {
         <View className="flex-1 gap-4 bg-background p-4" testID="automationstub-landing">
             <EmptyState message="Automation stub landing" />
             <OpenSidebar />
+            <ManageLabels />
         </View>
+    )
+}
+
+/** The labels of core in a dialog, as a package that puts labels on its records shows them. */
+function ManageLabels() {
+    const [isOpen, setIsOpen] = useState(false)
+    return (
+        <>
+            <Button className="min-h-11" onPress={() => setIsOpen(true)}>
+                <ButtonText>Manage labels</ButtonText>
+            </Button>
+            <LabelManagerDialog isVisible={isOpen} onClose={() => setIsOpen(false)} />
+        </>
     )
 }
 
