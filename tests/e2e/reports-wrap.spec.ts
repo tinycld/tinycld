@@ -289,7 +289,7 @@ test.describe('report rows per width', () => {
         const focusedTestId = () =>
             p.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null)
         const isAtTop = async () => {
-            const list = await listScroller(rowOf(p, 'Wrapco 23'))
+            const list = await listScroller(rowOf(p, 'Wrapco 00'))
             return (await list.evaluate(element => element.scrollTop)) === 0
         }
 
@@ -301,24 +301,29 @@ test.describe('report rows per width', () => {
         await saveNewReport(p, uniqueName('Run'))
         await p.setViewportSize({ width: 390, height: 844 })
         await expect(table).toHaveCSS('opacity', '1')
+        const isFirstRow = (customer: string) =>
+            expect
+                .poll(async () =>
+                    Math.abs((await yOf(rowOf(p, customer))) - (await bottomOf(heading)))
+                )
+                .toBeLessThanOrEqual(2)
         const sortAmount = p.getByTestId('report-sort-amount')
         await sortAmount.click()
         await expect(sortAmount).toHaveAccessibleName(/ascending/)
-        await expect(rowOf(p, 'Wrapco 00')).toBeInViewport()
+        await sortAmount.click()
+        // Only the run with the largest amount first shows Wrapco 23 at the top. A run
+        // that lands after the scroll below would start the list at its top again.
+        await isFirstRow('Wrapco 23')
         await table.hover()
         await p.mouse.wheel(0, 900)
         await expect.poll(async () => (await bottomOf(title)) <= (await yOf(table)) + 1).toBe(true)
-        await sortAmount.focus()
+        await p.getByTestId('report-sort-customer').focus()
         await p.keyboard.press('Enter')
-        // Only the new run (largest amount first) shows Wrapco 23 at the top.
-        await expect
-            .poll(async () =>
-                Math.abs((await yOf(rowOf(p, 'Wrapco 23'))) - (await bottomOf(heading)))
-            )
-            .toBeLessThanOrEqual(2)
+        // Only the new run shows Wrapco 00 at the top.
+        await isFirstRow('Wrapco 00')
         await expect.poll(isAtTop).toBe(true)
         await expect.poll(() => yOf(title)).toBeGreaterThanOrEqual(await yOf(table))
-        await expect.poll(focusedTestId).toBe('report-sort-amount')
+        await expect.poll(focusedTestId).toBe('report-sort-customer')
 
         // A wide report wraps on a phone, so the Sort chip sorts it. The chip that
         // started the run is still the same element when the run lands.
