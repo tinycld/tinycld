@@ -87,8 +87,9 @@ for a time, choose **Disable the account** instead.
 3. Choose what happens to the work:
    - **Keep their work**: the records stay, with the name of the person. Published
      reports go to an owner or an admin. Report drafts stay too, and only people with a
-     share can open them, not each owner or admin. The shared links of the person close,
-     and the rules that the person owns stop.
+     share can open them, not each owner or admin. Nobody can open or delete a draft with
+     no share. The shared links of the person close, and the rules that the person owns
+     stop.
    - **Give their work to another person**: choose the new owner, who also gets the
      report drafts. The list marks each guest. The app then shows what the removal does
      in each app, with the number of records.
@@ -115,9 +116,10 @@ A guest also cannot own shared links. When you give the work to a guest, the sha
 of the person close, and visitors cannot open them any more. The links that the guest still
 has from an earlier time as a member close too.
 
-A guest gets the reports of the person, published reports too, and can change and share
-them. If you do not want that, choose a member, or keep the work: then the published
-reports go to an owner or an admin.
+A guest gets the reports of the person, published reports too, and can change, share and
+delete them. Nobody can delete a report that comes with an app. If you do not want that a
+guest gets the reports, choose a member, or keep the work: then the published reports go
+to an owner or an admin.
 
 You can remove only a person whose role is below your own.
 

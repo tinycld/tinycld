@@ -36,8 +36,9 @@ A row with **An administrator, as you** is a person who manages the server and w
 the account back.
 
 Your name, your picture and your work stay in the organization. Your published reports
-go to an owner or an admin. Nobody gets the rest of your work as its new owner. To take
-your picture away,
+go to an owner or an admin. Nobody gets the rest of your work as its new owner. Only
+people with a share can open your report drafts, and nobody can open or delete a draft
+with no share. To take your picture away,
 [remove it](help://core:personalizing-your-avatar) before you delete the account.
 
 To give your work to another person, do not delete the account. Ask somebody to
