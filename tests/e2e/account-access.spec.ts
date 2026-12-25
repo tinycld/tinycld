@@ -29,6 +29,9 @@ const question = (page: Page) => page.getByTestId('account-delete-dialog')
 const emailField = (page: Page) => page.getByTestId('account-delete-email')
 const confirmButton = (page: Page) => page.getByTestId('account-delete-confirm')
 const notice = (page: Page) => page.getByTestId('sign-in-notice')
+/** Why the delete did not happen. The count of the drafts can have an alert of its own, when the connection is lost. */
+const refusal = (page: Page) =>
+    question(page).getByRole('alert').filter({ hasNotText: 'The report drafts are not counted.' })
 const isDelete = (route: Route) => route.request().method() === 'DELETE'
 
 async function openDialog(page: Page) {
@@ -170,7 +173,7 @@ test('an admin and an owner read who can give their work away', async ({ page, n
 async function expectRefusal(page: Page, email: string, text: string) {
     await emailField(page).fill(email)
     await page.keyboard.press('ControlOrMeta+Enter')
-    await expect(question(page).getByRole('alert')).toContainText(text)
+    await expect(refusal(page)).toContainText(text)
     await expect(emailField(page)).toBeFocused()
     await expect(confirmButton(page)).toBeEnabled()
 }
@@ -208,9 +211,7 @@ test('after a lost answer, the user reads that the account is still there, or th
     await openDelete(page, account)
     await emailField(page).fill(account.email)
     await confirmButton(page).click()
-    await expect(question(page).getByRole('alert')).toContainText(
-        'Your account was still there a moment ago'
-    )
+    await expect(refusal(page)).toContainText('Your account was still there a moment ago')
 
     // A sign-out of the user tells nothing about the account
     await page.keyboard.press('Escape')
@@ -252,7 +253,7 @@ for (const { name, losesRead } of [
         await emailField(page).fill(account.email)
         await confirmButton(page).click()
         if (losesRead) {
-            await expect(question(page).getByRole('alert')).toContainText('it is not known')
+            await expect(refusal(page)).toContainText('it is not known')
             await confirmButton(page).click()
         }
         await expect(notice(page)).toHaveText(PROBABLY_DELETED)
@@ -275,7 +276,7 @@ test('the connection that comes back tells that the account is probably deleted'
     await openDelete(page, account)
     await emailField(page).fill(account.email)
     await confirmButton(page).click()
-    await expect(question(page).getByRole('alert')).toContainText('it is not known')
+    await expect(refusal(page)).toContainText('it is not known')
     await server.stop()
     await expect(notice(page)).toHaveText(PROBABLY_DELETED)
 })

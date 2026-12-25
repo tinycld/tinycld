@@ -21,7 +21,8 @@ export function useRemovalDrafts(userId: string, isOpen: boolean) {
     })
     return {
         drafts: data?.drafts,
-        isFailed: isError && !isFetching,
+        // A later count that failed keeps the number of before, with no note
+        isFailed: isError && !isFetching && data === undefined,
         countAgain: () => void refetch(),
     }
 }
