@@ -20,6 +20,9 @@
 @tinycld/core/client/lib/editor/warm
 @tinycld/core/client/lib/editor/warm/warm-editor-store
 @tinycld/core/client/lib/editor/webview-editor-commands
+@tinycld/core/client/lib/event-sources/registry
+@tinycld/core/client/lib/event-sources/types
+@tinycld/core/client/lib/event-sources/use-event-source-module
 @tinycld/core/client/lib/notify
 @tinycld/core/client/lib/notify/events
 @tinycld/core/client/lib/notify/notification-types

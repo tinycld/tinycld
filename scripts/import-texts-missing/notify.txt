@@ -1,8 +1,5 @@
 # Lane 1e
 @tinycld/core/lib/editor/webview-bundler/build  the scripts build the page of `client/editor-page/`
-@tinycld/core/lib/event-sources/registry
-@tinycld/core/lib/event-sources/types
-@tinycld/core/lib/event-sources/use-event-source-module
 @tinycld/core/lib/notifications  the notifications of the device come with the native push
 @tinycld/core/lib/notify/channels/types  it goes away
 @tinycld/core/lib/notify/composed  it goes away: the slot `core.notifyEvents` has the events
