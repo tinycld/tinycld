@@ -35,7 +35,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
 | Base | `approutes`, `emoji`, `pb_migrations` | `settings`, `user_preferences`, `users` | `ui`, `data`, `shell` (the frame, sign-in, navigation), `lib`, `testing`, the upload part of `files`, and from `org` only `components/Avatar`, `components/AvatarStack`, `lib/avatar` and `lib/use-avatar-url` (Plan 1, Task 20) | `static.go` (public config) | G3, G9, G25, G33. Interim in Plan 1: G20, G22, G23, G26, G27, G28 |
-| 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G3, G5, G6, G7, G10, G17, G18, G19, G26, G27, G35 |
+| 1a org | `audit`, `offboard`, `pkgaccess`, `usernames` | `audit_logs`, `demo_leads`, `label_assignments`, `labels`, `oauth_clients`, `oauth_grants`, `org_pkg_access`, `passkeys` | `org` (without the logo and the name of the organization, and without the four avatar paths of the base lane) | `account_delete.go`, `admin_offboard.go`, `audit.go`, `demo.go`, `demo_lead.go`, `demo_start.go`, `users_guard.go` | G6, G7, G10, G16, G17, G18, G26, G27 |
 | 1b forms | `forms`, `webforms` | `form_publications`, `form_submission_files`, `form_submissions`, `forms` | `forms` | - | G5, G11, G19, G20, G25, G33 |
 | 1c reports | `reports` | `report_shares`, `reports` | `reports` | - | G5, G13, G14, G25, G27, G33, G35, G64, G65, G67 |
 | 1d automation | `automation`, `classifier`, `webhookin` | `classifications`, `classifier_labels`, `classifier_usage`, `rule_runs`, `rules`, `webhook_deliveries` | `automation` | - | G5, G14, G16, G32, G35, G84 |
@@ -82,6 +82,22 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Add two cases to `tests/e2e/deep-link.spec.ts`: `/a/shortcutstub` opens inside the frame (the rail is visible), and `/p/shortcutstub/open` opens with no session and no frame.
 - Move the page of `tests/fixtures/packages/sharestub` to a public route, and open it in `tests/e2e/public-share.spec.ts` with nobody signed in.
 
+**Open for lane 1a.** `audit`, `offboard` and `pkgaccess` are built, and need neither G5 nor G35. These parts wait:
+
+| Gap | What waits |
+|---|---|
+| G6 | Passkeys, and the hand-over to the native app |
+| G7 | Connected apps, OAuth clients, and the consent and device pages |
+| G10 | The start of a demo |
+| G16 | "Require two-step verification" for an owner who is not a superuser |
+| G17 | The change of a username |
+| G18 | A user disables the own account |
+| G27 | The spec cases that read a mail |
+
+These parts wait for no gap, and are not built: the screens of the demo, the demo flag with `isDemoUser` (the server code and the client have "Owed" comments), the seed environment `demo`, the address of a visitor in `demo_leads` with a limit for each network (G19 is merged), and the settings panels of a package for one user (`accountSettings` of the old manifest).
+
+When a user deletes the own account, there is no choice of a person who gets the work, as the old dialog had: `auth.deleteAccount` has no `transferTo`. An owner or an admin who removes the user can choose one.
+
 **Open until G60:** a changed client can lie about the size of a file, so it can pass the storage limit. It can also send a size that is too large, with no file, and fill the organization, so that nobody can add a file. A limit for each user makes this effect smaller. The server counts the size that the client writes in the record. After G60, a `before` hook of `registerStorageSources` sets the size field from the stored file (`fileField` of the source), and a test sends the size 1 for a file of 1,000 bytes. Lane 1f owns it.
 
 Each gap has one owner lane, which adds it to Ferrobase when the lane ports: see "Owners" in `FERROBASE-GAPS.md`. The Gaps column above lists what a lane waits for, not what it owns.
@@ -97,7 +113,7 @@ Plan decisions. The design names seven lanes, and these parts had no lane:
 - **Plan decision:** `sharing` and the rest of `files` go to 1f. Reason: the design puts share links in 1f, and a share page shows a file.
 - **Plan decision:** `webhookin` goes to 1d. Reason: an inbound event is a source of automation, and the base lane has no user of it.
 - **Plan decision:** `addressbook` goes to 1f. Reason: it is a lookup over packages with the same registry (G5) as `search`.
-- **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap with no brief (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
+- **Plan decision:** `passkeys` go to 1a, not to the base lane. Reason: they wait for an open gap (G6), and sign-in works without them. The sign-in with a username or an email (G9) is in the base lane.
 - **Plan decision:** `labels` go to 1a. Reason: the import map puts their components in `org`. This lane also moves `ui/hooks` to `client/lib/labels/`.
 - **Plan decision:** no lane converts the Go CLI (`cli/`). Reason: its generic half moves to Ferrobase (G34, decided by the owner, 2026-12-21). After G34, a small task of 1g writes the feature commands of core in TypeScript and deletes `cli/`, because 1g has the CLI downloads. Each package lane writes its own commands. The Go CLI does not build on `v1`.
 - **Plan decision:** the four avatar paths of `org` go to the base lane. Reason: they read the extra fields of `users` (G3), which the base lane declares (Plan 1, Task 20).

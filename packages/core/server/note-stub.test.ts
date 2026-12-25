@@ -61,6 +61,35 @@ test('a title has at most 200 characters, in a new note and in a changed one', a
     expect(stored.map(({ title }) => title)).toEqual([longest.title])
 })
 
+test('a note never stays with a guest: the manager who removes the leaver gets it', async () => {
+    const [leaver, guest] = [await clients.signIn('member'), await clients.signIn('member')]
+    const [work, earlier] = [noteOf(leaver, 'Work'), noteOf(guest, 'Of an earlier time')]
+    await insert(leaver, NOTES, work)
+    await insert(guest, NOTES, earlier)
+    const change = { role: 'guest' }
+    const patched = await owner.fetch(`/api/auth/admin/users/${guest.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(change),
+    })
+    expect(patched.status, await patched.text()).toBe(200)
+
+    const removed = await owner.fetch(`/api/auth/admin/users/${leaver.id}?transferTo=${guest.id}`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+    })
+    expect(removed.status, await removed.clone().text()).toBe(200)
+    expect(await removed.json()).toMatchObject({
+        packages: { notestub: { notesGivenToYou: 2 } },
+    })
+    for (const { id } of [work, earlier]) {
+        await update(owner, NOTES, id, { title: 'Kept' })
+    }
+    const kept = (await rows(owner, NOTES)).filter(({ title }) => title === 'Kept')
+    expect(kept.map(row => row.owner)).toEqual([owner.id, owner.id])
+})
+
 test('a comment has a text that is not too long, and only its author changes it', async () => {
     const [author, other] = [await clients.signIn('member'), await clients.signIn('member')]
     const note = await insert(author, NOTES, noteOf(author, 'Plan'))
