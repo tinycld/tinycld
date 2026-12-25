@@ -22,6 +22,10 @@ export const DRY_RUN_REFUSALS = {
     server_error: 'The test could not run. You can save the rule without a test.',
 }
 
+/** The form whose proof of work the builder may turn on: the one that was refused, while the rule still names it. */
+export const formToOfferProof = (refused: string | null, chosen: string | undefined) =>
+    refused !== null && refused === chosen ? refused : null
+
 const PLACES: Readonly<Record<string, Path<RuleDraft>>> = {
     name: 'name',
     trigger_ref: 'trigger',

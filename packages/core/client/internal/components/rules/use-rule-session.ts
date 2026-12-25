@@ -69,10 +69,12 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
 
     const isGone =
         isOpen && ruleId !== undefined && !isLoading && !stored.isError && current === undefined
-    const [needsProof, setNeedsProof] = useState(false)
+    // The form of the rule of the save that was refused for the proof: the user can select another one then
+    const [refusedForm, setRefusedForm] = useState<string | null>(null)
     const { save } = useRuleMutations({
         onSaveError: (error, sent) => {
-            setNeedsProof(hasReason('unsafe_auto_reply')(error))
+            const isUnsafe = hasReason('unsafe_auto_reply')(error)
+            setRefusedForm(isUnsafe ? (sent.draft.triggerConfig.form ?? null) : null)
             if (hasCode('unknown_outcome')(error)) setUnanswered(drafts => [...drafts, sent.draft])
             if (start) ruleSaveErrors(start.formControl)(error, sent.draft)
         },
@@ -98,8 +100,8 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
         unanswered,
         /** A save got no answer, so no text may say that the rule is not saved. */
         isMaybeSaved,
-        /** The last save was refused because the form of the rule asks its visitors for no proof of work. */
-        needsProof,
+        /** The last save was refused because this form asks its visitors for no proof of work. */
+        refusedForm,
         save: (draft: RuleDraft) => {
             if (isSaving || start === undefined) return
             const onSuccess = () => {

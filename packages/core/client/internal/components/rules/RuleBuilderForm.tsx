@@ -15,6 +15,7 @@ import {
     type Rule,
     type RuleDraft,
 } from '@tinycld/core/client/internal/lib/automation/draft'
+import { formToOfferProof } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
 import {
     type RuleForm,
     useDraftValues,
@@ -117,7 +118,7 @@ export function RuleBuilderForm(props: RuleBuilderFormProps) {
                 <ConditionsCard form={form} trigger={trigger} />
                 <ActionsCard form={form} catalog={catalog} trigger={trigger} stored={stored} />
                 <ProofOffer
-                    formId={session.needsProof ? (form.draft.triggerConfig.form ?? null) : null}
+                    formId={formToOfferProof(session.refusedForm, form.draft.triggerConfig.form)}
                 />
                 <DryRunPanel form={form} trigger={trigger} />
                 <Toggle
