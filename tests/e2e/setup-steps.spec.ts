@@ -315,7 +315,10 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
         await expect(setupStep(page, WORKSPACE)).toBeVisible({ timeout: 100 })
     }).toPass({ intervals: [50] })
     // Not earlier: the answer could still come
-    expect(await readShownAt()).toBeGreaterThanOrEqual(askedAt + 10_000)
+    const shownAt = await readShownAt()
+    expect(shownAt).toBeGreaterThanOrEqual(askedAt + 10_000)
+    // Not later: 10 seconds at most for the files, 10 for the answer, and one step of the clock
+    expect(shownAt).toBeLessThanOrEqual(askedAt + 21_000)
     await expect(stepLink(page, APPS)).toBeVisible()
     await expect(stepLink(page, BAD)).toHaveCount(0)
 })
