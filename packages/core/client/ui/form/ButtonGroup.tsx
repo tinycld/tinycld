@@ -123,12 +123,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                             key={option.value}
                             accessibilityLabel={option.label}
                             onPress={() => choose(option.value)}
-                            onKeyDown={event => {
-                                if (disabled) return
-                                pressOnSpace(event, () => {
-                                    if (!isSelected) choose(option.value)
-                                })
-                            }}
+                            onKeyDown={pressOnSpace}
                             onFocus={onFocus}
                             onBlur={onBlur}
                             disabled={disabled}
