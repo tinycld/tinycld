@@ -4,7 +4,13 @@ import { createContext, type ReactNode, useContext, useMemo, useRef } from 'reac
 
 let instance = 0
 
-const LayerActiveContext = createContext(true)
+/** Undefined outside any layer. */
+const LayerActiveContext = createContext<boolean | undefined>(undefined)
+
+/** True in a layer with a `LayerScope`: a Dialog, a Sheet and a search palette. */
+export function useIsInLayer(): boolean {
+    return useContext(LayerActiveContext) !== undefined
+}
 
 /**
  * False while the enclosing layer is closing. A Sheet keeps its content
@@ -13,7 +19,7 @@ const LayerActiveContext = createContext(true)
  * action again. True outside any layer.
  */
 export function useLayerActive(): boolean {
-    return useContext(LayerActiveContext)
+    return useContext(LayerActiveContext) ?? true
 }
 
 interface LayerScopeProps {

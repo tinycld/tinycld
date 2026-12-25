@@ -1,5 +1,6 @@
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
+import { SignOutEverywhere } from '@tinycld/core/client/internal/components/settings/security/SignOutEverywhere'
 import { deviceName } from '@tinycld/core/client/internal/components/settings/security/security-format'
 import {
     type SignedInDevice,
@@ -69,6 +70,7 @@ export function SessionsSection() {
                 isVisible={isError}
                 onRetry={() => void refetch()}
             />
+            <SignOutEverywhere />
         </SettingsGroup>
     )
 }

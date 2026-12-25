@@ -1,3 +1,4 @@
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { PreAuthScreen } from '@tinycld/core/client/internal/components/connect/PreAuthScreen'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
@@ -23,7 +24,9 @@ export function PreAuthCard({ title, host, description, testID, children }: PreA
                     testID={testID}
                     className="w-full max-w-[400px] rounded-2xl border border-border bg-background p-6 shadow-lg"
                 >
-                    <Text className="mb-1 text-[22px] font-bold text-foreground">{title}</Text>
+                    <PageHeading className="mb-1 text-[22px] font-bold text-foreground">
+                        {title}
+                    </PageHeading>
                     <Host name={host} />
                     <Description text={description} />
                     {children}
