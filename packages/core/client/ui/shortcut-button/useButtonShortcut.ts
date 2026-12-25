@@ -14,6 +14,8 @@ export interface ButtonShortcut {
     allowInInputs?: boolean
     /** The heading the `?` overlay lists it under. */
     group?: string
+    /** Asked at each press: true leaves the key to what has the focus. */
+    isHeld?: () => boolean
 }
 
 interface Options {
@@ -40,9 +42,9 @@ interface Options {
 export function useButtonShortcut({ label, shortcut, isDisabled, onPress, scopeOwner }: Options) {
     const instance = useId()
     const isLayerActive = useLayerActive()
-    const latest = useRef({ isDisabled: isDisabled || !isLayerActive, onPress })
-    latest.current = { isDisabled: isDisabled || !isLayerActive, onPress }
-    const { keys, scope, allowInInputs, group } = shortcut
+    const { keys, scope, allowInInputs, group, isHeld } = shortcut
+    const latest = useRef({ isDisabled: isDisabled || !isLayerActive, onPress, isHeld })
+    latest.current = { isDisabled: isDisabled || !isLayerActive, onPress, isHeld }
     const registered = useMemo<Shortcut>(
         () => ({
             id: `shortcut-button.${instance}`,
@@ -51,7 +53,7 @@ export function useButtonShortcut({ label, shortcut, isDisabled, onPress, scopeO
             allowInInputs,
             group,
             description: label,
-            when: () => !latest.current.isDisabled,
+            when: () => !latest.current.isDisabled && !latest.current.isHeld?.(),
             run: () => latest.current.onPress(),
         }),
         [instance, keys, scope, allowInInputs, group, label]

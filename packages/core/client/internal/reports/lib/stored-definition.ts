@@ -17,6 +17,19 @@ export function readStoredDefinition(value: unknown): ReportSpec | null {
     return 'spec' in read ? read.spec : null
 }
 
+const sortedKeys = (_key: string, value: unknown) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+}
+
+/**
+ * A definition as text, to compare two: the order of the keys does not count. The builder writes another order than the
+ * client reads.
+ */
+export function definitionText(spec: ReportSpec | null): string {
+    return JSON.stringify(spec, sortedKeys)
+}
+
 function tooLarge(message: string) {
     return new FerrobaseError('rejected', message, undefined, {
         reason: 'spec_too_large',

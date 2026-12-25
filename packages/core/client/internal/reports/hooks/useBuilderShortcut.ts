@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { isListLayerOnTop } from '@tinycld/core/client/ui/overlay/layer-stack'
 import type { ButtonShortcut } from '@tinycld/core/client/ui/shortcut-button'
 import { panelSurface } from '../lib/panel-surface'
 
@@ -9,9 +10,12 @@ import { panelSurface } from '../lib/panel-surface'
  */
 export function useBuilderShortcut(keys: string): ButtonShortcut {
     const surface = panelSurface(useBreakpoint())
+    const hasMod = keys.startsWith('$mod')
     return {
         keys,
         scope: surface === 'sheet' ? 'modal' : 'compose',
-        allowInInputs: keys.startsWith('$mod'),
+        allowInInputs: hasMod,
+        // A person types a letter in an open list to find an item
+        isHeld: hasMod ? undefined : isListLayerOnTop,
     }
 }

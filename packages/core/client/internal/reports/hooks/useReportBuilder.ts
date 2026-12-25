@@ -27,7 +27,7 @@ import {
 import { firstRefused, problemsFromError, type Refused } from '../lib/builder/errors'
 import { useReportBase } from '../lib/report-base'
 import { forgetSavedRuns } from '../lib/run-client'
-import { readStoredDefinition, refuseTooLarge } from '../lib/stored-definition'
+import { definitionText, readStoredDefinition, refuseTooLarge } from '../lib/stored-definition'
 import { EDIT_KEY } from '../lib/view-url'
 import { useBackToReports } from './useBackToReports'
 import type { SavedReport } from './useReportRecord'
@@ -77,13 +77,13 @@ function contentOf(record: SavedReport): Content {
 const isSameContent = (a: Content, b: Content) =>
     a.title === b.title &&
     a.description === b.description &&
-    JSON.stringify(a.spec) === JSON.stringify(b.spec)
+    definitionText(a.spec) === definitionText(b.spec)
 
 function changedParts(draft: BuilderDraft, spec: ReportSpec, began: Target['began']) {
     const changes: Partial<Content & { spec: ReportSpec }> = {}
     if (draft.title !== began.title) changes.title = draft.title
     if (draft.description !== began.description) changes.description = draft.description
-    if (JSON.stringify(spec) !== began.specText) changes.spec = spec
+    if (definitionText(spec) !== began.specText) changes.spec = spec
     return changes
 }
 const LIST_CHANGE = { shouldDirty: true } as const
@@ -144,7 +144,7 @@ export function useReportBuilder(input: BuilderInput) {
     const specTextOf = (stored: ReportSpec) => {
         const draft = draftFromSpec(stored, { title: 'T', description: '' }, catalog)
         const read = draftSchema.safeParse(draft)
-        return read.success ? JSON.stringify(specFromDraft(read.data, catalog)) : ''
+        return read.success ? definitionText(specFromDraft(read.data, catalog)) : ''
     }
     // The report that Save writes: the one that is open, or the one that a save made. Local to this builder.
     const [target, setTarget] = useState<Target | null>(() => {
@@ -228,11 +228,12 @@ export function useReportBuilder(input: BuilderInput) {
                 setLeave({ go: () => open(id) })
                 return
             }
-            // What the user typed while the save ran stays in the builder
+            // What the user typed while the save ran stays in the builder. The draft began with what was sent, not
+            // with the record: a part of another person that the draft never had is not written over by the next Save.
             const began = {
-                title: known.title,
+                title,
                 description: draft.description,
-                specText: JSON.stringify(written),
+                specText: definitionText(written),
             }
             setTarget({ id, known, began })
             form.reset(sent)

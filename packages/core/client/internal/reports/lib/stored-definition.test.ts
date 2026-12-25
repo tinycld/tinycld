@@ -5,7 +5,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/limits'
 import { describe, expect, it } from 'vitest'
 import { problemsFromError } from './builder/errors'
-import { refuseTooLarge } from './stored-definition'
+import { definitionText, refuseTooLarge } from './stored-definition'
 
 const spec = (changes: Partial<ReportSpec>): ReportSpec => ({
     version: 4,
@@ -22,6 +22,31 @@ const refusalOf = (definition: ReportSpec) => {
     }
     return []
 }
+
+describe('definitionText', () => {
+    it('is the same for one definition with its keys in another order', () => {
+        const a = spec({
+            columns: [{ id: 'n', label: 'N', path: [{ link: 'buyer', field: 'name' }] }],
+        })
+        const b: ReportSpec = {
+            columns: [{ path: [{ field: 'name', link: 'buyer' }], label: 'N', id: 'n' }],
+            source: 'widgets.orders',
+            version: 4,
+            emptyText: undefined,
+        }
+        expect(definitionText(b)).toBe(definitionText(a))
+    })
+
+    it('differs for another order of the items of a list', () => {
+        const columns = [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+        ]
+        expect(definitionText(spec({ columns }))).not.toBe(
+            definitionText(spec({ columns: [...columns].reverse() }))
+        )
+    })
+})
 
 describe('refuseTooLarge', () => {
     it('lets a definition inside the limits go', () => {

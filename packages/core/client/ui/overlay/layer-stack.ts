@@ -89,6 +89,15 @@ export function topLayer(): LayerRecord | null {
     return stack[stack.length - 1] ?? null
 }
 
+/**
+ * Whether a menu, a select or a popover is on top: a layer that is not modal and no panel. It pushes no shortcut scope,
+ * so a key that must not act behind it asks this.
+ */
+export function isListLayerOnTop(): boolean {
+    const top = topLayer()
+    return top !== null && !top.isModal && !top.isPanel
+}
+
 let listenerInstalled = false
 
 // The most recent pointerdown, and whether it dismissed a layer. A press that

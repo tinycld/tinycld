@@ -266,7 +266,9 @@ test('a save asks when another person changed the report', async ({ page, contex
 
     const ask = page.getByTestId('report-changed-dialog')
     await save(page).click()
-    await expect(ask).toContainText('This report changed after you opened it.')
+    await expect(ask).toContainText(
+        'This report changed after you opened it. If you save, the parts that you changed replace theirs. The rest stays.'
+    )
     await page.getByTestId('report-changed-cancel').click()
     await expect(ask).toBeHidden()
     await expect(titleInput(page)).toHaveValue('Only the title')
@@ -287,6 +289,66 @@ test('a save asks when another person changed the report', async ({ page, contex
     await expect(builder(page)).toBeHidden()
     await expect(page).not.toHaveURL(new RegExp(id))
 })
+
+test('a second save keeps the title that another person gave', async ({
+    page,
+    context,
+    server,
+}) => {
+    const { id } = await seedTeamReport(server)
+    const writes = await writeGate(page)
+    await openEditor(page, id)
+    await addColumn(page, ['region'])
+
+    const theirs = uniqueName('Theirs')
+    const other = await context.newPage()
+    await answer(other)
+    await other.goto(`${HUB}/${id}?edit=1`)
+    await titleInput(other).fill(theirs)
+    await save(other).click()
+    await expect(builder(other)).toBeHidden()
+    await other.close()
+
+    await save(page).click()
+    writes.hold()
+    await page.getByTestId('report-changed-overwrite').click()
+    await expect(page.getByTestId('report-builder-save-as')).toBeDisabled()
+    await page.getByTestId('report-builder-description').fill('Typed during the save')
+    writes.release()
+    await expect(save(page)).toBeEnabled()
+    await save(page).click()
+    await expect(builder(page)).toBeHidden()
+    await expect(page.getByTestId('report-title')).toHaveText(theirs)
+})
+
+for (const [size, viewport] of [
+    ['a desktop', { width: 1280, height: 800 }],
+    ['a phone', PHONE],
+] as const) {
+    test(`a letter does nothing behind an open list on ${size}`, async ({ page }) => {
+        await answer(page)
+        await login(page, { startAt: HUB })
+        await startNew(page)
+        await page.setViewportSize(viewport)
+
+        await page.getByTestId('report-builder-add-column').click()
+        await expect(picker(page)).toBeVisible()
+        await picker(page).getByText('Amount', { exact: true }).press('f')
+        await page.keyboard.press('Escape')
+        await expect(picker(page)).toBeHidden()
+        await expect(columns(page)).toHaveCount(1)
+
+        await page.getByTestId('report-builder-section-group').click()
+        await page.getByTestId('report-builder-sort-add-menu').click()
+        await expect(page.getByRole('menu')).toBeVisible()
+        await page.keyboard.press('f')
+        await page.keyboard.press('l')
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('menu')).toBeHidden()
+        await expect(columns(page)).toHaveCount(1)
+        await expect(page.getByTestId('report-builder-group-0-remove')).toHaveCount(0)
+    })
+}
 
 test('a new report that is left while its save runs asks first', async ({ page }) => {
     const writes = await writeGate(page)

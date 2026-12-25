@@ -5,7 +5,8 @@ import { Text } from 'react-native'
 
 const COPY_SHORTCUT: ButtonShortcut = { keys: '$mod+Shift+s', scope: 'modal', allowInInputs: true }
 const TITLE = 'This report changed'
-const MESSAGE = 'This report changed after you opened it. If you save, your version replaces it.'
+const MESSAGE =
+    'This report changed after you opened it. If you save, the parts that you changed replace theirs. The rest stays.'
 
 interface ChangedDialogProps {
     isOpen: boolean
