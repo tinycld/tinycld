@@ -39,6 +39,8 @@ const VIEW_MODULE = /(^|[/-])react([/-]|$)|^one(\/|$)/
 // order of the alphabet, with its reason above it.
 const PACKAGES = {
     shared: [
+        // The keys of the SQL functions `fold` and `natural`. It imports only its own table
+        '@ferrobase/client/text',
         // The rules of a form, one time for the app and the server. It has no dependency
         'json-logic-js',
         // The schemas of data. It has no dependency
@@ -51,6 +53,8 @@ const PACKAGES = {
         '@ferrobase/client/schema',
         // `defineSeed` and the types of a seed. Its one import is of types
         '@ferrobase/client/seed',
+        // The keys of the SQL functions `fold` and `natural`. It imports only its own table
+        '@ferrobase/client/text',
         // The server gives this module at run time
         SERVER_MODULE,
         // The rules of a form, which the server checks as the app does. It has no dependency
