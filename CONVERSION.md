@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -544,7 +544,7 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 | Old | New | Lane |
 |---|---|---|
-| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The drawer draws `<SlotEntries name="core.memberDrawer" props={{ userId }} />` | 1a, with the drawers |
+| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The types are in `@tinycld/core/client/lib/members/member-panel`, `…/lib/groups/group-panel` and `…/lib/groups/removal-notice`. A part has a heading of its own. A part of `core.groupMemberRemoval` shows in the question about a removal: `userId` is null when the whole group is deleted, and the part draws nothing when nothing is lost | Done |
 | `slot="setup-team"` of core, with no props | The slot `core.setupTeam`, for a part above the invite form of the Team step. See "Setup step" | Done |
 | `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
 | `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
