@@ -35,6 +35,10 @@ const EMPTY = '—'
 const isItem = (value: unknown): value is Item =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** A key such as `constructor` is also the name of a member of each object, which is no answer. */
+const own = <T>(values: Readonly<Record<string, T>>, key: string): T | undefined =>
+    Object.hasOwn(values, key) ? values[key] : undefined
+
 const ITEM_KEYS: ReadonlySet<string> = new Set(['id', 'text', 'done'])
 
 /** An item of a checklist has no other key. A row with one more column would else show without it. */
@@ -81,11 +85,13 @@ const cellOf = (key: string, label: string, column: Column | undefined, value: u
 /** The cells of the columns that the table has, and then the ones of columns that are gone, by their keys. */
 function tableCells(columns: Column[], item: Item): Cell[] {
     const known = new Set(columns.map(column => column.key))
-    const own = columns.map(column => cellOf(column.key, column.label, column, item[column.key]))
+    const current = columns.map(column =>
+        cellOf(column.key, column.label, column, own(item, column.key))
+    )
     const gone = Object.keys(item)
         .filter(key => key !== 'id' && !known.has(key))
         .map(key => cellOf(key, key, undefined, item[key]))
-    return [...own, ...gone]
+    return [...current, ...gone]
 }
 
 const itemCells = (item: Item): Cell[] => [
@@ -153,8 +159,8 @@ export function answersOf(
 ): Answer[] {
     const byKey = answersByKey(answers)
     return definition.fields
-        .filter(field => isShown(field, byKey[field.key], fileIds))
-        .map(field => answerOf(field.key, field.label, field, byKey[field.key]))
+        .filter(field => isShown(field, own(byKey, field.key), fileIds))
+        .map(field => answerOf(field.key, field.label, field, own(byKey, field.key)))
 }
 
 /** The answers to fields that the form no longer has. Only the key says what each one was. */
@@ -181,7 +187,7 @@ export const previewKeysOf = (definition: FormDefinition): string[] =>
 /** The first two text answers, for the row of a submission in the list. */
 export function previewOf(definition: FormDefinition, texts: Record<string, string>): string {
     return previewKeysOf(definition)
-        .map(key => texts[key]?.trim() ?? '')
+        .map(key => own(texts, key)?.trim() ?? '')
         .filter(text => text !== '')
         .slice(0, 2)
         .join(' · ')

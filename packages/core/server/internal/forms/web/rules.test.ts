@@ -556,9 +556,15 @@ describe('at most 20 rules of one form are on', () => {
 
 describe('large answers', () => {
     test('a submission of 900 KB runs its rules, and no job gets the answers', async () => {
-        const form = await publishForm(admin, {}, ANSWERS)
+        // One text takes at most 10,000 characters
+        const keys = Array.from({ length: 89 }, (_, i) => `part_${i}`)
+        const form = await publishForm(
+            admin,
+            {},
+            keys.map(key => text(key, key))
+        )
         const rules = [await saveRule(form), await saveRule(form)]
-        await send(form, { name: 'a'.repeat(890_000) })
+        await send(form, Object.fromEntries(keys.map(key => [key, 'a'.repeat(10_000)])))
         for (const rule of rules) {
             const [run] = await runsOf(rule)
             expect(run?.results).toMatchObject([{ status: 'ok' }])

@@ -200,4 +200,18 @@ describe('submission answers', () => {
         )
         expect(previewOf(definition, {})).toBe('')
     })
+
+    // A key of a field can be the name of a member of each object. `__proto__` and `hasOwnProperty` cannot be keys
+    it('takes no answer from a member of each object', () => {
+        const named = definitionSchema.parse({
+            version: 1,
+            pages: [{ key: 'main', title: 'Main' }],
+            fields: [{ ...page, key: 'constructor', label: 'Constructor', kind: 'text' }],
+        })
+
+        expect(answersOf(named, {}, new Set())).toEqual([
+            { key: 'constructor', label: 'Constructor', text: '' },
+        ])
+        expect(previewOf(named, {})).toBe('')
+    })
 })
