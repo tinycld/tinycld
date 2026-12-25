@@ -735,7 +735,7 @@ describe('more rows than one query gives', () => {
 describe('a user with large reports', () => {
     const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
     // Nearly as many small objects as one report can have. They need much more memory and time for each byte than a text
-    const OBJECTS = { ...SPEC, rows: Array.from({ length: 15_900 }, () => ({})) }
+    const OBJECTS = { ...SPEC, rows: Array.from({ length: 9_900 }, () => ({})) }
     let org: Awaited<ReturnType<typeof start>>
     let boss: SignedInClient
     let directory: string
@@ -752,22 +752,22 @@ describe('a user with large reports', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 16 published reports
-    test('the delete keeps 150 drafts and moves 20 published reports', async () => {
+    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 254,000 objects
+    test('the delete keeps 150 drafts and moves 32 published reports', async () => {
         const leaver = await org.signIn('member')
         copyReport(directory, 150, await org.report(leaver, { spec: TEXT }))
-        copyReport(directory, 20, await org.report(leaver, { spec: OBJECTS, published: true }))
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(20, 0, 150))
+        copyReport(directory, 32, await org.report(leaver, { spec: OBJECTS, published: true }))
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(32, 0, 150))
     })
 
-    // A read of the rows of the shared reports fails from 16
-    test('the new owner has shares on 20 large reports of the leaver', async () => {
+    // A read of the rows of the shared reports fails from 254,000 objects
+    test('the new owner has shares on 32 large reports of the leaver', async () => {
         const leaver = await org.signIn('member')
         const heir = await org.signIn('member')
         const report = await org.report(leaver, { spec: OBJECTS })
         await org.share(report, { user: heir.id })
-        copyReport(directory, 20, report)
-        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 20, 0))
+        copyReport(directory, 32, report)
+        expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 32, 0))
     })
 })
 
