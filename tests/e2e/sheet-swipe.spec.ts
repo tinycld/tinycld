@@ -230,6 +230,28 @@ test.describe('sheet: an accepted swipe close with motion', () => {
         // The builder has no handle; the finger starts on the Design pill (the
         // mode already shown), above the scrolled sections, with room below.
         const design = sheet.getByTestId('report-builder-mode-design')
+        // As on a slow phone: there the later commit comes some frames after the request
+        const cdp = await page.context().newCDPSession(page)
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
         await acceptedSwipeLeaves(sheet, await centerOf(design), 1)
+    })
+
+    test('a swipe down on a builder with a change asks first, and the sheet springs back', async ({
+        page,
+    }) => {
+        await openPhoneReport(page)
+        await pressToolbar(page, 'report-edit-open', 'Edit report')
+        const sheet = page.getByTestId('report-builder')
+        await expect.poll(async () => (await sheetState(sheet)).atRest).toBe(true)
+        await sheet.getByTestId('report-builder-title').fill('A title that is not saved')
+        const design = sheet.getByTestId('report-builder-mode-design')
+        await swipeFrom(page, await centerOf(design), 200)
+        const keep = page.getByRole('button', { name: 'Keep editing' })
+        await expect(keep).toBeVisible()
+        await expect.poll(async () => (await sheetState(sheet)).atRest).toBe(true)
+        await keep.click()
+        await expect(sheet.getByTestId('report-builder-title')).toHaveValue(
+            'A title that is not saved'
+        )
     })
 })
