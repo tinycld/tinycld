@@ -5,6 +5,7 @@
 @tinycld/core/client/components/AppErrorBoundary
 @tinycld/core/client/components/Avatar
 @tinycld/core/client/components/AvatarStack
+@tinycld/core/client/components/ContentHeading
 @tinycld/core/client/components/context-menu-press-guard
 @tinycld/core/client/components/ContextMenu
 @tinycld/core/client/components/DataTableHeader
@@ -17,6 +18,7 @@
 @tinycld/core/client/components/LoadingState
 @tinycld/core/client/components/make-icon-from-path
 @tinycld/core/client/components/MiniCalendar
+@tinycld/core/client/components/PageHeading
 @tinycld/core/client/components/PageStack
 @tinycld/core/client/components/PressableLink
 @tinycld/core/client/components/ResponsiveToolbar

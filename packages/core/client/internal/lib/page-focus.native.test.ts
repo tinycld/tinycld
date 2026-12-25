@@ -1,0 +1,242 @@
+// @vitest-environment happy-dom
+import { IsFocusedContext, NavigationContext } from '@react-navigation/native'
+import { cleanup, render } from '@testing-library/react'
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
+import { LayerScope } from '@tinycld/core/client/ui/overlay/escape'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
+import {
+    type ContextType,
+    createElement,
+    type ReactNode,
+    type RefObject,
+    useLayoutEffect,
+} from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { h } from '../../../../../tests/element'
+import { pageChanged, pageLoaded, setPageReader, usePageHeading, userActed } from './page-focus'
+
+const { Platform, cursor, input } = vi.hoisted(() => ({
+    Platform: { OS: 'ios' },
+    cursor: vi.fn(),
+    input: { focused: null as object | null },
+}))
+
+// Node cannot load its native files
+vi.mock('react-native', () => ({
+    Platform,
+    Text: 'span',
+    TextInput: { State: { currentlyFocusedInput: () => input.focused } },
+    AccessibilityInfo: {
+        sendAccessibilityEvent: (target: HTMLElement) => cursor(target.textContent),
+    },
+}))
+
+const state = { isKnown: true }
+
+function Heading({ name }: { name: string }) {
+    const ref = usePageHeading() as unknown as RefObject<HTMLSpanElement | null>
+    return createElement('span', { ref }, name)
+}
+
+/** The end of the animation of each screen. */
+const ends = new Map<string, () => void>()
+
+/** A page in a stack, which keeps it below another page. */
+function screen(name: string, isFocused = true) {
+    const navigation = {
+        addListener: (_event: string, listener: () => void) => {
+            ends.set(name, listener)
+            return () => ends.delete(name)
+        },
+    } as unknown as ContextType<typeof NavigationContext>
+    return createElement(
+        IsFocusedContext.Provider,
+        { key: name, value: isFocused },
+        createElement(NavigationContext.Provider, { value: navigation }, h(Heading, { name }))
+    )
+}
+
+const app = (...pages: ReactNode[]) => h('div', null, ...pages)
+
+/** Shows the pages. The result shows others, and then tells about the change of page, as the shell does. */
+function start(...pages: ReactNode[]) {
+    const { rerender } = render(app(...pages))
+    return (...next: ReactNode[]) => {
+        state.isKnown = false
+        rerender(app(...next))
+        state.isKnown = true
+        pageChanged()
+    }
+}
+
+beforeEach(() => {
+    setPageReader({ isKnown: () => state.isKnown, readPath: () => '' })
+})
+
+afterEach(() => {
+    cleanup()
+    cursor.mockClear()
+    input.focused = null
+})
+
+it('leaves a push and a pop to iOS, and moves the cursor when the views only change', () => {
+    Platform.OS = 'ios'
+    const goTo = start(screen('A'))
+    goTo(screen('A', false), screen('B'))
+    goTo(screen('A'))
+    expect(cursor).not.toHaveBeenCalled()
+    goTo(screen('C'))
+    expect(cursor.mock.calls).toEqual([['C']])
+})
+
+it('moves the cursor on Android, and again when the screen is at its place', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    expect(cursor).not.toHaveBeenCalled()
+    goTo(screen('A', false), screen('B'))
+    expect(cursor.mock.calls).toEqual([['B']])
+    ends.get('B')?.()
+    ends.get('B')?.()
+    expect(cursor.mock.calls).toEqual([['B'], ['B']])
+    goTo(screen('A'))
+    expect(cursor).toHaveBeenLastCalledWith('A')
+})
+
+it('waits for a heading that comes later', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    goTo()
+    expect(cursor).not.toHaveBeenCalled()
+    goTo(screen('Late'))
+    expect(cursor.mock.calls).toEqual([['Late']])
+})
+
+it('leaves the cursor to a field that has the focus, also at the end of the animation', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    input.focused = {}
+    goTo(screen('B'))
+    input.focused = null
+    goTo(screen('C'))
+    input.focused = {}
+    ends.get('C')?.()
+    expect(cursor.mock.calls).toEqual([['C']])
+})
+
+it('leaves the cursor to a user who works in the page before its heading comes', () => {
+    Platform.OS = 'android'
+    const { rerender } = render(app(screen('A')))
+    state.isKnown = false
+    rerender(app())
+    state.isKnown = true
+    pageChanged()
+    userActed()
+    rerender(app(screen('Late')))
+    expect(cursor).not.toHaveBeenCalled()
+})
+
+it('counts the heading of the first load as the one that the user knows', () => {
+    Platform.OS = 'android'
+    state.isKnown = false
+    const { rerender } = render(app(screen('A')))
+    state.isKnown = true
+    pageLoaded()
+    rerender(app(screen('A')))
+    pageChanged()
+    expect(cursor).not.toHaveBeenCalled()
+})
+
+const step = (value: number, props: object = {}) =>
+    h(ContentHeading, { key: 'step', step: value, ...props }, `Step ${value}`)
+
+it('moves the cursor to the heading of new content, and not at the load', () => {
+    const first = { takesFocusOnMount: false }
+    const { rerender } = render(app(step(1, first)))
+    expect(cursor).not.toHaveBeenCalled()
+    rerender(app(step(2, first)))
+    rerender(app(step(2, first)))
+    expect(cursor.mock.calls).toEqual([['Step 2']])
+})
+
+it('leaves the cursor to a field that took it with the new content, and not to the one before', () => {
+    const { rerender } = render(app())
+    input.focused = {}
+    rerender(app(step(1)))
+    expect(cursor.mock.calls).toEqual([['Step 1']])
+    const Field = () => {
+        useLayoutEffect(() => {
+            input.focused = {}
+        }, [])
+        return null
+    }
+    rerender(app(step(2), h(Field, { key: 'field' })))
+    expect(cursor.mock.calls).toEqual([['Step 1']])
+})
+
+it('moves the cursor to the new content, and not to the main heading of the new page', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    goTo(screen('B'), step(1))
+    expect(cursor.mock.calls).toEqual([['Step 1']])
+    goTo(screen('C'))
+    expect(cursor).toHaveBeenLastCalledWith('C')
+})
+
+it('moves the cursor at once in an open layer, and not while the layer closes', async () => {
+    const Sheet = ({ isOpen, children }: { isOpen: boolean; children?: ReactNode }) => {
+        useFrontLayer(isOpen, 'root')
+        return h(LayerScope, { isActive: isOpen, onEscape: () => {} }, children)
+    }
+    const first = { takesFocusOnMount: false }
+    const sheet = (value: number, isOpen = true) =>
+        h(Sheet, { key: 'sheet', isOpen }, step(value, first))
+    const { rerender } = render(app(sheet(1)))
+    rerender(app(sheet(2)))
+    expect(cursor.mock.calls).toEqual([['Step 2']])
+    rerender(app(sheet(3, false)))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    expect(cursor.mock.calls).toEqual([['Step 2']])
+})
+
+it('leaves the cursor when the content of a page below another one changes', () => {
+    const page = (value: number, isFocused: boolean) =>
+        createElement(
+            IsFocusedContext.Provider,
+            { key: 'page', value: isFocused },
+            step(value, { takesFocusOnMount: false })
+        )
+    const { rerender } = render(app(page(1, true)))
+    rerender(app(page(1, false)))
+    rerender(app(page(2, false)))
+    expect(cursor).not.toHaveBeenCalled()
+    rerender(app(page(2, true)))
+    rerender(app(page(3, true)))
+    expect(cursor.mock.calls).toEqual([['Step 3']])
+})
+
+it('waits for the end of a layer above the new content', async () => {
+    const Layer = () => {
+        useFrontLayer(true, 'root')
+        return null
+    }
+    const layer = () => h(Layer, { key: 'layer' })
+    const { rerender } = render(app(layer()))
+    rerender(app(layer(), step(1)))
+    expect(cursor).not.toHaveBeenCalled()
+    // Content that is gone before the end of the layer
+    rerender(app(layer()))
+    rerender(app())
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    expect(cursor).not.toHaveBeenCalled()
+    rerender(app(layer()))
+    rerender(app(layer(), step(1)))
+    rerender(app(step(1)))
+    await vi.waitFor(() => expect(cursor.mock.calls).toEqual([['Step 1']]))
+})
+
+it('leaves the cursor when the heading stays', () => {
+    Platform.OS = 'android'
+    const goTo = start(screen('A'))
+    goTo(screen('A'))
+    expect(cursor).not.toHaveBeenCalled()
+})

@@ -151,6 +151,14 @@ The engine (`core/client/ui/overlay/`, not for a package) owns:
   opens a third layer, that is the element that opened the dialog. When a press on
   the backdrop opens a question, "Keep editing" gives the focus to the surface
   below the question, and not to the field that had it.
+  When the page changes while a surface is open, the surface closes and the new
+  page gets the focus, not the opener (`page-focus.ts`). An opener in the page that
+  is still there gets it, but not when a row of the surface opened a page with
+  another main heading. An input or an editor of the page that opened the surface
+  always gets it. While the files of the new page load, the opener waits: it gets
+  the focus only when that page does not come. `onRestoreFocus` of the owner comes
+  first, and the page takes the focus only when that puts it outside the page. So a
+  surface needs no code for a row that opens a page.
 - **Focus on native.** A surface that opens takes the focus from the field that
   has it, so that no key goes to a hidden field. The keyboard closes, or it stays
   for a field with `autoFocus` in the surface. When the surface closes, the

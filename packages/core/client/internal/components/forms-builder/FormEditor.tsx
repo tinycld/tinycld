@@ -1,5 +1,6 @@
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
@@ -167,13 +168,9 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
     return (
         <View className="flex-row items-center gap-3 p-5 pb-2">
             <BackArrow onPress={onBack} />
-            <Text
-                accessibilityRole="header"
-                className="text-foreground text-[22px] font-bold flex-1"
-                numberOfLines={1}
-            >
+            <PageHeading className="text-foreground text-[22px] font-bold flex-1" numberOfLines={1}>
                 {title}
-            </Text>
+            </PageHeading>
             <HelpIcon topic="core:forms" />
             <Button
                 variant="outline"
