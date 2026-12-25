@@ -1,5 +1,5 @@
 import { fragmentOf, markupOf } from '@tinycld/core/server/internal/text/blocks'
-import { compareBlocks, MAX_LCS_CELLS, writeOp } from '@tinycld/core/server/internal/text/compare'
+import { compareBlocks, writeOp } from '@tinycld/core/server/internal/text/compare'
 import { type Item, writeItems } from '@tinycld/core/server/internal/text/output'
 import { checkLength } from '@tinycld/core/server/internal/text/parse'
 
@@ -26,9 +26,9 @@ const TOO_LARGE =
  * - `data-changed="format"` on a block with the same text and other markup.
  *
  * **It is not a sanitizer.** The elements of the inputs stay with all their attributes, also an event handler and a
- * `javascript:` link: give it only documents that you would show as they are. It does not make new markup from them: text
- * and attribute values stay escaped. To make this hold in each later read of the output, it drops comments, `script`,
- * `style`, `template`, `noscript`, `iframe`, `xmp`, `noembed`, `noframes`, `plaintext`, `svg` and `math`.
+ * `javascript:` link: show the result only in `HtmlSurface`, as you show the document. It does not make new markup from
+ * them: text and attribute values stay escaped. To make this hold in each later read of the output, it drops comments,
+ * `script`, `style`, `template`, `noscript`, `iframe`, `xmp`, `noembed`, `noframes`, `plaintext`, `svg` and `math`.
  *
  * It throws `HtmlLimitError` for a text over `MAX_HTML_LENGTH`, `MAX_NODES` or `MAX_DEPTH`.
  */
@@ -40,7 +40,8 @@ export function diffHtml(from: string, to: string): string {
     const after = fragmentOf(to)
     const wrapper = after.wrapper ?? before.wrapper
 
-    if (before.blocks.length * after.blocks.length > MAX_LCS_CELLS) {
+    const ops = compareBlocks(before.blocks, after.blocks)
+    if (!ops) {
         const items = after.blocks.map(block => ({
             block,
             markup: markupOf(block),
@@ -49,7 +50,7 @@ export function diffHtml(from: string, to: string): string {
         return TOO_LARGE + writeItems(items, wrapper)
     }
 
-    const items: Item[] = compareBlocks(before.blocks, after.blocks).map(op => ({
+    const items: Item[] = ops.map(op => ({
         block: op.kind === 'delete' ? op.from : op.to,
         markup: writeOp(op),
         isRemoved: op.kind === 'delete',

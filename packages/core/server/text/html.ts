@@ -11,8 +11,8 @@ export {
     MAX_NODES,
 } from '@tinycld/core/server/internal/text/parse'
 
-// A reader of the page sees none of their text
-const HIDDEN = new Set(['script', 'style', 'template', 'noscript'])
+// A reader of the page sees none of their text. That of some is markup
+const HIDDEN = new Set(['script', 'style', 'template', 'noscript', 'iframe', 'noembed', 'noframes'])
 
 const isHidden = (element: HtmlElement) => HIDDEN.has(element.tagName)
 

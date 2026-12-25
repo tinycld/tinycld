@@ -58,7 +58,7 @@ export interface Tags {
 export function tagsOf(element: HtmlElement): Tags {
     let head = `<${element.tagName}`
     for (const { name, value } of element.attrs) {
-        // Only the compare makes its marks: a document cannot show a part as changed
+        // Only the compare sets these attributes. An `ins` or `del` element of the document stays, and looks like a word mark
         if (name === 'data-diff' || name === 'data-changed') continue
         head += ` ${name}="${escapeHtml(value)}"`
     }

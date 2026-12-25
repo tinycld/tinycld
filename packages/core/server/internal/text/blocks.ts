@@ -8,6 +8,9 @@ export interface List {
     /** Which list of its document. */
     id: number
     tag: string
+    /** The start tag of the list element. */
+    own: string
+    /** The start tag of a list that begins at this item: a later item of an `ol` keeps its number. */
     open: string
 }
 
@@ -66,10 +69,14 @@ export function fragmentOf(source: string): Fragment {
         }
         if (isElement(node) && (node.tagName === 'ul' || node.tagName === 'ol')) {
             lists += 1
-            const { head, tail } = tagsOf(node)
-            const list = { id: lists, tag: node.tagName, open: head + tail }
+            const own = startTag(node)
+            let numbered = 0
             for (const item of node.childNodes) {
-                if (isWritten(item) && !isBlank(item)) blocks.push({ ...blockOf(item), list })
+                if (!isWritten(item) || isBlank(item)) continue
+                const open = numbered === 0 ? own : openAfter(node, own, numbered)
+                const list = { id: lists, tag: node.tagName, own, open }
+                blocks.push({ ...blockOf(item), list })
+                if (isElement(item) && item.tagName === 'li') numbered += 1
             }
             isAfterInline = false
         } else {
@@ -82,6 +89,20 @@ export function fragmentOf(source: string): Fragment {
     }
     release(tree)
     return { wrapper, blocks }
+}
+
+function startTag(element: HtmlElement): string {
+    const { head, tail } = tagsOf(element)
+    return head + tail
+}
+
+/** The start tag for the part of a list after `items` items. A reversed list keeps its tag. */
+function openAfter(list: HtmlElement, own: string, items: number): string {
+    if (list.tagName !== 'ol' || list.attrs.some(({ name }) => name === 'reversed')) return own
+    const start = Number.parseInt(list.attrs.find(({ name }) => name === 'start')?.value ?? '', 10)
+    const value = String((Number.isNaN(start) ? 1 : start) + items)
+    const others = list.attrs.filter(({ name }) => name !== 'start')
+    return startTag({ ...list, attrs: [...others, { name: 'start', value }] })
 }
 
 function blockOf(node: HtmlNode): Block {

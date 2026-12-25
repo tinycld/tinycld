@@ -6,6 +6,8 @@ interface Group {
     open: string
     /** The list of the second text that the group shows, when it has an item of it. */
     listId?: number
+    /** The list of the first text of its removed items. */
+    removedId?: number
     parts: string[]
 }
 
@@ -26,14 +28,18 @@ export function writeItems(items: Item[], wrapper: Tags | null): string {
             continue
         }
         const last = parts.at(-1)
-        const listId = isRemoved ? undefined : list.id
-        if (typeof last === 'object' && joins(last, list, listId)) {
-            if (listId !== undefined) {
-                last.listId = listId
-                last.open = list.open
-            }
-            last.parts.push(markup)
-        } else parts.push({ tag: list.tag, open: list.open, listId, parts: [markup] })
+        let group = typeof last === 'object' && joins(last, list, isRemoved) ? last : undefined
+        if (!group) {
+            group = { tag: list.tag, open: list.open, parts: [] }
+            parts.push(group)
+        }
+        if (isRemoved) group.removedId = list.id
+        else if (group.listId === undefined) {
+            // The group began with removed items, or it is new
+            group.listId = list.id
+            group.open = list.open
+        }
+        group.parts.push(markup)
     }
     const body = parts
         .map(part =>
@@ -43,8 +49,9 @@ export function writeItems(items: Item[], wrapper: Tags | null): string {
     return wrapper ? `${wrapper.head}${wrapper.tail}${body}${wrapper.end}` : body
 }
 
-// A removed item goes to any list of its kind beside it: its own list is of the other text
-function joins(group: Group, list: List, listId: number | undefined): boolean {
+// A removed item goes to a list of its kind beside it: its own list is of the other text. Two lists of one text stay two
+function joins(group: Group, list: List, isRemoved: boolean): boolean {
     if (group.tag !== list.tag) return false
-    return listId === undefined || group.listId === undefined || group.listId === listId
+    const id = isRemoved ? group.removedId : group.listId
+    return id === undefined || id === list.id
 }

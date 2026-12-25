@@ -2,11 +2,12 @@ import { type Block, markupOf } from './blocks'
 import { interner, lcsCells, lcsPairs } from './lcs'
 import { escapeHtml } from './write'
 
-// Each table is quadratic, and each reader can ask for a compare
-/** For one table of blocks by blocks or words by words. */
-export const MAX_LCS_CELLS = 4_000_000
-// The limit for one table does not bound the number of tables, and a call has one second of JavaScript
-const MAX_WORD_CELLS = 3_000_000
+/**
+ * The cells of all tables of one compare: that of blocks by blocks, and then those of words by words. Each table is
+ * quadratic, and each reader can ask for a compare. A call has one second of JavaScript, and the two parses take half of
+ * it for the largest texts: `text-runtime.test.ts` has that case.
+ */
+const MAX_LCS_CELLS = 1_500_000
 /** The word overlap above which a removed and an added block in the same place are one block with word marks. */
 const SIMILAR_ENOUGH = 0.5
 
@@ -17,8 +18,15 @@ export type BlockOp =
     | { kind: 'insert'; to: Block }
     | { kind: 'delete'; from: Block }
 
-export function compareBlocks(from: Block[], to: Block[]): BlockOp[] {
-    let cellsLeft = MAX_WORD_CELLS
+/** Null when the two documents have too many blocks to compare. */
+export function compareBlocks(from: Block[], to: Block[]): BlockOp[] | null {
+    const blockId = interner()
+    const keys = (blocks: Block[]) => Int32Array.from(blocks, block => blockId(block.key))
+    const fromKeys = keys(from)
+    const toKeys = keys(to)
+    const blockCells = lcsCells(fromKeys, toKeys)
+    if (blockCells > MAX_LCS_CELLS) return null
+    let cellsLeft = MAX_LCS_CELLS - blockCells
 
     /** The content with word marks, or null when the two blocks must show as one removed and one added. */
     const wordDiff = (a: Block, b: Block): string | null => {
@@ -26,15 +34,13 @@ export function compareBlocks(from: Block[], to: Block[]): BlockOp[] {
         // A block with no text has nothing to mark
         if (!a.hasText || !b.hasText) return null
         // Before the words of a long block become a list
-        if (wordCount(a.key) * wordCount(b.key) > MAX_LCS_CELLS) return null
+        if (wordCount(a.key) * wordCount(b.key) > cellsLeft) return null
         const id = interner()
         const wordsA = a.key.split(' ')
         const wordsB = b.key.split(' ')
         const x = Int32Array.from(wordsA, id)
         const y = Int32Array.from(wordsB, id)
-        const cells = lcsCells(x, y)
-        if (cells > cellsLeft) return null
-        cellsLeft -= cells
+        cellsLeft -= lcsCells(x, y)
         const pairs = lcsPairs(x, y)
         if ((2 * pairs.length) / (x.length + y.length) < SIMILAR_ENOUGH) return null
         return markWords(wordsA, wordsB, pairs)
@@ -53,9 +59,7 @@ export function compareBlocks(from: Block[], to: Block[]): BlockOp[] {
         return ops
     }
 
-    const id = interner()
-    const keys = (blocks: Block[]) => Int32Array.from(blocks, block => id(block.key))
-    const pairs = lcsPairs(keys(from), keys(to))
+    const pairs = lcsPairs(fromKeys, toKeys)
     const ops: BlockOp[] = []
     let i = 0
     let j = 0
@@ -102,7 +106,9 @@ export function writeOp(op: BlockOp): string {
     }
     const markup = markupOf(to)
     // A text has no start tag for the mark
-    if (!to.tags || markupOf(op.from) === markup) return markup
+    // Also an item that is now in another kind of list
+    const isSame = markupOf(op.from) === markup && op.from.list?.own === to.list?.own
+    if (!to.tags || isSame) return markup
     return withAttr(to, 'data-changed="format"')
 }
 

@@ -141,9 +141,33 @@ const LARGEST: [string, (side: string) => string][] = [
         'the most nodes and the most text',
         side => `<ul>${fill(i => `<li>${side} ${i} of a long list</li>`, MAX_NODES - 1)}</ul>`,
     ],
-    // 2,000 blocks by 2,000 is the largest table of blocks
-    ['the largest table of blocks', side => fill(i => `<p>${side}${i}</p>`, 2000)],
-    ['the most blocks with word marks', side => fill(i => `<p>a ${i} ${side}</p>`, 2000)],
+    // 1,200 blocks by 1,200 is about the largest table of blocks
+    ['the largest table of blocks', side => fill(i => `<p>${side}${i}</p>`, 1200)],
+    ['the most blocks with word marks', side => fill(i => `<p>a ${i} ${side}</p>`, 1200)],
+    // All limits together: the most nodes and characters, many pairs of blocks, and large word tables
+    [
+        'the most work of all limits together',
+        side => {
+            const blocks =
+                fill(i => `<p>${side} <b>x${i}</b></p>`, 1000) +
+                fill(i => `<p>${side} x${i} y</p>`, 989) +
+                fill(i => `<p>${side}${i} ${'w '.repeat(543)}${side}</p>`, 10) +
+                `<p>${side}`
+            return blocks + '&'.repeat(LENGTH - 10 - blocks.length)
+        },
+    ],
+    // The same, with a start that is equal in both texts, so that the compare is made and uses all its cells
+    [
+        'the most work of a compare that is made',
+        side => {
+            const blocks =
+                fill(i => `<p>s <b>x${i}</b></p>`, 1000) +
+                fill(i => `<p>${side} x${i} y</p>`, 989) +
+                fill(i => `<p>${side}${i} ${'w '.repeat(543)}${side}</p>`, 10) +
+                `<p>${side}`
+            return blocks + '&'.repeat(LENGTH - 10 - blocks.length)
+        },
+    ],
     [
         'many elements with attributes',
         side => fill(i => `<p id="p${i}" class="${side} b c" data-x="1">${i}</p>`, 1800),

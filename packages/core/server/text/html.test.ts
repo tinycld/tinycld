@@ -18,6 +18,8 @@ describe('the text of an HTML fragment', () => {
         ['<svg><style>s</style><text>drawn</text></svg>', 'drawn'],
         ['<!-- hidden --><p>shown</p>', 'shown'],
         ['<table><tr><td>one</td><td>two</td></tr></table>', 'one two'],
+        ['x<wbr>y', 'xy'],
+        ['<iframe><b>i</b></iframe><noembed><i>e</i></noembed><noframes><i>f</i></noframes>x', 'x'],
     ])('%j gives %j', (source, text) => {
         expect(plainText(source)).toBe(text)
     })

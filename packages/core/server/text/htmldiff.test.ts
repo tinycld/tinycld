@@ -163,7 +163,39 @@ describe('where the result is not that of the Go code', () => {
 
 test('a deleted item stays in the list of the items around it', () => {
     const got = diffHtml('<ul><li>a</li><li>gone now</li></ul>', '<ul class="x"><li>a</li></ul>')
-    expect(got).toBe('<ul class="x"><li>a</li><li data-diff="del">gone now</li></ul>')
+    expect(got).toBe(
+        '<ul class="x"><li data-changed="format">a</li><li data-diff="del">gone now</li></ul>'
+    )
+})
+
+describe('a list', () => {
+    test.each([
+        ['<ol><li>a</li></ol>', '<ul><li>a</li></ul>', '<ul><li data-changed="format">a</li></ul>'],
+        [
+            '<ol start="1"><li>a</li></ol>',
+            '<ol start="7"><li>a</li></ol>',
+            '<ol start="7"><li data-changed="format">a</li></ol>',
+        ],
+        // The second part of a list that a removed block splits goes on with its numbers
+        [
+            '<ol><li>a</li></ol><p>gone</p><ol start="2"><li>b</li></ol>',
+            '<ol><li>a</li><li>b</li></ol>',
+            '<ol><li>a</li></ol><p data-diff="del">gone</p><ol start="2"><li data-changed="format">b</li></ol>',
+        ],
+        [
+            '<ol start="4"><li>a</li><li>b</li></ol>',
+            '<p>new</p><ol start="4"><li>a</li><li>b</li></ol>',
+            '<p data-diff="ins">new</p><ol start="4"><li>a</li><li>b</li></ol>',
+        ],
+        // Two removed lists stay two
+        [
+            '<ol><li>a</li></ol><ol start="5"><li>b</li></ol>',
+            '',
+            '<ol><li data-diff="del">a</li></ol><ol start="5"><li data-diff="del">b</li></ol>',
+        ],
+    ])('%j to %j', (from, to, out) => {
+        expect(diffHtml(from, to)).toBe(out)
+    })
 })
 
 test('the first line break of a preformatted block stays', () => {

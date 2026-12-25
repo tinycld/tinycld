@@ -1831,9 +1831,19 @@ Core has these two only for server code. Import them only in the package that ca
 | `htmldiff.Diff(from, to)` of `tinycld.org/core/htmldiff` | `diffHtml(from, to)` of `@tinycld/core/server/text/htmldiff` |
 | An `error` as the second value | Both throw `HtmlLimitError` for a text that is too large. Catch it by `code`: `html_too_large`, `html_too_many_nodes`, `html_too_deep` |
 
-- **The limits** of one text: `MAX_HTML_LENGTH` (98,304 characters), `MAX_NODES` (3,000 elements and comments) and `MAX_DEPTH` (100). Go had no limit. A search index that must not fail catches the error and leaves the record out.
-- **`diffHtml` is not a sanitizer,** as in Go. Read its comment before you show its result.
-- **The result is not always that of Go.** `htmldiff.test.ts` has each difference.
+- **The limits** of one text: `MAX_HTML_LENGTH` (98,304 characters), `MAX_NODES` (3,000 elements and comments) and `MAX_DEPTH` (100). Go had no limit on a text.
+- **Do not give pictures as `data:` addresses.** The old code did, and one picture of about 72 KB is over the limit, so the compare is refused. Give each picture as an address or as a short mark, such as `<img src="asset:1">`, and put the pictures in after the compare. A mark must be the same in both texts for the same picture, and another one for another picture.
+- **At `HtmlLimitError`,** do not let the call fail with status 500. A compare route answers with a `reject` that says that the document is too large to compare, or shows the new version with no marks and says so. A search index leaves the text of that record out.
+- **`diffHtml` is not a sanitizer,** as in Go. Show its result only in `HtmlSurface`.
+
+The result is not always that of Go:
+
+- **Dropped from the output:** comments, `script`, `style`, `template`, `noscript`, `iframe`, `xmp`, `noembed`, `noframes`, `plaintext`, `svg` and `math`. So a change in an `svg` or a formula has no mark.
+- **Limits:** those above. One compare also has one budget of 1,500,000 table cells: blocks by blocks (the equal start is free), then words by words. Over it for the blocks, the document shows with the note and no marks. For 1,000 new blocks on each side that is so from about 1,225. When the words use the rest, a changed block shows as removed and added. Go had a limit of 4,000,000 for each table.
+- **The note** of a too large compare is before the `article`, not in it, and list items keep their list.
+- **Lists:** an item that is now in another kind of list, or in one with another `start`, has `data-changed="format"`. The part of an `ol` after a removed block keeps its numbers.
+- **Text:** a word that is half bold is one word, a text with no element gets its mark, an empty block shows no markup as text, `pre` has no word marks, a no-break space is a part of its word, and `data-diff` and `data-changed` of a document are removed. An `ins` or `del` element of a document stays, and looks like a word mark.
+- **`plainText`:** a block that begins after a text is a new word, `wbr` does not end one, and `iframe`, `noembed` and `noframes` give no text.
 
 ## Computed field
 

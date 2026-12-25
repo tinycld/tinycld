@@ -21,7 +21,7 @@ export const FORMATTING = new Set([
 const INLINE = new Set([
     ...FORMATTING,
     ...['a', 'abbr', 'bdi', 'bdo', 'big', 'cite', 'data', 'del', 'dfn', 'font', 'ins', 'kbd'],
-    ...['label', 'nobr', 'q', 'samp', 'time', 'tt', 'var'],
+    ...['label', 'nobr', 'q', 'samp', 'time', 'tt', 'var', 'wbr'],
 ])
 
 /**
