@@ -4002,11 +4002,13 @@ import { offboardRules } from '@tinycld/core/server/internal/automation/offboard
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
 import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { removerOf } from '@tinycld/core/server/internal/offboard/remover'
 import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
 hooks.offboard(async ({ user, to, actor, self, db }) => {
+    const remover = self ? await removerOf(user.id, db) : null
     // One start and one limit for all parts
-    const deadline = offboardDeadline({ self, to })
+    const deadline = offboardDeadline({ remover, to })
     // Each part first checks all that can refuse the delete, and writes nothing
     const writeRules = await offboardRules({ user, to, self, db, deadline })
     const writeReports = await offboardReports({ user, to, actor, self, db, deadline })

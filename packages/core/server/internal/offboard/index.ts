@@ -4,6 +4,7 @@ import { offboardRules } from '@tinycld/core/server/internal/automation/offboard
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
 import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { removerOf } from '@tinycld/core/server/internal/offboard/remover'
 import { checkTransfer, offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
 // In the phase `before`, because Ferrobase gives the reports to the new owner after it
@@ -13,8 +14,9 @@ hooks.offboard.before(({ user, to, db }) => checkTransfer({ user, to, db }))
 // A part of core with rows of a user adds the call of its own function here: see "A part of core" in CONVERSION.md.
 // `db` has full authority: each part says what it skips and why that is safe.
 hooks.offboard(async ({ user, to, actor, self, db }) => {
+    const remover = self ? await removerOf(user.id, db) : null
     // One start and one limit for all parts
-    const deadline = offboardDeadline({ self, to })
+    const deadline = offboardDeadline({ remover, to })
     // Each part first checks all that can refuse the delete, and writes nothing. Two refusals can come after a write, and
     // the rollback of the transaction protects both: the end of the time, and rules that are too large in all, which
     // shows only at their writes. So the rules write first
