@@ -7,8 +7,10 @@ import {
     isCompatible,
 } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import {
+    isSameDraft,
     plainConditions,
     type RuleDraft,
+    rowOfDraft,
     textOf,
 } from '@tinycld/core/client/internal/lib/automation/draft'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
@@ -35,6 +37,7 @@ import {
     pageLink,
     webhookAddress,
 } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+import { problemOfSize } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { conditionsAstSchema } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import { hasPlaceholder } from '@tinycld/core/shared/internal/lib/automation/template'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
@@ -238,6 +241,12 @@ export function ruleDraftSchemaFor(
             stopProcessing: z.boolean(),
         })
         .superRefine((draft, ctx) => {
+            // First, because the issues of one action go below it. A stored rule above the limits can still be opened
+            const isStored = stored !== undefined && isSameDraft(draft, stored)
+            const problem = isStored ? null : problemOfSize(rowOfDraft(draft))
+            if (problem !== null) {
+                ctx.addIssue({ code: 'custom', message: problem, path: ['actions'] })
+            }
             for (const issue of catalogIssues(draft, catalog, stored)) {
                 ctx.addIssue({ code: 'custom', ...issue })
             }

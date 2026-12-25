@@ -69,11 +69,9 @@ export default defineManifest({
 })
 `,
     '../alpha/server/index.ts': `
-import { hooks, reject } from 'ferrobase:server'
+import { hooks } from 'ferrobase:server'
 
-hooks.offboard(({ to }) => {
-    if (to?.role === 'guest') throw reject('alpha_saw_guest', 'The hook of alpha ran with a guest')
-})
+hooks.offboard(({ to }) => ({ guests: to?.role === 'guest' ? 1 : 0 }))
 `,
 }
 
@@ -254,7 +252,7 @@ describe('a user who is deleted', () => {
                 dryRun: false,
                 reassigned: hasHeir ? { 'widgets/parts.owner': 1 } : {},
                 packages: {
-                    core: { orgRulesMoved: hasHeir ? 1 : 0, personalRulesOff: 1 },
+                    core: { orgRulesMoved: hasHeir ? 1 : 0, personalRulesStopped: 1 },
                     widgets: { keysMoved: 2 },
                 },
             },
@@ -286,6 +284,42 @@ describe('a user who is deleted', () => {
         expect((await leaver.fetch('/api/auth/sessions')).status).toBe(401)
     })
 
+    test('a guest can get the work, but no rule of the organization', async () => {
+        const leaver = await makeLeaver()
+        const guest = await clients.signIn('guest')
+        const before = await stateOf(leaver)
+        const packages = {
+            alpha: { guests: 1 },
+            core: {
+                orgRulesMoved: 0,
+                orgRulesOff: 1,
+                orgRulesNotMoved: 1,
+                personalRulesStopped: 1,
+            },
+            widgets: { keysMoved: 2 },
+        }
+        for (const isDryRun of [true, false]) {
+            expect(await removeUser(leaver, { to: guest, isDryRun })).toMatchObject({
+                status: 200,
+                body: {
+                    dryRun: isDryRun,
+                    reassigned: { 'widgets/parts.owner': 1 },
+                    packages,
+                },
+            })
+            if (isDryRun) expect(await stateOf(leaver)).toEqual(before)
+        }
+
+        const after = await stateOf(leaver)
+        expect(kept(after)).toEqual(kept(before))
+        expect(after.access).toEqual([])
+        expect(after.owned).toEqual([])
+        expect((await stateOf(guest)).owned).toHaveLength(1)
+        // Both are still of the leaver, and the one of the organization keeps its secret
+        expect(after.rules.map(({ enabled }) => enabled)).toEqual([false, false])
+        expect(after.secrets).toHaveLength(1)
+    })
+
     test('a user with no metadata and no level of access can go', async () => {
         const leaver = await clients.signIn('member')
         expect((await removeUser(leaver)).status).toBe(200)
@@ -314,22 +348,11 @@ describe('a delete that does not end', () => {
         expect(await stateOf(leaver)).toEqual(before)
     })
 
-    test('a guest cannot get the work, no hook of a package runs, and nothing changes', async () => {
-        const leaver = await makeLeaver()
-        const heir = await clients.signIn('guest')
-        const before = await stateOf(leaver)
-        const message = 'A guest cannot take the work. Choose another person.'
-        const detail = { package: 'core', reason: 'guest_heir', message }
-        const refused = { status: 409, body: { error: { code: 'offboard_refused', detail } } }
-        for (const isDryRun of [true, false]) {
-            expect(await removeUser(leaver, { to: heir, isDryRun })).toMatchObject(refused)
-        }
-        expect(await stateOf(leaver)).toEqual(before)
-    })
-
     test('nobody but a live user who stays can get the work', async () => {
         const leaver = await makeLeaver()
         const disabled = await clients.signIn('member')
+        // As in `removeUser`: the server ends the session of a user who is disabled
+        disabled.connection.close()
         const set = await boss.fetch(`/api/auth/admin/users/${disabled.id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
@@ -409,6 +432,8 @@ const STAYS = [
     'users.id',
     'widgets_parts.author',
 ]
+/** The delete makes these, and they end by themselves: the later check of the rules, and the mark that they are done. */
+const COMES = ['_jobs.key', '_jobs.payload', '_kv.key']
 
 /** The values of a column that takes only some texts. */
 const TEXT_OF: Record<string, string> = {
@@ -530,7 +555,8 @@ test('each place that names a user is in the list of what goes, moves or stays',
     const { status, body } = await removeUser(leaver, { to: heir })
     expect(status, JSON.stringify(body)).toBe(200)
     withDatabase(database => {
-        expect(sorted(placesWith(database, leaver.id)), WHAT_TO_DO).toEqual(sorted(STAYS))
+        const places = sorted(placesWith(database, leaver.id))
+        expect(places, WHAT_TO_DO).toEqual(sorted([...STAYS, ...COMES]))
         expect(placesWith(database, heir.id)).toEqual(expect.arrayContaining(MOVES))
         const { secrets } = database
             .prepare(

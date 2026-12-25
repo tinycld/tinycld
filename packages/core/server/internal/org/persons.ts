@@ -5,7 +5,7 @@ export interface Person {
     name: string
     /** Null for a person with no email, and always null when a guest asks. */
     email: string | null
-    /** A guest cannot take over work. */
+    /** A guest sees almost nothing, so a picker can mark this person or leave them out. */
     isGuest: boolean
 }
 
