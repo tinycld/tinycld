@@ -176,7 +176,7 @@ The price:
 
 - **One file alone gives a third.** A use when a module loads, such as `const { shape } = schema` or a `parse`, makes the schemas again.
 - **A wrong form host fails at its first read,** and not when the server starts.
-- **A package that registers a host makes the schemas at load again,** because `provideFormHost` returns the parsed host.
+- **A package that registers a host makes the schemas at load again,** because `bindFormHost` returns the parsed host.
 - **A lint rule can find a schema at the top level, but not a use at load.** The check finds both, but only when the number goes below the floor.
 
 A dynamic `import()` is the other way. It is parked for the same reason. A module that registers a route, a job or a hook must load at the start, so only the rest can go behind it. We did not measure a kept runtime that already has such a module.

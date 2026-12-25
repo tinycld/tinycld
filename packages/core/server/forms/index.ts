@@ -6,7 +6,6 @@ export { hostRowProblem } from '@tinycld/core/server/internal/forms/check-record
 export { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
 export { type HostFile, hostRecordFiles } from '@tinycld/core/server/internal/forms/host-files'
 export type { HostHookDeps } from '@tinycld/core/server/internal/forms/host-hooks'
-export { provideFormHost } from '@tinycld/core/server/internal/forms/hosts'
 export {
     type PublicForm,
     publicFormDefinition,
