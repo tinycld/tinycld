@@ -75,6 +75,40 @@ test('a server whose invites live for one day writes "1 day"', async () => {
     expect(JSON.stringify(mail)).toContain('works for 1 day.')
 })
 
+/** All mails to the address up to now. */
+const mailsTo = (email: string) =>
+    globSync('*/captured-mail.jsonl', { cwd: temporary })
+        .flatMap(file => readFileSync(join(temporary, file), 'utf8').split('\n'))
+        .filter(line => line !== '' && JSON.parse(line).to === email)
+
+// `useInviteMember` sends the invite again with the same id after a lost answer
+test('a second invite with the same id makes no person and sends no mail', async () => {
+    const id = '01JH00000000000000000000A4'
+    const [email, other] = ['di@example.test', 'dora@example.test']
+    const { link } = await mailOfInvite(id, email)
+    const owner = await server.signIn({ role: 'owner' })
+    const post = (path: string, body: object) =>
+        owner.fetch(`/api/auth/admin/users${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+    for (const to of [email, other]) {
+        const answer = await post('', { id, email: to, role: 'member', sendMail: true })
+        expect(answer.status).toBe(409)
+        expect(await answer.json()).toMatchObject({ error: { code: 'conflict' } })
+    }
+    // "Make a new link" sends no mail
+    const again = await post(`/${id}/invite`, {})
+    expect(again.ok).toBe(true)
+    expect((await again.json()).invite.link).not.toBe(link)
+
+    // The mails go out in their order, so this one is behind each mail of before
+    await mailOfInvite('01JH00000000000000000000A5', 'last@example.test')
+    expect(mailsTo(email)).toHaveLength(1)
+    expect(mailsTo(other)).toHaveLength(0)
+})
+
 test('the mail of an invite with no name has a greeting too', async () => {
     const { mail } = await mailOfInvite('01JH00000000000000000000A2', 'bo@example.test')
     const text = JSON.stringify(mail)
