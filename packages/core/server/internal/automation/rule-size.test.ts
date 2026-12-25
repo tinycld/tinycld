@@ -269,14 +269,19 @@ async function make(client: SignedInClient, values: object = {}) {
     })
     return id
 }
-/** Past the save, which refuses it. `size` is that of about 5,000 actions. */
+/**
+ * A little above `RULE_COST`, and five of these fill the memory of a job. Not larger: the write that turns the rule off
+ * copies all actions in its hook, and on a slow machine its 100 ms ended for 5,000 of them (G120). The rule then stays on.
+ */
+const TOO_MANY = { value: 2_000, size: 2_400_000, text: '' }
+/** Past the save, which refuses it. */
 async function makeTooLarge(
     client: SignedInClient,
     values: object = {},
     grown: { value?: number; size?: number | null; text?: string } = {}
 ) {
     const id = await make(client, values)
-    await probe({ op: 'grow', id, value: 5_000, size: 6_000_000, text: '', ...grown })
+    await probe({ op: 'grow', id, ...TOO_MANY, ...grown })
     return id
 }
 async function makeMany(client: SignedInClient, count: number, values: object) {
@@ -569,7 +574,7 @@ describe('a rule that is too large to run', () => {
         await settleJobs(server)
         expect(await runsOf(id)).toHaveLength(2)
         // A second time in the same hour
-        await probe({ op: 'grow', id, value: 5_000, size: 6_000_000, text: '' })
+        await probe({ op: 'grow', id, ...TOO_MANY })
         await addLabel()
         await settleJobs(server)
         expect(await isOn(member, id)).toBe(false)
