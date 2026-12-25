@@ -1,4 +1,4 @@
-import type { SpecHop, SpecNode } from '../spec'
+import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { type Catalog, describePath, pathLabel } from './columns'
 import { onlyKeys } from './formula'
 import { contextAt } from './formula-ops'

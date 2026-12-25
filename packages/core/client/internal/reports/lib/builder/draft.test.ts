@@ -1,14 +1,15 @@
-import { describe, expect, it } from 'vitest'
 import {
     type ColumnFit,
-    CURRENT_SPEC_VERSION,
+    CURRENT_VERSION as CURRENT_SPEC_VERSION,
     type ParamDef,
     type ReportSpec,
     type SpecNode,
     specColumnSchema,
-} from '../../spec'
-import { placeCells, startingLayout } from '../../table-lines'
-import { MAX_COLUMNS } from '../columns'
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import { describe, expect, it } from 'vitest'
+import { placeCells, startingLayout } from '../table-lines'
+import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+import { MAX_COLUMNS } from './columns'
 import {
     type BuilderDraft,
     blankAboveChoices,
@@ -50,12 +51,11 @@ import {
     tidyFit,
     withBlankAbove,
     withinChoices,
-} from '../draft'
-import { emptyCondition, emptyGroup } from '../filter'
-import { formulaContext } from '../formula-context'
-import { describeNode } from '../formula-describe'
-import { isEditableNode } from '../formula-ops'
-import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+} from './draft'
+import { emptyCondition, emptyGroup } from './filter'
+import { formulaContext } from './formula-context'
+import { describeNode } from './formula-describe'
+import { isEditableNode } from './formula-ops'
 
 const RICH: ReportSpec = {
     version: CURRENT_SPEC_VERSION,
@@ -1475,7 +1475,9 @@ describe('the group pick text of a param from a source', () => {
         expect(issues(teamsParam('Every team'))).toEqual([
             'params.0.optionsFrom.groupLabel: Write {group} where the group’s name goes',
         ])
-        expect(issues(teamsParam(`{group}${'é'.repeat(97)}`))).toEqual([
+        // Characters, as the server counts them: not bytes, and an emoji is one
+        expect(issues(teamsParam(`{group}${'é'.repeat(193)}`))).toEqual([])
+        expect(issues(teamsParam(`{group}${'😀'.repeat(194)}`))).toEqual([
             'params.0.optionsFrom.groupLabel: Use at most 200 characters',
         ])
         expect(issues(teamsParam('All {group}', false))).toEqual([

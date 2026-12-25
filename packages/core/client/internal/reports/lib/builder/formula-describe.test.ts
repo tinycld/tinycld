@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { describeNode } from '../formula-describe'
 import { SALES_KEY } from './catalog-fixture'
+import { describeNode } from './formula-describe'
 import {
     CTX,
     IN_PERIOD,

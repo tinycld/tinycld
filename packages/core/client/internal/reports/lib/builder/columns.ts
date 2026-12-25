@@ -1,5 +1,11 @@
-import type { SpecHop } from '../spec'
-import type { Aggregate, CatalogField, CatalogLink, CatalogSource, FieldType } from '../types'
+import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type {
+    Aggregate,
+    CatalogField,
+    CatalogLink,
+    CatalogSource,
+    FieldType,
+} from '@tinycld/core/shared/internal/reports/types'
 
 // Columns as the builder offers them: a path of link hops ending in a field, as
 // the catalog describes it. The engine's limits are repeated here only to stop a

@@ -1,5 +1,5 @@
-import type { SpecHop, SpecNode } from '../spec'
-import type { CatalogSource, FieldType } from '../types'
+import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { CatalogSource, FieldType } from '@tinycld/core/shared/internal/reports/types'
 import { aggregateResultType, type Catalog, describePath } from './columns'
 import type { BuilderDraft, ColumnDraft } from './draft'
 import {

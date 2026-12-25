@@ -1,5 +1,12 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { readForm } from '@tinycld/core/shared/internal/reports/definition/form'
 import type { ReportSpec } from '@tinycld/core/shared/internal/reports/definition/schema'
+import {
+    hasTooManyParts,
+    MOST_DEFINITION_BYTES,
+    MOST_DEFINITION_PARTS,
+} from '@tinycld/core/shared/internal/reports/limits'
+import { isJsonLarger } from '@tinycld/core/shared/lib/json-size'
 
 /**
  * The definition of a saved report as the client reads it, the only place that does. Null for one of another version or
@@ -8,4 +15,27 @@ import type { ReportSpec } from '@tinycld/core/shared/internal/reports/definitio
 export function readStoredDefinition(value: unknown): ReportSpec | null {
     const read = readForm(value)
     return 'spec' in read ? read.spec : null
+}
+
+function tooLarge(message: string) {
+    return new FerrobaseError('rejected', message, undefined, {
+        reason: 'spec_too_large',
+        field: 'spec',
+    })
+}
+
+/**
+ * Throws the refusal of the server for a definition over a limit, before it is sent: the server copies the whole record
+ * into its hooks, and a large one can end there in a time limit with no reason. The texts are those of the server.
+ */
+export function refuseTooLarge(spec: ReportSpec): void {
+    if (isJsonLarger(spec, MOST_DEFINITION_BYTES)) {
+        throw tooLarge(
+            `The definition of a report has at most ${MOST_DEFINITION_BYTES / 1024} KiB.`
+        )
+    }
+    if (hasTooManyParts(spec)) {
+        const parts = MOST_DEFINITION_PARTS / 1000
+        throw tooLarge(`The definition of a report has at most ${parts},000 parts.`)
+    }
 }

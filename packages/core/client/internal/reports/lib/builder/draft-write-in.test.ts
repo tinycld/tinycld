@@ -1,5 +1,9 @@
+import {
+    CURRENT_VERSION as CURRENT_SPEC_VERSION,
+    type ReportSpec,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import { CURRENT_SPEC_VERSION, type ReportSpec } from '../../spec'
+import { CATALOG, SALES_KEY } from './catalog-fixture'
 import {
     draftFromSpec,
     draftIssues,
@@ -7,8 +11,7 @@ import {
     WRITE_IN_HIDDEN,
     WRITE_IN_KEY,
     WRITE_IN_TOTAL,
-} from '../draft'
-import { CATALOG, SALES_KEY } from './catalog-fixture'
+} from './draft'
 
 // bind.go writeIn: the builder refuses what the engine refuses of a write-in column.
 const countSheet: ReportSpec = {

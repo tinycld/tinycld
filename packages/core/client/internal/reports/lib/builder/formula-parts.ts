@@ -1,6 +1,10 @@
-import type { FormulaTree } from '@tinycld/core/lib/forms/builder/formula-tree'
-import { type ParamDef, type SpecNode, specNodeSchema } from '../spec'
-import type { FieldType } from '../types'
+import type { FormulaTree } from '@tinycld/core/shared/internal/lib/forms/builder/formula-tree'
+import {
+    type ParamDef,
+    type SpecNode,
+    specNodeSchema,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { FieldType } from '@tinycld/core/shared/internal/reports/types'
 import type { Catalog } from './columns'
 import { onlyKeys } from './formula'
 

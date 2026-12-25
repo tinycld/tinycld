@@ -1,4 +1,4 @@
-import type { SpecNode } from '../spec'
+import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 
 // Shape checks the report formula modules share: the builder reads only the
 // shapes it writes, and keeps any other as it is (R17).

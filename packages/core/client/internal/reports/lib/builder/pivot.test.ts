@@ -1,8 +1,11 @@
+import {
+    CURRENT_VERSION as CURRENT_SPEC_VERSION,
+    type ReportSpec,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import { CURRENT_SPEC_VERSION, type ReportSpec } from '../../spec'
-import { type BuilderDraft, draftFromSpec } from '../draft'
-import { pivotRangeChoices } from '../pivot'
 import { CATALOG, SALES_KEY } from './catalog-fixture'
+import { type BuilderDraft, draftFromSpec } from './draft'
+import { pivotRangeChoices } from './pivot'
 
 const BY_MONTH: ReportSpec = {
     version: CURRENT_SPEC_VERSION,

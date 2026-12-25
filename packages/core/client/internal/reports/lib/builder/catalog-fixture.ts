@@ -1,4 +1,4 @@
-import { catalogOf } from '../columns'
+import { catalogOf } from './columns'
 
 // The salesstub sources (tests/scripts/reports-stub/server/register.go.txt), as
 // the catalog endpoint answers for them.

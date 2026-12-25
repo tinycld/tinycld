@@ -1,6 +1,19 @@
-import { replaceTreeAt } from '@tinycld/core/lib/forms/builder/formula-tree'
+import { replaceTreeAt } from '@tinycld/core/shared/internal/lib/forms/builder/formula-tree'
+import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import type { SpecNode } from '../../spec'
+import { SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+import {
+    CTX,
+    DEBIT,
+    IN_PERIOD,
+    LARGER,
+    LAYOUT,
+    LOOKUP,
+    SHARE,
+    TEAM_WITH_SALES,
+    WITH_PERIOD,
+    WITH_SECTIONS,
+} from './formula-fixture'
 import {
     addOperandNode,
     addOtherwise,
@@ -17,7 +30,7 @@ import {
     settleScales,
     slotLabel,
     withPart,
-} from '../formula-ops'
+} from './formula-ops'
 import {
     ARITY,
     boundChoices,
@@ -26,20 +39,7 @@ import {
     partOf,
     REPORT_PARTS,
     REPORT_TREE,
-} from '../formula-parts'
-import { SALES_KEY, TEAMS_KEY } from './catalog-fixture'
-import {
-    CTX,
-    DEBIT,
-    IN_PERIOD,
-    LARGER,
-    LAYOUT,
-    LOOKUP,
-    SHARE,
-    TEAM_WITH_SALES,
-    WITH_PERIOD,
-    WITH_SECTIONS,
-} from './formula-fixture'
+} from './formula-parts'
 
 const PARAMS = WITH_PERIOD.params
 

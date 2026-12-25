@@ -1,5 +1,6 @@
+import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import type { SpecHop } from '../../spec'
+import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
 import {
     aggregatesFor,
     columnHint,
@@ -12,8 +13,7 @@ import {
     switchableModeHop,
     withHopJoin,
     withHopMode,
-} from '../columns'
-import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+} from './columns'
 
 describe('describePath', () => {
     it('follows a to-one link to a field', () => {

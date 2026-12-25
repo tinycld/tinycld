@@ -1,6 +1,5 @@
-import { z } from '@tinycld/core/ui/form'
-import { isIsoDay } from '../dates'
-import { centsFromText, textFromCents } from '../money'
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
+import { isIsoDay } from '@tinycld/core/shared/internal/reports/dates'
 import {
     type GroupOrder,
     type GroupOrderBy,
@@ -10,14 +9,15 @@ import {
     type SpecNode,
     specHopSchema,
     specNodeSchema,
-} from '../spec'
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import { centsFromText, textFromCents } from '@tinycld/core/shared/internal/reports/money'
 import {
     AGGREGATES,
     type Aggregate,
     type CatalogField,
     type CatalogSource,
     type FieldType,
-} from '../types'
+} from '@tinycld/core/shared/internal/reports/types'
 import {
     AGGREGATE_LABELS,
     avgScaleFor,

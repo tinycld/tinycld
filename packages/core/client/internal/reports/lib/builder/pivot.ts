@@ -1,4 +1,4 @@
-import type { Bucket } from '../spec'
+import type { Bucket } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { type Catalog, describePath } from './columns'
 import type { BuilderDraft } from './draft'
 

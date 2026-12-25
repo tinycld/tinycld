@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasScale, onlyKeys } from '../formula'
+import { hasScale, onlyKeys } from './formula'
 
 describe('the shape checks report formulas share', () => {
     it('reads a node as one shape only when it sets no other key', () => {

@@ -1,6 +1,10 @@
-import type { FormulaPath } from '@tinycld/core/lib/forms/builder/formula'
-import { treeAt } from '@tinycld/core/lib/forms/builder/formula-tree'
-import { type SpecHop, type SpecNode, specNodeSchema } from '../spec'
+import type { FormulaPath } from '@tinycld/core/shared/internal/lib/forms/builder/formula'
+import { treeAt } from '@tinycld/core/shared/internal/lib/forms/builder/formula-tree'
+import {
+    type SpecHop,
+    type SpecNode,
+    specNodeSchema,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
 import { firstTextField, sourceAtLinks } from './columns'
 import { hasScale, onlyKeys } from './formula'
 import {

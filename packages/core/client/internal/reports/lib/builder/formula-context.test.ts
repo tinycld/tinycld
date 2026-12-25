@@ -1,5 +1,10 @@
+import type {
+    ParamDef,
+    SpecHop,
+    SpecNode,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import type { ParamDef, SpecHop, SpecNode } from '../../spec'
+import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
 import {
     type BuilderDraft,
     type ColumnDraft,
@@ -7,8 +12,8 @@ import {
     type FormulaDraft,
     groupTarget,
     levelScope,
-} from '../draft'
-import { emptyGroup } from '../filter'
+} from './draft'
+import { emptyGroup } from './filter'
 import {
     columnChoices,
     columnTarget,
@@ -21,9 +26,8 @@ import {
     sectionPercentColumns,
     sortColumns,
     windowColumns,
-} from '../formula-context'
-import { contextAt } from '../formula-ops'
-import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+} from './formula-context'
+import { contextAt } from './formula-ops'
 
 const PERIOD: ParamDef = { id: 'period', type: 'dateRange', label: 'Period' }
 

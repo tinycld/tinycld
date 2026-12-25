@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { formulaType, lookupPicks, typesOf } from '../formula-type'
 import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
 import { CTX, LARGER, LOOKUP, SHARE, WITH_PERIOD, WITH_SECTIONS } from './formula-fixture'
+import { formulaType, lookupPicks, typesOf } from './formula-type'
 
 describe('formulaType', () => {
     const types = {

@@ -1,10 +1,9 @@
-import { z } from '@tinycld/core/ui/form'
-import { utf8Length } from '../params'
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import {
     BUCKETS,
     blankTextBoundsSchema,
     type ColumnFit,
-    CURRENT_SPEC_VERSION,
+    CURRENT_VERSION,
     columnFitSchema,
     DISPLAY_WIDTHS,
     type DisplayLayout,
@@ -25,9 +24,14 @@ import {
     specHeaderLineSchema,
     specHopSchema,
     specNodeSchema,
-} from '../spec'
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import { characters } from '@tinycld/core/shared/internal/reports/definition/text'
+import {
+    AGGREGATES,
+    type CatalogSource,
+    type FieldType,
+} from '@tinycld/core/shared/internal/reports/types'
 import { MAX_TRACKS, placeCells } from '../table-lines'
-import { AGGREGATES, type CatalogSource, type FieldType } from '../types'
 import {
     aggregatesFor,
     avgScaleFor,
@@ -1204,7 +1208,7 @@ function paramIssues(params: readonly ParamDef[]): Issue[] {
         if (!from.groupLabel.includes(GROUP_LABEL_TOKEN)) {
             return [{ path, message: `Write ${GROUP_LABEL_TOKEN} where the group’s name goes` }]
         }
-        if (utf8Length(from.groupLabel) > MAX_LABEL) {
+        if (characters(from.groupLabel) > MAX_LABEL) {
             return [{ path, message: `Use at most ${MAX_LABEL} characters` }]
         }
         return []
@@ -1876,7 +1880,7 @@ export function specFromDraft(draft: BuilderDraft, catalog: Catalog): ReportSpec
     const types = columnTypes(draft, catalog)
     const params = keptParams(draft).map(tidyParam)
     const spec: ReportSpec = {
-        version: CURRENT_SPEC_VERSION,
+        version: CURRENT_VERSION,
         source: draft.source,
         ...(params.length > 0 ? { params } : {}),
         columns: specColumns(draft, catalog, types),

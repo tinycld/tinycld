@@ -1,6 +1,11 @@
+import type {
+    OptionsFrom,
+    ParamDef,
+    SpecNode,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { CatalogField } from '@tinycld/core/shared/internal/reports/types'
 import { describe, expect, it } from 'vitest'
-import type { OptionsFrom, ParamDef, SpecNode } from '../../spec'
-import type { CatalogField } from '../../types'
+import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
 import {
     aboveOf,
     askHighParamFor,
@@ -18,8 +23,7 @@ import {
     paramsInGroup,
     tidyParam,
     withOptionsGroup,
-} from '../filter'
-import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+} from './filter'
 
 const roundTrip = (node: SpecNode, base = SALES_KEY) =>
     filterToNode(nodeToFilter(node, CATALOG, base), CATALOG, base)

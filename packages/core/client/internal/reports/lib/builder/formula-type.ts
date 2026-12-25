@@ -1,5 +1,5 @@
-import type { SpecNode } from '../spec'
-import type { FieldType, ParamType } from '../types'
+import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
+import type { FieldType, ParamType } from '@tinycld/core/shared/internal/reports/types'
 import { type Catalog, describePath } from './columns'
 import {
     type FormulaParam,

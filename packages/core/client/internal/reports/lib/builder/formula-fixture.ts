@@ -1,6 +1,6 @@
-import type { SpecNode } from '../../spec'
-import type { ReportFormulaContext } from '../formula-parts'
+import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { CATALOG, SALES_KEY, TEAMS_KEY } from './catalog-fixture'
+import type { ReportFormulaContext } from './formula-parts'
 
 // Formula contexts and formulas the report formula tests share.
 

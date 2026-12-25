@@ -1,7 +1,10 @@
+import {
+    CURRENT_VERSION as CURRENT_SPEC_VERSION,
+    type ReportSpec,
+} from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import { CURRENT_SPEC_VERSION, type ReportSpec } from '../../spec'
-import { draftFromSpec, specFromDraft } from '../draft'
 import { CATALOG, SALES_KEY } from './catalog-fixture'
+import { draftFromSpec, specFromDraft } from './draft'
 
 // The builder has no control for noTotal, so a save writes it back as the spec
 // gives it: a customized copy of a report without a Total row has none either.

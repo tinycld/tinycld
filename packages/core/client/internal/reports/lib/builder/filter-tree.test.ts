@@ -1,6 +1,7 @@
+import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { describe, expect, it } from 'vitest'
-import type { ParamDef } from '../../spec'
-import { type ColumnDraft, emptyDraft, keptParams } from '../draft'
+import { CATALOG, SALES_KEY } from './catalog-fixture'
+import { type ColumnDraft, emptyDraft, keptParams } from './draft'
 import {
     addFilterItem,
     emptyCondition,
@@ -10,8 +11,7 @@ import {
     removeFilterItem,
     setMatchAt,
     updateFilterItem,
-} from '../filter'
-import { CATALOG, SALES_KEY } from './catalog-fixture'
+} from './filter'
 
 const condition = (field: string) => emptyCondition([{ field }])
 
