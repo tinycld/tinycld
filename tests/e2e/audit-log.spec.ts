@@ -142,6 +142,9 @@ for (const { layout, viewport } of [
         const [before, after] = [`Audit me ${layout}`, `Audited ${layout}`]
         if (viewport !== null) await page.setViewportSize(viewport)
         await login(page)
+        // The search leaves this one out, so two rows show only after it. It starts some time after the last letter, and
+        // then puts new rows in the place of the old ones, which would end a press.
+        await makeLabel(page, `Left out ${layout}`)
         await makeLabel(page, before)
         await renameLabel(page, before, after)
         await openAuditLog(page)

@@ -7,5 +7,12 @@ export default defineManifest({
     version: '1.0.0',
     description: 'The package with files for the specs of core',
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
-    client: { slots: { 'core.previews': 'client/previews' } },
+    client: {
+        slots: {
+            'core.previews': 'client/previews',
+            'core.memberDrawer': 'client/MemberPart',
+            'core.groupDrawer': 'client/GroupPart',
+            'core.groupMemberRemoval': 'client/RemovalPart',
+        },
+    },
 })
