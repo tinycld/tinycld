@@ -1,4 +1,5 @@
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { GroupFormDialog } from '@tinycld/core/client/internal/components/settings/groups/GroupFormDialog'
 import {
@@ -29,7 +30,7 @@ import {
 } from '@tinycld/core/client/ui/drawer'
 import { Pencil, Trash2, X } from 'lucide-react-native'
 import { type Ref, useRef } from 'react'
-import { Text, type TextInputInstance, type ViewInstance } from 'react-native'
+import { Text, type TextInputInstance, View, type ViewInstance } from 'react-native'
 
 interface GroupDrawerProps {
     /** The drawer is open while there is a group. */
@@ -98,15 +99,19 @@ function OpenedGroup({ group, onDelete }: OpenedGroupProps) {
             {/* Not `DrawerBody`: the keyboard of Android would cover the persons that the search finds */}
             <KeyboardScrollView className="mt-4 flex-1">
                 <Description text={group.description} />
-                <GroupMembers
-                    group={group}
-                    onAdded={focusAfterAdd}
-                    onRemove={removal => open('remove', removal)}
-                    searchInput={searchInput}
-                    removal={dialog.row}
-                    removeButton={removeButton}
-                    nextButton={nextButton}
-                />
+                {/* The gap is only between children: an empty slot adds no space */}
+                <View className="gap-6">
+                    <GroupMembers
+                        group={group}
+                        onAdded={focusAfterAdd}
+                        onRemove={removal => open('remove', removal)}
+                        searchInput={searchInput}
+                        removal={dialog.row}
+                        removeButton={removeButton}
+                        nextButton={nextButton}
+                    />
+                    <SlotEntries name="core.groupDrawer" props={{ groupId: group.id }} />
+                </View>
             </KeyboardScrollView>
             <GroupActions onEdit={() => open('edit')} onDelete={() => open('delete')} />
             <GroupDialog
@@ -179,6 +184,7 @@ function GroupDialog({ dialog, group, onClose, onDelete, focusAfterRemoval }: Gr
         return (
             <RemoveMemberDialog
                 isOpen={isOpen}
+                groupId={group.id}
                 member={removal.member}
                 onClose={onClose}
                 onRestoreFocus={focusAfterRemoval}
@@ -195,7 +201,12 @@ function GroupDialog({ dialog, group, onClose, onDelete, focusAfterRemoval }: Gr
                 message={deleteMessage(group.name)}
                 confirmLabel="Delete"
                 isDestructive
-            />
+            >
+                <SlotEntries
+                    name="core.groupMemberRemoval"
+                    props={{ groupId: group.id, userId: null }}
+                />
+            </ConfirmDialog>
         )
     }
     return (
@@ -220,13 +231,14 @@ function nameWithEmail(member: GroupMember) {
 
 interface RemoveMemberDialogProps {
     isOpen: boolean
+    groupId: string
     member: GroupMember
     onClose: () => void
     onRestoreFocus: () => void
 }
 
 function RemoveMemberDialog(props: RemoveMemberDialogProps) {
-    const { isOpen, member, onClose, onRestoreFocus } = props
+    const { isOpen, groupId, member, onClose, onRestoreFocus } = props
     const { removeMember } = useGroupMutations()
     return (
         <ConfirmDialog
@@ -240,6 +252,11 @@ function RemoveMemberDialog(props: RemoveMemberDialogProps) {
             isDestructive
             isSubmitting={removeMember.isPending}
             onRestoreFocus={onRestoreFocus}
-        />
+        >
+            <SlotEntries
+                name="core.groupMemberRemoval"
+                props={{ groupId, userId: member.userId }}
+            />
+        </ConfirmDialog>
     )
 }
