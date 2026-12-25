@@ -1,7 +1,7 @@
 // The start page sends the user on, and the file of the next page comes late.
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { login, openUserMenu, PHONE } from './helpers'
+import { login, loginAs, openUserMenu, PHONE } from './helpers'
 import { serverSwitch } from './server-switch'
 
 const WIDE = { width: 1280, height: 720 }
@@ -164,10 +164,12 @@ const LONGER_THAN_DOCUMENT_MS = 7_000
  */
 async function loseLanding(page: Page) {
     const { promise: isAnswering, resolve: answer } = Promise.withResolvers<void>()
+    const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
     let isLost = true
     const requests: number[] = []
     let documents = 0
     await page.route(LANDING_FILE, async route => {
+        ask()
         await isAnswering
         requests.push(Date.now())
         return isLost ? route.fulfill({ status: 404 }) : route.fallback()
@@ -177,6 +179,7 @@ async function loseLanding(page: Page) {
         return route.fallback()
     })
     return {
+        isAsked,
         answer,
         restore: () => {
             isLost = false
@@ -208,12 +211,38 @@ test('the page opens as a document when the server answers and its file is gone'
     expect(gone.documents()).toBe(1)
 })
 
+// A member: the start page of an owner needs no access rows
+test('the start page opens the app by itself when the server went away before the access of the user was read', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    const down = await serverSwitch(page)
+    const isGone = down.startAtFrame(
+        ({ t, collection }) => t === 'sub' && collection === 'core/org_pkg_access'
+    )
+    await loginAs(page, email, password, { startAt: '/' })
+    await isGone
+    // With no answer and no error, the page says it after 5 seconds by design
+    await expect(page.getByTestId('landing-failure')).toContainText('This page did not load.', {
+        timeout: 10_000,
+    })
+    await expect(page.getByTestId('connection-indicator')).toBeVisible()
+    await expect(landing(page)).toHaveCount(0)
+
+    await down.stop()
+    await expect(landing(page)).toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(LANDING_PAGE)
+})
+
 test('the app stays and says that it has no connection while the server does not answer, and then opens', async ({
     page,
 }) => {
     const down = await serverSwitch(page)
     const gone = await loseLanding(page)
     await login(page, { startAt: '/' })
+    // The start page asks for the file only when it knows the access of the user
+    await gone.isAsked
     await down.start()
     gone.answer()
     await gone.expectMoreTries()

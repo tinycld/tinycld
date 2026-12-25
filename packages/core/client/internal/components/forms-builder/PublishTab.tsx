@@ -30,9 +30,6 @@ function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
             >
                 {code}
             </Text>
-            <Text className="text-muted-foreground text-xs">
-                Other sites cannot show a form yet.
-            </Text>
             <View className="flex-row flex-wrap gap-2">
                 <Button size="sm" className={target} onPress={onCopy} testID="web-form-copy">
                     <ButtonText>{isCopied ? 'Copied' : 'Copy embed code'}</ButtonText>

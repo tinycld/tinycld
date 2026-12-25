@@ -34,6 +34,7 @@ import { rowsOf } from '@tinycld/core/shared/internal/lib/forms/sent-changes'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
+import { isOtherContent, newKeysOf } from './use-lost-field'
 
 type Form = UseFormReturn<FormValues>
 
@@ -146,6 +147,8 @@ export interface RecordDraft {
     lostRows: Map<FormValues, readonly LostRow[]>
     /** The last plan of a save that is not ready. */
     turn: Promise<unknown> | null
+    /** The changes of fields that left the form, which the user knows are lost. */
+    toldLost: FormValues
 }
 
 export const newRecordDraft = (recordKey: string, values: FormValues): RecordDraft => ({
@@ -153,6 +156,7 @@ export const newRecordDraft = (recordKey: string, values: FormValues): RecordDra
     state: startDraft(values),
     lostRows: new Map(),
     turn: null,
+    toldLost: {},
 })
 
 /** One visit of the form to one record. */
@@ -346,11 +350,41 @@ export function useLiveDraft(input: Input) {
         const { left, place, state } = visit.draft
         return left?.values ?? valuesIn(place?.form ?? form, state)
     }
+    /** What a save of the values `given` starts from. It knows the live values of this call, and none that come later. */
+    const expected = () => {
+        const { state } = visit.draft
+        return (given: FormValues) => expectedValues(state, given, input.computedOf)
+    }
 
     return {
         draft: () => visit.draft,
         /** What the user has in the form now, or had when the form went to another record. */
         typed,
+        /** True when the server does not have the value of the user, also for a field that left the form. */
+        isChanged: (field: string) => {
+            const now = typed()
+            return isOtherContent(now[field], expected()(now)[field])
+        },
+        /**
+         * The fields of `values` that left the form with a change of the user, one time for each change. One that a save
+         * on its way has is not lost yet.
+         */
+        newLostFields: (values: FormValues, fields: readonly string[]) => {
+            const { draft } = visit
+            const known = expected()(values)
+            const sent = new Set(
+                draft.state.saves
+                    .filter(({ state }) => state === 'sent')
+                    .flatMap(({ changes }) => changes.map(({ field }) => field))
+            )
+            const isLost = (key: string) =>
+                !fields.includes(key) && !sent.has(key) && isOtherContent(values[key], known[key])
+            const told = draft.toldLost
+            draft.toldLost = Object.fromEntries(
+                Object.entries(values).filter(([key]) => isLost(key))
+            )
+            return newKeysOf(draft.toldLost, told)
+        },
         /** True when a save would write nothing, and no lost save is open. */
         isClean: () => {
             const { state } = visit.draft
@@ -389,11 +423,7 @@ export function useLiveDraft(input: Input) {
         read: (held: FormValues) => readFrom(held, visit.draft.state),
         /** True when this form does not show the draft: it left the record. */
         hasLeft: () => visit.draft.place?.form !== form,
-        /** What a save of the values `given` starts from. It knows the live values of this call, and none that come later. */
-        expected: () => {
-            const { state } = visit.draft
-            return (given: FormValues) => expectedValues(state, given, input.computedOf)
-        },
+        expected,
         possiblePositions: (field: string, live: Readonly<Record<string, number>>) =>
             possiblePositions(visit.draft.state, field, live),
         /** Runs `task` after the one before it, so that two plans never start from the same values. */

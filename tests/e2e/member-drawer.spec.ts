@@ -424,6 +424,7 @@ test('a role change asks first when it is not known if the person joined', async
     await role(page, 'guest').click()
     const confirm = dialog(page, 'Change the role')
     await expect(confirm).toContainText('did not join yet')
+    await expect(confirm).toContainText('leaves all groups')
     await expect(role(page, 'member')).toBeChecked()
     await confirm.getByRole('button', { name: /^Change role/ }).click()
     await expect(role(page, 'guest')).toBeChecked()

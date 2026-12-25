@@ -1,7 +1,7 @@
 // The ids of the rows of a collection, also when a row is large.
 //
-// `get` and `find` give whole rows, and a row that does not fit in the memory of the call ends the call: no code can
-// catch that (G121). An aggregate gives only the fields that it names.
+// `get` and `find` give whole rows, and a row that does not fit in the memory of the call ends the call (G121). An
+// aggregate gives only the fields that it names.
 
 import type { AggregateGroup } from 'ferrobase:server'
 
@@ -37,6 +37,27 @@ export async function idsOf(ask: AskIds, ranges: readonly IdRange[] = []): Promi
         measures: [{ fn: 'count', as: 'rows' }],
     })
     return groups.map(({ group }) => String(group[0]))
+}
+
+/** A key of Ferrobase has at most 64 characters, and the hash with its `-` has 41 of them. */
+const KEY_NAME = /^[A-Za-z0-9_-]{1,23}$/
+
+/**
+ * Makes the keys of the transactions of a job that works on pages of rows. Without a key, Ferrobase knows a transaction by
+ * its place in the run (G130). A run again finds fewer rows, so its first transactions are skipped, and their rows stay.
+ *
+ * Call it at the top of the module, so that a wrong name stops the load of the server and not a job.
+ */
+export function keysOfRows(name: string) {
+    if (!KEY_NAME.test(name)) {
+        throw new Error(`the name of a key has 1 to 23 characters of [A-Za-z0-9_-]: "${name}"`)
+    }
+    return async (ids: readonly string[], attempt: number): Promise<string> => {
+        const bytes = new TextEncoder().encode([attempt, ...ids].join())
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        const hex = Array.from(digest.subarray(0, 20), byte => byte.toString(16).padStart(2, '0'))
+        return `${name}-${hex.join('')}`
+    }
 }
 
 function sharedStart(first: string, last: string): string {

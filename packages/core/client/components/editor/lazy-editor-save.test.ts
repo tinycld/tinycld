@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import type { Transaction } from '@tanstack/db'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
     editorOf,
     eventually,
@@ -13,7 +12,9 @@ import {
     surface,
     TestSurface,
     typeAtEnd,
+    UNREADABLE_MARKDOWN,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
+import { createDraftStore } from '@tinycld/core/client/internal/lib/editor/warm/draft-store'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -147,6 +148,62 @@ describe('a text with no change', () => {
         await editorOf('note:a', 'x')
         await act(async () => rerender(page()))
         expect(save).not.toHaveBeenCalled()
+    })
+
+    test('is not saved, also when nobody wants to hear of it', async () => {
+        const a = newProbe()
+        const save = vi.fn()
+        render(page(surface({ surfaceId: 'note:a', probe: a, value: RAW, onCommit: save })))
+        act(() => a.handle?.edit())
+        await editorOf('note:a', 'x')
+        await act(async () => a.handle?.submit())
+        expect(save).not.toHaveBeenCalled()
+        expect(a.handle?.isEditing()).toBe(false)
+    })
+
+    test('leaves an empty box open', async () => {
+        const a = newProbe()
+        const send = vi.fn()
+        const box = { surfaceId: 'reply:a', probe: a, startOpen: true, stayOpenOnCommit: true }
+        render(page(surface({ ...box, onCommit: send })))
+        await editorOf('reply:a', '')
+        await act(async () => a.handle?.submit())
+        expect(send).not.toHaveBeenCalled()
+        typeAtEnd(await editorOf('reply:a', ''), 'hi')
+        await act(async () => a.handle?.submit())
+        expect(send.mock.calls).toEqual([['hi']])
+    })
+
+    test('that is too complex for the editor is never saved', async () => {
+        const a = newProbe()
+        const save = vi.fn()
+        const note = surface({
+            surfaceId: 'note:a',
+            probe: a,
+            value: UNREADABLE_MARKDOWN,
+            commitOnDisplace: true,
+            onCommit: save,
+        })
+        const other = surface({ surfaceId: 'note:b', probe: newProbe(), startOpen: true })
+        const { rerender } = render(page(note))
+        const edit = async () => {
+            await act(async () => a.handle?.edit())
+            return editorOf('note:a', UNREADABLE_MARKDOWN)
+        }
+        const editor = await edit()
+        expect(editor.view.dom.textContent).toContain('This text is too complex to edit here.')
+        act(() => a.slots?.commands.toggleBold())
+        await act(async () => a.handle?.submit())
+        expect(a.handle?.isEditing()).toBe(false)
+        await edit()
+        act(() => a.handle?.cancel())
+        await edit()
+        await act(async () => rerender(page(note, other)))
+        await act(async () => rerender(page(note)))
+        await edit()
+        await act(async () => rerender(page()))
+        expect(save).not.toHaveBeenCalled()
+        expect(notices).toEqual([])
     })
 
     test('of a draft is sent', async () => {
@@ -346,6 +403,58 @@ describe('a save that the server refuses later', () => {
         expect(notices).toHaveLength(2)
     })
 
+    test('a message that is too complex for the editor comes back as it was, and alone', async () => {
+        const reply = newProbe()
+        const sends = [openSave(), openSave()]
+        const send = vi.fn<(text: string) => Promise<void>>()
+        for (const { promise } of sends) send.mockReturnValueOnce(promise)
+        send.mockResolvedValue()
+        createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: reply, onCommit: send })))
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await act(async () => reply.handle?.submit())
+        typeAtEnd(await editorOf('reply:a', ''), 'second')
+        await act(async () => reply.handle?.submit())
+        await editorOf('reply:a', '')
+        await act(async () => {
+            for (const { reject } of sends) reject(new Error('no'))
+        })
+        const editor = await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        expect(editor.view.editable).toBe(false)
+
+        await act(async () => reply.handle?.submit())
+        expect(send).toHaveBeenLastCalledWith(UNREADABLE_MARKDOWN.trim())
+        await editorOf('reply:a', 'second')
+        await act(async () => reply.handle?.submit())
+        expect(send).toHaveBeenLastCalledWith('second')
+        await editorOf('reply:a', '')
+        expect(screen.queryByTestId('editor-draft')).toBeNull()
+    })
+
+    test('Discard takes such a message out of its box, and the next one goes out', async () => {
+        const reply = newProbe()
+        const send = vi.fn<(text: string) => Promise<void>>()
+        send.mockRejectedValueOnce(new Error('no')).mockResolvedValue()
+        createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: reply, onCommit: send })))
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await act(async () => reply.handle?.submit())
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await eventually(() => expect(screen.queryByTestId('editor-draft-copy')).not.toBeNull())
+        expect(screen.getByTestId('editor-draft').textContent).toContain('too complex to edit')
+        // The editor shows it already
+        expect(screen.queryByTestId('editor-draft-text')).toBeNull()
+
+        const discard = screen.getByTestId('editor-draft-discard')
+        await act(async () => void fireEvent.click(discard))
+        expect(screen.queryByTestId('editor-draft')).toBeNull()
+        act(() => reply.handle?.edit())
+        typeAtEnd(await editorOf('reply:a', ''), 'next')
+        await act(async () => reply.handle?.submit())
+        expect(send).toHaveBeenLastCalledWith('next')
+        await editorOf('reply:a', '')
+    })
+
     test('stays after an edit that began with a newer record', async () => {
         const a = newProbe()
         const { promise, reject } = openSave()
@@ -436,7 +545,7 @@ describe('a save that the server refuses later', () => {
                 onCommit: text => save.mutateAsync(text),
             })
         }
-        render(h(QueryClientProvider, { client: new QueryClient() }, page(h(Note))))
+        render(page(h(Note)))
         act(() => a.handle?.edit())
         typeAtEnd(await editorOf('note:a', 'one'), ' more')
         await act(async () => a.handle?.submit())

@@ -1,5 +1,6 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { InviteLinkPanel } from '@tinycld/core/client/components/members/InviteLinkPanel'
+import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { AccountSection } from '@tinycld/core/client/internal/components/settings/members/AccountSection'
 import { StateBadge } from '@tinycld/core/client/internal/components/settings/members/MemberBadges'
@@ -80,6 +81,7 @@ function OpenedMember(props: OpenedMemberProps) {
                     <InviteSection member={member} isVisible={actions?.canInviteAgain === true} />
                     <PackageAccessSection member={member} />
                     <MemberGroupsSection userId={member.id} />
+                    <SlotEntries name="core.memberDrawer" props={{ userId: member.id }} />
                     <MemberActionSections
                         member={member}
                         actions={actions}

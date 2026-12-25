@@ -6,6 +6,8 @@
 @tinycld/core/client/components/groups/GroupShareSection
 @tinycld/core/client/components/members/InviteForm
 @tinycld/core/client/components/members/InviteLinkPanel
+@tinycld/core/client/lib/groups/group-panel
+@tinycld/core/client/lib/groups/removal-notice
 @tinycld/core/client/components/settings/SectionCard
 @tinycld/core/client/lib/audit-log-page
 @tinycld/core/client/lib/avatar-upload
@@ -18,6 +20,7 @@
 @tinycld/core/client/lib/members/member-panel
 @tinycld/core/client/lib/members/use-invite-member
 @tinycld/core/client/lib/use-persons
+@tinycld/core/client/lib/use-pkg-access
 @tinycld/core/client/lib/use-reauth
 @tinycld/core/server/audit
 @tinycld/core/server/pkgaccess

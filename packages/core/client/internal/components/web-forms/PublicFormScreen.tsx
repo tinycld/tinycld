@@ -1,5 +1,6 @@
 // The public page of a published form. It can be in a frame of another site (docs/v1/gaps/g11.md): it has no link into
 // the app and no sign-in, it uses no session, and it reads only the public routes of its form.
+import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
 import { usePageTheme } from '@tinycld/core/client/internal/lib/stores/page-theme-store'
@@ -28,7 +29,7 @@ import { type ReactNode, type RefObject, useMemo, useRef } from 'react'
 import type { Resolver } from 'react-hook-form'
 import { type LayoutChangeEvent, type ScrollViewInstance, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ConfirmationText } from './Confirmation'
+import { Confirmation } from './Confirmation'
 import { TrapField } from './TrapField'
 
 /** `?theme=` of the address, else that of the device. */
@@ -69,7 +70,19 @@ function Message({ text, testID }: { text: string; testID: string }) {
     )
 }
 
-const Gone = () => <Message text="This form is not available." testID="web-form-gone" />
+/** `takesFocusOnMount`: the text took the place of a form that the visitor sent, and was not there at the load. */
+function Gone({ takesFocusOnMount = false }: { takesFocusOnMount?: boolean }) {
+    return (
+        <ContentHeading
+            takesFocusOnMount={takesFocusOnMount}
+            aria-level={2}
+            className="text-foreground text-base"
+            testID="web-form-gone"
+        >
+            This form is not available.
+        </ContentHeading>
+    )
+}
 
 /** For an address below that of the forms which names none: the screen of a wrong token. */
 export function NoFormScreen() {
@@ -164,13 +177,9 @@ interface PublicFormBodyProps {
 
 function PublicFormBody(p: PublicFormBodyProps) {
     const b = usePublicFormBody(p.token, p.form, p.receivedAt)
-    if (b.submit.isGone) return <Gone />
+    if (b.submit.isGone) return <Gone takesFocusOnMount />
     if (b.submit.isDone) {
-        return (
-            <View testID="web-form-confirmation">
-                <ConfirmationText body={p.form.confirmation} />
-            </View>
-        )
+        return <Confirmation body={p.form.confirmation} scrollRef={p.scrollRef} />
     }
     return (
         <View>

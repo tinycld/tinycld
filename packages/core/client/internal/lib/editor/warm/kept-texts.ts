@@ -14,8 +14,8 @@ import type { SurfaceId } from './warm-editor-store'
  * The device has a copy (`device-drafts.ts`), from which these come back after a reload.
  */
 export interface KeptText {
-    /** Of the edit. The copy on the device has it too. */
-    readonly id: string
+    /** Of the edit. The copy on the device has it too. Only `separateFrom` changes it. */
+    id: string
     readonly surfaceId: SurfaceId
     /** Null until the read of the editor ends, and when the read failed. */
     html: string | null
@@ -23,6 +23,11 @@ export interface KeptText {
     text: string | null
     /** The end of the read. It never fails. */
     isRead: Promise<void>
+    /**
+     * For a text whose surface goes away: the end of the choice to save it or to put the one of before back. It never
+     * fails.
+     */
+    isLeft?: Promise<void>
     /** `busy`: a read or a save runs. `unsaved`: it failed, or nobody took the text. `done`: the text is safe. */
     state: 'busy' | 'unsaved' | 'done'
     /** A message that went out. While it is busy, its box is empty for the next one. */
@@ -51,6 +56,8 @@ interface NewKeptText {
     owner: string | null
     surfaceId: SurfaceId
     html: Promise<string>
+    /** In the format of the surface. */
+    text?: Promise<string>
     isSent: boolean
     value: string
     isShared?: boolean
@@ -226,9 +233,12 @@ export function holdText(options: NewKeptText): KeptText {
         valueBefore: value,
         committed: null,
     }
-    text.isRead = html.then(
-        read => {
+    // A format that cannot hold the text is no failure of the read
+    const inFormat = options.text?.catch(() => null) ?? null
+    text.isRead = Promise.all([html, inFormat]).then(
+        ([read, written]) => {
             text.html = read
+            text.text = written
         },
         // Who asked for the read has the error too, and tells the user
         () => forgetText(text)
@@ -273,6 +283,16 @@ export function dropReplaced(replaced: readonly KeptText[]): void {
 /** The surface shows the texts now, so it has them. One that is still busy can fail later, and stays. */
 export function takeTexts(shown: readonly KeptText[]): void {
     keepOnly(text => text.state === 'busy' || !shown.includes(text))
+}
+
+/** The edit of `text` never had these texts, so the end of `text` must not remove them, here or on the device. */
+export function separateFrom(text: KeptText, others: readonly KeptText[]): void {
+    // A refused message is the last text that left the editor, and comes back itself
+    if (others.includes(text)) return
+    // The edit took the id of the text with which it wanted to go on
+    if (others.some(({ id }) => id === text.id)) text.id = newId()
+    const ids = new Set(copiesOf(others).map(({ id }) => id))
+    text.olderCopies = text.olderCopies.filter(({ id }) => !ids.has(id))
 }
 
 /** The user dropped the edit that showed these texts, or it did not show them. They are older than each text here. */

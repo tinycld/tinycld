@@ -20,8 +20,16 @@ import { vi } from 'vitest'
 // time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
 const PROBE = `
 import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
-import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
+import {
+    NETWORK_UPLOAD_BYTES,
+    NETWORK_UPLOADS,
+    SUBMITS,
+    UPLOAD_BYTES,
+    UPLOADS,
+} from './internal/forms/web/limits'
+import { allowNetwork } from './internal/forms/web/requests'
 import { prune } from './internal/forms/web/retention'
+import { takePlaces } from './internal/forms/web/upload-places'
 import { lookAtRows } from './internal/forms/web/retention-check'
 import { makeTicket } from './internal/forms/web/ticket'
 import { allowRequest } from './rate-limit'
@@ -153,14 +161,15 @@ routes.post('/probe/prune', async (request, ctx) => {
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
 }, { public: true })
 
-const RULES = { submits: SUBMITS, uploads: UPLOADS }
+const RULES = { submits: SUBMITS, uploads: UPLOADS, 'network-uploads': NETWORK_UPLOADS }
+const BYTE_RULES = { bytes: UPLOAD_BYTES, 'network-bytes': NETWORK_UPLOAD_BYTES }
 
 routes.post('/probe/fill', async (request, ctx) => {
     const { limit, publication, count } = await request.json()
     const { db } = ctx.admin
     const allow = rule => allowRequest({ db, kv }, rule, publication)
     // As the routes do: the bytes are a cost, and each submit and each upload is a request
-    if (limit === 'bytes') return Response.json({ passed: await allow({ ...UPLOAD_BYTES, cost: count }) })
+    if (limit in BYTE_RULES) return Response.json({ passed: await allow({ ...BYTE_RULES[limit], cost: count }) })
     let passed = true
     // Many in one transaction: with a commit for each, a busy machine can pass the 10 s of the call
     for (let left = count; passed && left > 0; left -= 50) {
@@ -169,6 +178,19 @@ routes.post('/probe/fill', async (request, ctx) => {
         })
     }
     return Response.json({ passed })
+}, { public: true })
+
+// The server knows each address of a test, so the probe asks as a request with none
+routes.post('/probe/anonymous', async (request, ctx) => {
+    const { publication } = await request.json()
+    const free = []
+    for (let i = 0; i < 13; i++) free.push(await takePlaces(null, publication))
+    const places = free.filter(Boolean)
+    for (const end of places) await end()
+    const rule = { name: 'probe.network', limit: 1, windowMs: 60_000 }
+    const unknown = { client: null, admin: ctx.admin }
+    const allowed = [await allowNetwork(unknown, rule, publication), await allowNetwork(unknown, rule, publication)]
+    return Response.json({ places: places.length, allowed })
 }, { public: true })
 
 routes.post('/probe/places', async request => {
@@ -206,7 +228,7 @@ routes.post('/probe/tickets', async request => {
 }, { public: true })
 `
 
-type Limit = 'submits' | 'uploads' | 'bytes'
+type Limit = 'submits' | 'uploads' | 'bytes' | 'network-uploads' | 'network-bytes'
 
 export interface FormsServer {
     server: TestServer
@@ -222,6 +244,8 @@ export interface FormsServer {
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
     /** The uploads of the form that are open. */
     places: (form: Form) => Promise<number>
+    /** What a request with no known address gets: the upload places of 13 tries, and 2 tries of a limit of 1. */
+    anonymous: (form: Form) => Promise<{ places: number; allowed: boolean[] }>
     /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
     hold: (ms: number) => Promise<unknown>
     /** Makes `count` submissions of a form, with the client ids `<client>-0` and after. */
@@ -278,7 +302,9 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const { dir } = app
     const server = await startWithJobs(() =>
-        startWithLog(directory, binary => startServer({ app: dir, binary, env: 'test' }))
+        startWithLog(directory, binary =>
+            startServer({ app: dir, binary, env: 'test', trustProxy: true })
+        )
     )
     vi.unstubAllEnvs()
 
@@ -302,6 +328,7 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     }
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
+    const anonymous = ({ publication }: Form) => probe('anonymous', { publication })
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })
     const hold = (ms: number) => probe('hold', { ms })
@@ -366,6 +393,7 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         youngStamp,
         tickets,
         places,
+        anonymous,
         hold,
         submissions,
         prune,
@@ -443,7 +471,19 @@ export interface Upload {
     headers?: Record<string, string>
 }
 
+let visitors = 0
+
+/**
+ * The server trusts the test as a proxy. Each request then comes from a network of its own, so that the limits of one
+ * network count only where a test gives the address.
+ */
+const newVisitor = () => {
+    visitors += 1
+    return { 'X-Forwarded-For': `10.0.${Math.floor(visitors / 250)}.${(visitors % 250) + 1}` }
+}
+
 export const uploadHeaders = (server: TestServer, upload: Omit<Upload, 'body'>) => ({
+    ...newVisitor(),
     Origin: server.url,
     'Content-Type': upload.type ?? 'application/octet-stream',
     'X-File-Name': encodeURIComponent(upload.name ?? 'a.pdf'),
@@ -526,7 +566,12 @@ export const submitForm = (
 ) =>
     server.fetch(`${form.path}/submit`, {
         method: 'POST',
-        headers: { Origin: server.url, 'Content-Type': 'application/json', ...headers },
+        headers: {
+            ...newVisitor(),
+            Origin: server.url,
+            'Content-Type': 'application/json',
+            ...headers,
+        },
         body: typeof body === 'string' ? body : JSON.stringify(body),
     })
 

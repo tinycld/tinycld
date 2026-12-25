@@ -26,6 +26,7 @@ import type { TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 
 const SCHEMA_FILE = join(import.meta.dirname, '../../internal/lib/groups/access-schema.fixture.ts')
+const HELPER_FILE = join(import.meta.dirname, '../../../schema/through-group.ts')
 const ACCESS = 'widgets/part_access'
 
 const ROLES = [
@@ -41,7 +42,15 @@ let notices: ErrorNotice[] = []
 let stopNotices = () => {}
 
 beforeAll(async () => {
-    app = makeScratchApp({ 'schema.ts': readFileSync(SCHEMA_FILE, 'utf8') })
+    // In the fixture package, the helper is a file of the package, as in a feature
+    const schema = readFileSync(SCHEMA_FILE, 'utf8').replace(
+        '../../../../schema/through-group',
+        './schema/through-group'
+    )
+    app = makeScratchApp({
+        'schema.ts': schema,
+        'schema/through-group.ts': readFileSync(HELPER_FILE, 'utf8'),
+    })
     addPage(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     server = await startServer({ app: app.dir, binary: app.binary, env: 'test' })

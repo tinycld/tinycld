@@ -104,6 +104,8 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
     )
 }
 
+const LEAVES_GROUPS = 'A guest is in no group, so this person leaves all groups.'
+
 interface InvitedRoleDialogProps {
     name: string
     role: Role
@@ -123,7 +125,7 @@ function InvitedRoleDialog({ name, role, isInvited, ...dialog }: InvitedRoleDial
         <ConfirmDialog
             {...dialog}
             title="Change the role"
-            message={`The new role of ${name} is ${ROLE_LABELS[role]}. ${effect}`}
+            message={`The new role of ${name} is ${ROLE_LABELS[role]}. ${role === 'guest' ? `${LEAVES_GROUPS} ` : ''}${effect}`}
             confirmLabel="Change role"
         />
     )
