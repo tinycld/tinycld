@@ -3,7 +3,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 
 // The interim of G129, for native only: Ferrobase keeps the push devices of a session that ends, and the phone would
 // show the pushes of a user who is gone. When Ferrobase deletes them itself, remove this file with its test, its use in
-// `session-fetch.native.ts`, and `leaving` in `device-notifications.ts`.
+// `session-fetch.native.ts`, `leave-server.ts` with `leaveServer`, and `leaving` in `device-notifications.ts`.
 //
 // It is in the `fetch` of the session, and not before `auth.signOut()`: the user is signed out at once, and only the
 // request that ends the session waits. The device stays on the server when the app closes in that time, when the network
@@ -42,24 +42,38 @@ interface Ending {
     bearer: string
 }
 
-/** Never rejects, and ends after `REMOVAL_MS` at the latest. */
-async function runWork(work: Work, { send, origin, bearer }: Ending): Promise<void> {
-    const cut = new AbortController()
-    const { signal } = cut
-    const remove = async (id: string) => {
-        signal.throwIfAborted()
-        const url = `${origin}/api/push/devices/${encodeURIComponent(id)}`
-        const { ok, status } = await send(url, {
-            method: 'DELETE',
-            headers: { authorization: bearer },
-            signal,
+const runWork = (work: Work, { send, origin, bearer }: Ending) =>
+    inRemovalTime(signal =>
+        work(origin, id => {
+            const headers = { authorization: bearer }
+            return sendRemoval(
+                (path, init) => send(origin + path, { ...init, headers }),
+                id,
+                signal
+            )
         })
-        // 404: it is gone already
-        if (!ok && status !== 404) throw new DOMException(`status ${status}`, 'RefusedError')
-    }
+    )
+
+/** `send` gets the path of the server. A row that is gone already is no error. */
+export async function sendRemoval(
+    send: (path: string, init: RequestInit) => Promise<Response>,
+    id: string,
+    signal: AbortSignal
+): Promise<void> {
+    signal.throwIfAborted()
+    const path = `/api/push/devices/${encodeURIComponent(id)}`
+    const { ok, status } = await send(path, { method: 'DELETE', signal })
+    if (!ok && status !== 404) throw new DOMException(`status ${status}`, 'RefusedError')
+}
+
+/** Never rejects, and ends after `REMOVAL_MS` at the latest. `signal` then aborts. */
+export async function inRemovalTime(
+    work: (signal: AbortSignal) => Promise<unknown>
+): Promise<void> {
+    const cut = new AbortController()
     const run = async () => {
         try {
-            await work(origin, remove)
+            await work(cut.signal)
         } catch (error) {
             // Only the name: the message can have a value of the request in it
             const { name } = error as { name?: string }

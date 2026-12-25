@@ -4,6 +4,11 @@ import { createDeviceNotifications } from '@tinycld/core/client/internal/lib/not
 import type { DeviceNotificationsApi } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
 import { savedDevice } from '@tinycld/core/client/internal/lib/notify/saved-device'
 import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
+import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
+import {
+    removeSavedServer,
+    useLeavingServers,
+} from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { readServers, setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, forgetServer, signOutOf } from '@tinycld/core/client/lib/session'
@@ -116,8 +121,22 @@ const api: DeviceNotificationsApi = {
     dismissAll: async () => phone.shown.clear(),
 }
 
-/** Each request of the app waits for it, or fails with it. */
-const network = { before: async (_request: string): Promise<void> => {} }
+// The native file calls it on the phone of this test
+vi.mock('@tinycld/core/client/internal/lib/notify/this-phone', () => ({
+    leaveServer: (url: string) => device.leaveServer(url),
+}))
+
+const noAnswer = (_request: string, _init?: RequestInit): Response | undefined => undefined
+
+const network = {
+    /** Each request of the app waits for it, or fails with it. */
+    before: async (_request: string): Promise<void> => {},
+    /** Takes the place of the server. */
+    answer: noAnswer,
+    /** What the app sent, and what got an answer. */
+    sent: [] as string[],
+    answered: [] as string[],
+}
 const realFetch = globalThis.fetch
 const DEVICES = '/api/push/devices'
 
@@ -136,8 +155,12 @@ let device: ReturnType<typeof createDeviceNotifications>
 
 beforeAll(async () => {
     vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
-        await network.before(`${init?.method} ${new URL(input).pathname}`)
-        return realFetch(input, init)
+        const request = `${init?.method} ${new URL(input).pathname}`
+        network.sent.push(request)
+        await network.before(request)
+        const response = network.answer(request, init) ?? (await realFetch(input, init))
+        network.answered.push(request)
+        return response
     })
     servers = await Promise.all([startCoreServer(), startCoreServer()])
     phone.token = tokenOf('a')
@@ -162,6 +185,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
     network.before = async () => {}
+    network.answer = noAnswer
+    network.sent = []
+    network.answered = []
     await Promise.all(readServers().map(({ origin }) => forgetServer(origin)))
     await device.idle()
     await untilPasses(async () => {
@@ -330,6 +356,9 @@ test('a sign-out on each device does not wait behind a removal that gets no answ
     // At the same time: after the first one, `Auth` has no refresh token for the second
     const [, { server }] = await Promise.all([signOutOf(auth), auth.signOutAll()])
     expect(await server).toEqual({ serverEnded: true, error: null })
+    // The removal still waits. If the other request waited too, the limit of 10 s would let both go
+    expect(network.sent).toContain('POST /api/auth/sign-out-all')
+    expect(network.sent).not.toContain('POST /api/auth/sign-out')
     release()
     await expect(other.listSessions()).rejects.toMatchObject({ code: 'session_ended' })
     // It ended the session of the reader too
@@ -394,7 +423,6 @@ test('a phone that could not register says so, and tries again', async () => {
     network.before = async request => {
         if (request === `POST ${DEVICES}`) throw new TypeError('no network')
     }
-    const registration = () => device.useThisPhone.getState().registration
     await signIn()
     await untilPasses(() => expect(registration()).toBe('failed'))
     network.before = async () => {}
@@ -435,6 +463,179 @@ test('a start with no network does not say that the phone lost its place', async
     toFront()
     await device.idle()
     expect(device.useThisPhone.getState().registration).toBe('registered')
+})
+
+const registration = () => device.useThisPhone.getState().registration
+
+test('a phone that the server refuses says so, and one that lost its network does not', async () => {
+    const devices = await devicesOf()
+    await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    network.before = async request => {
+        if (request === `POST ${DEVICES}`) throw new TypeError('no network')
+    }
+    await device.turnOn()
+    await device.idle()
+    expect(registration()).toBe('registered')
+
+    network.before = async () => {}
+    network.answer = request =>
+        request === `POST ${DEVICES}`
+            ? Response.json({ error: { code: 'storage', message: 'full' } }, { status: 500 })
+            : undefined
+    await device.turnOn()
+    await device.idle()
+    expect(registration()).toBe('failed')
+})
+
+test('a new token that could not register says so', async () => {
+    const devices = await devicesOf()
+    await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    network.before = async request => {
+        if (request === `POST ${DEVICES}`) throw new TypeError('no network')
+    }
+    // The server knows only the old token, which gets no push any more
+    phone.token = tokenOf('b')
+    toFront()
+    await untilPasses(() => expect(registration()).toBe('failed'))
+    network.before = async () => {}
+    toFront()
+    await untilPasses(() => expect(registration()).toBe('registered'))
+    await hasCount(devices, 1)
+})
+
+test('a phone whose push service never answers says after 20 s that it is not registered', async () => {
+    phone.isGranted = false
+    await signIn()
+    await device.idle()
+    phone.isGranted = true
+    phone.readToken = () => new Promise(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+        toFront()
+        await vi.advanceTimersByTimeAsync(19_999)
+        expect(registration()).toBe('waiting')
+        await vi.advanceTimersByTimeAsync(1)
+        expect(registration()).toBe('failed')
+    } finally {
+        vi.useRealTimers()
+    }
+})
+
+test('an old row stays in the list when the user removed the phone in a browser', async () => {
+    const { push } = await readerOf()
+    const devices = await devicesOf()
+    await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    network.before = async request => {
+        if (request.startsWith(`DELETE ${DEVICES}`)) throw new TypeError('no network')
+    }
+    phone.token = tokenOf('b')
+    toFront()
+    await hasCount(devices, 2)
+    await device.idle()
+    const { id } = device.useThisPhone.getState()
+    if (id === null) throw new Error('not registered')
+    await push.removeDevice(id)
+    device.noteRows(id, [])
+    expect(registration()).toBe('failed')
+
+    network.before = async () => {}
+    toFront()
+    await untilPasses(async () => {
+        const rows = (await devices()).map(row => row.id)
+        expect(rows).toEqual([device.useThisPhone.getState().id])
+    })
+})
+
+const isInList = (url: string) => readServers().some(({ origin }) => origin === url)
+
+/** The phone is on the first server, and the second one is on the screen. */
+async function signInOnBoth() {
+    const devices = await devicesOf()
+    const { auth } = await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    const bearer = `Bearer ${await auth.accessToken()}`
+    await signIn(EMAIL, servers[1])
+    await device.idle()
+    network.sent = []
+    return { devices, bearer, url: servers[0].url }
+}
+
+test('a removed server loses the phone when the app has only an expired token for it', async () => {
+    const { devices, bearer, url } = await signInOnBoth()
+    const reader = await readerOf()
+    const sessions = (await reader.listSessions()).length
+    network.answer = (request, init) =>
+        request.startsWith('DELETE') && new Headers(init?.headers).get('authorization') === bearer
+            ? Response.json({ error: { code: 'token_expired', message: 'old' } }, { status: 401 })
+            : undefined
+    await removeSavedServer(url)
+    expect(isInList(url)).toBe(false)
+    expect(await devices()).toEqual([])
+    await untilPasses(async () => expect(await reader.listSessions()).toHaveLength(sessions - 1))
+})
+
+test('a removed server that does not answer leaves the list after 10 s, and no token stays', async () => {
+    const { devices, url } = await signInOnBoth()
+    const writes = vi.spyOn(tokenStorage, 'set')
+    const release = hold(() => true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+        const removed = removeSavedServer(url)
+        await vi.advanceTimersByTimeAsync(9_999)
+        expect(useLeavingServers.getState().origins).toEqual([url])
+        expect(isInList(url)).toBe(true)
+        await vi.advanceTimersByTimeAsync(1)
+        await removed
+    } finally {
+        vi.useRealTimers()
+    }
+    expect(isInList(url)).toBe(false)
+    expect(useLeavingServers.getState().origins).toEqual([])
+
+    // The answers come now. A token that the app keeps would be of a server that no list shows
+    release()
+    await untilPasses(() => {
+        expect(network.answered).toContain('POST /api/auth/refresh')
+        expect(network.answered).toContain('POST /api/auth/sign-out')
+    })
+    for (const [key] of writes.mock.calls) expect(await tokenStorage.get(key)).toBeNull()
+    expect(writes).toHaveBeenCalled()
+    writes.mockRestore()
+
+    // The device stays there (G129)
+    const [{ id }] = await devices()
+    await (await readerOf()).push.removeDevice(id)
+})
+
+test('a removed server whose session is over leaves the list', async () => {
+    const { devices, url } = await signInOnBoth()
+    const reader = await readerOf()
+    for (const { id, current } of await reader.listSessions()) {
+        if (!current) await reader.endSession(id)
+    }
+    await removeSavedServer(url)
+    expect(isInList(url)).toBe(false)
+    // Nobody can remove the device with a session that is over (G129)
+    const [{ id }] = await devices()
+    await reader.push.removeDevice(id)
+})
+
+test('a removed server where the phone is not registered gets no renewal', async () => {
+    phone.isGranted = false
+    await signIn()
+    await signIn(EMAIL, servers[1])
+    await device.idle()
+    network.sent = []
+    await removeSavedServer(servers[0].url)
+    expect(isInList(servers[0].url)).toBe(false)
+    expect(network.sent).not.toContain('POST /api/auth/refresh')
 })
 
 test('the channel of Android is there before any question', () => {
@@ -598,7 +799,7 @@ test('a phone that its user removed stays away after a new start of the app', as
     await device.idle()
     expect(device.useThisPhone.getState().registration).toBe('removed')
     expect(await devices()).toEqual([])
-    expect(savedDevice(servers[0].url)).toEqual({ user: user.id, id: null })
+    expect(savedDevice(servers[0].url)).toEqual({ user: user.id, id: null, isRemoved: true })
     await signOutOf(auth)
     await signIn()
     await hasCount(devices, 1)

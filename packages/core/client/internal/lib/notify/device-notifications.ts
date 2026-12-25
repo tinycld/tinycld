@@ -7,11 +7,16 @@ import {
     type DeviceNotificationsApi,
 } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
 import { createDevicePermission } from '@tinycld/core/client/internal/lib/notify/device-permission'
+import { removeRowsFrom } from '@tinycld/core/client/internal/lib/notify/leave-server'
 import { createLocalNotifications } from '@tinycld/core/client/internal/lib/notify/local-notifications'
 import type { Registration } from '@tinycld/core/client/internal/lib/notify/phone-step'
-import { removeDevicesBeforeSignOut } from '@tinycld/core/client/internal/lib/notify/remove-at-sign-out'
+import {
+    inRemovalTime,
+    removeDevicesBeforeSignOut,
+} from '@tinycld/core/client/internal/lib/notify/remove-at-sign-out'
 import { removeRow } from '@tinycld/core/client/internal/lib/notify/remove-device'
 import {
+    dropRow,
     forgetDevice,
     rowsOf,
     saveDevice,
@@ -19,8 +24,9 @@ import {
 } from '@tinycld/core/client/internal/lib/notify/saved-device'
 import { isSignedInHere } from '@tinycld/core/client/internal/lib/notify/signed-in-users'
 import { currentDb, type Db, subscribeDb } from '@tinycld/core/client/lib/data'
+import { isUnreached } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
-import { subscribeUsers } from '@tinycld/core/client/lib/session'
+import { currentSession, subscribeUsers } from '@tinycld/core/client/lib/session'
 import { create } from '@tinycld/core/client/lib/store'
 
 /** The iOS server takes no other name (`push.apns.topic`), and `vite.config.ts` gives it to the binary. */
@@ -55,7 +61,7 @@ export function createDeviceNotifications(options: DeviceOptions) {
 
     /** What each server got in this run, as `<user> <token>`. Each start of the app registers again. */
     const registered = new Map<string, string>()
-    /** The servers that have no row of this phone, because the last try did not work. */
+    /** The servers that cannot push to this phone, because the last try to register did not work. */
     const failed = new Set<string>()
     /** The rows of the users who left. The request of their sign-out removes them (G129). */
     const leaving = new Map<string, string[]>()
@@ -89,9 +95,9 @@ export function createDeviceNotifications(options: DeviceOptions) {
 
     function registrationOn(url: string): Registration {
         const saved = savedDevice(url)
-        if (saved?.id === null) return 'removed'
+        if (saved?.isRemoved) return 'removed'
         if (failed.has(url)) return 'failed'
-        return saved === undefined ? 'waiting' : 'registered'
+        return saved?.id ? 'registered' : 'waiting'
     }
 
     function showThisPhone(): void {
@@ -107,18 +113,31 @@ export function createDeviceNotifications(options: DeviceOptions) {
         leaving.set(url, [...(leaving.get(url) ?? []), ...rows])
     }
 
-    async function register({ url, userId, auth }: Db, token: string): Promise<void> {
+    function showFailure(db: Db): void {
+        if (currentDb() !== db) return
+        failed.add(db.url)
+        showThisPhone()
+    }
+
+    async function register(db: Db, token: string): Promise<void> {
+        const { url, userId, auth } = db
         const isGone = () => auth.state !== 'signedIn' || auth.user?.id !== userId
         const mark = `${userId} ${token}`
-        if (isGone() || savedDevice(url)?.id === null) return
+        if (isGone() || savedDevice(url)?.isRemoved) return
         if (registered.get(url) !== mark) {
             const device = { platform, token, bundle: BUNDLE, environment }
-            const { id } = await auth.push.registerDevice(device)
+            const { id } = await auth.push.registerDevice(device).catch(error => {
+                // With no network, the server still has the row of the same token, and the phone gets its pushes
+                const saved = savedDevice(url)
+                const isStillThere = Boolean(saved?.id) && saved?.token === token
+                if (!isStillThere || !isUnreached(error)) showFailure(db)
+                throw error
+            })
             // The request of the sign-out waits behind this one
             if (isGone()) return leave(url, [id])
             // A new token makes a new row, and the old one would get a push until the service refuses it
             const old = rowsOf(savedDevice(url)).filter(row => row !== id)
-            saveDevice(url, { user: userId, id, old })
+            saveDevice(url, { user: userId, id, token, old })
             registered.set(url, mark)
         }
         failed.delete(url)
@@ -130,16 +149,18 @@ export function createDeviceNotifications(options: DeviceOptions) {
     async function removeOld(url: string, auth: Auth): Promise<void> {
         for (const row of savedDevice(url)?.old ?? []) {
             await removeRow(auth, row)
-            const saved = savedDevice(url)
-            if (saved) saveDevice(url, { ...saved, old: saved.old?.filter(one => one !== row) })
+            dropRow(url, row)
         }
     }
 
     /** Removes each row of this phone. */
     async function unregister({ url, userId, auth }: Db): Promise<void> {
         const saved = savedDevice(url)
-        if (saved?.user !== userId || saved.id === null) return
-        for (const row of rowsOf(saved)) await removeRow(auth, row)
+        if (saved?.user !== userId || saved.isRemoved) return
+        for (const row of rowsOf(saved)) {
+            await removeRow(auth, row)
+            dropRow(url, row)
+        }
         registered.delete(url)
         forgetDevice(url)
         showThisPhone()
@@ -165,15 +186,14 @@ export function createDeviceNotifications(options: DeviceOptions) {
         // The server refuses to register a phone for the person whom an administrator looks as
         if (db === null || db.auth.impersonating) return
         if (!isOn) return inOrder(db.url, () => unregister(db))
-        try {
-            const token = newToken ?? (await askToken())
-            await inOrder(db.url, () => register(db, token))
-        } catch (error) {
-            // With a saved row the phone still gets its pushes: a start with no network is no failure for the user
-            if (currentDb() === db && savedDevice(db.url) === undefined) failed.add(db.url)
-            showThisPhone()
-            throw error
-        }
+        const token =
+            newToken ??
+            (await askToken().catch(error => {
+                // Nobody knows if the token changed, so a phone with a row stays registered
+                if (!savedDevice(db.url)?.id) showFailure(db)
+                throw error
+            }))
+        await inOrder(db.url, () => register(db, token))
     }
 
     function follow(newToken?: string): void {
@@ -247,7 +267,8 @@ export function createDeviceNotifications(options: DeviceOptions) {
         turnOn: (): Promise<boolean> => {
             const url = currentDb()?.url
             if (url !== undefined) {
-                if (savedDevice(url)?.id === null) forgetDevice(url)
+                const saved = savedDevice(url)
+                if (saved) saveDevice(url, { ...saved, isRemoved: false })
                 registered.delete(url)
                 failed.delete(url)
                 showThisPhone()
@@ -260,17 +281,37 @@ export function createDeviceNotifications(options: DeviceOptions) {
             if (db === null || savedDevice(db.url)?.id !== id) return removeRow(auth, id)
             await inOrder(db.url, async () => {
                 await unregister(db)
-                if (currentDb() === db) saveDevice(db.url, { user: db.userId, id: null })
+                if (currentDb() !== db) return
+                saveDevice(db.url, { user: db.userId, id: null, isRemoved: true })
             })
             showThisPhone()
         },
+        /**
+         * Before a server goes out of the list of the app: the sign-out has no good token for a server that is not on
+         * the screen (G129). Never rejects, and ends after `REMOVAL_MS` at the latest.
+         */
+        leaveServer: (url: string): Promise<void> =>
+            inRemovalTime(async signal => {
+                const saved = savedDevice(url)
+                if (saved === undefined || rowsOf(saved).length === 0) return
+                const session = currentSession()
+                // The request of the sign-out then removes the phone, with the token that this gets
+                if (session?.url === url) return session.auth.accessToken()
+                // No registration may take the place of a row that goes
+                saveDevice(url, { ...saved, isRemoved: true })
+                await inOrder(url, async () => {
+                    signal.throwIfAborted()
+                    const rows = rowsOf(savedDevice(url))
+                    await removeRowsFrom({ url, rows, signal, onRemoved: row => dropRow(url, row) })
+                })
+            }),
         /** `ids` are the rows that work on the server, read after `id` was the row of this phone. */
         noteRows: (id: string | null, ids: string[]): void => {
             const url = currentDb()?.url
             if (url === undefined || id === null || ids.includes(id)) return
             if (savedDevice(url)?.id !== id) return
             // Somebody removed it in a browser, or the push service refused its token
-            forgetDevice(url)
+            dropRow(url, id)
             registered.delete(url)
             failed.add(url)
             showThisPhone()
