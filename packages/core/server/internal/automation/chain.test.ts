@@ -76,7 +76,7 @@ const deleted = (id: string, old: Values): Change => ({
 const person: ChangeContext['user'] = {
     id: 'u',
     role: 'member',
-    session: { kind: 'user', mfa: false },
+    session: { kind: 'user', mfa: false, package: null, reason: null },
 }
 
 /** The objects of the server, with a store for `kv` and a list of the jobs. */
@@ -234,7 +234,10 @@ describe('the chain of rules', () => {
     })
 
     test('server code that acts for a person stays in the chain', async () => {
-        const server = { ...person, session: { kind: 'server', mfa: false } } as const
+        const server = {
+            ...person,
+            session: { kind: 'server', mfa: false, package: null, reason: null },
+        } as const
         const { payloads } = await enqueued({ ruleId: 'a', depth: 0 }, server)
         expect(payloads).toMatchObject([{ depth: 1, sourceRule: 'a' }])
     })
