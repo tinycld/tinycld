@@ -31,9 +31,16 @@ export const isLostValueGone = (key: string | null, before: LostSource, now: Los
     (hasField(before, key) || !sameValue(storedValue(before, key), storedValue(now, key)))
 
 const isNothing = (value: unknown) =>
-    value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)
+    value === undefined ||
+    value === null ||
+    value === '' ||
+    value === false ||
+    (Array.isArray(value) && !value.length)
 
-/** True when the user loses something with `typed`, over `before`. An input that the user cleared again can hold an empty text or null. */
+/**
+ * True when the user loses something with `typed`, over `before`. An input that the user cleared again can hold an empty
+ * text or null, and a toggle set on and off again holds false. A zero is a value that the user gave.
+ */
 export const isOtherContent = (typed: unknown, before: unknown) =>
     !(isNothing(typed) && isNothing(before)) && !sameValue(typed, before)
 

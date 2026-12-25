@@ -411,6 +411,32 @@ describe('a form that changes while a person types', () => {
         expect(notices).toEqual([])
     })
 
+    const sizeToggle = formOf('f', [note, field('size', 'toggle')])
+
+    it.each([
+        ['no value', {}],
+        ['null', { size: null }],
+    ])('says nothing of a toggle set on and off again: %s', async (_, stored) => {
+        const { now, show, patch } = start([sizeToggle], { note: 'a', ...stored })
+        for (const isOn of [true, false])
+            await act(async () => now().form.setValue('size', isOn, { shouldDirty: true }))
+        await act(async () => show({ forms: [narrow] }))
+        await patch()
+        expect(notices).toEqual([])
+    })
+
+    it.each([
+        ['a toggle that was on, set off', sizeToggle, { size: true }, false],
+        ['a toggle set on', sizeToggle, {}, true],
+        ['a zero', wide, {}, 0],
+    ])('says that the change is lost: %s', async (_, form, stored, value) => {
+        const { now, show, patch } = start([form], { note: 'a', ...stored })
+        await act(async () => now().form.setValue('size', value, { shouldDirty: true }))
+        await act(async () => show({ forms: [narrow] }))
+        await patch()
+        expect(notices).toEqual([LOST_CHANGE])
+    })
+
     it('says that a stored value which the user cleared stays', async () => {
         const { page, show, patch } = start([wide], live.fields)
         await type(page, 'size', '')
