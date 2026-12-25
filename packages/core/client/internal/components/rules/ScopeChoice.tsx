@@ -1,8 +1,8 @@
 import type { RuleDraft, RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
+import { ChoiceGroup } from '@tinycld/core/client/ui/choice'
 import { type Control, useController } from '@tinycld/core/client/ui/form'
-import { Pressable, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 
 const SCOPES = [
     { value: 'personal', label: 'Personal' },
@@ -43,31 +43,32 @@ export function ScopeChoice({ control, onValueChange }: ScopeChoiceProps) {
     }
     const options = SCOPES.map(({ value, label }) => {
         const isSelected = value === field.value
-        return (
-            <Pressable
-                key={value}
-                onPress={() => choose(value)}
-                {...choiceA11y('radio', isSelected)}
-                className={`items-center justify-center rounded-md border px-3 py-1.5 ${touchTarget} ${isSelected ? 'border-primary bg-primary' : 'border-border'} web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring`}
-                testID={`rule-scope-${value}`}
-            >
+        return {
+            value,
+            label,
+            testID: `rule-scope-${value}`,
+            // The space before the ring: the fill of the chosen one has the color of the ring
+            className: `items-center justify-center rounded-md border px-3 py-1.5 web:focus-visible:ring-offset-2 web:focus-visible:ring-offset-background ${touchTarget} ${isSelected ? 'border-primary bg-primary' : 'border-border'}`,
+            content: (
                 <Text
                     className={`text-sm ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
                 >
                     {label}
                 </Text>
-            </Pressable>
-        )
+            ),
+        }
     })
     return (
         <View className="gap-1.5">
-            <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Whose rule"
+            <ChoiceGroup
+                label="Whose rule"
+                options={options}
+                value={field.value}
+                onChoose={choose}
+                // The choice is only in the form until the save
+                arrowKeys="choose"
                 className="flex-row gap-1.5"
-            >
-                {options}
-            </View>
+            />
             <Text className="text-xs text-muted-foreground">{HINTS[field.value]}</Text>
         </View>
     )
