@@ -73,8 +73,6 @@ export const AREAS: Area[] = [
             'tests/e2e/forms-',
             'tests/e2e/web-forms',
             'tests/e2e/rules.spec.ts',
-            'tests/scripts/forms-host-stub/',
-            'tests/scripts/scaffold-forms-host-stub.ts',
         ],
         specs: /^(forms-|web-forms|rules\.).*spec\.ts$/,
         // The report builder uses the forms components and the Go formula functions.

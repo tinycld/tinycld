@@ -81,7 +81,8 @@ import { hooks, jobs, log, reject, rpc } from 'ferrobase:server'
 import { formHostHooks, hostRecordFiles, provideFormHost, publicFormDefinition } from '@tinycld/core/server/forms'
 
 const host = provideFormHost({
-    key: 'formsstub:widget',
+    // The collections of this test are of core, and a key has the prefix of the package of its collection
+    key: 'core:formsstub_widget',
     label: 'Widget',
     collection: 'core/formsstub_widgets',
     formColumn: 'form',
@@ -168,7 +169,7 @@ rpc.define('core.probeRead',async ({ form, record }, ctx) => ({
 }))
 `
 
-const HOST = 'formsstub:widget'
+const HOST = 'core:formsstub_widget'
 const WIDGETS = 'core/formsstub_widgets'
 
 const logs = mkdtempSync(join(tmpdir(), 'host-hooks-log-'))
