@@ -374,10 +374,11 @@ const GOES = [
     '_totp.user',
     'app_passwords.user',
     'core_org_pkg_access.user',
+    'core_report_shares.user',
     'group_members.user',
 ]
 /** These go to the new owner. */
-const MOVES = ['widgets_parts.owner']
+const MOVES = ['core_reports.owner', 'widgets_parts.owner']
 /** These stay: history, or no access and no secret. */
 const STAYS = [
     '_auth_events.user',
@@ -398,6 +399,8 @@ const STAYS = [
     'core_labels.user',
     // The read ones. `after.notifications` above has the unread ones
     'core_notifications.user',
+    // Who published a report
+    'core_reports.published_by',
     // The personal ones, which are off
     'core_rules.owner',
     'core_storage_usage.user',
@@ -413,7 +416,9 @@ const TEXT_OF: Record<string, string> = {
     decision: 'accepted',
     environment: 'production',
     platform: 'ios',
+    role: 'viewer',
     scope: 'personal',
+    spec: '{}',
 }
 
 const text = (value: unknown) => String(value)
