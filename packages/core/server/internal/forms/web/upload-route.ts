@@ -5,9 +5,7 @@ import {
     NETWORK_UPLOAD_BYTES,
     NETWORK_UPLOADS,
     UPLOAD_BYTES,
-    UPLOAD_PLACE_MS,
     UPLOADS,
-    UPLOADS_AT_ONCE,
 } from '@tinycld/core/server/internal/forms/web/limits'
 import { checkProof } from '@tinycld/core/server/internal/forms/web/pow'
 import type { LivePublication } from '@tinycld/core/server/internal/forms/web/publications'
@@ -27,6 +25,7 @@ import {
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { makeTicket } from '@tinycld/core/server/internal/forms/web/ticket'
 import { type BodyFault, watchedBody } from '@tinycld/core/server/internal/forms/web/upload-body'
+import { takePlaces } from '@tinycld/core/server/internal/forms/web/upload-places'
 import { allowRequest } from '@tinycld/core/server/rate-limit'
 import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 import { acceptProblem } from '@tinycld/core/shared/internal/lib/web-forms/accept'
@@ -137,16 +136,6 @@ async function overRate(ctx: RouteContext<true>, publication: string, bytes: num
     return tooMany(HOUR_MS, 'This form has received too many files. Try again in an hour.')
 }
 
-/** A free place for one upload of the form, as the key that frees it, or null. */
-async function takePlace(publication: string) {
-    for (let place = 0; place < UPLOADS_AT_ONCE; place++) {
-        const key = `forms.uploading:${publication}:${place}`
-        // It ends by itself for a call that could not free it
-        if (await kv.set(key, 1, { ttl: UPLOAD_PLACE_MS, ifAbsent: true })) return key
-    }
-    return null
-}
-
 async function receive(request: Request, ctx: RouteContext<true>, publication: string, sent: Sent) {
     const refused = await overRate(ctx, publication, sent.length)
     if (refused !== null) return refused
@@ -195,12 +184,12 @@ async function upload(
         }
     }
     // Before the limits count, so that an upload with no place uses up nothing
-    const place = await takePlace(publication.id)
-    if (place === null) return busy()
+    const freePlaces = await takePlaces(ctx.client, publication.id)
+    if (freePlaces === null) return busy()
     try {
         return await receive(request, ctx, publication.id, sent)
     } finally {
-        await kv.delete(place)
+        await freePlaces()
     }
 }
 

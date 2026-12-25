@@ -7,6 +7,11 @@ import {
     type BrokenTriggerPayload,
     writeBrokenTrigger,
 } from '@tinycld/core/server/internal/automation/broken-trigger'
+import {
+    cleanUp,
+    DELETED_OWNER_JOB,
+    type DeletedOwnerPayload,
+} from '@tinycld/core/server/internal/automation/deleted-owner'
 import { DISPATCH_ATTEMPTS, dispatch } from '@tinycld/core/server/internal/automation/dispatch'
 import { dryRun } from '@tinycld/core/server/internal/automation/dry-run'
 import { provideDryRun, provideEngine } from '@tinycld/core/server/internal/automation/entries'
@@ -77,6 +82,9 @@ jobs.define<StepPayload>(
     { attempts: STEP_ATTEMPTS }
 )
 
+jobs.define<DeletedOwnerPayload>(DELETED_OWNER_JOB, ({ payload, db }) =>
+    cleanUp(payload, db, server)
+)
 jobs.define<SchedulesPayload>(SCHEDULES_JOB, ({ payload, db }) => runDueRules(payload, db, server))
 jobs.define<PrunePayload>(PRUNE_JOB, ({ payload, db }) => prune(payload, db, server))
 jobs.define<LostRunsPayload>(LOST_RUNS_JOB, ({ payload, db }) => endLostRuns(payload, db, server))

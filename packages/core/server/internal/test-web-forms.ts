@@ -27,7 +27,9 @@ import {
     UPLOAD_BYTES,
     UPLOADS,
 } from './internal/forms/web/limits'
+import { allowNetwork } from './internal/forms/web/requests'
 import { prune } from './internal/forms/web/retention'
+import { takePlaces } from './internal/forms/web/upload-places'
 import { lookAtRows } from './internal/forms/web/retention-check'
 import { makeTicket } from './internal/forms/web/ticket'
 import { allowRequest } from './rate-limit'
@@ -178,6 +180,19 @@ routes.post('/probe/fill', async (request, ctx) => {
     return Response.json({ passed })
 }, { public: true })
 
+// The server knows each address of a test, so the probe asks as a request with none
+routes.post('/probe/anonymous', async (request, ctx) => {
+    const { publication } = await request.json()
+    const free = []
+    for (let i = 0; i < 13; i++) free.push(await takePlaces(null, publication))
+    const places = free.filter(Boolean)
+    for (const end of places) await end()
+    const rule = { name: 'probe.network', limit: 1, windowMs: 60_000 }
+    const unknown = { client: null, admin: ctx.admin }
+    const allowed = [await allowNetwork(unknown, rule, publication), await allowNetwork(unknown, rule, publication)]
+    return Response.json({ places: places.length, allowed })
+}, { public: true })
+
 routes.post('/probe/places', async request => {
     const { publication } = await request.json()
     const found = await kv.list({ prefix: 'forms.uploading:' + publication + ':' })
@@ -229,6 +244,8 @@ export interface FormsServer {
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
     /** The uploads of the form that are open. */
     places: (form: Form) => Promise<number>
+    /** What a request with no known address gets: the upload places of 13 tries, and 2 tries of a limit of 1. */
+    anonymous: (form: Form) => Promise<{ places: number; allowed: boolean[] }>
     /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
     hold: (ms: number) => Promise<unknown>
     /** Makes `count` submissions of a form, with the client ids `<client>-0` and after. */
@@ -311,6 +328,7 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     }
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
+    const anonymous = ({ publication }: Form) => probe('anonymous', { publication })
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })
     const hold = (ms: number) => probe('hold', { ms })
@@ -375,6 +393,7 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
         youngStamp,
         tickets,
         places,
+        anonymous,
         hold,
         submissions,
         prune,
