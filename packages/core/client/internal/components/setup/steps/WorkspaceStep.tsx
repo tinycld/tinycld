@@ -95,7 +95,7 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
         control,
         color: useWatch({ control, name: 'brand_color' }),
         rootErrors: { root: { type: 'server', message: errors.root?.message ?? '' } },
-        isSaving: send.isPending,
+        isSaving: send.isPending || live.isReading,
         // A refusal is about the text before
         clearRefusal: () => clearErrors('root'),
         setColor: (value: string) => {
@@ -104,7 +104,7 @@ function useWorkspaceForm({ branding: { branding, save }, next }: WorkspaceFormP
         },
         submit: () => {
             // The button disables itself. This also stops the Enter key.
-            if (!send.isPending) void sendChanges()
+            if (!send.isPending && !live.isReading) void sendChanges()
         },
     }
 }

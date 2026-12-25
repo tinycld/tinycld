@@ -53,6 +53,7 @@ export function useBaseCommentMutations<C extends CollectionHandle, Place extend
 }: BaseCommentMutationArgs<C, Place>) {
     const save = ({ body, record }: WrittenComment, parent_id: string | null, place: Place) =>
         saveNewRecord(collection, record, {
+            values: { body },
             insert: id =>
                 insertRow({
                     ...place,
@@ -64,7 +65,7 @@ export function useBaseCommentMutations<C extends CollectionHandle, Place extend
                     author_name: nameOfPerson(author) || null,
                     created_at: Date.now(),
                 }),
-            change: id => updateRow(id, { body }),
+            change: (id, changed) => updateRow(id, changed),
         })
 
     const add = useMutation({
