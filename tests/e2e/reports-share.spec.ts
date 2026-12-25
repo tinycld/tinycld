@@ -1,11 +1,7 @@
-import { expect, type Page, test } from '@playwright/test'
-import {
-    login,
-    signInAsCollaborator,
-    skipWithoutReportsStub,
-    TEST_COLLABORATOR_NAME,
-    TEST_USER_USERNAME,
-} from './helpers'
+import type { Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import { login, signInAsCollaborator, TEST_COLLABORATOR_NAME } from './helpers'
+import { pressToolbar } from './report-view-helpers'
 import {
     ACTIVITY_SOURCE,
     addColumn,
@@ -13,13 +9,12 @@ import {
     FLOORS_SOURCE,
     hubRow,
     openReportsHub,
-    pressToolbar,
+    rowMenu,
     SALES_SOURCE,
     SHIPPED_TITLE,
     saveNewReport,
     seedStub,
     startReport,
-    superuserClient,
     TEAMS_SOURCE,
     uniqueName,
 } from './reports-helpers'
@@ -28,16 +23,14 @@ import {
  * Sharing, publishing and the hub's actions, against the salesstub package. The
  * seeded owner (an admin) shares and publishes; the seeded collaborator (a member)
  * receives. Each adds a sale whose customer is unique to the test, so "sees only
- * their data" is checked by name: salesstub_sales lets each user read only their
+ * their data" is checked by name: `salesstub/sales` lets each user read only their
  * own rows.
  *
- * One fixture is seeded by a superuser write (the CLAUDE.md exception): a report
- * whose source no longer exists. A report becomes broken when a package is removed
- * or a source is renamed without an alias and the server restarts, which CI cannot
- * do. The test therefore covers the hub's Broken badge and the report's
- * missing-parts state, not the start-up check that writes the mark (Go tests cover
- * that: broken_test.go).
+ * The seed environment `test-reports-hub` has one report whose source no package
+ * provides. A report becomes broken when a package is removed, which CI cannot do.
  */
+test.use({ seedEnv: 'test-reports-hub' })
+
 async function ownerReport(page: Page, customer: string) {
     await login(page)
     const team = uniqueName('Team')
@@ -59,13 +52,7 @@ async function openShare(page: Page) {
     await expect(page.getByTestId('report-share-dialog')).toBeVisible()
 }
 
-function rowMenu(page: Page, title: string) {
-    return hubRow(page, title).first().locator('[data-testid^="reports-hub-row-menu-"]')
-}
-
 test.describe('sharing reports', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('a viewer sees only their own rows, cannot edit, saves a copy, and loses a removed share at once', async ({
         page,
     }) => {
@@ -209,54 +196,27 @@ test.describe('sharing reports', () => {
     test('a report whose source is gone is marked broken and names what is missing', async ({
         page,
     }) => {
-        const pb = await superuserClient()
-        const owner = await pb
-            .collection('users')
-            .getFirstListItem(pb.filter('username = {:name}', { name: TEST_USER_USERNAME }))
-        const title = uniqueName('Broken report')
-        const seeded = await pb.collection('reports').create({
-            owner: owner.id,
-            title,
-            spec: {
-                version: 4,
-                source: 'salesstub.gone',
-                columns: [{ id: 'name', path: [{ field: 'name' }] }],
-            },
-            source: 'salesstub.gone',
-            broken: {
-                status: 422,
-                problems: {
-                    source: {
-                        code: 'unknown_source',
-                        message: 'the source "salesstub.gone" does not exist',
-                    },
-                },
-            },
-        })
-        try {
-            await login(page)
-            await openReportsHub(page)
-            const row = hubRow(page, title)
-            await expect(row.locator('[data-testid^="reports-hub-broken-"]')).toHaveText('Broken')
-            // The server refuses a copy of a report that cannot run, so none is offered.
-            await rowMenu(page, title).click()
-            await expect(page.getByTestId('reports-hub-action-open')).toBeVisible()
-            await expect(page.getByTestId('reports-hub-action-duplicate')).toHaveCount(0)
-            await page.getByTestId('reports-hub-action-open').click()
-            await expect(page.getByTestId('report-missing')).toContainText(
-                'the source "salesstub.gone" does not exist'
-            )
-            // Its owner cannot design it either: the builder needs the source.
-            await expect(page.getByTestId('report-missing-note')).toHaveText(
-                'This kind of report is not installed'
-            )
-            await expect(page.getByTestId('report-missing-edit')).toHaveCount(0)
-            // The toolbar's last action is in view, so none is folded into More actions.
-            await expect(page.getByTestId('report-copy-link')).toBeVisible()
-            await expect(page.getByTestId('report-edit-open')).toHaveCount(0)
-        } finally {
-            await pb.collection('reports').delete(seeded.id)
-        }
+        const title = 'Broken report'
+        await login(page)
+        await openReportsHub(page)
+        const row = hubRow(page, title)
+        await expect(row.locator('[data-testid^="reports-hub-broken-"]')).toHaveText('Broken')
+        // The server refuses a copy of a report that cannot run, so none is offered.
+        await rowMenu(page, title).click()
+        await expect(page.getByTestId('reports-hub-action-open')).toBeVisible()
+        await expect(page.getByTestId('reports-hub-action-duplicate')).toHaveCount(0)
+        await page.getByTestId('reports-hub-action-open').click()
+        await expect(page.getByTestId('report-missing')).toContainText(
+            'the source "salesstub.gone" does not exist'
+        )
+        // Its owner cannot design it either: the builder needs the source.
+        await expect(page.getByTestId('report-missing-note')).toHaveText(
+            'This kind of report is not installed'
+        )
+        await expect(page.getByTestId('report-missing-edit')).toHaveCount(0)
+        // The toolbar's last action is in view, so none is folded into More actions.
+        await expect(page.getByTestId('report-copy-link')).toBeVisible()
+        await expect(page.getByTestId('report-edit-open')).toHaveCount(0)
     })
 
     test('a package link shows only that package’s reports and sources', async ({ page }) => {

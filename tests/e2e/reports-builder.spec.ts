@@ -1,13 +1,6 @@
 // The report builder: its keys, its draft while the frame around it changes, its refusals, and a change by another
-// person. The branch has no route for the catalog of the sources yet, so the spec answers it, with what the server makes
-// of the sources of `salesstub`, and it answers the draft run too. Each save is real.
-import { ferrobaseSchema } from '@ferrobase/client/schema'
+// person.
 import type { Browser, Page } from '@playwright/test'
-import { buildSources } from '../../packages/core/server/internal/reports/engine/sources/build'
-import { catalogOf } from '../../packages/core/server/internal/reports/engine/sources/catalog'
-import { schemaInfoOf } from '../../packages/core/server/internal/reports/engine/sources/schema-info'
-import schema from '../fixtures/packages/salesstub/schema'
-import { sources } from '../fixtures/packages/salesstub/server/sources'
 import { expect, type TestServer, test } from './harness/test'
 import {
     login,
@@ -31,32 +24,6 @@ test.use({ seedEnv: 'test-reports-hub' })
 
 const HUB = '/a/reports'
 const CATALOG = '**/api/core/reports/sources**'
-
-const built = buildSources(sources, {
-    ...schemaInfoOf('salesstub', schema.compiled),
-    ...schemaInfoOf(null, ferrobaseSchema.compiled),
-})
-
-async function answer(page: Page) {
-    await page.route(CATALOG, route =>
-        route.fulfill({ json: { sources: catalogOf(built.sources) } })
-    )
-    await page.route('**/api/salesstub/reports/run**', route =>
-        route.fulfill({
-            json: {
-                columns: [{ id: 'name', label: 'Name', type: 'text', sortable: true }],
-                rows: [
-                    { id: 'd0', kind: 'detail', depth: 0, label: 'Ada', cells: { name: 'Ada' } },
-                ],
-                notices: [],
-                topics: [],
-                page: null,
-                params: [],
-                headerLines: [],
-            },
-        })
-    )
-}
 
 /** Keeps the writes of the page from the server while `hold` is in force. Call it before the page loads. */
 async function writeGate(page: Page) {
@@ -96,7 +63,6 @@ async function seedTeamReport(server: TestServer) {
 }
 
 async function openEditor(page: Page, id: string) {
-    await answer(page)
     await login(page, { startAt: `${HUB}/${id}?edit=1` })
     await expect(builder(page)).toBeVisible()
 }
@@ -110,7 +76,6 @@ async function startNew(page: Page) {
 async function asCollaborator(browser: Browser, startAt: string) {
     const context = await browser.newContext()
     const page = await context.newPage()
-    await answer(page)
     await loginAs(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD, { startAt })
     return { page, close: () => context.close() }
 }
@@ -120,9 +85,10 @@ for (const [size, viewport] of [
     ['a tablet', { width: 768, height: 1024 }],
 ] as const) {
     test(`the keys of the builder on ${size}`, async ({ page }) => {
-        await answer(page)
         await page.setViewportSize(viewport)
         await login(page, { startAt: HUB })
+        // The key works when the button does: after the catalog of the sources arrives
+        await expect(page.getByTestId('reports-hub-new')).toBeEnabled()
         await page.keyboard.press('n')
         await page.getByTestId('reports-new-source-salesstub.sales').click()
         await expect(titleInput(page)).toBeFocused()
@@ -159,7 +125,6 @@ test('a catalog that fails to load again keeps the draft', async ({ page, server
     const { id } = await seedTeamReport(server)
     let isDown = false
     let refused = 0
-    await answer(page)
     await page.route(CATALOG, route => {
         if (!isDown) return route.fallback()
         refused++
@@ -222,7 +187,6 @@ test('a person who loses the right to edit keeps the draft and saves a copy', as
 })
 
 test('Save opens the folded section that has an error', async ({ page }) => {
-    await answer(page)
     await login(page, { startAt: HUB })
     await startNew(page)
     await addColumn(page, ['amount'])
@@ -254,7 +218,6 @@ test('a save asks when another person changed the report', async ({ page, contex
 
     const change = async (field: string) => {
         const other = await context.newPage()
-        await answer(other)
         // The context is signed in already
         await other.goto(`${HUB}/${id}?edit=1`)
         await addColumn(other, [field])
@@ -302,7 +265,6 @@ test('a second save keeps the title that another person gave', async ({
 
     const theirs = uniqueName('Theirs')
     const other = await context.newPage()
-    await answer(other)
     await other.goto(`${HUB}/${id}?edit=1`)
     await titleInput(other).fill(theirs)
     await save(other).click()
@@ -326,7 +288,6 @@ for (const [size, viewport] of [
     ['a phone', PHONE],
 ] as const) {
     test(`a letter does nothing behind an open list on ${size}`, async ({ page }) => {
-        await answer(page)
         await login(page, { startAt: HUB })
         await startNew(page)
         await page.setViewportSize(viewport)
@@ -352,7 +313,6 @@ for (const [size, viewport] of [
 
 test('a new report that is left while its save runs asks first', async ({ page }) => {
     const writes = await writeGate(page)
-    await answer(page)
     await login(page, { startAt: HUB })
     await startNew(page)
     await titleInput(page).fill(uniqueName('Left'))

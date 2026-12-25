@@ -1,12 +1,12 @@
-import { login, skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { login } from './helpers'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, pressToolbar } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
+    holdRuns,
     hubRow,
     openReportsHub,
-    pressToolbar,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -16,18 +16,13 @@ import {
 
 /**
  * Creating a report with the builder and opening it, against the salesstub
- * package (tests/scripts/scaffold-reports-stub.ts). salesstub_sales lets each user
- * read only their own rows. The first test checks the report's total, so it has a
+ * package. `salesstub/sales` lets each user read only their own rows. The first test checks the report's total, so it has a
  * member of its own, who owns exactly the sales it adds. The file's shared member
  * owns one sale for the edit test (Cobalt) and one for the phone test (Delta):
  * neither test counts the rows or adds one, and each finds its report by a title
  * of its own.
  */
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptcreate', async p => {
+const test = sharedMemberTest(async p => {
     const editTeam = uniqueName('Team')
     const phoneTeam = uniqueName('Team')
     await seedStub(p, {
@@ -117,14 +112,7 @@ test.describe('creating a report', () => {
         await expect(p.getByTestId('report-builder')).toBeVisible()
         // Hold every run while saving: the saved view must wait for the new
         // spec's run, never show the old spec's cached run as current.
-        let release = () => {}
-        const held = new Promise<void>(resolve => {
-            release = resolve
-        })
-        await p.route('**/api/reports/run', async route => {
-            await held
-            await route.continue()
-        })
+        const release = await holdRuns(p)
         await p.getByTestId('report-builder-save').click()
         await expect(p.getByTestId('report-builder')).toBeHidden()
         await expect(p.getByTestId('report-loading')).toBeVisible()
@@ -162,11 +150,10 @@ test.describe('creating a report', () => {
         page,
     }) => {
         // A refusal (4xx) is not retried, so the error shows at once.
-        await page.route('**/api/reports/sources', route =>
+        await page.route('**/api/core/reports/sources', route =>
             route.fulfill({
                 status: 400,
-                contentType: 'application/json',
-                body: JSON.stringify({ status: 400, message: 'Refused.', data: {} }),
+                json: { error: { code: 'invalid_request', message: 'Refused.' } },
             })
         )
         await login(page)

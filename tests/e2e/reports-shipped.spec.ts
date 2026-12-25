@@ -1,27 +1,16 @@
-import { expect, test } from '@playwright/test'
-import { login, skipWithoutReportsStub, TEST_USER_USERNAME } from './helpers'
-import {
-    hubRow,
-    openReportsHub,
-    pressToolbar,
-    SHIPPED_FORMULA,
-    SHIPPED_TITLE,
-    superuserClient,
-    uniqueName,
-} from './reports-helpers'
+import { expect, test } from './harness/test'
+import { login } from './helpers'
+import { pressToolbar } from './report-view-helpers'
+import { hubRow, openReportsHub, rowMenu, SHIPPED_TITLE, uniqueName } from './reports-helpers'
 
 /**
- * A shipped report, against the salesstub package: the stub registers one with
- * reports.RegisterShipped, and the server creates it, published and owned by the
- * first admin, when it starts or when that admin is saved. Its formula uses `if`,
- * which the builder edits (OQ2); a rename saves it unchanged. The seeded owner (an
- * admin) reads it: Delete is not offered for it, and Save as keeps a copy the
- * reader owns. The saved formula is read back with a read-only superuser request;
- * nothing is written outside the UI.
+ * A shipped report, against the salesstub package: the package provides it, and the
+ * server saves it, published and owned by the first owner. Its formula uses `if`,
+ * which the builder edits (OQ2); a rename saves it unchanged. The seeded owner reads
+ * it: Delete is not offered for it, and Save as keeps a copy that the reader owns and
+ * can delete.
  */
 test.describe('a shipped report', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('is published, cannot be deleted, and a copy edits its formula and saves it unchanged', async ({
         page,
     }) => {
@@ -67,19 +56,22 @@ test.describe('a shipped report', () => {
         await expect(page.getByTestId('report-builder')).toBeHidden()
         await expect(page.getByTestId('report-title')).toHaveText(renamed)
 
-        const pb = await superuserClient()
-        const reader = await pb
-            .collection('users')
-            .getFirstListItem(pb.filter('username = {:name}', { name: TEST_USER_USERNAME }))
-        const saved = await pb
-            .collection('reports')
-            .getFirstListItem(pb.filter('title = {:title}', { title: renamed }))
-        expect(saved.owner).toBe(reader.id)
-        expect(saved.shipped_key).toBe('')
-        expect(saved.spec.columns[3]).toEqual({
-            id: 'larger',
-            label: 'Larger',
-            formula: SHIPPED_FORMULA,
-        })
+        // The saved formula is the one of the shipped report
+        await pressToolbar(page, 'report-edit-open', 'Edit report')
+        await expect(page.getByTestId(`${formula}-root-part`)).toHaveText('If')
+        await expect(page.getByTestId(`${formula}-summary`)).toHaveText(
+            '= if Amount > Cost then Amount else Cost'
+        )
+        await expect(page.getByTestId('report-builder-column-3-label')).toHaveValue('Larger')
+        await page.getByTestId('report-builder-close').click()
+
+        // The copy is the reader's own, and no shipped report: it is in "Mine", and can go.
+        // Back goes to the report that the copy was made from, and Back again to the hub.
+        await page.getByTestId('report-back').click()
+        await expect(page.getByTestId('report-title')).toHaveText(SHIPPED_TITLE)
+        await page.getByTestId('report-back').click()
+        await page.getByTestId('reports-hub-tab-mine').click()
+        await rowMenu(page, renamed).click()
+        await expect(page.getByTestId('reports-hub-action-delete')).toBeVisible()
     })
 })
