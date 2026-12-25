@@ -1,6 +1,8 @@
 interface Options<Field> {
     /** The input of the app that has the focus. */
     focused: () => Field | null | undefined
+    /** The user types in the page of an editor, and left the input for it. */
+    isEditorFocused: () => boolean
     isKeyboardVisible: () => boolean
     /** False for an input that left the screen. */
     isThere: (field: Field) => boolean
@@ -15,13 +17,13 @@ interface Options<Field> {
  * because that loss is what gives the page the focus. So nothing here waits for a time.
  */
 export function createFieldKeeper<Field>(options: Options<Field>) {
-    const { focused, isKeyboardVisible, isThere, focus } = options
+    const { focused, isEditorFocused, isKeyboardVisible, isThere, focus } = options
     let field: Field | null = null
     return {
         /** A finger came down on the web view, and the input still has the focus. */
         noteTouch() {
             // The second one of two quick taps can come before the input has the focus back from the first one
-            const now = focused() ?? field
+            const now = focused() ?? (isEditorFocused() ? null : field)
             // The focus opens the keyboard, and the user closed it
             field = isKeyboardVisible() && now ? now : null
         },

@@ -13,6 +13,7 @@ import { createPageFocus } from '@tinycld/core/client/internal/lib/editor/native
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { useKeyboardInset } from '@tinycld/core/client/internal/lib/editor/native-host/use-keyboard-inset'
 import {
+    isEditorFocused,
     releaseEditorFocus,
     setEditorFocused,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
@@ -189,6 +190,7 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
     const fieldKeeper = useOnce(() =>
         createFieldKeeper({
             focused: () => TextInput.State.currentlyFocusedInput(),
+            isEditorFocused,
             isKeyboardVisible: () => Keyboard.isVisible(),
             isThere: field => field.isConnected,
             focus: field => TextInput.State.focusTextInput(field),
