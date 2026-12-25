@@ -14,7 +14,11 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { settleJobs, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    type TestServer,
+    withDatabase,
+} from '@tinycld/core/server/internal/test-server'
 import {
     type Form,
     type FormsServer,
@@ -420,24 +424,39 @@ describe('an e-mail to an address of a visitor needs proof of work', () => {
         const form = await publishForm(admin, { require_pow: true }, ANSWERS)
         const open = () =>
             update(admin, 'core/form_publications', form.publication, { require_pow: false })
-        const made: string[] = []
         const [on] = query(
             forms.directory,
             "SELECT count(*) AS count FROM core_rules WHERE trigger_ref = 'core:form-submitted' AND enabled = 1"
         )
         // Long texts, so that the read has the size of real rules
         const actions = [email('boss@x.test', { body: 'a'.repeat(2_000) })]
-        // Each form has at most 20 rules on, so the rules are of many forms
-        let other = await publishForm(admin)
-        for (let count = Number(on?.count); count < 200; count++) {
-            if (made.length % 20 === 19) other = await publishForm(admin)
-            made.push(await saveRule(other, { actions }))
-        }
+        const first = await saveRule(await publishForm(admin), { actions })
+        // Copies in the database: a save of each of the 200 takes too long on a slow machine
+        const copies = Array.from({ length: 200 - Number(on?.count) - 1 }, () => newId())
+        withDatabase(forms.server, database => {
+            database.exec('BEGIN')
+            database
+                .prepare('CREATE TEMP TABLE copy AS SELECT * FROM core_rules WHERE id = ?')
+                .run(first)
+            const rename = database.prepare('UPDATE copy SET id = ?')
+            const add = database.prepare('INSERT INTO core_rules SELECT * FROM copy')
+            for (const id of copies) {
+                rename.run(id)
+                add.run()
+            }
+            database.exec('COMMIT')
+        })
         await open()
         await update(admin, 'core/form_publications', form.publication, { require_pow: true })
-        made.push(await saveRule(form, { actions }))
+        const oneMore = await saveRule(form, { actions })
         await expect(open()).rejects.toMatchObject(refusal('too_many_rules', 'require_pow'))
-        for (const id of made) await remove(admin, 'core/rules', id)
+        for (const id of [first, oneMore]) await remove(admin, 'core/rules', id)
+        withDatabase(forms.server, database => {
+            const drop = database.prepare('DELETE FROM core_rules WHERE id = ?')
+            database.exec('BEGIN')
+            for (const id of copies) drop.run(id)
+            database.exec('COMMIT')
+        })
     })
 
     test('a check that cannot read the rules refuses the write', async () => {

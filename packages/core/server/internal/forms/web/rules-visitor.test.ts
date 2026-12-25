@@ -6,6 +6,8 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
+import { FAILED_RUNS_LIMIT } from '@tinycld/core/server/internal/automation/failed-runs'
+import { POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { FormDeliveries } from '@tinycld/core/server/internal/forms/web/deliveries'
 import {
     insert,
@@ -13,7 +15,11 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { settleJobs, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    type TestServer,
+    withDatabase,
+} from '@tinycld/core/server/internal/test-server'
 import {
     type Form,
     type FormsServer,
@@ -166,6 +172,15 @@ const noticesOf = (form: Form) =>
 const isOn = (rule: string) =>
     query(forms.directory, 'SELECT enabled FROM core_rules WHERE id = ?', rule)[0]?.enabled
 
+/** Sets the count of failures in a row so that one more turns the rule off, with no runs to get there. */
+function nearlyOff(rule: string) {
+    withDatabase(server, database =>
+        database
+            .prepare('UPDATE core_rules SET failed_runs = ? WHERE id = ?')
+            .run(FAILED_RUNS_LIMIT - 1, rule)
+    )
+}
+
 function mailTo(address: string) {
     const [path] = globSync(join(forms.directory, '*/*/captured-mail.jsonl'))
     if (path === undefined) return 0
@@ -174,16 +189,29 @@ function mailTo(address: string) {
         .filter(line => line !== '' && JSON.parse(line).to === address).length
 }
 
+// The next tests use the same set-up, so this one shows that it can turn a rule off
+test('one real failure turns off a rule that is one failure below the limit', async () => {
+    const form = await publishForm(admin, {}, ANSWERS)
+    const rule = await saveRule(form, {
+        ref: 'core:send-email',
+        params: { to: '{{missing}}', subject: 'Thank you', body: 'We have it.' },
+    })
+    nearlyOff(rule)
+    await submitMany(1, form, { name: 'Ann' })
+    expect(isOn(rule)).toBe(0)
+})
+
 test('a wrong address of a visitor skips the auto-reply, and the rule stays on', async () => {
     const form = await publishForm(admin, { require_pow: true }, ANSWERS)
     const rule = await saveRule(form, {
         ref: 'core:send-email',
         params: { to: '{{fields.email}}', subject: 'Thank you', body: 'We have it.' },
     })
-    await submitMany(20, form, { email: 'no address' }, { pow: true })
+    nearlyOff(rule)
+    await submitMany(2, form, { email: 'no address' }, { pow: true })
     expect.soft(await statusesOf(rule), 'the action is skipped').toEqual(['skipped'])
     expect.soft(isOn(rule), 'the rule is still on').toBe(1)
-    expect.soft(await statesOf(form), 'none shows as delivered').toEqual({ skipped: 20 })
+    expect.soft(await statesOf(form), 'none shows as delivered').toEqual({ skipped: 2 })
     // A skip for a value is no failure
     expect.soft(noticesOf(form)).toEqual([])
     await submit(form, { email: 'good@x.test' }, { pow: true })
@@ -194,8 +222,9 @@ test('a wrong address of a visitor skips the auto-reply, and the rule stays on',
 test('a webhook that refuses a value shows as not delivered, is told, and keeps the rule on', async () => {
     const form = await publishForm(admin, {}, ANSWERS)
     const rule = await saveRule(form, webhook('/refuse'))
-    await submitMany(21, form, { name: 'Ann' })
-    expect(await statesOf(form)).toEqual({ failed: 21 })
+    nearlyOff(rule)
+    await submitMany(2, form, { name: 'Ann' })
+    expect(await statesOf(form)).toEqual({ failed: 2 })
     expect(isOn(rule), 'the rule is still on').toBe(1)
     expect(noticesOf(form)).toEqual(['a destination could not deliver a submission of Order.'])
 })
@@ -203,7 +232,8 @@ test('a webhook that refuses a value shows as not delivered, is told, and keeps 
 test('a value that changes the path skips the webhook, and the rule stays on', async () => {
     const form = await publishForm(admin, {}, ANSWERS)
     const rule = await saveRule(form, webhook('/crm/{{fields.name}}'))
-    await submitMany(20, form, { name: '..' })
+    nearlyOff(rule)
+    await submitMany(2, form, { name: '..' })
     expect.soft(await statusesOf(rule), 'the action is skipped').toEqual(['skipped'])
     expect.soft(isOn(rule), 'the rule is still on').toBe(1)
     await submit(form, { name: 'good' })
@@ -221,7 +251,8 @@ test('an empty value of a required field skips a record action, and the rule sta
         ref: 'widgets:add-group',
         params: { name: '{{fields.name}}' },
     })
-    await submitMany(20, form, { email: 'a@x.test' })
+    nearlyOff(rule)
+    await submitMany(2, form, { email: 'a@x.test' })
     expect.soft(await statusesOf(rule), 'the action is skipped').toEqual(['skipped'])
     expect.soft(isOn(rule), 'the rule is still on').toBe(1)
     await submit(form, { name: 'good group' })
@@ -234,11 +265,22 @@ test('an empty value of a required field skips a record action, and the rule sta
 
 test('a submission that a limit of the hour stops is told, one time', async () => {
     const form = await publishForm(admin, {}, ANSWERS)
-    await saveRule(form, webhook('/limit'))
-    await submitMany(63, form, { name: 'Ann' })
-    const sent = posts.filter(path => path === '/limit').length
-    expect(sent, 'the limit stops some').toBeLessThan(63)
-    expect(await statesOf(form)).toEqual({ delivered: sent, skipped: 63 - sent })
+    const rule = await saveRule(form, webhook('/limit'))
+    // The hour of the rule, as `budget.ts` keeps it, with one place left
+    const set = await server.fetch('/api/core/probe/set', {
+        method: 'POST',
+        body: JSON.stringify({
+            key: `budget:${POSTS.name}:rule:${rule}`,
+            value: Array(POSTS.ofRule.count - 1).fill(Date.now()),
+        }),
+    })
+    expect(set.status, await set.text()).toBe(200)
+    await submitMany(3, form, { name: 'Ann' })
+    expect(
+        posts.filter(path => path === '/limit'),
+        'the one place'
+    ).toHaveLength(1)
+    expect(await statesOf(form)).toEqual({ delivered: 1, skipped: 2 })
     expect(noticesOf(form), 'one notice').toEqual([
         'a destination did not deliver a submission of Order: it reached its limit for one hour.',
     ])
