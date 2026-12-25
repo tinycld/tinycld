@@ -12,6 +12,7 @@ import {
     loginAs,
     openMembers,
     openSettingsItem,
+    openUserMenu,
     PHONE,
 } from './helpers'
 
@@ -235,6 +236,40 @@ test.describe('Rules', () => {
         // A load again, because no link in the app has the address of a rule that is gone
         await page.goto('/a/settings/rules?rule=no-such-rule')
         await expect(history(page)).toContainText('This rule does not exist any more.')
+    })
+
+    // On native, a replace of the page by itself lost the pages behind it. The web does not have this fault, so this test
+    // proves only the history of the browser
+    test('after the close of a linked history, Back opens the page before', async ({ page }) => {
+        await page.setViewportSize(PHONE)
+        await login(page)
+        await openSettingsItem(page, 'About')
+        const about = page.getByRole('heading', { name: 'About', exact: true })
+        const openNotification = async () => {
+            await openUserMenu(page)
+            await page.getByTestId('notification-bell').click()
+            await page
+                .getByTestId('notification-row')
+                .filter({ hasText: 'A rule was turned off' })
+                .click()
+            await expect(history(page)).toContainText('Seeded organization rule')
+        }
+        const close = async () => {
+            await button(history(page), 'Close').click()
+            await expect(history(page)).toHaveCount(0)
+            await expect(page).toHaveURL(/\/a\/settings\/rules$/)
+        }
+        await expect(about).toBeVisible()
+        await openNotification()
+        await close()
+        await page.goBack()
+        await expect(about).toBeVisible()
+
+        // The same press again, also when the page of the rules is open
+        await openNotification()
+        await close()
+        await openNotification()
+        await close()
     })
 
     // An admin who becomes a member still has the old notification

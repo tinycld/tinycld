@@ -8,8 +8,9 @@ const OLD_RUNS = 25
 const LINKED_RULE = '01JRVE5SEEDEDRVE000000000A'
 
 /**
- * Two rules with a history, and two labels, for the environment `test-rules`. No client can write a run, and a test cannot make a run
- * that fails, or one that has no end, by itself. Other environments do not get the rows.
+ * Two rules with a history, the notification of one of them, and two labels, for the environment `test-rules`. No client
+ * can write a run, and a test cannot make a run that fails, or one that has no end, by itself. Other environments do not
+ * get the rows.
  */
 export async function seedRules(ctx: SeedContext) {
     const owner = await ctx.users.get('user@tinycld.org')
@@ -89,4 +90,16 @@ export async function seedRules(ctx: SeedContext) {
         await run(`old-${day}`, `-${day}d`, { results: [{ ref: 'core:notify', status: 'ok' }] })
     }
     await run('org', '-1d', { rule: linked })
+    // As the server sends it after 20 failed runs
+    await ctx.put('core/notifications', {
+        id: ctx.id('rules-notification'),
+        user: owner.id,
+        type: 'automation',
+        package: 'core',
+        title: 'A rule was turned off',
+        path: `/a/settings/rules?rule=${linked}`,
+        is_read: false,
+        is_dismissed: false,
+        created_at: ctx.clock.at('-1d'),
+    })
 }

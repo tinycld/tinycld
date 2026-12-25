@@ -6,12 +6,12 @@ import { ListMessage } from '@tinycld/core/client/internal/components/settings/l
 import type { RuleScope } from '@tinycld/core/client/internal/lib/automation/draft'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { selectedA11y } from '@tinycld/core/client/lib/a11y-state'
-import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { useUrl } from '@tinycld/core/client/lib/use-url'
 import schema from '@tinycld/core/schema'
+import { useNavigation } from 'one'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 
@@ -48,6 +48,7 @@ function useLinkedRule() {
 
 function Rules() {
     const { isAdmin } = useCurrentRole()
+    const navigation = useNavigation()
     const linked = useLinkedRule()
     const [scope, setScope] = useState<RuleScope>('personal')
     // One time for each link: the linked rule can go away or change, and the list below an open dialog must stay
@@ -56,7 +57,9 @@ function Rules() {
         setFollowed(linked.id)
         setScope(linked.scope)
     }
-    const closeLinked = () => openPage(RULES_HREF, { action: 'replace' })
+    // Not a replace of the page: on native, One then makes this page the only one, and the system back closes the app.
+    // And not `setParams`: One writes a param that is undefined as `?rule=undefined`. The page has no other param.
+    const closeLinked = () => navigation.replaceParams({})
     return (
         <View className="gap-4">
             <ScopeTabs scope={scope} onChange={setScope} />
