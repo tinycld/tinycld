@@ -4,10 +4,12 @@ A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). 
 
 **All numbers are from a Mac**, on 2026-12-24, with one exception: the number of the check on Linux. On Linux the engine counts 8 bytes more for each allocation, so less memory is left there. We counted 70,920 allocations after the load. That is 554 KiB, most of the difference of 660 KiB.
 
-| System | Free in the app of the check (KiB) |
-|---|---|
-| Linux x64 (CI) | 9,563 |
-| Mac | 10,223 |
+| Code of `v1` | Free on a Mac (KiB) | Free on Linux x64, in CI (KiB) |
+|---|---|---|
+| `0cf18f2e0` | 10,223 | 9,563 |
+| `d3ebdcda4`: with the audit log and the retention of forms | 10,174 | not measured; about 9,510 expected |
+
+"What a call pays for" and "By import" are from `d3ebdcda4`. The other tables are from the code before it.
 
 - **From the server:** the largest buffer that a call can hold in a real server, in steps of 1 KiB. The number was the same in 12 of 12 measurements, also on a busy machine.
 - **From the bundle:** the built `core.js` in the same engine, with stubs for the functions of the server. The total was 1 % from the server. It is the only way to see one source file.
@@ -19,33 +21,33 @@ From the server, in the app of the check. It has core and one small package with
 | Part | KiB |
 |---|---|
 | The engine and the small package, measured without core | 1,117 |
-| What core adds | 5,044 |
-| Free | 10,223 |
+| What core adds | 5,093 |
+| Free | 10,174 |
 | **Sum** | **16,384** |
 
-An app with only core, and the same route in core, has 10,278 KiB free. So a small package beside core takes 55 KiB.
+A small package beside core takes 55 KiB: with the code before, an app with only core, and the same route in core, had 10,278 KiB free, and the app of the check had 10,223.
 
 ### By import of `server/index.ts`
 
-From the server, in the app of the check. These parts are the 5,044 KiB of core. The imports are added one after the other, in the order of the file. A module that two imports use counts for the first one.
+From the server, in the app of the check. These parts are the 5,093 KiB of core. The imports are added one after the other, in the order of the file. A module that two imports use counts for the first one.
 
 | Part | KiB |
 |---|---|
-| No import in `index.ts`: only the seed loads modules | 2,260 |
+| No import in `index.ts`: only the seed loads modules | 2,262 |
 | `automation` | 924 |
 | `automation/rules-guard` | 27 |
-| `branding` | 68 |
-| `classifier` | 202 |
-| `forms` | 899 |
+| `branding` | 67 |
+| `classifier` | 203 |
+| `forms` | 923 |
 | `notify` (`automation` already loads it) | 0 |
 | `offboard` | 10 |
-| `org` | 251 |
+| `org` | 264 |
 | `quota` | 165 |
-| `setup` | 19 |
+| `setup` | 20 |
 | `shell/public-config` | 43 |
 | `terms` | 8 |
 | `webhooks` | 22 |
-| `rpc` | 138 |
+| `rpc` | 147 |
 | `shell/stored-size` | 8 |
 
 To print this table again (45 seconds):
@@ -107,7 +109,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 ## The check
 
-`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,263 KiB, which is 300 KiB below the number of Linux. **Only CI is the real alarm:** a Mac has 960 KiB of room above the floor, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
+`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,263 KiB, which is 300 KiB below the first number of Linux. **Only CI is the real alarm:** a Mac has about 910 KiB of room above the floor, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
 
 ## Tried and parked: schemas that are made at their first use
 
