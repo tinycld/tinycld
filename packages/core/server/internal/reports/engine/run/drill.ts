@@ -8,7 +8,12 @@ import type { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/
 import type { PivotColumns } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import type { RawRow } from '@tinycld/core/server/internal/reports/engine/run/result'
 import { isIsoDay } from '@tinycld/core/shared/internal/reports/dates'
-import type { DrillPart, Plan } from '@tinycld/core/shared/internal/reports/definition/plan'
+import type {
+    DrillPart,
+    PivotPlan,
+    Plan,
+} from '@tinycld/core/shared/internal/reports/definition/plan'
+import type { SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type {
     CellValue,
     DrillParams,
@@ -44,9 +49,30 @@ function givenParams({ spec }: Plan, posted: Readonly<Record<string, unknown>>) 
     )
 }
 
-/** The days of each column of the pivot, inside its range. The column of a blank date has none. */
+const conditionsOf = (node: SpecNode): readonly SpecNode[] =>
+    node.op === 'and' ? (node.args ?? []).flatMap(conditionsOf) : [node]
+
+/** The param whose whole period the `between` has. With another first or last day, the days of the param are not those of the rows. */
+function periodOfLimits([first, last]: readonly SpecNode[]): string | undefined {
+    if (!last) return first?.bound ? undefined : first?.param
+    const isWhole = first?.bound === 'from' && last.bound === 'to' && first.param === last.param
+    return isWhole ? first.param : undefined
+}
+
+/** The param with the period of the pivot, or the one that the filter keeps the same date in. */
+function periodOf({ spec }: Plan, { path, range }: PivotPlan['pivot']): string | undefined {
+    if (range || !spec.filter) return range
+    const isSame = ({ path: read }: SpecNode) => JSON.stringify(read) === JSON.stringify(path)
+    const periods = conditionsOf(spec.filter).map(({ op, args: [date, ...limits] = [] }) =>
+        op === 'between' && date && isSame(date) ? periodOfLimits(limits) : undefined
+    )
+    return periods.find(period => period !== undefined)
+}
+
+/** The days of each column of the pivot, inside the period of the report. The column of a blank date has none. */
 function pivotDays(facts: RunFacts, { plan: { pivot }, columns }: PivotColumns) {
-    const { bucket, range } = pivot
+    const { bucket } = pivot
+    const range = periodOf(facts.plan, pivot)
     const param = range ? facts.params.get(range) : undefined
     const { from = '', to = '' } = param && 'from' in param ? param : {}
     const cut = (days: Days): Days => ({

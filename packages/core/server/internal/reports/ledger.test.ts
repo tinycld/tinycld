@@ -6,7 +6,11 @@ import {
     nodeRead,
     plainStatement,
 } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
-import { observed, tableSteps } from '@tinycld/core/server/internal/reports/engine/testing/shape'
+import {
+    observed,
+    queryPlan,
+    tableSteps,
+} from '@tinycld/core/server/internal/reports/engine/testing/shape'
 import {
     fillZoo,
     type RecordedCollection,
@@ -203,6 +207,27 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(others.length).toBeGreaterThan(0)
         const isByIndex = (step: string) => /^SEARCH \S+ USING (COVERING )?INDEX /.test(step)
         expect(others.filter(step => !isByIndex(step))).toEqual([])
+    })
+
+    test('no index is made on the rows of a source for a read of all of them', async () => {
+        const [one] = recorded.runs.filter(({ name: run }) => run === 'default')
+        if (!one) throw new Error('there is no such run')
+        seen.length = 0
+        await run(one)
+        const steps = seen.flatMap(statement => queryPlan(db, statement))
+        // A condition with a value for all rows makes it `PARTIAL`
+        expect(steps.filter(step => /^SEARCH v\d+ USING AUTOMATIC PARTIAL/.test(step))).toEqual([])
+    })
+
+    // The beginning balance reads the lines of each account that a step has
+    test('a ledger of some accounts reads only those accounts', async () => {
+        const [one] = recorded.runs.filter(({ name: run }) => run === 'accounts')
+        if (!one) throw new Error('there is no such run')
+        seen.length = 0
+        await run(one)
+        const steps = seen.flatMap(statement => tableSteps(db, statement, 'zoo_ledger_accounts'))
+        expect(steps.length).toBeGreaterThan(0)
+        expect(steps.filter(step => step.startsWith('SCAN'))).toEqual([])
     })
 })
 

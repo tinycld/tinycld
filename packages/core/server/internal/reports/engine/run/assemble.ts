@@ -346,9 +346,10 @@ export class Assembly {
     #canOpen(row: RawRow, level: number, { opening }: SpecGroup, inLayout?: Section) {
         // A group with an opening row shows it, also with no row under it
         if (opening) return true
+        // The figure of a section has the computed rows inside it, so the reader can see them
+        if (inLayout && inLayout.within.length > 0) return true
         // The rows of the last group of a pivot are in its columns
         if (this.shape.pivot && level === this.shape.plan.groups.length) return false
-        if (inLayout && inLayout.within.length > 0) return true
         if (Number(row.cnt) === 0 && !this.shape.isFilled(level + 1)) return false
         return row.kid === undefined || row.kid === null || Number(row.kid) > 0
     }
