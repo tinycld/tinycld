@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 // The server of the package `tests/fixtures/packages/notestub`, as it is written
 
 const NOTES = 'notestub/notes'
+const COMMENTS = 'notestub/comments'
 
 let app: ScratchApp
 let server: TestServer
@@ -58,6 +59,38 @@ test('a title has at most 200 characters, in a new note and in a changed one', a
     )
     const stored = await rows(member, NOTES)
     expect(stored.map(({ title }) => title)).toEqual([longest.title])
+})
+
+test('a comment has a text that is not too long, and only its author changes it', async () => {
+    const [author, other] = [await clients.signIn('member'), await clients.signIn('member')]
+    const note = await insert(author, NOTES, noteOf(author, 'Plan'))
+    const comment = {
+        id: newId(),
+        note: note.id,
+        place: 'title',
+        body: 'Hello',
+        author: author.id,
+        created_at: Date.now(),
+    }
+    await insert(author, COMMENTS, comment)
+    const tooLong = 'a'.repeat(4001)
+    const refusal = { code: 'rejected', reason: 'bad_comment', field: 'body' }
+    await expect(
+        insert(author, COMMENTS, { ...comment, id: newId(), body: tooLong })
+    ).rejects.toMatchObject(refusal)
+    await expect(update(author, COMMENTS, comment.id, { body: tooLong })).rejects.toMatchObject(
+        refusal
+    )
+    await expect(update(other, COMMENTS, comment.id, { body: 'Mine' })).rejects.toMatchObject({
+        code: 'rejected',
+        reason: 'not_yours',
+    })
+    await expect(
+        update(other, COMMENTS, comment.id, { author: other.id, body: 'Mine' })
+    ).rejects.toMatchObject({ code: 'rejected', reason: 'not_changeable', field: 'author' })
+    await update(other, COMMENTS, comment.id, { resolved_at: Date.now() })
+    const stored = (await rows(author, COMMENTS)).find(({ id }) => id === comment.id)
+    expect(stored).toMatchObject({ body: 'Hello', resolved_at: expect.any(Number) })
 })
 
 test('the count of a removal has only the keys of the leaver, and a key needs a new owner', async () => {

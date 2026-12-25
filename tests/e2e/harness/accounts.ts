@@ -250,6 +250,16 @@ export async function signInElsewhere(
     await authOf(server).signIn(email, password)
 }
 
+/** The header of a request as the user, for a route that no page calls. */
+export async function authorizationOf(
+    server: TestServer,
+    { email, password }: { email: string; password: string }
+): Promise<{ authorization: string }> {
+    const auth = authOf(server)
+    await auth.signIn(email, password)
+    return { authorization: `Bearer ${await auth.accessToken()}` }
+}
+
 /** The person who manages the server works as the user, which gives the user a session that they did not start. */
 export async function impersonate(server: TestServer, userId: string): Promise<void> {
     const auth = authOf(server)

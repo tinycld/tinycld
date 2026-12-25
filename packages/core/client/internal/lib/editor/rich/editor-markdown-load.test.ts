@@ -19,6 +19,7 @@ import {
     quote,
     roundTrip,
     tableOf,
+    taskList,
     text,
 } from './markdown-test-editor'
 
@@ -171,10 +172,6 @@ describe('the text beside a mention', () => {
     })
 })
 
-const taskList = (...content: JSONContent[]): JSONContent => ({
-    type: 'taskList',
-    content: [{ type: 'taskItem', attrs: { checked: false }, content }],
-})
 const LISTS: Record<string, (...content: JSONContent[]) => JSONContent> = {
     bullet: (...content) => list('bulletList', ...content),
     ordered: (...content) => list('orderedList', ...content),
@@ -194,23 +191,20 @@ describe('the first line of a list item', () => {
         expect(write(LISTS.ordered(line))).toBe(`1. ${value}`)
         expect(write(LISTS.task(line))).toBe(`- [ ] ${value}`)
         expect(write(LISTS.bullet(inner, LISTS.bullet(line)))).toBe(`- in\n  - ${value}`)
-        expect(write(LISTS.ordered(line, LISTS.bullet(inner)))).toBe(`1. ${value}\n  - in`)
+        expect(write(LISTS.ordered(line, LISTS.bullet(inner)))).toBe(`1. ${value}\n   - in`)
         expect(write(LISTS.task(line, LISTS.task(inner)))).toBe(`- [ ] ${value}\n  - [ ] in`)
-        // The parser makes a list of this line when the item has more blocks.
-        expect(write(LISTS.bullet(line, LISTS.bullet(inner)))).toContain('\\')
+        expect(write(LISTS.bullet(line, LISTS.bullet(inner)))).toBe(`- ${value}\n  - in`)
     })
 
-    it('has no backslash when more lines follow in an ordered list or a task list', () => {
-        const line = paragraph(text('Dr. Smith'), hardBreak, text('x'))
-        for (const [kind, start] of [
-            ['ordered', '1. '],
-            ['task', '- [ ] '],
-        ]) {
-            const { markdown, before, after } = roundTrip(doc(LISTS[kind](line)))
-            // The parser puts the second line of a task outside its list.
-            if (kind === 'ordered') expect(after, markdown).toEqual(before)
-            expect(markdown.startsWith(`${start}Dr. Smith`), markdown).toBe(true)
-        }
+    it.each([
+        ['bullet', '- Dr. Smith  \n  Dr. x'],
+        ['ordered', '1. Dr. Smith  \n   Dr. x'],
+        ['task', '- [ ] Dr. Smith  \n  Dr. x'],
+    ])('has no backslash when more lines follow in a %s list', (kind, written) => {
+        const line = paragraph(text('Dr. Smith'), hardBreak, text('Dr. x'))
+        const { markdown, before, after } = roundTrip(doc(LISTS[kind](line)))
+        expect(after, markdown).toEqual(before)
+        expect(markdown).toBe(written)
     })
 
     it('has a backslash for a number', () => {

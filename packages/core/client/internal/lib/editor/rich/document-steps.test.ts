@@ -85,4 +85,17 @@ describe('replaceStart', () => {
         expect(steps.replaceStart('<p>kept</p>', 'html').hasTyped).toBe(false)
         expect(editor.getText()).toBe('kept')
     })
+
+    test('shows an unreadable text as it is, but not over a text that the user typed', () => {
+        const { editor, steps } = stepsFor('')
+        typeAtEnd(editor, 'typed')
+        const refused = { text: null, hasTyped: true, isRefused: true }
+        expect(steps.replaceStart('<p>kept</p>', 'markdown', '\n**kept  \n')).toEqual(refused)
+        expect(getEditorMarkdown(editor)).toBe('typed')
+        steps.markStart()
+        const shown = { text: '\n**kept  \n', hasTyped: false }
+        expect(steps.replaceStart('<p>kept</p>', 'markdown', '\n**kept  \n')).toEqual(shown)
+        expect(getEditorMarkdown(editor)).toBe('\n**kept  \n')
+        expect(editor.isEditable).toBe(false)
+    })
 })
