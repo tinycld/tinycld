@@ -23,6 +23,8 @@ export const MAX_HTML_LENGTH_IN_HOOK = 8000
  * **In a hook that runs in the write, a transaction or a seed, call it only for a text of at most
  * `MAX_HTML_LENGTH_IN_HOOK`.** A longer text can take longer than one turn of a call, so its work ends the turn at short
  * intervals with a timer, and timers do not work there. Read it in a route, an rpc function or a job.
+ *
+ * **Wait for one text before you start the next in the same call:** the memory of two adds up.
  */
 export async function plainText(html: string): Promise<string> {
     const steps = plainSteps(html)
