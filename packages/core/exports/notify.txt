@@ -20,6 +20,9 @@
 @tinycld/core/client/lib/editor/warm
 @tinycld/core/client/lib/editor/warm/warm-editor-store
 @tinycld/core/client/lib/editor/webview-editor-commands
+@tinycld/core/client/lib/event-sources/registry
+@tinycld/core/client/lib/event-sources/types
+@tinycld/core/client/lib/event-sources/use-event-source-module
 @tinycld/core/client/lib/notify
 @tinycld/core/client/lib/notify/events
 @tinycld/core/client/lib/notify/local  @tinycld/core/lib/notifications
@@ -32,9 +35,12 @@
 @tinycld/core/client/lib/stores/comments-drawer-store
 @tinycld/core/client/lib/use-comment-mutations
 @tinycld/core/client/lib/use-mention-candidates
+@tinycld/core/client/ui/comments
 @tinycld/core/server/comments
 @tinycld/core/server/notify
 @tinycld/core/server/notify/registry
+@tinycld/core/server/text/html
+@tinycld/core/server/text/htmldiff
 @tinycld/core/shared/lib/comments
 @tinycld/core/shared/lib/editor/editor-mount-types
 @tinycld/core/shared/lib/editor/rich/authed-image

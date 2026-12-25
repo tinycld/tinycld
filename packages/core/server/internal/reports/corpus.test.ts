@@ -3,8 +3,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import { type RunInput, runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import type { Statement } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
 import { observed, textProblems } from '@tinycld/core/server/internal/reports/engine/testing/shape'
+import {
+    toldBy,
+    wholeFile,
+    wholeRun,
+} from '@tinycld/core/server/internal/reports/engine/testing/whole-file'
 import {
     fillZoo,
     type HookAnswers,
@@ -394,6 +400,24 @@ class Corpus {
     }
 
     async #run(one: RecordedCase): Promise<Answer> {
+        const read = await this.#input(one)
+        return 'refusal' in read ? read : answerOf(read, () => runReport(read.input))
+    }
+
+    /** The whole report in one page, and as a file. */
+    async whole(one: RecordedCase): Promise<{ run: Answer; file: Answer }> {
+        const read = await this.#input(one)
+        if ('refusal' in read) return { run: read, file: read }
+        const run = await answerOf(read, () => wholeRun(read.input))
+        const file = await answerOf(read, async () => {
+            const { told, result } = await wholeFile(read.input)
+            expect(told).toEqual(toldBy(result))
+            return result
+        })
+        return { run, file }
+    }
+
+    async #input(one: RecordedCase): Promise<ObservedInput | { refusal: unknown }> {
         const { fixture, user, params = {}, options = {} } = one
         const recorded = one.hooks === undefined ? {} : this.file.parts[one.hooks]
         const answers = HOOKS[one.name] ?? (recorded as HookAnswers)
@@ -426,15 +450,25 @@ class Corpus {
                 rowCap: one.limits?.rowCap,
             },
         }
-        try {
-            return { result: await runReport(input) }
-        } catch (error) {
-            if (error instanceof RunRefused) return { refusal: error.refusal }
-            throw error
-        } finally {
-            // Also for a refused run: the server got these statements
-            expect(seen.flatMap(textProblems)).toEqual([])
-        }
+        return { input, seen }
+    }
+}
+
+interface ObservedInput {
+    readonly input: RunInput
+    /** The statements of the runs with this input. */
+    readonly seen: readonly Statement[]
+}
+
+async function answerOf({ seen }: ObservedInput, run: () => Promise<unknown>): Promise<Answer> {
+    try {
+        return { result: await run() }
+    } catch (error) {
+        if (error instanceof RunRefused) return { refusal: error.refusal }
+        throw error
+    } finally {
+        // Also for a refused run: the server got these statements
+        expect(seen.flatMap(textProblems)).toEqual([])
     }
 }
 
@@ -480,5 +514,11 @@ describe.each(AREAS)('%s', area => {
         const recorded = withTotalCells(wantedOf(corpus.file, one))
         const wanted = CHANGED[one.name]?.(recorded) ?? recorded
         expect(comparable(answer, wanted)).toEqual(wanted)
+    })
+
+    // A page after the first one is no file
+    test.each(corpus.file.cases.filter(({ cursor }) => !cursor))('$name as a file', async one => {
+        const { run, file } = await corpus.whole(one)
+        expect(file).toEqual(run)
     })
 })

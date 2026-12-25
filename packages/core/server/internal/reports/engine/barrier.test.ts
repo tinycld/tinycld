@@ -42,17 +42,17 @@ export default defineSchema({
 })
 `
 
+const LINES = ['all_one', 'plain_one', 'covering_one', 'all_both', 'plain_both', 'covering_both']
+
 const SERVER = `
 import { routes } from 'ferrobase:server'
 import { rawForms, reports } from '@tinycld/core/server/barrier-probe'
 
-const LINES = ['all_one', 'plain_one', 'covering_one', 'all_both', 'plain_both', 'covering_both']
-
 routes.post('/rows', async (request, ctx) => {
-    const { company, id, value, hasEntry } = await request.json()
+    const { names, company, id, value, hasEntry } = await request.json()
     const entry = hasEntry && await ctx.db.create('widgets/entries', { company, size: value })
     const lines = []
-    for (const name of LINES) {
+    for (const name of names) {
         const line = await ctx.db.create('widgets/' + name, {
             company, branch: 'b1', account: 'a1', date: '2026-03-0' + id, debit: value, ...(entry && { entry: entry.id }),
         })
@@ -73,7 +73,9 @@ routes.post('/by-note', async (request, ctx) => {
     const answers = {}
     for (const [name, id] of lines) {
         await ctx.admin.db.update('widgets/' + name, id, { note })
-        Object.assign(answers, await reports(ctx, name))
+        for (const isFile of [false, true]) {
+            Object.assign(answers, await reports(ctx, name, { isFile }))
+        }
     }
     return Response.json(answers)
 })
@@ -86,9 +88,8 @@ routes.get('/forms', async (request, ctx) => {
     const name = query.get('lines')
     const part = query.get('part')
     if (part === 'raw') return Response.json(await rawForms(ctx, 'widgets/' + name))
-    return Response.json(await reports(ctx, name, Number(part)))
+    return Response.json(await reports(ctx, name, { part: Number(part), isFile: query.has('file') }))
 })
-routes.get('/lines', () => Response.json(LINES))
 `
 
 /** The calls for the reports on one collection. A real call runs one report, and the memory of a call is not for all of them. */
@@ -96,6 +97,7 @@ const PARTS = 6
 
 const PROBE = `
 import { serverRead } from '@tinycld/core/server/internal/reports/engine/server-read'
+import { openReport } from '@tinycld/core/server/internal/reports/engine/run/file'
 import { runReport } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { alias, field, rowsSql, sql, statement, table } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
@@ -157,8 +159,11 @@ const account = { id: 'account', path: [{ field: 'account' }] }
 const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
 const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
 
-/** Whole reports: one of the parts, or the one by a note. The square of the hidden amount is too large. */
-export async function reports(ctx, name, part) {
+/**
+ * Whole reports: one of the parts, or the one by a note. Each one is a run or a file, which has statements of its own. The
+ * square of the hidden amount is too large.
+ */
+export async function reports(ctx, name, { part, isFile }) {
     const lines = 'widgets.' + name
     const sources = buildSources([
         {
@@ -314,15 +319,24 @@ export async function reports(ctx, name, part) {
     const answers = {}
     const ofPart = Object.entries(specs).filter((_, i) => i % ${PARTS} === part)
     for (const [title, spec] of part === undefined ? [['a lookup by a note', byNote]] : ofPart) {
-        answers[name + ': ' + title] = await answerOf(async () => {
+        // The figures of a file open nothing
+        if (isFile && title === 'a drill value') continue
+        answers[name + (isFile ? ': a file with ' : ': ') + title] = await answerOf(async () => {
             const loaded = loadSpec(spec, sources.sources, shipped)
             if (loaded.refusal) throw new Error('refused ' + JSON.stringify(loaded.refusal))
             const reader = { user: ctx.user, db: ctx.db, query: {} }
-            const result = await ctx.db.read(read =>
-                runReport({
-                    spec: loaded.spec, params: {}, options: {}, reader, reading: serverRead(read), sources, drillTargets,
-                }))
-            return result.rows.map(row => row.cells)
+            const input = { spec: loaded.spec, params: {}, options: {}, reader, sources }
+            return ctx.db.read(async read => {
+                const reading = serverRead(read)
+                if (!isFile) {
+                    const result = await runReport({ ...input, reading, drillTargets })
+                    return result.rows.map(row => row.cells)
+                }
+                const file = await openReport({ ...input, reading }, 1000)
+                const cells = []
+                for await (const rows of file.rows()) cells.push(...rows.map(row => row.cells))
+                return cells
+            })
         })
     }
     return answers
@@ -339,18 +353,22 @@ const post = async (who: SignedIn, path: string, body: string) => {
     expect(answer.ok).toBe(true)
     return answer
 }
-const addRow = (id: number, company: string, value: number, hasEntry = true) =>
-    post(ann, 'rows', JSON.stringify({ id, company, value, hasEntry }))
+const addRow = (
+    names: readonly string[],
+    id: number,
+    company: string,
+    value: number,
+    hasEntry = true
+) => post(ann, 'rows', JSON.stringify({ names, id, company, value, hasEntry }))
 
-async function answersOf(who: SignedIn): Promise<Record<string, string>> {
-    const lines: string[] = await (await who.fetch('/api/widgets/lines')).json()
+async function answersOf(who: SignedIn, name: string): Promise<Record<string, string>> {
     const answers = {}
-    for (const name of lines) {
-        for (const part of ['raw', ...Array(PARTS).keys()]) {
-            const answer = await who.fetch(`/api/widgets/forms?lines=${name}&part=${part}`)
-            expect(answer.ok ? '' : `${name} ${part}: ${await answer.text()}`).toBe('')
-            Object.assign(answers, await answer.json())
-        }
+    const parts = ['raw', ...Array(PARTS).keys()]
+    const ofFiles = [...Array(PARTS).keys()].map(part => `${part}&file=1`)
+    for (const part of [...parts, ...ofFiles]) {
+        const answer = await who.fetch(`/api/widgets/forms?lines=${name}&part=${part}`)
+        expect(answer.ok ? '' : `${name} ${part}: ${await answer.text()}`).toBe('')
+        Object.assign(answers, await answer.json())
     }
     return answers
 }
@@ -367,7 +385,7 @@ beforeAll(async () => {
     await post(ann, 'grant', 'c1')
     await post(bob, 'grant', 'c1')
     await post(bob, 'grant', 'c2')
-    for (const id of [1, 2, 3]) await addRow(id, 'c1', id)
+    for (const id of [1, 2, 3]) await addRow(LINES, id, 'c1', id)
 })
 
 afterAll(async () => {
@@ -375,7 +393,11 @@ afterAll(async () => {
     app?.remove()
 })
 
-describe('a formula that fails for a hidden row only', () => {
+/** The answers of the forms with no barrier, of all collections. */
+const withoutBarrier: Record<string, string> = {}
+
+// One collection has 65 calls, and each of them loads the engine
+describe.each(LINES)('a formula that fails for a hidden row of %s only', name => {
     let before: Record<string, string>
     let after: Record<string, string>
     let whoSees: Record<string, string>
@@ -389,34 +411,38 @@ describe('a formula that fails for a hidden row only', () => {
     beforeAll(async () => {
         // The raw forms fail for the first one, and the reports for the second one
         const amounts = [424_242, 4_000_000_000]
-        const alone = [await addRow(6, 'c1', 6, false), await addRow(7, 'c1', 7, false)]
+        const alone = [
+            await addRow([name], 6, 'c1', 6, false),
+            await addRow([name], 7, 'c1', 7, false),
+        ]
         const lines = await Promise.all(alone.map(answer => answer.json()))
-        before = await answersOf(ann)
+        before = await answersOf(ann, name)
         const hidden: string[] = []
         for (const [i, size] of amounts.entries()) {
             const body = JSON.stringify({ size, lines: lines[i] })
             hidden.push(await (await post(ann, 'hidden-entry', body)).text())
         }
-        linked = await answersOf(ann)
-        linkedWhoSees = await answersOf(bob)
+        linked = await answersOf(ann, name)
+        linkedWhoSees = await answersOf(bob, name)
         const byNote = async (note?: string) => {
             const body = JSON.stringify({ note, lines: lines[0] })
             return (await post(ann, 'by-note', body)).json()
         }
         otherNote = await byNote('0'.repeat(hidden[0]?.length ?? 0))
         hiddenNote = await byNote(hidden[0])
-        for (const [i, amount] of amounts.entries()) await addRow(4 + i, 'c2', amount)
-        after = await answersOf(ann)
-        whoSees = await answersOf(bob)
+        for (const [i, amount] of amounts.entries()) await addRow([name], 4 + i, 'c2', amount)
+        after = await answersOf(ann, name)
+        whoSees = await answersOf(bob, name)
+        Object.assign(withoutBarrier, named(after, false))
     })
     const named = (answers: Record<string, string>, hasBarrier: boolean) =>
         Object.fromEntries(
-            Object.entries(answers).filter(([name]) => name.endsWith('no barrier') !== hasBarrier)
+            Object.entries(answers).filter(([form]) => form.endsWith('no barrier') !== hasBarrier)
         )
 
     test('gives the same answer as before the row was there', () => {
         const answers = named(after, true)
-        expect(Object.keys(answers)).toHaveLength(6 * 57)
+        expect(Object.keys(answers)).toHaveLength(57 + 45)
         expect(Object.values(answers).filter(answer => answer.startsWith('FAILS'))).toEqual([])
         expect(answers).toEqual(named(before, true))
     })
@@ -425,8 +451,8 @@ describe('a formula that fails for a hidden row only', () => {
         expect(linked).toEqual(before)
         // Each form that reads a link finds the record for a reader who sees it
         const readsLink = /: (link|lookup|.* (on|of) a link)$/
-        const answers = Object.entries(linkedWhoSees).filter(([name]) => readsLink.test(name))
-        expect(answers).toHaveLength(6 * 15)
+        const answers = Object.entries(linkedWhoSees).filter(([form]) => readsLink.test(form))
+        expect(answers).toHaveLength(15 + 13)
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
 
@@ -436,7 +462,7 @@ describe('a formula that fails for a hidden row only', () => {
             day: `2026-03-0${id}`,
             found: id === 6 ? 0 : 2,
         }))
-        expect(Object.values(otherNote)).toEqual(Array(6).fill(JSON.stringify(counts)))
+        expect(Object.values(otherNote)).toEqual(Array(2).fill(JSON.stringify(counts)))
         expect(hiddenNote).toEqual(otherNote)
     })
 
@@ -444,8 +470,9 @@ describe('a formula that fails for a hidden row only', () => {
         const answers = Object.entries(named(whoSees, true))
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
+})
 
-    test('fails without the barrier, so this test finds a leak', () => {
-        expect(Object.values(named(after, false))).toContainEqual(expect.stringMatching(/^FAILS/))
-    })
+test('a formula with no barrier fails for a hidden row, so these tests find a leak', () => {
+    expect(Object.keys(withoutBarrier)).toHaveLength(LINES.length)
+    expect(Object.values(withoutBarrier)).toContainEqual(expect.stringMatching(/^FAILS/))
 })

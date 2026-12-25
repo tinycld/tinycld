@@ -153,48 +153,51 @@ function figureOf({ cells, rest = [], origin }: Figures, column: ColumnPlan): Ce
     return cell ? (origin[cell.value] ?? null) : null
 }
 
-class Assembly {
-    readonly entries: Entry[] = []
-    readonly #children = new Map<string, RawRow[]>()
-    readonly #details = new Map<string, RawRow[]>()
+/** The rows of the levels, where the assembly finds the groups inside a group. */
+export interface LevelSource {
+    readonly totals: readonly RawRow[]
+    /** The groups of the level below, in their order. */
+    under(parent: GroupKey): Iterable<RawRow>
+}
+
+/** The place of the detail rows of an open group. */
+export interface OpenGroup {
+    readonly key: GroupKey
+    readonly place: Pick<ResultRow, 'depth' | 'section'>
+    readonly trail: readonly RawRow[]
+}
+
+/** Makes the rows of the result in their order, one at a time. The caller has the detail rows. */
+export class Assembly {
     readonly #cells: ReadonlyMap<string, CellPlan>
     readonly #groupOnly: readonly ColumnPlan[]
-    readonly #totals: RawRow[] = []
     /** The totals of the sections that a percent divides by, in the currency of the rows that are made now. */
     readonly #bases = new Map<string, CellValue>()
 
     constructor(
         readonly shape: GroupedShape,
-        readonly rows: LevelRows
+        readonly rows: LevelSource,
+        readonly isCut = false
     ) {
         const shown = shownCells(shape)
         this.#cells = new Map(shown.map(cell => [cell.plan.column.id, cell]))
         this.#groupOnly = shown.map(({ plan }) => plan).filter(plan => isGroupOnly(shape, plan))
-        for (const row of rows.levels) {
-            const level = Number(row[LEVEL] ?? 0)
-            if (level === 0) this.#totals.push(row)
-            else add(this.#children, keyText(this.#key(row, level - 1)), row)
-        }
-        for (const row of rows.details) {
-            const leaf = rows.leaves[Number(row[LEAF])]
-            if (leaf) add(this.#details, keyText(leaf), row)
-        }
     }
 
     #key(row: RawRow, level: number) {
         return groupKeyOf(row, level, this.shape.currencies.length)
     }
 
-    run() {
+    *items(): Generator<Entry | OpenGroup> {
         const { plan } = this.shape
-        const codes = this.#totals.map(row => ({ row, key: this.#key(row, 0) }))
+        const codes = this.rows.totals.map(row => ({ row, key: this.#key(row, 0) }))
         codes.sort((a, b) => (keyText(a.key) < keyText(b.key) ? -1 : 1))
         for (const { row, key } of codes) {
             if (plan.spec.layout) {
-                this.#addLayout(row, key, plan.spec.layout)
+                yield* this.#layout(row, key, plan.spec.layout)
                 continue
             }
-            this.#addChildren({ key, depth: 0, trail: [] }, 1)
+            yield* this.#children({ key, depth: 0, trail: [] }, 1)
             if (plan.spec.noTotal) continue
             const values = this.#levelValues(0, row)
             const total: ResultRow = {
@@ -204,33 +207,43 @@ class Assembly {
                 label: 'Total',
                 cells: this.#cellsOf(values),
             }
-            this.#push(total, values, { trail: [] })
+            yield this.#entry(total, values, { trail: [] })
         }
-        return this.entries
     }
 
-    #push(
+    #entry(
         row: ResultRow,
         { cells, origin }: Pick<RowValues, 'cells' | 'origin'>,
         { trail, isPast = false }: Pick<Entry, 'trail'> & { isPast?: boolean }
-    ) {
+    ): Entry {
         // A cell of a pivot is blank only where the total of its row is blank too
         const mixed = cells.flatMap(cell =>
             cell.mixed && isTrue(origin[cell.mixed]) ? [cell.plan.column.id] : []
         )
-        this.entries.push({ row, trail, isPast, mixed })
+        return { row, trail, isPast, mixed }
     }
 
     // The layout
 
     /** The sections and the computed rows in one currency. A group that no section names is left out. */
-    #addLayout(total: RawRow, codes: GroupKey, layout: readonly LayoutItem[]) {
+    *#layout(
+        total: RawRow,
+        codes: GroupKey,
+        layout: readonly LayoutItem[]
+    ): Generator<Entry | OpenGroup> {
         const { plan } = this.shape
         const [first] = plan.groups
         if (!first) throw new Error('a layout has a group')
-        const groups = new Map(
-            (this.#children.get(keyText(codes)) ?? []).map(row => [keyText(this.#key(row, 1)), row])
+        const named = new Set(
+            layout.flatMap(({ section, key }) =>
+                section ? [keyText(sectionKeyOf(key, total, codes.length))] : []
+            )
         )
+        const groups = new Map<string, RawRow>()
+        for (const row of this.rows.under(codes)) {
+            const key = keyText(this.#key(row, 1))
+            if (named.has(key)) groups.set(key, row)
+        }
         const sections = new Map(
             layout.flatMap(item => {
                 if (!item.section) return []
@@ -247,8 +260,9 @@ class Assembly {
         for (const item of layout) {
             const section = sections.get(item.section ?? '')
             const parent = { key: codes, depth: 0, trail: [] }
-            if (section) this.#addGroup(parent, section.values.origin, 1, first.group, section)
-            else if (!item.within) this.#addComputed(item, parent)
+            if (section) {
+                yield* this.#group(parent, section.values.origin, 1, first.group, section)
+            } else if (!item.within) yield this.#computed(item, parent)
         }
     }
 
@@ -259,7 +273,7 @@ class Assembly {
         const { section = '', title = '' } = item
         const within = (this.shape.plan.spec.layout ?? []).filter(one => one.within === section)
         // A section that has no place in the report can have rows, so it is no empty one
-        const empty = row || this.rows.isCut ? undefined : layout?.plans.get(EMPTY_SECTION)
+        const empty = row || this.isCut ? undefined : layout?.plans.get(EMPTY_SECTION)
         const sums = layout?.plans.get(sectionTotal(section)) ?? empty
         const names = [keyName(0), ...codes.map((_, i) => currencyName(i))]
         const own = row ?? Object.fromEntries(names.map((name, i) => [name, key[i] ?? null]))
@@ -285,7 +299,7 @@ class Assembly {
         return { title, within, values }
     }
 
-    #addComputed({ row = '', label = '' }: LayoutItem, { key, trail, depth, section }: Parent) {
+    #computed({ row = '', label = '' }: LayoutItem, { key, trail, depth, section }: Parent) {
         const codes = this.#codesOf(key)
         const { cells = [], rest = [], pivot = [] } = this.shape.layout?.plans.get(row) ?? {}
         const origin = this.shape.layout?.blocks.get(keyText(codes)) ?? {}
@@ -305,7 +319,7 @@ class Assembly {
             ...(section && { section }),
             cells: this.#cellsOf(values),
         }
-        this.#push(computed, values, { trail })
+        return this.#entry(computed, values, { trail })
     }
 
     /** The currencies in the key of a group. */
@@ -315,16 +329,17 @@ class Assembly {
 
     // The groups
 
-    #addChildren(parent: Parent, level: number) {
+    *#children(parent: Parent, level: number): Generator<Entry | OpenGroup> {
         const { plan } = this.shape
         const { group } = plan.groups[level - 1] ?? {}
-        for (const row of this.#children.get(keyText(parent.key)) ?? []) {
+        for (const row of this.rows.under(parent.key)) {
             const isBlank = group?.blank === 'skip' && (row[keyName(level - 1)] ?? null) === null
             // The rows below take the place of this one
             if (isBlank || isTrue(row.inl)) {
                 const key = this.#key(row, level)
-                this.#addChildren({ ...parent, key, trail: [...parent.trail, row] }, level + 1)
-            } else if (group) this.#addGroup(parent, row, level, group)
+                const trail = [...parent.trail, row]
+                yield* this.#children({ ...parent, key, trail }, level + 1)
+            } else if (group) yield* this.#group(parent, row, level, group)
         }
     }
 
@@ -340,7 +355,13 @@ class Assembly {
     }
 
     /** `inLayout`: the group is a section. */
-    #addGroup(parent: Parent, origin: RawRow, level: number, group: SpecGroup, inLayout?: Section) {
+    *#group(
+        parent: Parent,
+        origin: RawRow,
+        level: number,
+        group: SpecGroup,
+        inLayout?: Section
+    ): Generator<Entry | OpenGroup> {
         const { shape } = this
         const key = this.#key(origin, level)
         const id = groupId(key)
@@ -363,7 +384,7 @@ class Assembly {
             ...(isTrue(origin.mut) && { muted: true }),
             cells: this.#groupCells(values),
         }
-        this.#push(own, values, { trail, isPast })
+        yield this.#entry(own, values, { trail, isPast })
         if (expanded && group.opening) {
             const opening: ResultRow = {
                 id: `opening:${keyText(key)}`,
@@ -375,12 +396,12 @@ class Assembly {
                 cells: this.#openingCells(level, origin),
             }
             const cells = shape.levels[level]?.opening ?? []
-            this.#push(opening, { cells, origin }, { trail, isPast })
+            yield this.#entry(opening, { cells, origin }, { trail, isPast })
         }
         const inside = { key, depth: depth + 1, section: id, trail }
-        if (expanded && level < shape.plan.groups.length) this.#addChildren(inside, level + 1)
-        else if (expanded) this.#addDetails(key, id, depth + 1, trail)
-        if (expanded) for (const item of inLayout?.within ?? []) this.#addComputed(item, inside)
+        if (expanded && level < shape.plan.groups.length) yield* this.#children(inside, level + 1)
+        else if (expanded) yield { key, place: { depth: depth + 1, section: id }, trail }
+        if (expanded) for (const item of inLayout?.within ?? []) yield this.#computed(item, inside)
         // A closed group of a layout has its total too
         const hasTotal = expanded || shape.plan.spec.layout
         if (!hasTotal || !(group.subtotals || inLayout)) return
@@ -393,18 +414,16 @@ class Assembly {
             section: id,
             cells: this.#subtotalCells(values),
         }
-        this.#push(subtotal, values, { trail })
+        yield this.#entry(subtotal, values, { trail })
     }
 
-    #addDetails(key: GroupKey, section: string, depth: number, trail: readonly RawRow[]) {
-        const { shape, rows } = this
-        for (const detail of this.#details.get(keyText(key)) ?? []) {
-            const place = { depth, section }
-            const values = { cells: shape.page.cells, origin: detail }
-            const entries = detailEntries(shape, detail, rows.children, { trail, place })
-            for (const one of entries) if (one.detail) this.#addPercents(one.row.cells, values)
-            this.entries.push(...entries)
-        }
+    /** A detail row of the open group that `items` gave last, and its child rows. */
+    details({ trail, place }: OpenGroup, detail: RawRow, children?: ChildRows): Entry[] {
+        const { shape } = this
+        const values = { cells: shape.page.cells, origin: detail }
+        const entries = detailEntries(shape, detail, children, { trail, place })
+        for (const one of entries) if (one.detail) this.#addPercents(one.row.cells, values)
+        return entries
     }
 
     // The labels
@@ -551,8 +570,41 @@ export function detailEntries(
     ]
 }
 
-export const assemble = (shape: GroupedShape, rows: LevelRows): Entry[] =>
-    new Assembly(shape, rows).run()
+/** The key of the group around a row of a level. */
+export const parentKeyOf = (row: RawRow, currencies: number) =>
+    keyText(groupKeyOf(row, Number(row[LEVEL] ?? 0) - 1, currencies))
+
+function levelsOf(rows: readonly RawRow[], currencies: number): LevelSource {
+    const children = new Map<string, RawRow[]>()
+    const totals: RawRow[] = []
+    for (const row of rows) {
+        if (Number(row[LEVEL] ?? 0) === 0) totals.push(row)
+        else add(children, parentKeyOf(row, currencies), row)
+    }
+    return { totals, under: parent => children.get(keyText(parent)) ?? [] }
+}
+
+/** All rows of the result, from rows that are in memory. */
+export function assemble(shape: GroupedShape, rows: LevelRows): Entry[] {
+    const { levels, details, leaves, children, isCut } = rows
+    const assembly = new Assembly(shape, levelsOf(levels, shape.currencies.length), isCut)
+    const inside = new Map<string, RawRow[]>()
+    for (const row of details) {
+        const leaf = leaves[Number(row[LEAF])]
+        if (leaf) add(inside, keyText(leaf), row)
+    }
+    const entries: Entry[] = []
+    for (const item of assembly.items()) {
+        if ('row' in item) {
+            entries.push(item)
+            continue
+        }
+        for (const detail of inside.get(keyText(item.key)) ?? []) {
+            entries.push(...assembly.details(item, detail, children))
+        }
+    }
+    return entries
+}
 
 /** The columns whose totals are apart for two currencies or more. */
 export function mixedColumns(shape: Shape, totals: readonly RawRow[], codes: readonly string[]) {

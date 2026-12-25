@@ -9,22 +9,7 @@ To change a text, select it, and type. Select **Save** to keep your change, or c
 
 ## To format the text
 
-Select a part of the text, then select a button of the toolbar. With a keyboard, use these shortcuts:
-
-| To do this | Press |
-|---|---|
-| Bold | ⌘B |
-| Italic | ⌘I |
-| Underline | ⌘U |
-| Add or change a link | ⌘K |
-| Numbered list | ⌘⇧7 |
-| Bullet list | ⌘⇧8 |
-| Quote | ⌘⇧B |
-| Heading 1, 2 or 3 | ⌘⌥1, ⌘⌥2 or ⌘⌥3 |
-| Code | ⌘E |
-| Undo | ⌘Z |
-| Do it again | ⌘⇧Z |
-| Save or send the text, where the editor permits it | ⌘Enter |
+Select a part of the text, then select a button of the toolbar. For the buttons, the lists, the links and the shortcuts, see [Format text](help://core:formatting-text).
 
 ## Text that is not saved
 

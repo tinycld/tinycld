@@ -7,5 +7,8 @@ export default defineManifest({
     description: 'The package with pages for the specs of core',
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
     // An icon that no feature has: a spec then knows that the rail got it from this manifest
-    client: { nav: { label: 'Shortcut Stub', icon: 'lightbulb', order: 999 } },
+    client: {
+        nav: { label: 'Shortcut Stub', icon: 'lightbulb', order: 999 },
+        slots: { 'core.eventSources': 'client/event-sources' },
+    },
 })
