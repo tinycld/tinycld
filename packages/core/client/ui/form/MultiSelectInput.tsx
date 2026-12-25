@@ -98,7 +98,7 @@ function MultiSelectRow({
             accessibilityState={{ checked: isChecked }}
             aria-checked={isChecked}
             onPress={onPress}
-            onKeyDown={event => pressOnSpace(event, onPress)}
+            onKeyDown={pressOnSpace}
             className="flex-row items-center gap-2 py-1.5"
         >
             <View className={`w-4 h-4 rounded border items-center justify-center ${boxClass}`}>

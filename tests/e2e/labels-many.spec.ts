@@ -153,29 +153,161 @@ for (const { size, viewport } of [
     })
 }
 
-test('a new label shows also when its row comes after the end of the dialog', async ({ page }) => {
+/**
+ * Makes a label whose row does not come yet. The server sends the row before the answer to the save. Here it comes later,
+ * as after a lost connection: when the test calls the result.
+ */
+async function makeWithLateRow(page: Page, name: string) {
     const held: (() => void)[] = []
-    // The server sends the row before the answer to the save. Here the row comes later, as after a lost connection
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
         server.onMessage(message => {
             const send = () => socket.send(message)
-            if (String(message).includes('"name":"Zulu"')) held.push(send)
+            if (String(message).includes(`"name":"${name}"`)) held.push(send)
             else send()
         })
     })
     await login(page)
     await openLabels(page)
     await button(page, 'New label').click()
-    await nameInput(page).fill('Zulu')
+    await nameInput(page).fill(name)
     await nameInput(page).press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(button(page, 'New label')).toBeFocused()
     expect(held.length).toBeGreaterThan(0)
-    for (const send of held) send()
+    return () => {
+        for (const send of held.splice(0)) send()
+    }
+}
+
+test('a new label shows also when its row comes after the end of the dialog', async ({ page }) => {
+    const sendRow = await makeWithLateRow(page, 'Zulu')
+    sendRow()
     await expect(button(page, 'Edit label Zulu')).toBeFocused()
     await expect(row(page, 'Zulu')).toBeInViewport({ ratio: 1 })
+    // The other tests of this worker have the same server
+    await deleteLabel(page, 'Zulu')
 })
+
+test('the late row of a new label leaves the focus where the person moved it', async ({ page }) => {
+    const sendRow = await makeWithLateRow(page, 'Yankee')
+    await page.keyboard.press('Tab')
+    const chosen = button(page, 'Edit label Label 001')
+    await expect(chosen).toBeFocused()
+    const height = await heightOfRows(page)
+    sendRow()
+    await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
+    // The scroll to a row and its focus take some frames
+    await page.evaluate(async () => {
+        for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame)
+    })
+    await expect(chosen).toBeFocused()
+    await expect(row(page, 'Label 001')).toBeInViewport({ ratio: 1 })
+
+    await scrollTo(page, row(page, 'Yankee'))
+    await deleteLabel(page, 'Yankee')
+})
+
+interface HeldTimers {
+    isHolding: boolean
+    /** The names of the timers that ended, when the list had the time to settle after that. */
+    settled: Promise<string[]>
+}
+
+/**
+ * From `isHolding` on, keeps the two timers with which the list ends the next scroll. They end in the middle of the scroll
+ * after that, just before the list hears of it. By itself, that order comes when the second scroll is about 200 ms after
+ * the first: the pause ends 200 ms after a scroll, and the momentum 100 ms after the last scroll event, which React
+ * Native Web sends again after 100 ms.
+ */
+function holdTimersOfScroll() {
+    const PAUSE = 'end of the pause'
+    const MOMENTUM = 'end of the momentum'
+    const held = new Map<number, { name: string; work: () => void }>()
+    const heldOf = (name: string) => [...held.values()].filter(timer => timer.name === name)
+    const realTimeout = window.setTimeout.bind(window)
+    const realClear = window.clearTimeout.bind(window)
+    let settle = (_names: string[]) => {}
+    const state: HeldTimers = {
+        isHolding: false,
+        settled: new Promise(resolve => {
+            settle = resolve
+        }),
+    }
+    // The app has timers with the same times. A build keeps the names of properties, so the text of the function tells
+    const nameOf = (work: () => void, ms?: number) => {
+        const text = String(work)
+        if (ms === 100 && text.includes('.lastUpdateTime')) return MOMENTUM
+        // The pause of the second scroll goes on as usual
+        const isPause = ms === 200 && text.includes('.delete(') && heldOf(PAUSE).length === 0
+        return isPause ? PAUSE : undefined
+    }
+    let lastId = 0
+    const setTimeout = (work: () => void, ms?: number, ...rest: unknown[]) => {
+        const name = state.isHolding ? nameOf(work, ms) : undefined
+        if (name === undefined) return realTimeout(work, ms, ...rest)
+        // Below zero, so it is no id of the browser
+        lastId -= 1
+        held.set(lastId, { name, work })
+        return lastId
+    }
+    const clearTimeout = (id?: number) => {
+        if (id === undefined || !held.delete(id)) realClear(id)
+    }
+    const endHeld = ({ target }: Event) => {
+        // The first scroll goes to the top
+        if (!(target instanceof Element) || target.scrollTop < 1_000) return
+        // The pause first: while it lasts, the end of the momentum does nothing
+        const timers = [...heldOf(PAUSE), ...heldOf(MOMENTUM)]
+        if (heldOf(PAUSE).length === 0) return
+        state.isHolding = false
+        held.clear()
+        for (const { work } of timers) work()
+        const names = timers.map(({ name }) => name)
+        realTimeout(() => settle(names), 500)
+    }
+    document.addEventListener('scroll', endHeld, { capture: true })
+    Object.assign(window, { setTimeout, clearTimeout, heldTimers: state })
+}
+
+const startHolding = (page: Page) =>
+    page.evaluate(() => {
+        const { heldTimers } = window as unknown as { heldTimers: HeldTimers }
+        heldTimers.isHolding = true
+    })
+
+const endOfHeldTimers = (page: Page) =>
+    page.evaluate(() => (window as unknown as { heldTimers: HeldTimers }).heldTimers.settled)
+
+async function rename(page: Page, from: string, to: string) {
+    await button(page, `Edit label ${from}`).click()
+    await nameInput(page).fill(to)
+    await nameInput(page).press('Enter')
+    await expect(button(page, `Edit label ${to}`)).toBeFocused()
+}
+
+for (const { place, name, to } of [
+    { place: 'middle', name: 'Label 002', to: 'Label 150 b' },
+    { place: 'end', name: 'Label 003', to: 'Zone' },
+]) {
+    test(`two fast changes of a name: the row at the ${place} keeps the focus and stays on the screen`, async ({
+        page,
+    }) => {
+        await page.addInitScript(holdTimersOfScroll)
+        await page.setViewportSize(PHONE)
+        await login(page)
+        await openLabels(page)
+        await rename(page, name, 'Label 250 b')
+        await startHolding(page)
+        await rename(page, 'Label 250 b', 'A label')
+        await rename(page, 'A label', to)
+        expect(await endOfHeldTimers(page)).toEqual(['end of the pause', 'end of the momentum'])
+        await expect(row(page, to)).toBeInViewport({ ratio: 1 })
+        await expect(button(page, `Edit label ${to}`)).toBeFocused()
+        // The other tests of this worker have the same server
+        await rename(page, to, name)
+    })
+}
 
 test('Tab goes through the rows in their order, also those that were not in the page', async ({
     page,

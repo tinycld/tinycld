@@ -184,7 +184,8 @@ async function reportLoss(
             details,
         },
     }
-    // More than one group when the job could not even make its groups
+    // More than one group when the job could not even make its groups. The transaction needs no key (G130): the groups come
+    // from the payload, so each run makes the same ones in the same order
     for (const group of groupsOf(await peopleOf(payload), MAX_USERS)) {
         const lost = await db.transaction(async tx => {
             const written = await writeRows(tx, group, payload, log, { isLost: true })
