@@ -37,7 +37,9 @@ function afterChange(selection: Selection, { mapping }: Transaction, doc: Node):
  * chose: the browser puts the caret of a touch after the `pointerdown`, so no listener of the touch can tell them apart.
  */
 function isCaretOfLoss(last: Selection, caret: Selection): boolean {
-    if (last instanceof TextSelection) return caret.from === last.to
+    // After an image that ends the text, the caret is at a place with no text (`GapCursor`)
+    if (caret.from === last.to) return true
+    if (last instanceof TextSelection) return false
     // An image, or all of the text, can end where no caret can be: it goes into the block on one side
     return [1, -1].some(side => Selection.findFrom(last.$to, side, true)?.from === caret.from)
 }
@@ -47,7 +49,7 @@ function isCaretOfLoss(last: Selection, caret: Selection): boolean {
  * caret at the end (`dropFocus` in SelectionPopupControllerImpl.java of Chromium), and then sends the `blur` of the window
  * (`onFocusChanged` in ViewEventSinkImpl.java). The command from the menu is for the text that was selected.
  */
-export function createKeptSelection(editor: Editor) {
+export function createKeptSelection(editor: Editor, onChange: () => void) {
     let kept: Selection | null = null
     let current = editor.state.selection
     /** A selection that ended a moment ago, before the `blur` that can come with it. */
@@ -61,10 +63,19 @@ export function createKeptSelection(editor: Editor) {
         if (selection) timer = setTimeout(() => setEnded(null), TOGETHER_MS)
     }
 
-    function drop() {
+    function forget() {
         kept = null
         setEnded(null)
     }
+
+    function drop() {
+        const hadKept = kept !== null
+        forget()
+        if (hadKept) onChange()
+    }
+
+    const contentAt = (doc: Node, { from, to }: Selection) =>
+        JSON.stringify(doc.slice(from, to).toJSON())
 
     function noteTransaction({ transaction }: { transaction: Transaction }) {
         const last = current
@@ -85,6 +96,7 @@ export function createKeptSelection(editor: Editor) {
         isWindowLost = true
         kept = current.empty ? (ended ?? kept) : current
         setEnded(null)
+        if (kept) onChange()
     }
     const noteFocus = () => {
         isWindowLost = false
@@ -109,8 +121,21 @@ export function createKeptSelection(editor: Editor) {
         },
         /** The app chose another caret or another text. */
         drop,
+        /** What the user selected, also while the web view shows a caret in its place. */
+        selection: () => kept ?? editor.state.selection,
+        /** What another editor of the same text takes over. */
+        snapshot: () => kept && { selection: kept, content: contentAt(editor.state.doc, kept) },
+        restore({ selection, content }: { selection: Selection; content: string }) {
+            const { doc } = editor.state
+            // The new editor can have other nodes for the same text, and the places are then other ones
+            if (selection.to > doc.content.size || contentAt(doc, selection) !== content) return
+            kept = Selection.fromJSON(doc, selection.toJSON())
+            isWindowLost = true
+            onChange()
+        },
         stop() {
-            drop()
+            // No `onChange`: the editor ends
+            forget()
             window.removeEventListener('blur', noteBlur)
             window.removeEventListener('focus', noteFocus)
             for (const type of USER_EVENTS) window.removeEventListener(type, noteUser, true)

@@ -73,14 +73,37 @@ test.each(entries)('%s does not load the engine of the reports', entry => {
 
 // The parser of HTML takes memory of each call that loads it, so only the package that calls these modules imports them
 const TEXT = /^packages\/core\/server\/(internal\/text\/|text\/(html|htmldiff)\.ts$)/
-const IMPORTS_TEXT = /['"](parse5|@tinycld\/core\/server\/(internal\/)?text\/[\w-]+)['"]/
+/** True for an import of each kind, by the name of a package or by a relative path. */
+function importsText(from: string, source: string): boolean {
+    return ts.preProcessFile(source, true, true).importedFiles.some(({ fileName }) => {
+        if (fileName === 'parse5') return true
+        const path = fileName.startsWith('.')
+            ? relative(root, resolve(root, from, '..', fileName))
+            : fileName.replace(/^@tinycld\//, 'packages/')
+        return TEXT.test(path) || TEXT.test(`${path}.ts`)
+    })
+}
 
 test('no other file of core imports the modules of HTML', () => {
     const files = globSync('packages/core/**/*.{ts,tsx}', { cwd: root }).filter(
         path => !TEXT.test(path) && !/\.test\.tsx?$/.test(path)
     )
     expect(files).toContain('packages/core/server/index.ts')
-    expect(files.filter(path => IMPORTS_TEXT.test(readFile(path) ?? ''))).toEqual([])
+    expect(files.filter(path => importsText(path, readFile(path) ?? ''))).toEqual([])
+})
+
+test.each([
+    ['a relative path', "import { readHtml } from './text/html'"],
+    ['a relative path up', "export * from '../server/internal/text/parse'"],
+    ['import()', "const load = () => import('./text/htmldiff')"],
+    ['the name of the package', "import 'parse5'"],
+])('%s to a module of HTML counts', (_name, source) => {
+    expect(importsText('packages/core/server/index.ts', source)).toBe(true)
+})
+
+test('another relative import does not count', () => {
+    const source = "import './internal/reports'\nimport { text } from './context'"
+    expect(importsText('packages/core/server/index.ts', source)).toBe(false)
 })
 
 describe('the way to the engine', () => {

@@ -105,6 +105,8 @@ interface Mounted {
     } | null
     /** Tells the host the state, also when it is the last one again. */
     answerState: () => void
+    /** Tells the host the state when it changed. */
+    showState: () => void
     stop: () => void
 }
 
@@ -314,10 +316,11 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             steps,
             memory,
             shared,
-            kept: createKeptSelection(editor),
+            kept: createKeptSelection(editor, () => next.showState()),
             isHandedOver: false,
             posted: null,
             answerState: () => {},
+            showState: () => {},
             stop: () => {},
         }
         Object.assign(next, watch(next))
@@ -326,7 +329,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
     }
 
     /** Tells the host about the state, the height and the text. */
-    function watch(of: Mounted): Pick<Mounted, 'answerState' | 'stop'> {
+    function watch(of: Mounted): Pick<Mounted, 'answerState' | 'showState' | 'stop'> {
         const { editor, init } = of
         const { generation } = init
         let lastState = ''
@@ -337,7 +340,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
 
         const postState = () => {
             stateTimer = undefined
-            const payload = pageStateOf(editor, generation)
+            const payload = pageStateOf(editor, generation, of.kept.selection())
             const written = JSON.stringify(payload)
             if (written === lastState) return
             lastState = written
@@ -408,6 +411,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
                 lastState = ''
                 scheduleState()
             },
+            showState: scheduleState,
             stop: () => {
                 observer.disconnect()
                 clearTimeout(stateTimer)
@@ -485,11 +489,14 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         const { from, to } = last.editor.state.selection
         const hadFocus = last.editor.isFocused
         const content = last.editor.getJSON()
+        const kept = last.kept.snapshot()
         unmount(last)
         mounted = mount(next, { content, memory: last.memory, caret: { from, to } })
         // The timer of the old editor had the last changes
         postLastText(mounted)
         if (hadFocus) focusEditor(mounted.editor, 'keep')
+        // Last: a caret that the lines above set would end it
+        if (kept) mounted.kept.restore(kept)
     }
 
     function read(of: Mounted, { wanted, isSave, isLast }: ReadRequest) {
@@ -526,7 +533,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             const request = decode(readSchema, payload)
             if (isOwn(request)) answer(read(of, request))
         } else if (type === DOCUMENT_SELECTION) {
-            const { from, to } = editor.state.selection
+            const { from, to } = of.kept.selection()
             if (isOwn(decode(selectionSchema, payload))) answer({ from, to })
         } else if (type === DOCUMENT_SET) {
             const request = decode(setSchema, payload)

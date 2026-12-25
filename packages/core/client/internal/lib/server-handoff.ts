@@ -1,3 +1,4 @@
+import { isLeaving, removalEnd } from '@tinycld/core/client/internal/lib/leaving-servers'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
 import {
     normalizeAddress,
@@ -29,18 +30,23 @@ export function switchUrlFor(target: string, current: string | null): string {
 /** Native changes the server in the running app. Web opens the other server, where the user may have to sign in. */
 export const canSwitchInPlace = () => pageOrigin() === null
 
-/** Goes to a saved server. Each server keeps its session. */
-export function switchToServer(address: string): void {
+/**
+ * Goes to a saved server. Each server keeps its session. False for a server that goes out of the list: its removal
+ * signs the user out there, and at the end of it the user would be on no server.
+ */
+export function switchToServer(address: string): boolean {
     const origin = requireAddress(address)
+    if (isLeaving(origin)) return false
     if (canSwitchInPlace()) {
         setActiveServer(origin)
-        return
+        return true
     }
     // A link, not `location.assign`: the pages of the server send no referrer, and `handoffOrigin` needs the origin
     const link = document.createElement('a')
     link.href = switchUrlFor(origin, pageOrigin())
     link.referrerPolicy = 'origin'
     link.click()
+    return true
 }
 
 /**
@@ -49,6 +55,8 @@ export function switchToServer(address: string): void {
  */
 export async function connectToServer(address: string): Promise<void> {
     const origin = requireAddress(address)
+    // The removal would take the server from the list again
+    await removalEnd(origin)
     if (canSwitchInPlace()) await probeServer(origin)
     else addServer(origin)
     switchToServer(origin)
@@ -60,6 +68,7 @@ export async function connectToServer(address: string): Promise<void> {
  * a saved server. `isWanted` tells after the answer if the user still waits for it.
  */
 export async function openLinkServer(origin: string, isWanted: () => boolean): Promise<void> {
+    await removalEnd(origin)
     if (!hasSpaceFor(origin)) {
         const text = 'Your list of servers is full. Remove a server, then open the link again.'
         throw new UserError(text)
