@@ -318,7 +318,7 @@ describe('the job with a fake database', () => {
         expect(tx.update).toHaveBeenCalledWith('core/rules', 'wrong', { next_run_at: null })
         expect(server.log.error).toHaveBeenCalledWith('automation.schedule', expect.any(String), {
             ruleId: 'failing',
-            error: 'Error: no run',
+            error: 'Error',
         })
     })
 

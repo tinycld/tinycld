@@ -6,6 +6,7 @@ import type { EngineServer } from '@tinycld/core/server/internal/automation/on-c
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionResult, Rule } from '@tinycld/core/server/internal/automation/runs'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
+import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 const FAILED_RUNS_LIMIT = 20
 
@@ -90,6 +91,7 @@ export async function countEnd(tx: Tx, rule: Rule, isFailure: boolean, server: F
     try {
         await tellRuleStopped(tx, updated, { cause: 'failed', time: `${updated._version}` }, server)
     } catch (error) {
+        rethrowIfMemoryEnded(error)
         // `tx` also has the runs of other rules, and a write that fails leaves nothing in it. So `tx` goes on
         server.log.error('automation.rule_off', 'nobody was told of a rule that went off', {
             ruleId: rule.id,
