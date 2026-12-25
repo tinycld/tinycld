@@ -21,18 +21,52 @@ export interface ColumnBound {
     test(column: Stored): Stored
     /** Whether a row of this part of a source can be inside. */
     canHold(part: TablePart): boolean
+    canHoldAll(other: ColumnBound): boolean
+    /** Two bounds with one text differ in their range only. */
+    readonly text: string
+    readonly range: Range
 }
 
-function boundOf(
-    { key, isLink }: StoredField,
+/** The values from `start` up to and without `end`: days, or instants. A side with no value is open. */
+interface Range {
+    readonly start?: string | number
+    readonly end?: string | number
+}
+
+/** Each row inside the bounds `other` is inside the bounds `one` too. */
+const isAround = (one: readonly ColumnBound[], other: readonly ColumnBound[]) =>
+    one.every(bound => other.some(inner => bound.canHoldAll(inner)))
+
+/** All rows up to a day are most rows of a table: SQLite reads them with an index in three times the time of a full read. */
+export const hasMostRows = (bounds: readonly ColumnBound[]) =>
+    bounds.every(({ range }) => range.start === undefined && range.end !== undefined)
+
+/** Of two sets of bounds, the one whose rows have all rows of the other, or nothing. */
+export function widest(
+    one: readonly ColumnBound[],
+    other: readonly ColumnBound[]
+): readonly ColumnBound[] | undefined {
+    if (isAround(one, other)) return one
+    return isAround(other, one) ? other : undefined
+}
+
+export function boundOf(
+    { key, isLink }: Pick<StoredField, 'key' | 'isLink'>,
     test: ColumnBound['test'],
+    { values = [], range = {} }: { values?: readonly string[]; range?: Range },
     holds: (value: string | number | boolean) => boolean = () => true
 ): ColumnBound {
+    const text = JSON.stringify([key, isLink, values])
+    const { start, end } = range
+    const canHoldAll = (other: ColumnBound) =>
+        other.text === text &&
+        (start === undefined || (other.range.start !== undefined && other.range.start >= start)) &&
+        (end === undefined || (other.range.end !== undefined && other.range.end <= end))
     const canHold = ({ columns, values }: TablePart) => {
         const value = values.get(key)
         return columns.has(key) || (value !== undefined && holds(value))
     }
-    return { key, isLink, test, canHold }
+    return { key, isLink, test, canHold, canHoldAll, text, range }
 }
 
 const TEXTS: readonly string[] = ['text', 'select', 'relation']
@@ -63,7 +97,7 @@ export function textBound(
         texts.length === 1 && only !== undefined
             ? storedSql`${column} = ${only}`
             : storedSql`${column} IN ${list}`
-    return [boundOf(stored, test, value => texts.some(text => text === value))]
+    return [boundOf(stored, test, { values: texts }, value => texts.some(text => text === value))]
 }
 
 const LAST_DAY = '9999-12-31'
@@ -87,13 +121,14 @@ export function dayBound(
     // A text can have a time after its day
     const end = to && (textDay ? dayAfter(to) : dayBounds(to, clock)[1])
     if (!from && end === undefined) return []
+    const range = { start: start === '' ? undefined : start, end: end === '' ? undefined : end }
     const test = (column: Stored) =>
         storedSql.join(
             [
-                ...(start === undefined || start === '' ? [] : [storedSql`${column} >= ${start}`]),
-                ...(end === undefined || end === '' ? [] : [storedSql`${column} < ${end}`]),
+                ...(range.start === undefined ? [] : [storedSql`${column} >= ${range.start}`]),
+                ...(range.end === undefined ? [] : [storedSql`${column} < ${range.end}`]),
             ],
             ' AND '
         )
-    return [boundOf(stored, test)]
+    return [boundOf(stored, test, { range })]
 }

@@ -1,6 +1,5 @@
 // The refusals of the routes that run a report. A client reads the status: 400 a wrong request or definition, 403 no access,
 // 408 out of time, 422 a name that does not exist.
-import { NotBuilt } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import { ReadFailure } from '@tinycld/core/server/internal/reports/engine/read'
 import { RunRefused } from '@tinycld/core/server/internal/reports/engine/run/refused'
 import { ReaderRefused } from '@tinycld/core/server/internal/reports/reader-refused'
@@ -90,11 +89,6 @@ export function refusalOf(
     }
     if (error instanceof ReaderRefused) {
         return known(new RouteRefused(error.status, 'reader_refused', error.message))
-    }
-    if (error instanceof NotBuilt) {
-        return known(
-            new RouteRefused(501, 'not_built', 'This report needs a part that is not built yet.')
-        )
     }
     // Before the errors of a read: after an abort, they have any form
     if (isGone) return known(new RouteRefused(499, 'aborted', 'The request was canceled.'))

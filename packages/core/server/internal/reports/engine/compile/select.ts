@@ -169,6 +169,11 @@ export class Computed {
         return this.own?.has(name) ? this.own.set : this.names.setOf(name)
     }
 
+    /** How many columns the steps add to the rows. */
+    get width() {
+        return this.#items.length
+    }
+
     /** The steps on top of `from`, and what the next one reads. */
     steps(from: Expression): { steps: Step[]; from: Expression; where: Expression } {
         const steps: Step[] = []

@@ -1,4 +1,5 @@
 import {
+    type ColumnBound,
     isTextField,
     type StoredField,
 } from '@tinycld/core/server/internal/reports/engine/compile/bounds'
@@ -56,6 +57,7 @@ import type { BoundPath, Hop } from '@tinycld/core/shared/internal/reports/defin
 import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
 import { pathValue, type Value } from '@tinycld/core/shared/internal/reports/definition/values'
+import { walk } from '@tinycld/core/shared/internal/reports/definition/walk'
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
 
 // The places of a formula, with the SQL of its parts. The classes of `definition/checker` are the same places for the checks:
@@ -65,12 +67,25 @@ import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
 export class Scope {
     readonly names = new Names()
     readonly #sets: RowSet[] = []
+    /** By its source: the sets that more than one lookup reads. */
+    readonly #shared = new Map<string, RowSet[]>()
 
     constructor(
         readonly checker: Checker,
         readonly tables: ReadonlyMap<string, SourceTable>,
         readonly facts: Facts
     ) {}
+
+    /** One set for lookups when the rows of one of them have those of the others. Each has its own condition on the rows. */
+    sharedRows(source: string, bounds: readonly ColumnBound[]): RowSet {
+        const sets = this.#shared.get(source) ?? []
+        const known = sets.find(set => set.widen(bounds))
+        if (known) return known
+        const rows = this.addRows(source)
+        for (const bound of bounds) rows.bound(bound)
+        this.#shared.set(source, [...sets, rows])
+        return rows
+    }
 
     /** The rows at the end of a link to more than one record. `hops` are the links to the records that have it. */
     linkedRows(parent: RowSet, hops: readonly Hop[], { link, to }: Hop): RowSet {
@@ -229,6 +244,11 @@ export abstract class SqlPlace extends Context<SqlValue> {
      */
     probe(_at: string, _mark: Expression): boolean {
         return false
+    }
+
+    /** Two lookups with one text have one value here, when their keys are the same too. */
+    lookupKey(_node: SpecNode): string {
+        return ''
     }
 
     param(id: string, at: string): SqlValue {
@@ -456,6 +476,8 @@ class LookupPlace extends SqlPlace {
 /** The `where` of a lookup, as conditions that are all true. */
 class LookupWhere {
     readonly conditions: Condition[] = []
+    /** What the conditions say of the stored fields of the rows. */
+    readonly bounds: ColumnBound[] = []
 
     constructor(
         readonly around: SqlPlace,
@@ -485,7 +507,7 @@ class LookupWhere {
     #push(value: SqlValue, readsAround: boolean, key?: Condition['key']) {
         if (value.isUnset) return
         this.conditions.push({ value, readsAround, key })
-        for (const bound of value.bounds ?? []) this.rows.bound(bound)
+        this.bounds.push(...(value.bounds ?? []))
     }
 
     #addEqual(node: SpecNode, at: string) {
@@ -528,6 +550,20 @@ class LookupWhere {
     }
 }
 
+// The parts of a lookup that read other rows than its own
+const AROUND = ['lookup', 'exists', 'notExists']
+
+/** A sum or a count over rows that do not depend on the row around. */
+function isOneTotal({ plan }: Checker, node: SpecNode, read: SpecNode): boolean {
+    if (node.pick !== 'sum' && node.pick !== 'count') return false
+    let isOwn = true
+    const visit = ({ op = '', outer, record, col, subtotal }: SpecNode) => {
+        if (outer || record || col || subtotal || AROUND.includes(op)) isOwn = false
+    }
+    for (const part of [read, node.where]) if (part) walk(part, '', plan.lookups, visit)
+    return isOwn
+}
+
 /** The value of a lookup for the rows of its place. */
 function lookUp(around: SqlPlace, node: SpecNode, at: string): SqlValue {
     const { scope, computed, isIdText } = around
@@ -537,22 +573,34 @@ function lookUp(around: SqlPlace, node: SpecNode, at: string): SqlValue {
         const source = checker.plan.sources.get(node.source ?? '')
         const read = checker.plan.lookups.get(node)
         if (!source || !read) throw new Error('a lookup has a source and a value')
-        const rows = scope.addRows(source.key)
+        const whereOn = (rows: RowSet) => {
+            const where = new LookupWhere(around, rows, source)
+            if (node.where) where.add(node.where, `${at}.where`)
+            return where
+        }
+        const isShared = computed !== undefined && isOneTotal(checker, node, read)
+        const rows = isShared
+            ? // The bounds choose the set, and the set gives the names of the condition: the first set here is only for the bounds
+              scope.sharedRows(
+                  source.key,
+                  whereOn(new RowSet(scope.names, scope.tables, source.key)).bounds
+              )
+            : scope.addRows(source.key)
         // The rows of a set have one column or more
         rows.id([])
         const reads: Reads = { own: false, around: false }
         const place = new LookupPlace(around, rows, source, false, reads)
         const value = evaluate<SqlValue>(place, read, `${at}.value`)
-        const where = new LookupWhere(around, rows, source)
-        if (node.where) where.add(node.where, `${at}.where`)
-        const { conditions } = where
+        const { conditions, bounds } = whereOn(rows)
+        if (!isShared) for (const bound of bounds) rows.bound(bound)
         const valueReadsAround = reads.around
-        const parts = { id, names: scope.names, rows, pick: node.pick, value, conditions }
+        const parts = { id, names: scope.names, rows, isShared, pick: node.pick, value, conditions }
         const found = lookupValue({ ...parts, valueReadsAround }, computed)
         const isRunning = [value, ...conditions.map(one => one.value)].some(one => one.isRunning)
         return { ...found, value: { ...found.value, isRunning } }
     }
-    const { value, isUnknown } = computed?.keep(`${id}:${isIdText}`, make) ?? make()
+    const key = `${id}:${isIdText}:${around.lookupKey(node)}`
+    const { value, isUnknown } = computed?.keep(key, make) ?? make()
     if (!isUnknown || around.probe(`${at}.where`, isUnknown) || node.pick === 'count') return value
     // No place tells that the `where` was unknown, so the lookup has no value there
     return withBlank({ ...value, isMixed: anyOf([value.isMixed, isUnknown]) })
