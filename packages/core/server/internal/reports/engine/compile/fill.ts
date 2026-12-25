@@ -4,9 +4,13 @@ import {
     listOf,
 } from '@tinycld/core/server/internal/reports/engine/compile/keys'
 import type { Levels } from '@tinycld/core/server/internal/reports/engine/compile/levels'
-import { RowPlace } from '@tinycld/core/server/internal/reports/engine/compile/place'
+import { RowPlace, readPath } from '@tinycld/core/server/internal/reports/engine/compile/place'
+import { recordValue } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import type { RowSet } from '@tinycld/core/server/internal/reports/engine/compile/rows'
-import { NotBuilt, type SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import {
+    type SqlValue,
+    withBlank,
+} from '@tinycld/core/server/internal/reports/engine/compile/value'
 import {
     alias,
     type Expression,
@@ -98,6 +102,11 @@ export class Fills {
         return !isEmpty || this.all.keys.currencies.every((_, i) => this.all.emptyCurrency(i))
     }
 
+    /** A `fill` reads all records of this level. */
+    readsAll(level: number) {
+        return this.#fills.has(level)
+    }
+
     /** The groups of this level can have no row of the report. */
     adds(level: number) {
         return this.#fills.has(level) || (this.#own !== undefined && level < this.#own.level)
@@ -129,7 +138,8 @@ export class Fills {
         const place = new RowPlace(rows, records, target, false)
         const parents = nodes?.map((node, i) => {
             const above = plan.groups[i]
-            const { fragment: key } = evaluate<SqlValue>(place, node, `${above?.at}.col`)
+            const value = evaluate<SqlValue>(place, node, `${above?.at}.col`)
+            const { fragment: key } = withBlank(value)
             return above?.group.blank === 'skip' ? sql`NULLIF(${key}, '')` : key
         })
         const fill = { level: index + 1, rows: records, parents }
@@ -139,7 +149,9 @@ export class Fills {
         const condition = evaluate<SqlValue>(inFill, where, `${group.at}.fill.where`)
         if (condition.isUnset) return fill
         for (const bound of condition.bounds ?? []) records.bound(bound)
-        return { ...fill, where: condition.fragment }
+        const { isUnknown, fragment } = condition
+        if (isUnknown) inFill.probe(`${group.at}.fill.where`, isUnknown)
+        return { ...fill, where: fragment }
     }
 
     /**
@@ -218,7 +230,33 @@ class FillPlace extends RowPlace {
         return { ...key, fragment: this.parents?.[i] ?? key.fragment }
     }
 
-    override record(): SqlValue {
-        throw new NotBuilt('field of a group record')
+    override record(group: string, path: readonly SpecHop[], at: string): SqlValue {
+        const { all, parents } = this
+        const { index, path: bound } = this.checker.recordPath(group, path, at)
+        const key = this.parents?.[index] ?? all.key(index).fragment
+        // The keys that the records of the fill name are no groups yet: the groups come from this fill
+        const records = parents ? all.rows.addRows(bound.source.key) : all.records(index)
+        const id = records.parentId ?? records.id([])
+        const read = (part: Expression) =>
+            sql`(SELECT ${part} FROM ${records.name} WHERE ${id} IS +${key})`
+        const ofRecord = (value: SqlValue): SqlValue => {
+            const { code, label } = value
+            return {
+                ...value,
+                stored: undefined,
+                fragment: read(value.fragment),
+                code: code && 'id' in code ? { ...code, fragment: read(code.fragment) } : code,
+                ...(label && { label: (chosen?: string) => ofRecord(label(chosen)) }),
+            }
+        }
+        return recordValue(ofRecord(readPath(records, bound)), group, path)
+    }
+
+    /** The mark is over all records under all groups above. */
+    override probe(at: string, mark: Expression): boolean {
+        const { all, index, parents, rows } = this
+        const above = all.level(parents ? 0 : index).groupsName
+        all.addMark(at, sql`(SELECT max(${mark}) FROM ${above} CROSS JOIN ${rows.name})`)
+        return true
     }
 }

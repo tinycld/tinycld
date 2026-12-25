@@ -1,4 +1,5 @@
 import type { Facts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
+import { numberOf } from '@tinycld/core/server/internal/reports/engine/compile/operators'
 import {
     type CurrencyUse,
     codeOfPath,
@@ -8,9 +9,10 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/compile/place'
 import type { RowSet } from '@tinycld/core/server/internal/reports/engine/compile/rows'
 import {
+    blankFor,
     type Code,
-    NotBuilt,
     type SqlValue,
+    withBlank,
 } from '@tinycld/core/server/internal/reports/engine/compile/value'
 import type { SourceTable } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import {
@@ -20,13 +22,18 @@ import {
     type Step,
     sql,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
-import { divide, round } from '@tinycld/core/server/internal/reports/engine/sql/numbers'
+import { divide, percent, round } from '@tinycld/core/server/internal/reports/engine/sql/numbers'
+import { checkerOf } from '@tinycld/core/shared/internal/reports/definition/check'
 import {
-    Checker,
     formulaOf,
     hasPath,
+    recordCurrencyId,
 } from '@tinycld/core/shared/internal/reports/definition/checker'
-import { evaluate } from '@tinycld/core/shared/internal/reports/definition/context'
+import {
+    evaluate,
+    isAggregate,
+    isRunning,
+} from '@tinycld/core/shared/internal/reports/definition/context'
 import { bindPath } from '@tinycld/core/shared/internal/reports/definition/paths'
 import {
     type BoundPath,
@@ -37,7 +44,8 @@ import {
 } from '@tinycld/core/shared/internal/reports/definition/plan'
 import type { SpecHop, SpecNode } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
-import { aggregateType } from '@tinycld/core/shared/internal/reports/definition/values'
+import { aggregateType, sumType } from '@tinycld/core/shared/internal/reports/definition/values'
+import { walk } from '@tinycld/core/shared/internal/reports/definition/walk'
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
 
 /** The rows at the end of a link to more than one record, totalled for each parent. */
@@ -58,11 +66,28 @@ export interface LinkTotal {
     readonly count?: Expression
 }
 
-interface Computed {
-    readonly value: SqlValue
-    /** The last step that it reads. 0: it reads the rows only. */
-    readonly level: number
+/** `mark` is true for a row where the condition or the sort key at `at` reads an amount that is blank for its currencies. */
+export interface Probe {
+    readonly at: string
+    readonly mark: Expression
 }
+
+/** The total of the whole report for a percent of it: one figure for each combination of currencies. */
+export type Whole = readonly {
+    readonly codes: readonly (string | null)[]
+    readonly sum: number | null
+}[]
+
+/** What the running values of the detail rows read. The rows have these names. */
+export interface Window {
+    readonly parent: Expression
+    readonly currencies: readonly Expression[]
+    readonly order: Expression
+    /** By the text of the formula that the percent is of. */
+    readonly wholes: ReadonlyMap<string, Whole>
+}
+
+const NOTHING = sql`NULL`
 
 const AGGREGATE_SQL: Record<Exclude<Aggregate, 'avg'>, (value: Expression) => Expression> = {
     // A sum of no rows is 0
@@ -76,28 +101,61 @@ const AGGREGATE_SQL: Record<Exclude<Aggregate, 'avg'>, (value: Expression) => Ex
 export const aggregateSql = (aggregate: Exclude<Aggregate, 'avg'>, value: Expression) =>
     AGGREGATE_SQL[aggregate](value)
 
+/** How a total reads a value: a count counts one that is blank only for its currencies. */
+export function countedValue(op: Aggregate, value: SqlValue): SqlValue {
+    const blank = blankFor(value)
+    if (!blank || (op !== 'count' && op !== 'countDistinct')) return { ...value, isMixed: blank }
+    const fragment = sql`(CASE WHEN ${blank} THEN 1 ELSE ${value.fragment} END)`
+    return { type: value.type, fragment }
+}
+
+export const isShownBlank = ({ column }: ColumnPlan) => column.detail === 'blank'
+
+/** The formulas that the detail rows show, with the columns that they read. */
+function* detailFormulas({ columns, spec }: Plan) {
+    for (const plan of columns) {
+        const { formula } = plan.column
+        if (formula && plan.nest === 0 && !isShownBlank(plan)) yield { node: formula, at: plan.at }
+    }
+    const { label, open } = spec.detail ?? {}
+    if (label) yield { node: label, at: 'detail.label' }
+    if (open) yield { node: open, at: 'detail.open' }
+}
+
+/** The running values and the percents that the detail rows read, each one time. */
+export function runningNodes(plan: Plan): { node: SpecNode; at: string }[] {
+    const found = new Map<string, { node: SpecNode; at: string }>()
+    const seen = new Set<string>()
+    const read = (from: SpecNode, start: string) =>
+        walk(from, start, plan.lookups, (node, at) => {
+            if (isRunning(node)) found.set(JSON.stringify(node), { node, at })
+            const column = node.col ? plan.byId.get(node.col) : undefined
+            if (!column?.column.formula || seen.has(column.column.id)) return
+            seen.add(column.column.id)
+            read(column.column.formula, formulaAt(column))
+        })
+    for (const { node, at } of detailFormulas(plan)) read(node, at)
+    return [...found.values()]
+}
+
 /** The rows of a report as one statement reads them: the sets behind the barrier, and the steps that compute on them. */
 export class ReportRows extends SourceRows {
     /** The currencies that the totals are apart for, by their id. */
     readonly currencyKeys = new Map<string, Exclude<Code, { source: SourceDefinition }>>()
     readonly #totals = new Map<string, LinkTotals>()
-    /** The formula columns that another formula reads: each cell is computed one time. */
-    readonly #computed = new Map<string, Computed>()
-    readonly #steps: { name: Name; level: number; fragment: Expression }[] = []
-    readonly #values = new Map<string, Computed>()
     readonly #linkTotals = new Map<string, LinkTotal>()
-    #filter?: Expression
-    /** The step after which the rows are filtered. */
-    #filterLevel = 0
-    /** The highest step that the formula reads that is compiled now. */
-    #level = 0
+    /** On the rows after the last `seal`. */
+    #marks: Probe[] = []
+    /** Each mark here is one value for all rows. */
+    readonly #sealed: Probe[] = []
+    #window?: Window
 
     constructor(
         readonly plan: Plan,
         tables: ReadonlyMap<string, SourceTable>,
         facts: Facts
     ) {
-        super(new Checker(plan), tables, facts, plan.base.key)
+        super(checkerOf(plan), tables, facts, plan.base.key)
         this.rows.id([])
         // The currencies of the columns come first: their order is that of the totals
         for (const column of plan.columns) {
@@ -109,12 +167,56 @@ export class ReportRows extends SourceRows {
     #compileFilter() {
         const { filter } = this.plan.spec
         if (!filter) return
-        const condition = evaluate(new ReportPlace(this, 'read', true), filter, 'filter')
-        this.#filterLevel = this.#level
+        const place = new ReportPlace(this, 'read', { isFilter: true })
+        const { value: condition } = this.computed.track(() => evaluate(place, filter, 'filter'))
         if (condition.isUnset) return
-        this.#filter = condition.fragment
+        // The reader learns of it also where another term of the condition decided
+        if (condition.isUnknown) this.probe('filter', condition.isUnknown)
+        // The marks are of the rows before the filter
+        this.seal()
+        this.computed.filter(condition.fragment)
         for (const bound of condition.bounds ?? []) this.rows.bound(bound)
     }
+
+    // What the reader learns of amounts that are blank for their currencies
+
+    probe(at: string, mark: Expression) {
+        this.#marks.push({ at, mark })
+    }
+
+    /** Fewer rows go on after this: the marks up to here are one value for all rows before. `list`: more columns of the rows. */
+    seal(list?: Expression) {
+        const marks = this.takeMarks()
+        if (marks.length === 0 && !list) return
+        const name = this.names.next('s')
+        const columns = list ? [sql`*`, list] : [sql`*`]
+        for (const { at, mark } of marks) {
+            const column = this.names.next('m')
+            columns.push(sql`${mark} AS ${column}`)
+            this.#sealed.push({ at, mark: sql`(SELECT max(${column}) FROM ${name})` })
+        }
+        this.computed.gate(name, rows => sql`SELECT ${sql.join(columns, ', ')} FROM ${rows}`)
+    }
+
+    /** As `seal`, only when there is a mark. */
+    sealMarks(list: Expression): boolean {
+        if (this.#marks.length === 0) return false
+        this.seal(list)
+        return true
+    }
+
+    /** The marks of each row. */
+    takeMarks(): Probe[] {
+        const marks = this.#marks
+        this.#marks = []
+        return marks
+    }
+
+    get sealed(): readonly Probe[] {
+        return this.#sealed
+    }
+
+    // The currencies
 
     addCurrency = (code: Code) => {
         if ('id' in code && !this.currencyKeys.has(code.id)) {
@@ -127,38 +229,84 @@ export class ReportRows extends SourceRows {
      * first, so its groups have the same currencies in the same order.
      */
     findCurrencies() {
-        const { columns, groups, sort, spec } = this.plan
+        const formulas = this.#totalledFormulas()
         const seen = new Set<string>()
-        const find = (node: SpecNode | undefined) => {
-            // A lookup and an `exists` have amounts of other rows
-            if (!node || node.record || ['lookup', 'exists', 'notExists'].includes(node.op ?? ''))
-                return
-            if (node.path) {
-                const path = bindPath(this.plan, this.plan.base, node.path, '')
-                const code = codeOfPath(this.rows, path)
-                if (code) this.addCurrency(code)
-            }
-            const column = node.col && !seen.has(node.col) && this.plan.byId.get(node.col)
-            if (column) {
-                seen.add(column.column.id)
-                find(column.column.formula)
-            }
-            for (const arg of node.args ?? []) find(arg)
+        for (const { node } of formulas) this.#findOfPaths(node, seen)
+        for (const { column, group } of this.plan.groups) {
+            if (group.bucket) continue
+            const { type, code } = this.cell(column)
+            if (type === 'money' && code) this.addCurrency(code)
+        }
+        const inTotals = new Set<string>()
+        for (const { node, at, isTotal } of formulas) {
+            this.#findInTotals(node, at, isTotal, inTotals)
+        }
+    }
+
+    #totalledFormulas() {
+        const { columns, groups, sort, spec } = this.plan
+        const found: { node: SpecNode; at: string; isTotal: boolean }[] = []
+        const add = (node: SpecNode | undefined, at: string, isTotal = false) => {
+            if (node) found.push({ node, at, isTotal })
         }
         for (const plan of columns) {
             if (hasPath(plan) || plan.nest > 0) continue
-            find(formulaOf(plan))
+            const { aggregate, total } = plan.column
+            add(formulaOf(plan), formulaAt(plan), Boolean(aggregate) || total === 'rows')
         }
-        for (const { column } of columns) find(column.rollup)
-        for (const { group } of groups) {
+        for (const { column, at } of columns) add(column.rollup, `${at}.rollup`)
+        for (const { group, at } of groups) {
             const { label, having, inline, muted, opening } = group
-            for (const node of [label, having, inline, muted]) find(node)
-            for (const node of Object.values(opening?.cells ?? {})) find(node)
+            for (const [part, node] of Object.entries({ label, having, inline, muted })) {
+                add(node, `${at}.${part}`)
+            }
+            for (const [id, node] of Object.entries(opening?.cells ?? {})) {
+                add(node, `${at}.opening.cells.${id}`)
+            }
         }
-        for (const { formula } of sort) find(formula)
-        find(spec.detail?.label)
-        find(spec.detail?.open)
+        for (const { formula, at } of sort) add(formula, at)
+        add(spec.detail?.label, 'detail.label')
+        add(spec.detail?.open, 'detail.open')
+        return found
     }
+
+    #findOfPaths(node: SpecNode, seen: Set<string>) {
+        // A lookup and an `exists` have amounts of other rows
+        if (node.record || ['lookup', 'exists', 'notExists'].includes(node.op ?? '')) return
+        if (node.path) {
+            const code = codeOfPath(this.rows, bindPath(this.plan, this.plan.base, node.path, ''))
+            if (code) this.addCurrency(code)
+        }
+        const column = node.col && !seen.has(node.col) && this.plan.byId.get(node.col)
+        if (column) {
+            seen.add(column.column.id)
+            if (column.column.formula) this.#findOfPaths(column.column.formula, seen)
+        }
+        for (const arg of node.args ?? []) this.#findOfPaths(arg, seen)
+    }
+
+    /** The total of an amount of a record or a lookup is apart for each currency of it: as `Checker.findCurrencies`. */
+    #findInTotals(node: SpecNode, at: string, isTotal: boolean, seen: Set<string>) {
+        if (isTotal && (node.record || node.op === 'lookup')) {
+            const id = node.record
+                ? recordCurrencyId(node.record, node.path ?? [])
+                : this.checker.lookupCurrencyId(node)
+            const { code } = evaluate<SqlValue>(new ReportPlace(this, 'read'), node, at)
+            if (code && 'id' in code && code.id === id) this.addCurrency(code)
+        } else if (isTotal && node.col && !seen.has(node.col)) {
+            const plan = this.plan.byId.get(node.col)
+            if (plan?.column.formula && !plan.column.aggregate) {
+                seen.add(node.col)
+                this.#findInTotals(plan.column.formula, formulaAt(plan), true, seen)
+            }
+        }
+        const isInside = isTotal || isAggregate(node) || isRunning(node)
+        for (const [i, arg] of (node.args ?? []).entries()) {
+            this.#findInTotals(arg, `${at}.args.${i}`, isInside, seen)
+        }
+    }
+
+    // The links to more than one record
 
     #link(path: BoundPath, index: number): LinkTotals {
         const hop = path.hops[index]
@@ -207,24 +355,17 @@ export class ReportRows extends SourceRows {
         return total
     }
 
+    // The values of one row
+
     /** The value of a column on one row. */
-    column(plan: ColumnPlan, use: CurrencyUse = 'key'): SqlValue {
-        const { id } = plan.column
-        const known = this.#values.get(id)
-        const outer = this.#level
-        if (known) {
-            this.#level = Math.max(outer, known.level)
-            return known.value
-        }
-        this.#level = 0
-        const value = this.#withLabel(
-            plan,
-            hasPath(plan) ? this.#pathColumn(plan) : this.#formula(plan, use)
+    column(plan: ColumnPlan, use: CurrencyUse = 'key', isIdText = false): SqlValue {
+        const kind = hasPath(plan) ? 'path' : `${use}${isIdText}`
+        return this.computed.keep(`column:${kind}:${plan.column.id}`, () =>
+            this.#withLabel(
+                plan,
+                hasPath(plan) ? this.#pathColumn(plan) : this.#formula(plan, use, isIdText)
+            )
         )
-        const level = this.#level
-        this.#level = Math.max(outer, level)
-        if (hasPath(plan) || use === 'key') this.#values.set(id, { value, level })
-        return value
     }
 
     #pathColumn(plan: ColumnPlan & { path: BoundPath }): SqlValue {
@@ -236,8 +377,9 @@ export class ReportRows extends SourceRows {
         return { ...type, fragment: this.linkTotal(plan).value, code }
     }
 
-    #formula(plan: ColumnPlan, use: CurrencyUse): SqlValue {
-        return evaluate(new ReportPlace(this, use), formulaOf(plan), formulaAt(plan))
+    #formula(plan: ColumnPlan, use: CurrencyUse, isIdText: boolean): SqlValue {
+        const place = new ReportPlace(this, use, { isIdText })
+        return withBlank(evaluate<SqlValue>(place, formulaOf(plan), formulaAt(plan)))
     }
 
     /** A column can choose the field that shows its records. */
@@ -247,37 +389,86 @@ export class ReportRows extends SourceRows {
         return labelField && label ? { ...value, label: () => label(labelField) } : value
     }
 
-    /** The value of a column that a formula reads. */
-    readColumn(id: string, at: string, use: CurrencyUse): SqlValue {
+    /** The value of a column that a formula reads: each cell is computed one time. */
+    readColumn(id: string, at: string, use: CurrencyUse, isIdText = false): SqlValue {
         const plan = this.checker.columnPlan(id, at)
         if (hasPath(plan)) return this.column(plan)
-        const known = this.#computed.get(id)
-        if (known) {
-            this.#level = Math.max(this.#level, known.level)
-            return known.value
-        }
-        const outer = this.#level
-        // A row that the filter leaves out computes nothing more
-        this.#level = this.#filterLevel
-        const value = this.column(plan, use)
-        const level = this.#level + 1
-        this.#level = Math.max(outer, level)
-        const name = this.names.next('c')
-        const { constant: _constant, ...shared } = value
-        const computed = { ...shared, fragment: sql`${name}` }
-        this.#steps.push({ name, level, fragment: value.fragment })
-        this.#computed.set(id, { value: computed, level })
-        return computed
+        return this.computed.once(`read:${isIdText}:${id}`, () => this.column(plan, use, isIdText))
     }
 
     /** The value of a column for a cell: the computed one when a formula reads it too. */
     cell(plan: ColumnPlan): SqlValue {
         const value = this.column(plan)
-        return this.#computed.get(plan.column.id)?.value ?? value
+        const { id } = plan.column
+        return this.computed.has(`read:false:${id}`) ? this.readColumn(id, plan.at, 'key') : value
     }
 
-    formula(node: SpecNode, at: string): SqlValue {
-        return evaluate(new ReportPlace(this, 'key'), node, at)
+    /** `isIdText`: a text has the id of a record, not its label. */
+    formula(node: SpecNode, at: string, isIdText = false): SqlValue {
+        return withBlank(evaluate<SqlValue>(new ReportPlace(this, 'key', { isIdText }), node, at))
+    }
+
+    /** The field of the record of a group, through the group's own column. */
+    record(group: string, path: readonly SpecHop[], at: string): SqlValue {
+        const { index, path: bound } = this.checker.recordPath(group, path, at)
+        const { column } = this.plan.groups[index] ?? {}
+        if (!column) throw new Error('a record has a group')
+        const value = hasPath(column)
+            ? readPath(this.rows, bound, { before: column.path.hops })
+            : readPath(this.#records(index, column, bound.source), bound)
+        return recordValue(value, group, path)
+    }
+
+    /** The records that a computed key names. The first link of the path starts at `source`. */
+    #records(index: number, column: ColumnPlan, source: SourceDefinition): RowSet {
+        return this.computed.keep(`records:${index}`, () => {
+            const target = this.checker.groupTargets[index] ?? source
+            const { fragment } = this.cell(column)
+            const key = this.computed.step()(fragment)
+            const rows = this.addRows(target.key)
+            const id = rows.id([])
+            this.computed.join(() => sql`LEFT JOIN ${rows.name} ON ${id} = +${key}`)
+            return rows
+        })
+    }
+
+    // The values that read more rows than their own
+
+    /** Compiles the running values of the detail rows. After it, no more are compiled. */
+    compileRunning(nodes: readonly { node: SpecNode; at: string }[], window: Window) {
+        this.#window = window
+        for (const { node, at } of nodes) this.formula(node, at)
+        this.#window = undefined
+    }
+
+    running(op: string, arg: SpecNode, at: string, scale: number): SqlValue {
+        const key = `running:${op}:${scale}:${JSON.stringify(arg)}`
+        const window = this.#window
+        // A column that is blank on the detail rows
+        if (!window && !this.computed.has(key)) {
+            return { ...this.#runningType(op, arg, at), fragment: NOTHING }
+        }
+        return this.computed.once(key, () => {
+            const type = this.#runningType(op, arg, at)
+            if (!window || op === 'percentOfSection') return { ...type, fragment: NOTHING }
+            const part = numberOf(this.formula(arg, `${at}.args.0`))
+            const { parent, order } = window
+            if (op === 'runningSum') {
+                const over = sql`(PARTITION BY ${parent} ORDER BY ${order} ROWS UNBOUNDED PRECEDING)`
+                return { ...type, fragment: sql`sum(${part}) OVER ${over}` }
+            }
+            const whole =
+                op === 'percentOfParent'
+                    ? this.computed.step()(sql`sum(${part}) OVER (PARTITION BY ${parent})`)
+                    : wholeOf(window, JSON.stringify(arg))
+            return { ...type, fragment: percent(part, whole, scale) }
+        })
+    }
+
+    #runningType(op: string, arg: SpecNode, at: string): Pick<SqlValue, 'type' | 'code'> {
+        if (op !== 'runningSum') return { type: 'percent' }
+        const value = this.formula(arg, `${at}.args.0`)
+        return { type: sumType([value]), code: value.code }
     }
 
     /** All that the last part of a statement reads. Take it after the last value is compiled. */
@@ -296,28 +487,30 @@ export class ReportRows extends SourceRows {
                 ? sql`${from} JOIN ${name} ON ${parentId} = ${parent}`
                 : sql`${from} LEFT JOIN ${name} ON ${parentId} = ${parent}`
         }
-        const always = sql`1`
-        const last = Math.max(0, ...this.#steps.map(step => step.level))
-        for (let level = 1; level <= last; level += 1) {
-            const name = this.names.next('s')
-            const computed = this.#steps
-                .filter(step => step.level === level)
-                .map(step => sql`${step.fragment} AS ${step.name}`)
-            const where = this.#filterLevel === level - 1 ? this.#filter : undefined
-            steps.push({
-                name,
-                select: sql`SELECT *, ${sql.join(computed, ', ')} FROM ${from} WHERE ${where ?? always}`,
-            })
-            from = sql`${name}`
-        }
-        const where = this.#filterLevel === last ? this.#filter : undefined
+        const computed = this.computed.steps(from)
         return {
             sources: this.sources(),
-            steps,
-            from,
-            where: where ?? always,
+            steps: [...steps, ...computed.steps],
+            from: computed.from,
+            where: computed.where,
         }
     }
+}
+
+/** The figure of the currencies of the row. */
+function wholeOf({ currencies, wholes }: Window, key: string): Expression {
+    const whole = wholes.get(key) ?? []
+    if (currencies.length === 0) return sql`${whole[0]?.sum ?? null}`
+    const list = JSON.stringify(whole.map(({ codes, sum }) => [...codes, sum]))
+    const tests = currencies.map((code, i) => sql`j.value ->> ${i} IS ${code}`)
+    return sql`(SELECT j.value ->> ${currencies.length} FROM json_each(${list}) AS j WHERE ${sql.join(tests, ' AND ')})`
+}
+
+/** The amount of a record has the currency of that record, not one of the row. */
+export function recordValue(value: SqlValue, group: string, path: readonly SpecHop[]): SqlValue {
+    const { code } = value
+    if (!code || !('id' in code)) return value
+    return { ...value, code: { ...code, id: recordCurrencyId(group, path) } }
 }
 
 /** An average of no rows is null, not 0. */
@@ -326,16 +519,24 @@ export const averageOf = (sum: Expression, count: Expression, scale: number) =>
 
 /** A row of the report: the filter (`read`), and the values of the detail rows (`key`). */
 class ReportPlace extends RowPlace {
+    override readonly isIdText: boolean
+
     constructor(
         readonly report: ReportRows,
         readonly use: CurrencyUse,
-        isFilter = false
+        { isFilter = false, isIdText = false }: { isFilter?: boolean; isIdText?: boolean } = {}
     ) {
         super(report, report.rows, report.plan.base, isFilter)
+        this.isIdText = isIdText
+    }
+
+    override probe(at: string, mark: Expression): boolean {
+        this.report.probe(at, mark)
+        return true
     }
 
     override column(id: string, at: string): SqlValue {
-        return this.report.readColumn(id, at, this.use)
+        return this.report.readColumn(id, at, this.use, this.isIdText)
     }
 
     override path(path: readonly SpecHop[], at: string): SqlValue {
@@ -344,20 +545,25 @@ class ReportPlace extends RowPlace {
         return value
     }
 
-    override record(): SqlValue {
-        throw new NotBuilt('field of a group record')
+    override record(group: string, path: readonly SpecHop[], at: string): SqlValue {
+        return this.report.record(group, path, at)
     }
 
     /** On one row, a total is that of its one value. */
     override aggregate(op: Aggregate, arg: SpecNode, scale: number, at: string): SqlValue {
-        const value = evaluate<SqlValue>(this, arg, `${at}.args.0`)
+        const value = countedValue(op, evaluate<SqlValue>(this, arg, `${at}.args.0`))
         const type = aggregateType(op, value.type, scale)
-        const shared = { type, code: type === 'money' ? value.code : undefined }
+        const { isMixed, fragment } = value
+        const shared = { type, isMixed, code: type === 'money' ? value.code : undefined }
         if (op === 'count' || op === 'countDistinct') {
-            return { ...shared, fragment: sql`(${value.fragment} IS NOT NULL)` }
+            return { ...shared, fragment: sql`(${fragment} IS NOT NULL)` }
         }
-        if (op === 'sum') return { ...shared, fragment: sql`coalesce(${value.fragment}, 0)` }
-        if (op === 'avg') return { ...shared, fragment: round(value.fragment, scale) }
-        return { ...shared, fragment: value.fragment }
+        if (op === 'sum') return withBlank({ ...shared, fragment: sql`coalesce(${fragment}, 0)` })
+        if (op === 'avg') return withBlank({ ...shared, fragment: round(fragment, scale) })
+        return withBlank({ ...shared, fragment })
+    }
+
+    override running(op: string, arg: SpecNode, at: string, scale: number): SqlValue {
+        return this.report.running(op, arg, at, scale)
     }
 }

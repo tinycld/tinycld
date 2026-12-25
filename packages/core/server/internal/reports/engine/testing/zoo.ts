@@ -11,7 +11,7 @@ import type { CellValue } from '@tinycld/core/shared/internal/reports/types'
 
 type Packed = readonly [keys: number, ...values: unknown[]]
 
-interface RecordedSource {
+export interface RecordedSource {
     key: string
     label: string
     collection?: string
@@ -28,7 +28,7 @@ interface RecordedSource {
     hooks?: HookName[]
 }
 
-interface RecordedCollection {
+export interface RecordedCollection {
     fields: Record<string, string>
     rows: number[]
     listRule: string | null
@@ -62,7 +62,7 @@ export interface RecordedCase {
         expand?: unknown[][]
         collapse?: unknown[][]
     }
-    limits?: { foldCap?: number }
+    limits?: { foldCap?: number; maxPage?: number }
     cursor?: { area: string; case: string } | { text: string }
     hooks?: number
     result?: { page: unknown; rows: number[] } & Record<string, unknown>
@@ -109,7 +109,9 @@ function stored(value: unknown): null | string | number | bigint {
 
 function columnType(type: string, values: readonly unknown[]): string {
     if (type === 'number') {
-        const isReal = values.some(value => typeof value === 'number' && !Number.isInteger(value))
+        const isReal = values.some(
+            value => typeof value === 'number' && !Number.isSafeInteger(value)
+        )
         return isReal ? 'REAL' : 'INTEGER'
     }
     return ['bool', 'date', 'autodate'].includes(type) ? 'INTEGER' : 'TEXT'

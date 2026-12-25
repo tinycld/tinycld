@@ -37,6 +37,9 @@ function boundOf(
 
 const TEXTS: readonly string[] = ['text', 'select', 'relation']
 
+/** The stored text of the field is its value, so an index can find it. */
+export const isTextField = ({ field }: StoredField) => TEXTS.includes(field.type)
+
 // SQLite looks at an index with more care when it sees the values, but each one takes a place in the statement
 const MOST_WRITTEN = 100
 
@@ -46,7 +49,7 @@ export function textBound(
     values: readonly unknown[]
 ): ColumnBound[] {
     const texts = values.filter(value => typeof value === 'string')
-    if (!stored || !TEXTS.includes(stored.field.type) || texts.length < values.length) return []
+    if (!stored || !isTextField(stored) || texts.length < values.length) return []
     if (texts.length === 0) return []
     const [only] = texts
     const list =

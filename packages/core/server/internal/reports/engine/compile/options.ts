@@ -10,7 +10,10 @@ import {
     NO_NAME,
     optionLabel,
 } from '@tinycld/core/server/internal/reports/engine/compile/shown'
-import type { SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import {
+    type SqlValue,
+    withBlank,
+} from '@tinycld/core/server/internal/reports/engine/compile/value'
 import type { SourceTable } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import {
     type Expression,
@@ -88,7 +91,8 @@ export class OptionRows {
         const { from, label, at } = this.plan
         if (label) return this.#shown(label)
         if (!from.labelFormula) throw new Error('options have a label')
-        const value = evaluate(this.#place(false), from.labelFormula, `${at}.labelFormula`)
+        const place = this.#place(false)
+        const value = withBlank(evaluate(place, from.labelFormula, `${at}.labelFormula`))
         return { text: value.isUnset ? sql`NULL` : value.fragment, code: sql`NULL` }
     }
 
@@ -167,13 +171,15 @@ export class OptionRows {
             groupValue: sql`${names.next('w')}`,
             groupKey: sql`${names.next('w')}`,
         }
+        const computed = this.#source.computed.steps(sql`${this.#source.rows.name}`)
         const steps: Step[] = [
+            ...computed.steps,
             {
                 name: rows,
                 select: sql`SELECT ${value} AS ${n.value}, ${label.text} AS ${n.label}, ${label.code} AS ${n.code},
                     ${group ?? none} AS ${n.group}, ${groupLabel?.text ?? none} AS ${n.groupLabel},
                     ${groupLabel?.code ?? none} AS ${n.groupCode}, ${groupValue} AS ${n.groupValue}, ${optionValue} AS ${n.order}
-                    FROM ${this.#source.rows.name} WHERE ${where} AND ${value} IS NOT NULL`,
+                    FROM ${computed.from} WHERE ${where} AND ${value} IS NOT NULL`,
             },
             {
                 name: options,

@@ -1,4 +1,5 @@
 import type { Expansion } from '@tinycld/core/server/internal/reports/engine/compile/expansion'
+import type { ProbePlan } from '@tinycld/core/server/internal/reports/engine/compile/flat'
 import {
     currencyName,
     keyName,
@@ -8,6 +9,7 @@ import {
     type GroupLevel,
     type LevelPlan,
     Levels,
+    type WholePlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/levels'
 import type { ReportRows } from '@tinycld/core/server/internal/reports/engine/compile/report'
 import type { GroupCursor } from '@tinycld/core/server/internal/reports/engine/run/group-cursor'
@@ -42,6 +44,9 @@ export interface GroupPagePlan {
     readonly levels: readonly LevelPlan[]
     /** The ids of the currencies that the totals are apart for. */
     readonly currencies: readonly string[]
+    /** On the rows of the totals. */
+    readonly wholes: readonly WholePlan[]
+    readonly probes: readonly ProbePlan[]
     readonly isFilled: (level: number) => boolean
     readonly cursor?: GroupCursor
 }
@@ -65,7 +70,9 @@ export function compileTotals(rows: ReportRows, input: { expansion: Expansion; i
     return {
         level: total.result,
         currencies: levels.currencyIds,
-        statement: statement(sources, sql`SELECT * FROM ${total.name}`, steps),
+        wholes: levels.wholes,
+        probes: levels.probes,
+        statement: statement(sources, sql`SELECT * FROM ${total.shownName}`, steps),
     }
 }
 
@@ -128,11 +135,11 @@ class GroupPage {
         const { levels, rows } = this.levels
         const all = this.#names.slice(1)
         const nothing = sql`NULL`
-        const parts = levels.map(({ index, name, names }) => {
+        const parts = levels.map(({ index, shownName, names }) => {
             const list = all.map(one =>
                 names.includes(one) ? column(one) : sql`${nothing} AS ${alias(one)}`
             )
-            return sql`SELECT ${index} AS ${alias(LEVEL)}, ${sql.join(list, ', ')} FROM ${name} WHERE own`
+            return sql`SELECT ${index} AS ${alias(LEVEL)}, ${sql.join(list, ', ')} FROM ${shownName}`
         })
         return { name: rows.names.next('s'), select: sql.join(parts, ' UNION ALL ') }
     }
@@ -229,6 +236,8 @@ export function compileGroups(
         cursor,
         levels: plans,
         currencies: levels.currencyIds,
+        wholes: levels.wholes,
+        probes: levels.probes,
         isFilled: level => levels.fills.adds(level),
         statement: page.statement(limit),
     }

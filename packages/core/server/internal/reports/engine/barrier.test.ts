@@ -71,13 +71,11 @@ routes.post('/grant', async (request, ctx) => {
     await ctx.db.create('widgets/grants', { user: ctx.user.id, company: await request.text(), branch: 'b1' })
     return new Response(null, { status: 204 })
 })
-routes.get('/forms', async (_request, ctx) => {
-    const answers = {}
-    for (const name of LINES) {
-        Object.assign(answers, await rawForms(ctx, 'widgets/' + name), await reports(ctx, name))
-    }
-    return Response.json(answers)
+routes.get('/forms', async (request, ctx) => {
+    const name = new URL(request.url).searchParams.get('lines')
+    return Response.json({ ...await rawForms(ctx, 'widgets/' + name), ...await reports(ctx, name) })
 })
+routes.get('/lines', () => Response.json(LINES))
 `
 
 const PROBE = `
@@ -198,6 +196,54 @@ export async function reports(ctx, name) {
         const formula = { op, args: [square(debit)], ...(op === 'avg' && { scale: 0 }) }
         specs['a total: ' + op] = byAccount([{ id: 'total', formula }], {}, { noTotal: false })
     }
+    const lookUp = (value, where, rest = {}) => ({ op: 'lookup', source: lines, value, where, pick: 'sum', ...rest })
+    const outer = path => ({ outer: path })
+    const sameAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, outer([{ field: 'account' }])] }
+    const and = (...args) => ({ op: 'and', args })
+    const withFormula = formula => report({ columns: [day, { id: 'found', formula }] })
+    const debitOf = { path: debit }
+    const isAbove = i => ({ op: 'gt', args: [square(debit), { value: i }] })
+    const many = formulaOf => Array.from({ length: 32 }, (_, i) => (
+        { id: 'c' + i, formula: formulaOf(i, lookUp(debitOf, and(sameAccount, isAbove(i)))) }
+    ))
+    Object.assign(specs, {
+        'the value of a lookup': withFormula(lookUp(square(debit), sameAccount)),
+        'the largest value of a lookup': withFormula(lookUp(square(debit), sameAccount, { pick: 'max' })),
+        'the where of a lookup': withFormula(lookUp(debitOf, and(sameAccount, isPositive(square(debit))), { pick: 'count' })),
+        'the where of a lookup with a known account':
+            withFormula(lookUp(debitOf, and(onAccount, isPositive(square(debit))), { pick: 'count' })),
+        'the key of a lookup': withFormula(lookUp(debitOf, { op: 'eq', args: [square(debit), outer(debit)] })),
+        'the value of a lookup on a link': withFormula(lookUp(square(size), sameAccount)),
+        'the where of a lookup on a link': withFormula(lookUp(debitOf, and(sameAccount, isPositive(square(size))))),
+        'an outer': withFormula(
+            lookUp(debitOf, and(sameAccount, isPositive({ op: 'mul', args: [outer(debit), outer(debit)] })))
+        ),
+        'an outer on a link': withFormula(
+            lookUp(debitOf, and(sameAccount, isPositive({ op: 'mul', args: [outer(size), outer(size)] })))
+        ),
+        'a sort on a lookup': report({ sort: [{ formula: lookUp(square(debit), sameAccount) }] }),
+        'a filter on a lookup': report({ filter: isPositive(lookUp(square(debit), sameAccount)) }),
+        // The read rules add to the size of a statement, which has a limit
+        '32 lookups': report({ columns: [day, ...many((i, value) => value)] }),
+        'the longest chain of formulas': report({
+            columns: [
+                day,
+                ...many((i, value) => (i === 0 ? value : { op: 'add', args: [{ col: 'c' + (i - 1) }, value] })).slice(0, 28),
+            ],
+        }),
+        'a running value': withFormula({ op: 'runningSum', args: [square(debit)] }),
+        'a running value on a link': withFormula({ op: 'runningSum', args: [square(size)] }),
+    })
+    const sizeOfRecord = { record: 'g', path: [{ field: 'size' }] }
+    const byEntry = rollup => report({
+        columns: [{ id: 'entry', path: [{ link: 'entry' }] }, { id: 'found', formula: rollup }],
+        groups: [{ id: 'g', col: 'entry' }],
+    })
+    const sameEntry = { op: 'eq', args: [{ path: [{ link: 'entry' }] }, { record: 'g', path: [{ field: 'id' }] }] }
+    Object.assign(specs, {
+        'a record on a link': byEntry({ op: 'mul', args: [sizeOfRecord, sizeOfRecord] }),
+        'a lookup for a record': byEntry(lookUp(square(debit), sameEntry)),
+    })
     const answers = {}
     for (const [title, spec] of Object.entries(specs)) {
         answers[name + ': ' + title] = await answerOf(async () => {
@@ -227,9 +273,15 @@ const addRow = (id: number, company: string, value: number, hasEntry = true) =>
     post(ann, 'rows', JSON.stringify({ id, company, value, hasEntry }))
 
 async function answersOf(who: SignedIn): Promise<Record<string, string>> {
-    const answer = await who.fetch('/api/widgets/forms')
-    expect(answer.status).toBe(200)
-    return answer.json()
+    const lines: string[] = await (await who.fetch('/api/widgets/lines')).json()
+    const answers = {}
+    // One call for each collection: all of them together are too much for one call
+    for (const name of lines) {
+        const answer = await who.fetch(`/api/widgets/forms?lines=${name}`)
+        expect(answer.ok ? '' : await answer.text()).toBe('')
+        Object.assign(answers, await answer.json())
+    }
+    return answers
 }
 
 beforeAll(async () => {
@@ -282,7 +334,7 @@ describe('a formula that fails for a hidden row only', () => {
 
     test('gives the same answer as before the row was there', () => {
         const answers = named(after, true)
-        expect(Object.keys(answers)).toHaveLength(6 * 31)
+        expect(Object.keys(answers)).toHaveLength(6 * 48)
         expect(Object.values(answers).filter(answer => answer.startsWith('FAILS'))).toEqual([])
         expect(answers).toEqual(named(before, true))
     })
@@ -292,7 +344,7 @@ describe('a formula that fails for a hidden row only', () => {
         // Each form that reads a link finds the record for a reader who sees it
         const readsLink = /: (link|lookup|.* (on|of) a link)$/
         const answers = Object.entries(linkedWhoSees).filter(([name]) => readsLink.test(name))
-        expect(answers).toHaveLength(6 * 7)
+        expect(answers).toHaveLength(6 * 12)
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
 

@@ -28,7 +28,7 @@ export abstract class Context<V extends Value = Value> {
     abstract param(id: string, at: string): V
     abstract lookup(node: SpecNode, at: string): V
     abstract aggregate(op: Aggregate, arg: SpecNode, scale: number, at: string): V
-    abstract running(op: string, arg: SpecNode, at: string): V
+    abstract running(op: string, arg: SpecNode, at: string, scale: number): V
     /** `value` has the type of the constant `given`. */
     abstract literal(value: Value, given: unknown): V
     /** `value` has the type of the first or the last day of `range`, the value of a param. */
@@ -187,8 +187,8 @@ export function evaluate<V extends Value>(context: Context<V>, node: SpecNode, a
     }
     if (RUNNING_OPS.has(op)) {
         const arg = oneArgument(node, at)
-        if (op !== 'runningSum') scaleOf(node, at)
-        return { ...context.running(op, arg, at), isRunning: true }
+        const scale = op === 'runningSum' ? 0 : scaleOf(node, at)
+        return { ...context.running(op, arg, at, scale), isRunning: true }
     }
     const values = args.map((arg, i) => evaluate(context, arg, `${at}.args.${i}`))
     const call = { op, node, args: values, at }

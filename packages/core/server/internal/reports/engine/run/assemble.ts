@@ -21,6 +21,8 @@ import {
     type RowLabel,
 } from '@tinycld/core/server/internal/reports/engine/run/labels'
 import {
+    addCode,
+    blankColumns,
     cellValue,
     codeText,
     detailRow,
@@ -50,8 +52,6 @@ export interface OpeningValue {
 export interface GroupedShape extends Shape {
     /** The total of the report, then its groups from the outside. */
     readonly levels: readonly LevelPlan[]
-    /** The ids of the currencies that the totals are apart for. */
-    readonly currencies: readonly string[]
     /** By the level. */
     readonly openings: ReadonlyMap<number, OpeningValue>
     /** The level has groups that no row of the report is in. */
@@ -234,7 +234,8 @@ class Assembly {
     #addDetails(key: GroupKey, section: string, depth: number, trail: readonly RawRow[]) {
         for (const detail of this.#details.get(keyText(key)) ?? []) {
             const row = detailRow(this.shape, detail, { depth, section })
-            this.entries.push({ row, trail, detail, isPast: false, mixed: [] })
+            const mixed = blankColumns(this.shape, detail)
+            this.entries.push({ row, trail, detail, isPast: false, mixed })
         }
     }
 
@@ -303,17 +304,8 @@ class Assembly {
         return cells
     }
 
-    /** The currency of an amount, in a column whose rows can have their own. */
     #addCode(cells: ResultRow['cells'], cell: LevelCell, shown: CellPlan, row: RawRow) {
-        const { id } = cell.plan.column
-        const hasCell = this.shape.carried.has(id) || (shown.code && 'id' in shown.code)
-        if (!hasCell || (cell.mixed && isTrue(row[cell.mixed]))) return
-        const { code } = shown
-        const i = code && 'id' in code ? this.shape.currencies.indexOf(code.id) : -1
-        // A cell with no value has the currency of the totals that it is among
-        cells[`${id}@currency`] = cell.code
-            ? codeText(this.shape, cell.code, cell.codeName, row)
-            : (row[currencyName(i)] ?? null)
+        addCode(this.shape, cells, { ...cell, id: cell.plan.column.id, shown: shown.code }, row)
     }
 
     /** The cells of a group. A column that is blank on the detail rows shows its own value here. */

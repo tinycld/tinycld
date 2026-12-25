@@ -1,4 +1,7 @@
-import type { ColumnBound } from '@tinycld/core/server/internal/reports/engine/compile/bounds'
+import type {
+    ColumnBound,
+    StoredField,
+} from '@tinycld/core/server/internal/reports/engine/compile/bounds'
 import {
     linkColumn,
     type SourceTable,
@@ -26,10 +29,18 @@ import type { SourceField } from '@tinycld/core/shared/internal/reports/definiti
 /** Names that no other part of the statement has, so a value is read by its name alone. */
 export class Names {
     #count = 0
+    readonly #sets = new Map<Name, Name>()
 
-    next(letter: string): Name {
+    /** `set`: the rows that have the value of this name. */
+    next(letter: string, set?: Name): Name {
         this.#count += 1
-        return alias(`${letter}${this.#count}`)
+        const name = alias(`${letter}${this.#count}`)
+        if (set) this.#sets.set(name, set)
+        return name
+    }
+
+    setOf(name: Name): Name | undefined {
+        return this.#sets.get(name)
     }
 }
 
@@ -40,6 +51,14 @@ export interface Parent {
     readonly ids: Name
     /** The field here that holds the id of the parent: `id` for the records that the parents name. */
     readonly backField: string
+}
+
+/** The values `ids` of other rows, blank or not, that a value of these rows is equal to. */
+interface Known {
+    readonly name: Name
+    readonly ids: Name
+    readonly own: Name
+    readonly bound: ColumnBound
 }
 
 /** One source in the FROM of a set. */
@@ -74,6 +93,7 @@ export class RowSet {
     readonly #columns = new Map<string, { name: Name; value: Stored }>()
     readonly #bounds: ColumnBound[] = []
     readonly #parent?: Parent
+    #known?: Known
     /** The field with the id of the parent. */
     readonly parentId?: Name
 
@@ -91,7 +111,7 @@ export class RowSet {
         })
         if (!parent) return
         this.#parent = parent
-        this.parentId = names.next('p')
+        this.parentId = names.next('p', this.name)
         const base = this.#place([])
         this.#columns.set('parent', {
             name: this.parentId,
@@ -142,7 +162,7 @@ export class RowSet {
     #value(id: string, make: () => Stored): Name {
         const known = this.#columns.get(id)
         if (known) return known.name
-        const name = this.names.next('x')
+        const name = this.names.next('x', this.name)
         this.#columns.set(id, { name, value: make() })
         return name
     }
@@ -166,13 +186,25 @@ export class RowSet {
         this.#bounds.push(bound)
     }
 
+    /** Only the rows whose value `own` is one of `ids` in the rows `name`, for an index on its stored field. */
+    within(stored: StoredField, own: Name, { name, ids }: Pick<Parent, 'name' | 'ids'>) {
+        if (this.#known) return
+        const { key, isLink } = stored
+        const bound: ColumnBound = {
+            key,
+            isLink,
+            test: column => storedSql`${column} IN (SELECT ${ids} FROM ${name})`,
+            canHold: ({ columns, values }) => columns.has(key) || values.has(key),
+        }
+        this.#known = { name, ids, own, bound }
+    }
+
     #parentTest(column: Stored): Rows[] {
         const parent = this.#parent
         return parent ? [rowsSql`${column} IN (SELECT ${parent.ids} FROM ${parent.name})`] : []
     }
 
-    #unionRows({ table, union }: Place, isBase: boolean): Rows {
-        const bounds = isBase ? this.#bounds : []
+    #unionRows({ table, union }: Place, bounds: readonly ColumnBound[], isBase: boolean): Rows {
         const read = table.parts.filter(part => bounds.every(bound => bound.canHold(part)))
         // A union of no part has no columns
         const parts = read.length > 0 ? read : table.parts.slice(0, 1)
@@ -194,16 +226,16 @@ export class RowSet {
         return rowsSql`(${rowsSql.join(selects, ' UNION ALL ')})`
     }
 
-    #rows(place: Place, isBase = false): Rows {
+    #rows(place: Place, bounds: readonly ColumnBound[] = [], isBase = false): Rows {
         const { table } = place
         const [part] = table.parts
-        if (table.isUnion || !part) return this.#unionRows(place, isBase)
+        if (table.isUnion || !part) return this.#unionRows(place, bounds, isBase)
         return rowsSql`${rowsOf(part)}`
     }
 
-    #tests(base: Place): Rows[] {
+    #tests(base: Place, bounds: readonly ColumnBound[]): Rows[] {
         if (base.table.isUnion) return []
-        const tests = this.#bounds.map(
+        const tests = bounds.map(
             bound => rowsSql`${bound.test(this.#column(base, bound.key, !bound.isLink))}`
         )
         const parent = this.#parent
@@ -213,12 +245,26 @@ export class RowSet {
 
     /** The rows with each value that was asked for up to now. */
     source(): Source {
+        const known = this.#known
+        if (!known) return { name: this.name, rows: this.#select(this.#bounds) }
+        // A blank value is equal to a blank one. No index finds those rows: SQLite reads all of them, but only when there is a
+        // blank one on the other side. That side is the outer loop
+        const { name, ids, own, bound } = known
+        const value = [...this.#columns.values()].find(column => column.name === own)?.value ?? null
+        const blank = rowsSql`(SELECT 1 AS ${alias('one')} FROM ${name} WHERE ${ids} IS NULL LIMIT 1)`
+        const blanks = this.#select(this.#bounds, { from: blank, test: rowsSql`${value} IS NULL` })
+        const rows = rowsSql`${this.#select([...this.#bounds, bound])} UNION ALL ${blanks}`
+        return { name: this.name, rows }
+    }
+
+    #select(bounds: readonly ColumnBound[], only?: { from: Rows; test: Rows }): Rows {
         const base = this.#place([])
-        const tests = this.#tests(base)
+        const tests = [...this.#tests(base, bounds), ...(only ? [only.test] : [])]
         const columns = [...this.#columns.values()].map(
             ({ name, value }) => rowsSql`${value} AS ${name}`
         )
-        let from = rowsSql`${this.#rows(base, true)} AS ${base.name}`
+        let from = rowsSql`${this.#rows(base, bounds, true)} AS ${base.name}`
+        if (only) from = rowsSql`${only.from} CROSS JOIN ${from}`
         for (const place of this.#places.values()) {
             const { join } = place
             if (!join) continue
@@ -229,7 +275,6 @@ export class RowSet {
                 : rowsSql`${from} LEFT JOIN ${rows}`
         }
         const rows = rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${from}`
-        if (tests.length === 0) return { name: this.name, rows }
-        return { name: this.name, rows: rowsSql`${rows} WHERE ${rowsSql.join(tests, ' AND ')}` }
+        return tests.length === 0 ? rows : rowsSql`${rows} WHERE ${rowsSql.join(tests, ' AND ')}`
     }
 }

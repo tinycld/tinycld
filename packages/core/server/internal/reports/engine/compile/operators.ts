@@ -4,26 +4,38 @@ import {
     textBound,
 } from '@tinycld/core/server/internal/reports/engine/compile/bounds'
 import type { Facts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
-import { shownText } from '@tinycld/core/server/internal/reports/engine/compile/shown'
+import { shownOf, shownText } from '@tinycld/core/server/internal/reports/engine/compile/shown'
 import {
+    anyOf,
     type Code,
     codeId,
     conditionOf,
-    NotBuilt,
     type SqlValue,
     UNSET_CONDITION,
 } from '@tinycld/core/server/internal/reports/engine/compile/value'
-import { dayOfInstant } from '@tinycld/core/server/internal/reports/engine/sql/days'
+import {
+    addMonths,
+    dayOf,
+    dayOfInstant,
+    fiscalPeriod,
+    fiscalYear,
+} from '@tinycld/core/server/internal/reports/engine/sql/days'
 import { type Expression, sql } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import {
     add,
+    divide,
     multiply,
     round,
     subtract,
 } from '@tinycld/core/server/internal/reports/engine/sql/numbers'
-import { foldText, listRows } from '@tinycld/core/server/internal/reports/engine/sql/text'
+import {
+    foldText,
+    listRows,
+    naturalText,
+} from '@tinycld/core/server/internal/reports/engine/sql/text'
 import { isIsoDay } from '@tinycld/core/shared/internal/reports/dates'
 import type { Call } from '@tinycld/core/shared/internal/reports/definition/context'
+import type { ResultType } from '@tinycld/core/shared/internal/reports/definition/plan'
 import type { Value } from '@tinycld/core/shared/internal/reports/definition/values'
 import { dayBounds } from '@tinycld/core/shared/internal/reports/zone'
 
@@ -31,7 +43,22 @@ import { dayBounds } from '@tinycld/core/shared/internal/reports/zone'
 
 type Comparison = 'lt' | 'lte' | 'gt' | 'gte'
 
-type Compile = (args: readonly SqlValue[], facts: Facts, call: Call<SqlValue>) => SqlValue
+/** What the place of a formula tells its operators. */
+export interface OperatorPlace {
+    readonly facts: Facts
+    readonly isFilter: boolean
+    /** A text has the id of a record here, not its label. */
+    readonly isIdText: boolean
+}
+
+interface OperatorCall extends Call<SqlValue> {
+    /** The type of the result. */
+    readonly type: ResultType
+    readonly isShownText?: boolean
+    readonly isIdText: boolean
+}
+
+type Compile = (args: readonly SqlValue[], facts: Facts, call: OperatorCall) => SqlValue
 
 /** `applyOperator` counted the values. */
 function at(args: readonly SqlValue[], index: number): SqlValue {
@@ -41,7 +68,7 @@ function at(args: readonly SqlValue[], index: number): SqlValue {
 }
 
 /** The day of a value that is the same for each row. */
-const dayOf = ({ constant }: SqlValue) =>
+const constantDay = ({ constant }: SqlValue) =>
     typeof constant === 'string' && isIsoDay(constant) ? constant : undefined
 
 const plain = (a: Expression, op: Comparison, b: Expression): Expression => {
@@ -67,7 +94,7 @@ function compareInstant(instant: SqlValue, op: Comparison, other: SqlValue, fact
     if (isInstant(other) || other.type === '') return plain(instant.fragment, op, other.fragment)
     const exact = instantOf(other)
     if (exact !== undefined) return plain(instant.fragment, op, sql`${exact}`)
-    const day = dayOf(other)
+    const day = constantDay(other)
     if (day === undefined)
         return plain(dayOfInstant(instant.fragment, facts.zone), op, other.fragment)
     const [start, end] = dayBounds(day, facts.zone)
@@ -81,9 +108,29 @@ function compare(a: SqlValue, op: Comparison, b: SqlValue, facts: Facts): Expres
     return plain(a.fragment, op, b.fragment)
 }
 
+const dayBefore = (day: string) => new Date(dayBounds(day)[0] - 1).toISOString().slice(0, 10)
+
+/** The first and the last day of the fiscal year that ends in `year`. */
+function daysOfYear(year: number, startMonth: number) {
+    const startOf = (first: number) => {
+        const start = new Date(Date.UTC(first, startMonth - 1, 1))
+        return start.toISOString().slice(0, 10)
+    }
+    const first = startMonth > 1 ? year - 1 : year
+    return { from: startOf(first), to: dayBefore(startOf(first + 1)) }
+}
+
 function boundsOf(a: SqlValue, op: Comparison, b: SqlValue, facts: Facts): ColumnBound[] {
-    if (b.stored && !a.stored) return boundsOf(b, MIRRORED[op], a, facts)
-    const day = dayOf(b)
+    const isRight = (b.stored && !a.stored) || (b.fiscalYearOf && !a.fiscalYearOf)
+    if (isRight) return boundsOf(b, MIRRORED[op], a, facts)
+    if (a.fiscalYearOf) {
+        // A year of four digits, also with the years beside it
+        if (typeof b.constant !== 'number' || b.constant < 1001 || b.constant > 9998) return []
+        const { from, to } = daysOfYear(b.constant, facts.fiscalStart)
+        const days = { lt: { to: dayBefore(from) }, lte: { to }, gt: { from: to }, gte: { from } }
+        return dayBound(a.fiscalYearOf, days[op], facts.zone)
+    }
+    const day = constantDay(b)
     if (day === undefined) return []
     return dayBound(a.stored, op === 'lt' || op === 'lte' ? { to: day } : { from: day }, facts.zone)
 }
@@ -95,18 +142,27 @@ const isBefore =
         return { ...conditionOf(compare(a, op, b, facts)), bounds: boundsOf(a, op, b, facts) }
     }
 
-function equal(a: SqlValue, b: SqlValue, facts: Facts): Expression {
-    if (!isInstant(a) && isInstant(b)) return equal(b, a, facts)
-    if (!isInstant(a) || isInstant(b) || b.type === '') return sql`(${a.fragment} IS ${b.fragment})`
+/** What `eq` compares of its two values: an instant and a day have different forms. */
+export function equalSides(a: SqlValue, b: SqlValue, facts: Facts): [Expression, Expression] {
+    if (!isInstant(a) && isInstant(b)) {
+        const [instant, day] = equalSides(b, a, facts)
+        return [day, instant]
+    }
+    if (!isInstant(a) || isInstant(b) || b.type === '') return [a.fragment, b.fragment]
     const exact = instantOf(b)
-    if (exact !== undefined) return sql`(${a.fragment} IS ${exact})`
-    return sql`(${dayOfInstant(a.fragment, facts.zone)} IS ${b.fragment})`
+    if (exact !== undefined) return [a.fragment, sql`${exact}`]
+    return [dayOfInstant(a.fragment, facts.zone), b.fragment]
+}
+
+function equal(a: SqlValue, b: SqlValue, facts: Facts): Expression {
+    const [left, right] = equalSides(a, b, facts)
+    return sql`(${left} IS ${right})`
 }
 
 const isEqual: Compile = (args, facts) => {
     const [a, b] = [at(args, 0), at(args, 1)]
     const [stored, other] = a.stored ? [a, b] : [b, a]
-    const day = dayOf(other)
+    const day = constantDay(other)
     const bounds =
         other.constant === undefined || other.constant === null
             ? []
@@ -176,32 +232,164 @@ const not: Compile = args => {
     return conditionOf(sql`(NOT coalesce(${condition.fragment}, 0))`)
 }
 
-const contains: Compile = args => {
-    const [text, part] = [foldText(shownText(at(args, 0))), foldText(shownText(at(args, 1)))]
+/** The text of a value, as a reader sees it. */
+function textOf(value: SqlValue, { isIdText }: OperatorCall): Expression {
+    if (value.target && isIdText) return value.fragment
+    if (value.type !== 'datetime') return shownText(value)
+    return sql`strftime('%Y-%m-%d %H:%M:%fZ', ${value.fragment} / 1000.0, 'unixepoch')`
+}
+
+const contains: Compile = (args, _facts, call) => {
+    const [text, part] = [foldText(textOf(at(args, 0), call)), foldText(textOf(at(args, 1), call))]
     return conditionOf(sql`(instr(${text}, ${part}) > 0)`)
 }
 
-const startsWith: Compile = args => {
-    const [text, part] = [foldText(shownText(at(args, 0))), foldText(shownText(at(args, 1)))]
+const startsWith: Compile = (args, _facts, call) => {
+    const [text, part] = [foldText(textOf(at(args, 0), call)), foldText(textOf(at(args, 1), call))]
     return conditionOf(sql`(instr(${text}, ${part}) = 1)`)
 }
 
+const ofText =
+    (make: (text: Expression) => Expression): Compile =>
+    (args, _facts, call) => ({ type: 'text', fragment: make(textOf(at(args, 0), call)) })
+
+const concat: Compile = (args, _facts, call) => ({
+    type: 'text',
+    fragment: args
+        .map(arg => sql`coalesce(${textOf(arg, call)}, '')`)
+        .reduce((all, text) => sql`${all} || ${text}`, sql`''`),
+})
+
 /** Nothing counts as 0. */
-const numberOf = ({ fragment: value }: SqlValue) => sql`coalesce(${value}, 0)`
+export const numberOf = ({ fragment: value }: SqlValue) => sql`coalesce(${value}, 0)`
+
+/** A number that is no amount can have a part of a cent. */
+const hasPartOfCent = ({ type, constant }: SqlValue) =>
+    (type === 'number' || type === 'percent') && !Number.isInteger(constant)
+const wholeCents = (type: ResultType, value: Expression, args: readonly SqlValue[]) =>
+    type === 'money' && args.some(hasPartOfCent) ? round(value, 0) : value
 
 const fold =
     (combine: (a: Expression, b: Expression) => Expression): Compile =>
-    (args, _facts, { op }) => {
+    (args, _facts, { op, type }) => {
         const [first, ...others] = args.map(numberOf)
         if (!first) throw new Error(`${op} has two values or more`)
-        const codes = codesOf(args)
-        if (codes.length > 1) throw new NotBuilt(`${op} of amounts with two currencies`)
-        return {
-            type: 'number',
-            fragment: others.reduce(combine, first),
-            code: codes[0],
-        }
+        return { type, fragment: wholeCents(type, others.reduce(combine, first), args) }
     }
+
+const extreme =
+    (op: 'min' | 'max'): Compile =>
+    (args, _facts, { type }) => {
+        const list = sql.join(args.map(numberOf), ', ')
+        const found = op === 'min' ? sql`min(${list})` : sql`max(${list})`
+        return { type, fragment: wholeCents(type, found, args) }
+    }
+
+const div: Compile = (args, _facts, { node, type }) => ({
+    type,
+    fragment: divide(numberOf(at(args, 0)), numberOf(at(args, 1)), node.scale ?? 0),
+})
+
+const rounded: Compile = (args, _facts, { node, type }) => ({
+    type,
+    fragment: round(numberOf(at(args, 0)), node.scale ?? 0),
+})
+
+/** The day of a value, as a text. An instant has the day that the clock of the reader shows. */
+export function dayOfValue({ type, fragment: value }: SqlValue, { zone }: Facts): Expression {
+    if (type === 'datetime') return dayOfInstant(value, zone)
+    return type === 'date' ? value : dayOf(value)
+}
+
+const partOfDay =
+    (make: (day: Expression, facts: Facts) => Expression): Compile =>
+    (args, facts, { type }) => ({ type, fragment: make(dayOfValue(at(args, 0), facts), facts) })
+
+const year = partOfDay(day => sql`CAST(substr(${day}, 1, 4) AS INTEGER)`)
+const month = partOfDay(day => sql`CAST(substr(${day}, 6, 2) AS INTEGER)`)
+const quarter = partOfDay(day => sql`((CAST(substr(${day}, 6, 2) AS INTEGER) + 2) / 3)`)
+
+const addDays: Compile = (args, facts, { type }) => {
+    const [day, count] = [dayOfValue(at(args, 0), facts), numberOf(at(args, 1))]
+    return { type, fragment: sql`date(${day}, CAST(${count} AS INTEGER) || ' days')` }
+}
+
+const diffDays: Compile = (args, facts, { type }) => {
+    const [from, to] = [dayOfValue(at(args, 0), facts), dayOfValue(at(args, 1), facts)]
+    return { type, fragment: sql`CAST(julianday(${to}) - julianday(${from}) AS INTEGER)` }
+}
+
+/** One of `results`: `choose` gives the SQL that takes the same one of them for each part of a value. */
+function oneOf(
+    results: readonly SqlValue[],
+    { type, isShownText }: OperatorCall,
+    choose: (part: (result: SqlValue) => Expression) => Expression
+): SqlValue {
+    const whole = (result: SqlValue) => wholeCents(type, result.fragment, [result])
+    const isLinked = results.some(result => result.target)
+    return {
+        type,
+        fragment: choose(whole),
+        ...(isShownText && { shown: choose(shownOf) }),
+        ...(isLinked && {
+            label: chosen => {
+                const labels = new Map(results.map(one => [one, one.label?.(chosen)]))
+                const [first] = [...labels.values()].flatMap(label => label ?? [])
+                if (!first) throw new Error('a link has a label')
+                return {
+                    ...first,
+                    stored: undefined,
+                    fragment: choose(one => labels.get(one)?.fragment ?? sql`NULL`),
+                }
+            },
+        }),
+    }
+}
+
+const choose: Compile = (args, _facts, call) => {
+    const [condition, yes, no] = [at(args, 0), at(args, 1), at(args, 2)]
+    return oneOf(
+        [yes, no],
+        call,
+        part => sql`(CASE WHEN ${condition.fragment} THEN ${part(yes)} ELSE ${part(no)} END)`
+    )
+}
+
+/** Pairs of a condition and a result, and a result for no condition at the end. */
+const chooseCase: Compile = (args, _facts, call) => {
+    const last = args.length % 2 === 1 ? args.at(-1) : undefined
+    const pairs = args.flatMap((condition, i) =>
+        i % 2 === 0 && condition !== last ? [{ condition, result: at(args, i + 1) }] : []
+    )
+    const results = [...pairs.map(({ result }) => result), ...(last ? [last] : [])]
+    return oneOf(results, call, part => {
+        const none = last ? part(last) : sql`NULL`
+        const cases = pairs.map(
+            ({ condition, result }) => sql`WHEN ${condition.fragment} THEN ${part(result)}`
+        )
+        return sql`(CASE ${cases.reduce((all, one) => sql`${all} ${one}`)} ELSE ${none} END)`
+    })
+}
+
+const coalesce: Compile = (args, _facts, call) =>
+    oneOf(args, call, part => {
+        const [only, ...others] = args
+        if (only && others.length === 0) return part(only)
+        const cases = args.map(arg => sql`WHEN ${arg.fragment} IS NOT NULL THEN ${part(arg)}`)
+        return sql`(CASE ${cases.reduce((all, one) => sql`${all} ${one}`)} END)`
+    })
+
+/** A comparison of it with the year of a known day bounds the days. */
+const yearOfDay: Compile = (args, facts, call) => {
+    const day = constantDay(at(args, 0))
+    const [year = 0, month = 0] = (day ?? '').split('-').map(Number)
+    const isNext = facts.fiscalStart > 1 && month >= facts.fiscalStart
+    return {
+        ...partOfDay((value, { fiscalStart }) => fiscalYear(value, fiscalStart))(args, facts, call),
+        fiscalYearOf: at(args, 0).stored,
+        ...(day && { constant: year + Number(isNext) }),
+    }
+}
 
 const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
     ['eq', isEqual],
@@ -221,24 +409,122 @@ const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
     ['add', fold(add)],
     ['sub', fold(subtract)],
     ['mul', fold(multiply)],
+    ['div', div],
+    ['round', rounded],
+    ['min', extreme('min')],
+    ['max', extreme('max')],
+    ['concat', concat],
+    ['upper', ofText(text => sql`upper(${text})`)],
+    ['lower', ofText(text => sql`lower(${text})`)],
+    ['natural', ofText(naturalText)],
+    ['year', year],
+    ['quarter', quarter],
+    ['month', month],
+    ['fiscalYear', yearOfDay],
+    ['fiscalPeriod', partOfDay((day, { fiscalStart }) => fiscalPeriod(day, fiscalStart))],
+    ['startOfMonth', partOfDay(day => sql`(substr(${day}, 1, 8) || '01')`)],
+    ['addDays', addDays],
+    [
+        'addMonths',
+        (args, facts, { type }) => ({
+            type,
+            fragment: addMonths(dayOfValue(at(args, 0), facts), at(args, 1).fragment),
+        }),
+    ],
+    ['diffDays', diffDays],
+    ['if', choose],
+    ['case', chooseCase],
+    ['coalesce', coalesce],
 ])
 
-const COMPARISONS = new Set(['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'between', 'in', 'isEmpty'])
-/** In a filter, each of these keeps every row when a param in it has no value. `isEmpty` asks for that, so it is not here. */
-const FILTERS = new Set([...COMPARISONS, 'contains', 'startsWith'])
-FILTERS.delete('isEmpty')
+/**
+ * The conditions that compare. In a filter, each of these keeps every row when a param in it has no value. `isEmpty` asks for
+ * that, so it is not here.
+ */
+const COMPARISONS = new Set([
+    'eq',
+    'ne',
+    'lt',
+    'lte',
+    'gt',
+    'gte',
+    'between',
+    'in',
+    'contains',
+    'startsWith',
+])
 
 function codesOf(args: readonly SqlValue[]): Code[] {
     const byId = new Map(args.flatMap(({ code }) => (code ? [[codeId(code), code] as const] : [])))
     return [...byId.values()]
 }
 
-/** The SQL of a currency code: null when there is none. */
+/** The SQL of a currency code. An empty code is a code too: its amounts have totals of their own. */
 export const codeSql = (code: Code, facts: Facts): Expression =>
-    'id' in code ? sql`NULLIF(${code.fragment}, '')` : sql`${facts.currencyOf(code.source) || null}`
+    'id' in code ? code.fragment : sql`${facts.currencyOf(code.source) || null}`
+
+const isParamCode = (code: Code) => 'id' in code && code.isParam === true
+
+/**
+ * The currency of a figure that is made of these amounts. An amount of a param goes with each currency. The checks let only
+ * amounts together whose currencies come from one field: then the first known one is that of the figure.
+ */
+function sharedCode(codes: readonly Code[]): Code | undefined {
+    const own = codes.filter(code => !isParamCode(code))
+    const [first, ...others] = own.length > 0 ? own : codes
+    if (!first || others.length === 0 || !('id' in first)) return first
+    const places = placesOf([first, ...others])
+    const ids = places.map(codeId).sort()
+    const list = places.flatMap(one => ('id' in one ? [one.fragment] : []))
+    const fragment = sql`coalesce(${sql.join(list, ', ')})`
+    return { ...first, id: `any:${ids.join()}`, fragment, places }
+}
+
+/** Each place that these currencies are read from, one time. */
+function placesOf(codes: readonly Code[]): Code[] {
+    const all = codes.flatMap(code => ('id' in code && code.places) || [code])
+    return [...new Map(all.map(code => [codeId(code), code])).values()]
+}
+
+/** True where two of these currencies are known and not the same. */
+function isApart(codes: readonly Code[], facts: Facts): Expression {
+    const list = sql.join(
+        placesOf(codes).map(code => codeSql(code, facts)),
+        ', '
+    )
+    return sql`(SELECT count(DISTINCT value) > 1 FROM json_each(json_array(${list})))`
+}
+
+/** A figure of amounts in two currencies has no value. */
+function figure(op: string, args: readonly SqlValue[], result: SqlValue, facts: Facts): SqlValue {
+    const codes = codesOf(args)
+    const isAmount = result.type === 'money'
+    const code = isAmount ? sharedCode(codes) : undefined
+    const mustAgree = isAmount || op === 'div' || codes.some(isParamCode)
+    if (codes.length < 2 || !mustAgree) return { ...result, code }
+    return { ...result, code, isMixed: isApart(codes, facts) }
+}
+
+/** What a value is where a value that it reads is blank for its currencies. */
+function withMarks(value: SqlValue, args: readonly SqlValue[]): SqlValue {
+    const isMixed = anyOf(args.map(arg => arg.isMixed))
+    const isUnknown = anyOf(args.map(arg => arg.isUnknown))
+    if (value.type !== 'bool') {
+        const all = anyOf([value.isMixed, isMixed, isUnknown])
+        return all ? { ...value, isMixed: all } : value
+    }
+    if (!isMixed) return isUnknown ? { ...value, isUnknown } : value
+    return {
+        ...value,
+        fragment: sql`(CASE WHEN ${isMixed} THEN NULL ELSE ${value.fragment} END)`,
+        isUnknown: anyOf([isUnknown, isMixed]),
+        // A bound would leave out a row whose condition is unknown
+        bounds: undefined,
+    }
+}
 
 /** Amounts in two known currencies are never equal, and none is less than the other. */
-function guarded(op: string, args: readonly SqlValue[], result: SqlValue, facts: Facts): SqlValue {
+function compared(op: string, args: readonly SqlValue[], result: SqlValue, facts: Facts): SqlValue {
     const found = codesOf(args)
     // The source tells its currency only when there is another one to compare
     if (found.length < 2) return result
@@ -263,16 +549,18 @@ function guarded(op: string, args: readonly SqlValue[], result: SqlValue, facts:
 export function operatorSql(
     value: Value,
     call: Call<SqlValue>,
-    facts: Facts,
-    isFilter: boolean
+    { facts, isFilter, isIdText }: OperatorPlace
 ): SqlValue {
     const { op, args } = call
     const compile = OPERATORS.get(op)
-    if (!compile) throw new NotBuilt(`operator ${op}`)
-    if (isFilter && FILTERS.has(op) && args.some(arg => arg.isUnset)) return UNSET_CONDITION
-    const result = compile(args, facts, call)
-    if (COMPARISONS.has(op)) return guarded(op, args, { ...result, ...value }, facts)
-    // A number that is no amount can have a part of a cent
-    const isMixed = value.type === 'money' && args.some(({ type }) => type !== 'money' && type)
-    return { ...result, ...value, ...(isMixed && { fragment: round(result.fragment, 0) }) }
+    if (!compile) throw new Error(`the engine has no operator ${op}`)
+    if (isFilter && COMPARISONS.has(op) && args.some(arg => arg.isUnset)) return UNSET_CONDITION
+    const { type, isShownText } = value
+    const compiled = compile(args, facts, { ...call, type, isShownText, isIdText })
+    if (compiled.isUnset) return compiled
+    const result = { ...compiled, ...value }
+    const guarded = COMPARISONS.has(op)
+        ? compared(op, args, result, facts)
+        : figure(op, args, result, facts)
+    return withMarks(guarded, args)
 }

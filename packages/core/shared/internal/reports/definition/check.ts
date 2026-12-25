@@ -308,6 +308,28 @@ function checkOptions(checker: Checker) {
     }
 }
 
+/** A checker for a definition that `checkTypes` accepted. It knows the records of the groups and the keys of the currencies. */
+export function checkerOf(plan: Plan): Checker {
+    const checker = new Checker(plan)
+    checkGroupKeys(checker)
+    findCurrencies(checker)
+    return checker
+}
+
+/** Refuses a column that reads the rows before its own, or the detail label `label` in place of it, as a sort key of a reader. */
+export function checkReaderSort(
+    plan: Plan,
+    column: ColumnPlan,
+    label: SpecNode | undefined,
+    at: string
+) {
+    const context = new DetailContext(checkerOf(plan))
+    const { isRunning } = label
+        ? evaluate(context, label, 'detail.label')
+        : context.column(column.column.id, at)
+    if (isRunning) throw notASortKey(at)
+}
+
 /** Checks the types of a definition that `bind` accepted, and writes the types of its cells in the plan. */
 export function checkTypes(plan: Plan) {
     const checker = new Checker(plan)

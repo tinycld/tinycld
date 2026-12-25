@@ -2,7 +2,11 @@ import type {
     ColumnBound,
     StoredField,
 } from '@tinycld/core/server/internal/reports/engine/compile/bounds'
-import { type Expression, sql } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import {
+    anyTerm,
+    type Expression,
+    sql,
+} from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import type { SourceDefinition } from '@tinycld/core/shared/internal/reports/definition/sources'
 import type { Value } from '@tinycld/core/shared/internal/reports/definition/values'
 
@@ -16,8 +20,18 @@ export class NotBuilt extends Error {
 
 /** Where the code of the currency of an amount is. */
 export type Code =
-    /** `id`: two codes with one id are read from the same place. `of`: the source of the amount. */
-    | { readonly id: string; readonly fragment: Expression; readonly of?: SourceDefinition }
+    | {
+          /** Two codes with one id are read from the same place. */
+          readonly id: string
+          readonly fragment: Expression
+          /** The source of the amount. */
+          readonly of?: SourceDefinition
+          /** The `<source>.<field>` that holds it. Two rows of one field can differ. */
+          readonly field?: string
+          readonly isParam?: boolean
+          /** The currencies of a sum that reads them from more than one place. */
+          readonly places?: readonly Code[]
+      }
     | { readonly source: SourceDefinition }
 
 export type Constant = string | number | boolean | null
@@ -39,7 +53,13 @@ export interface SqlValue extends Value {
     readonly code?: Code
     /** True where the value is blank because it would add amounts of two currencies. */
     readonly isMixed?: Expression
+    /** For a condition: true where it can be unknown because it reads such a blank value. */
+    readonly isUnknown?: Expression
+    /** For a text that is a value of a select in one row and another text in the next one: what a reader sees. */
+    readonly shown?: Expression
     readonly stored?: StoredField
+    /** The value is the fiscal year of this field. */
+    readonly fiscalYearOf?: StoredField
     /** What a condition says of the stored fields. */
     readonly bounds?: readonly ColumnBound[]
     /** The value of the field that shows the record whose id this is. It is null for a hidden record. */
@@ -58,3 +78,21 @@ export const conditionOf = (condition: Expression): SqlValue => ({
 export const UNSET_CONDITION: SqlValue = { type: 'bool', fragment: sql`1`, isUnset: true }
 
 export const codeId = (code: Code) => ('id' in code ? code.id : `source:${code.source.key}`)
+
+/** True where one of the marks is. Each is there one time, so the text does not double with each value that reads it. */
+export const anyOf = (marks: readonly (Expression | undefined)[]) =>
+    anyTerm(marks.filter(mark => mark !== undefined))
+
+/** What a cell holds. The column has the options of a select, and none for a mix of a select and other texts. */
+export const cellSql = ({ shown, fragment }: SqlValue) => shown ?? fragment
+
+/** True where the value is blank for its currencies: also a condition that no other part of it decided. */
+export const blankFor = ({ isMixed, isUnknown, fragment }: SqlValue) =>
+    anyOf([isMixed, isUnknown && sql`(${isUnknown} AND ${fragment} IS NULL)`])
+
+/** The value, and nothing where it would add amounts of two currencies. */
+export function withBlank(value: SqlValue): SqlValue {
+    const { isMixed, fragment } = value
+    if (!isMixed) return value
+    return { ...value, fragment: sql`(CASE WHEN ${isMixed} THEN NULL ELSE ${fragment} END)` }
+}

@@ -1,8 +1,11 @@
 import { withFacts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
 import { type Bucket, bucketed } from '@tinycld/core/server/internal/reports/engine/compile/keys'
 import { codeSql } from '@tinycld/core/server/internal/reports/engine/compile/operators'
-import { RunPlace } from '@tinycld/core/server/internal/reports/engine/compile/place'
-import type { SqlValue } from '@tinycld/core/server/internal/reports/engine/compile/value'
+import { RunPlace, Scope } from '@tinycld/core/server/internal/reports/engine/compile/place'
+import {
+    type SqlValue,
+    withBlank,
+} from '@tinycld/core/server/internal/reports/engine/compile/value'
 import type { RunFacts } from '@tinycld/core/server/internal/reports/engine/run/facts'
 import { labelText } from '@tinycld/core/server/internal/reports/engine/run/labels'
 import {
@@ -36,15 +39,15 @@ export interface RunValue {
     readonly isUnset: boolean
 }
 
-/** These formulas read no row, so the rows behind the barrier are one row of nothing. */
-function runValues(values: readonly SqlValue[], facts: RunFacts): Statement {
+/** These formulas read no row of the report, so its rows are one row of nothing. `scope` has the rows of their lookups. */
+function runValues(values: readonly SqlValue[], facts: RunFacts, scope: Scope): Statement {
     const cells = values.flatMap((value, i) => [
         sql`${value.isUnset ? null : value.fragment} AS ${alias(`d${i}`)}`,
         sql`${value.code ? codeSql(value.code, facts) : null} AS ${alias(`k${i}`)}`,
     ])
     const one = alias('v')
     return statement(
-        [{ name: one, rows: rowsSql`SELECT 1 AS ${alias('one')}` }],
+        [{ name: one, rows: rowsSql`SELECT 1 AS ${alias('one')}` }, ...scope.sources()],
         sql`SELECT ${sql.join(cells, ', ')} FROM ${one}`
     )
 }
@@ -55,12 +58,13 @@ export async function readRunValues(
 ): Promise<RunValue[]> {
     if (formulas.length === 0) return []
     const { values, text } = await withFacts(() => {
-        const place = new RunPlace(new Checker(facts.plan), facts)
+        const scope = new Scope(new Checker(facts.plan), facts.tables, facts)
+        const place = new RunPlace(scope)
         const compiled = formulas.map(({ node, at, bucket }) => {
-            const value = evaluate<SqlValue>(place, node, at)
+            const value = withBlank(evaluate<SqlValue>(place, node, at))
             return bucket && !value.isUnset ? bucketed(value, bucket, facts) : value
         })
-        return { values: compiled, text: runValues(compiled, facts) }
+        return { values: compiled, text: runValues(compiled, facts, scope) }
     })
     const [row = {}] = await facts.all<Record<string, CellValue>>(text)
     return values.map(({ type, isUnset = false }, i) => ({
