@@ -149,15 +149,18 @@ async function titlesOf({ id }: SignedIn): Promise<string[]> {
     return JSON.parse(text)
 }
 
-/** Gives the answer after the work of all jobs. */
-async function remove(by: SignedIn, path: string, options = {}) {
-    const answer = await answerOf(() =>
+const askToRemove = (by: SignedIn, path: string, options = {}) =>
+    answerOf(() =>
         by.fetch(`/api/auth/${path}`, {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ options }),
         })
     )
+
+/** Gives the answer after the work of all jobs. */
+async function remove(by: SignedIn, path: string, options = {}) {
+    const answer = await askToRemove(by, path, options)
     await withLog(server, () => settleJobs(server))
     return answer
 }
@@ -207,5 +210,32 @@ test('a user with many unread notifications can go, and all of them go', async (
     expect(await titlesOf(leaver)).toHaveLength(MANY + 2)
     const { status, text } = await remove(manager, `admin/users/${leaver.id}`)
     expect(status, text).toBe(200)
+    expect(await titlesOf(leaver)).toEqual(['Read'])
+})
+
+// The same case for the withdraw of a record is in `deliver.test.ts`
+test('a run that ends in its third page leaves no unread notification for good', async () => {
+    const leaver = await signIn('member')
+    const titles = Array.from({ length: 500 }, (_, index) => `Unread ${index}`)
+    await notify(leaver, titles, false)
+    await notify(leaver, ['Read'], true)
+    withDatabase(database =>
+        database.exec(`CREATE TRIGGER cut_run BEFORE DELETE ON core_notifications
+            WHEN (SELECT count(*) FROM core_notifications
+                WHERE user = '${leaver.id}' AND title LIKE 'Unread%') = 300
+            BEGIN SELECT RAISE(ABORT, 'cut in the third page'); END`)
+    )
+    try {
+        const { status, text } = await askToRemove(manager, `admin/users/${leaver.id}`)
+        expect(status, text).toBe(200)
+        await withLog(server, async () => {
+            await server.hooks.settled()
+            await server.jobs.idle()
+        })
+        expect(await titlesOf(leaver)).toHaveLength(301)
+    } finally {
+        withDatabase(database => database.exec('DROP TRIGGER cut_run'))
+    }
+    await withLog(server, () => settleJobs(server, { expected: 'cut in the third page' }))
     expect(await titlesOf(leaver)).toEqual(['Read'])
 })
