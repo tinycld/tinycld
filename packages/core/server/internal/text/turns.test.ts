@@ -1,5 +1,6 @@
 import { diffSteps } from '@tinycld/core/server/internal/text/diff'
-import { inTurns, type Steps, TURN_MS } from '@tinycld/core/server/internal/text/turns'
+import { atOnce, inTurns, type Steps, TURN_MS } from '@tinycld/core/server/internal/text/turns'
+import { diffHtml } from '@tinycld/core/server/text/htmldiff'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 // The clock moves only when a step moves it, so the speed of the machine is not in the result
@@ -19,6 +20,7 @@ beforeEach(() => {
     })
 })
 afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
 })
@@ -48,6 +50,8 @@ test.each<[string, (side: string) => string, number]>([
     // A step for each block of each text, and one for each block of the output
     ['many blocks', () => fill(1000, i => `<p>${i}</p>`), 3000],
     ['many list items', () => `<ul>${fill(1000, i => `<li>${i}</li>`)}</ul>`, 3000],
+    // As above, and a step for the words of each changed block
+    ['many changed blocks', side => fill(1000, i => `<p>a ${i} ${side}</p>`), 4000],
     // 1,000,000 cells, 20,000 in a step
     ['the words of a long block', side => `<p>${fill(1000, i => `${side}${i} `)}</p>`, 50],
 ])('%s stops often', (_name, make, least) => {
@@ -55,6 +59,18 @@ test.each<[string, (side: string) => string, number]>([
     let count = 1
     while (!steps.next().done) count += 1
     expect(count).toBeGreaterThanOrEqual(least)
+})
+
+test('diffHtml does its work in turns', async () => {
+    const [from, to] = ['a', 'b'].map(side => fill(10, i => `<p>a ${i} ${side}</p>`))
+    // Each look at the clock is one step later
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => {
+        now += STEP_MS
+        return now
+    })
+    await expect(diffHtml(from, to)).resolves.toBe(atOnce(diffSteps(from, to)))
+    expect(turns.length).toBeGreaterThan(10)
 })
 
 test('work that is shorter than a turn sets no timer', async () => {

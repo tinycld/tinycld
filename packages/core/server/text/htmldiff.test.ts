@@ -5,7 +5,7 @@ import { diffHtml as diffInTurns, MAX_HTML_LENGTH } from '@tinycld/core/server/t
 import { defaultTreeAdapter, html, parseFragment, serialize } from 'parse5'
 import { describe, expect, test } from 'vitest'
 
-// The result of `diffHtml` with no waits. Its turns are tested in the server: `text-runtime.test.ts`
+// The result of `diffHtml` with no waits. `turns.test.ts` tests its turns, and `text-runtime.test.ts` the time of its steps in the server
 const diffHtml = (from: string, to: string) => atOnce(diffSteps(from, to))
 
 test('diffHtml gives the result of its steps', async () => {
