@@ -180,7 +180,8 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | Lane | Specs | They wait for |
 |---|---|---|
 | Base | `password-reset`: the mail goes out, and its link works | G27. `invite-links.spec.ts` covers the link itself, a bad token, and that the form gives the same answer for each address |
-| 1a org | `demo-lead`, `member-lifecycle`, `signup-flow` | The screens of the lane. A case that reads a mail: G27 |
+| 1a org | `demo-lead` | The demo screens of the lane, and G10 for the start |
+| 1a org | `member-lifecycle`: the removal is done in `member-remove.spec.ts`, but not the case that renames a login | G17 |
 | 1a org | `security-mfa` is done, but not its case with a passkey (old text: `git show origin/main:tests/e2e/security-mfa.spec.ts`) | Passkeys in Ferrobase |
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
