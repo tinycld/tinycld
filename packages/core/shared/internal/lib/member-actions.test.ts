@@ -61,6 +61,13 @@ test('nobody has an action on the own account', () => {
     }
 })
 
+test('nobody has an action on an account that only an app signs in', () => {
+    const target = user('guest', { state: 'package' })
+    for (const actor of [me('owner'), me('admin'), me('member', true)]) {
+        expect(memberActions(actor, target, 2)).toEqual(NOTHING)
+    }
+})
+
 test('the last owner keeps the role, and is not disabled or removed', () => {
     const superuser = me('admin', true)
     expect(memberActions(superuser, user('owner'), 1)).toEqual({ ...NOTHING, ...signInHelp })

@@ -241,6 +241,17 @@ test('the text and the fields of an error', () => {
     expect(extractValidationErrors(new Error('boom'))).toBeNull()
 })
 
+// The message of the server has byte counts and names of settings
+test('a write or a read over a bound of the server has a text of the app', () => {
+    const textOf = (code: string) => errorToString(new FerrobaseError(code, '268435456 bytes'))
+    expect(textOf('write_too_large')).toBe(
+        'This change is too large to save in one step. Nothing changed.'
+    )
+    for (const code of ['too_many_rows', 'result_too_large']) {
+        expect(textOf(code)).toBe('There is too much data to show at one time.')
+    }
+})
+
 test('the log of a refused request has its code and not its text', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
