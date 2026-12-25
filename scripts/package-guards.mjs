@@ -13,9 +13,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import ts from 'typescript'
 import { collectionsOf } from './core-isolation.mjs'
 import { outDirsOf } from './out-dirs.mjs'
+import { importedNames, inert } from './server-stub.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUILD_DIR = resolve(APP_DIR, outDirsOf(APP_DIR).build)
@@ -46,15 +46,6 @@ function refuseLook(what) {
     throw new Error(`the guard looks at ${what}`)
 }
 
-// Takes each call and gives a value for each use. `then` is absent, so an `await` of it ends.
-const inert = new Proxy(() => {}, {
-    get: (_, key) => {
-        if (key === Symbol.toPrimitive) return () => ''
-        return key === 'then' ? undefined : inert
-    },
-    apply: () => inert,
-})
-
 function readerOf(pkg, name) {
     const read = () => {
         if (running) refuseLook(name)
@@ -77,16 +68,6 @@ function exportOf(pkg, name) {
     return new Proxy({}, { get: (_, key) => (key === 'guard' ? guard : inert) })
 }
 globalThis.ferrobaseServerExport = exportOf
-
-/** The names that a module imports from `specifier`: an ES module must have each one as an export. */
-function importedNames(file, specifier) {
-    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest)
-    return source.statements
-        .filter(ts.isImportDeclaration)
-        .filter(({ moduleSpecifier }) => moduleSpecifier.text === specifier)
-        .flatMap(({ importClause }) => importClause?.namedBindings?.elements ?? [])
-        .map(element => (element.propertyName ?? element.name).text)
-}
 
 registerHooks({
     resolve(specifier, context, next) {
