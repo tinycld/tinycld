@@ -281,6 +281,33 @@ test('a failure that comes while the user signs in again is not lost', async () 
     expect(notices).toEqual([NOT_CONFIRMED])
 })
 
+// The later one ended each session, also those that the first one did not
+test.each([
+    ['before', ['second', 'first']],
+    ['after', ['first', 'second']],
+])('a failure of the first press says nothing when the second one worked %s it', async (_, order) => {
+    const answers = { first: Promise.withResolvers<void>(), second: Promise.withResolvers<void>() }
+    const waiting = [answers.first.promise.then(lost), answers.second.promise.then(ended)]
+    waiting[0].catch(() => {})
+    answerSignOut(() => waiting.shift() ?? expect.fail('a third request'))
+    const notices: ErrorNotice[] = []
+    onTestFinished(onErrorNotice(heard => notices.push(heard)))
+
+    const first = signOutEverywhere(own)
+    await vi.waitFor(() => expect(own.state).toBe('signedOut'))
+    await signInWithForm(EMAIL)
+    const second = signOutEverywhere(own)
+    await vi.waitFor(() => expect(own.state).toBe('signedOut'))
+    const presses = { first, second }
+    for (const press of order as (keyof typeof presses)[]) {
+        answers[press].resolve()
+        await presses[press]
+    }
+    expect(notice()).toBe(ENDED)
+    await signInWithForm(EMAIL)
+    expect(notices).toEqual([])
+})
+
 describe.each([
     ['worked', ended],
     ['did not work', lost],

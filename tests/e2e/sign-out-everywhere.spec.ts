@@ -2,7 +2,15 @@
 // `sign-out-everywhere.test.ts` of core has the push messages, the app passwords and each answer of the server.
 import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { appShell, loginAs, openAccountSecurity, PHONE, signInWith, signOut } from './helpers'
+import {
+    appShell,
+    loginAs,
+    openAccountSecurity,
+    openSettingsItem,
+    PHONE,
+    signInWith,
+    signOut,
+} from './helpers'
 
 const SIGN_OUT_ALL = '**/api/auth/sign-out-all'
 const ENDED = 'You are signed out on each device.'
@@ -181,10 +189,15 @@ test('a user who is signed in again before the failure reads it in the app', asy
     await signInWith(page, email, password)
     await expect(appShell(page)).toBeVisible()
     await expect(page.getByTestId('toast-card')).toHaveCount(0)
+    // Away from Security, to see that the button of the message opens it
+    await openSettingsItem(page, 'Profile')
+    await expect(button(page)).toHaveCount(0)
     fail()
     const toast = page.getByTestId('toast-card')
     await expect(toast).toContainText(
         'The server did not confirm that your other devices are signed out'
     )
     await expect(toast).toContainText('Look at Signed-in devices.')
+    await toast.getByRole('button', { name: 'Open Signed-in devices' }).click()
+    await expect(button(page)).toBeVisible()
 })
