@@ -58,6 +58,10 @@ const tabsOf = (host: FormHost) => (host.key === WEB_FORM_HOST_KEY ? WEB_FORM_TA
 
 const toList = () => appHref('settings/forms')
 
+const NOT_SAVED = 'This form has changes that are not saved.'
+const MAYBE_SAVED =
+    'The server did not answer, so the public link may be saved already. What you changed after that is lost.'
+
 function useFormEditor(row: FormRow, host: FormHost) {
     const editor = useEditorForm(row, host)
     const drag = useEditorCanvasDrag(editor)
@@ -81,6 +85,7 @@ function useFormEditor(row: FormRow, host: FormHost) {
         openPreview: () => setIsPreviewing(true),
         closePreview: () => setIsPreviewing(false),
         isConfirmingLeave: leave.isConfirming,
+        leaveMessage: publication.isMaybeSaved ? MAYBE_SAVED : NOT_SAVED,
         cancelLeave: leave.cancel,
         discard: leave.discard,
         // A dirty editor is held back by the leave guard, which asks first.
@@ -314,7 +319,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                     closesOnNavigate={false}
                     onConfirm={s.discard}
                     title="Discard changes?"
-                    message="This form has changes that are not saved."
+                    message={s.leaveMessage}
                     confirmLabel="Discard"
                     isDestructive
                     requiresServer={false}

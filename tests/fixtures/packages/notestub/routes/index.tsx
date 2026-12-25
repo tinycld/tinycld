@@ -52,10 +52,11 @@ function useMyNotes() {
     const add = useMutation({
         mutationFn: (title: string) =>
             saveNewRecord(notes, record, {
+                values: { title },
                 insert: id => notes.insert({ id, title, owner: user.id }),
-                change: id =>
+                change: (id, changed) =>
                     notes.update(id, row => {
-                        row.title = title
+                        Object.assign(row, changed)
                     }),
             }),
         onSuccess: () => setDraft(''),

@@ -8,6 +8,13 @@ interface NoteStore {
     listeners: Set<() => void>
 }
 
+/** The look after a lost answer brought a note that the user did not see yet, so the save did not go out. */
+export const CHANGED_MEANWHILE =
+    'Another person changed this in the meantime. Look at the change, then save again.'
+/** The same, when the user left the form: nobody can look at the note. */
+export const NOT_SAVED_MEANWHILE =
+    'Another person changed this in the meantime. Your change was not saved.'
+
 const stores = new WeakMap<object, NoteStore>()
 
 function storeOf(control: object): NoteStore {
