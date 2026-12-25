@@ -1,7 +1,7 @@
 // A press of a link while the files of another page are on their way: the last move of the user wins (`openPage`).
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { holdFile } from './held-files'
+import { HELP_FILE, holdFile } from './held-files'
 import {
     login,
     navigateToPackage,
@@ -13,7 +13,6 @@ import {
 
 const RULES_FILE = /route-a-settings-rules-/
 const MEMBERS_FILE = /route-a-settings-members-/
-const HELP_FILE = /route-a-help-(?!package|layout)/
 
 const settings = (page: Page) => page.getByTestId('settings-index')
 const members = (page: Page) => page.getByTestId('members-invite')

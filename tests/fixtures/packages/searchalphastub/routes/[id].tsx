@@ -1,5 +1,5 @@
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { useParams } from 'one'
-import { Text } from 'react-native'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
 
@@ -7,8 +7,8 @@ export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/componen
 export default function Detail() {
     const { id } = useParams<{ id: string }>()
     return (
-        <Text testID="searchalphastub-detail" className="p-4 text-foreground">
+        <PageHeading testID="searchalphastub-detail" className="p-4 text-foreground">
             {id}
-        </Text>
+        </PageHeading>
     )
 }
