@@ -125,10 +125,14 @@ test('the keyboard saves and cancels, and the focus goes back', async ({ page, n
     await expect(page.getByText('No labels yet', { exact: true })).toBeVisible()
 
     await button(page, 'New label').press('Enter')
+    await nameInput(page).press('Escape')
+    await expect(button(page, 'New label')).toBeFocused()
+
+    await button(page, 'New label').press('Enter')
     await nameInput(page).fill('Home')
     await nameInput(page).press('Enter')
     await expect(row(page, 'Home')).toBeVisible()
-    await expect(button(page, 'New label')).toBeFocused()
+    await expect(button(page, 'Edit label Home')).toBeFocused()
 
     await button(page, 'Edit label Home').press('Enter')
     await nameInput(page).fill('Not saved')
@@ -269,7 +273,7 @@ test('the dialog of a package is as high as its labels', async ({ page, newMembe
     await nameInput(page).fill('Home')
     await nameInput(page).press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(1)
-    await expect(button(page, 'New label')).toBeFocused()
+    await expect(button(page, 'Edit label Home')).toBeFocused()
     await expect.poll(() => roomInDialogBelow(row(page, 'Home'))).toBeLessThan(40)
 })
 
