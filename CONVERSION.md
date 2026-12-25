@@ -4083,6 +4083,7 @@ routes.get('/orders/report', async (request, ctx) => {
 ```
 
 - Each `${value}` that is no part of `read` is a bound value. A name of a table or a field in the text comes only from `read.table`, `read.field` and `read.alias`. Join parts with `read.join(parts, separator)`.
+- **Your duty: no text of a user or of a stored record in the text of `db.read`.** Core cannot stop this, because a package can give `read.sql` any text. At this pin, a crafted text can read rows that the rules hide. So write each template in the code, bind each value, and use a name from a request or a record only to find an entry in a fixed list of your own.
 - In a job or an `after` hook: `db.as(user).read(…)`. There is no `read` with full authority (use `db.sql`), in a `guard`, a `before` or a `beforeCommit` hook, and in a `db.transaction`.
 - One `read` is one view of the data: each statement in it sees the same state.
 - `read.all` holds all rows in memory: too many give `too_many_rows`. For a long result, `read.stream(query, { batch })` gives at most 1,000 rows at a time. One stream can be open at a time.
