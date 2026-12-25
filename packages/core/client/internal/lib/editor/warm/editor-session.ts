@@ -344,9 +344,12 @@ export function createEditorSession(
         tellContinued(session)
     }
 
-    /** Not when the editor or a kept text comes late, and the user types in another input now. */
+    /**
+     * Not when the editor or a kept text comes late, and the user types in another input now. A text that nobody can edit
+     * never says that it has the focus, so the press ends here too.
+     */
     function takeFocus(own: Session, from: RichEditorHandle) {
-        if (isInOtherInput()) {
+        if (from.isUnreadable() || isInOtherInput()) {
             stopPress()
             isPressOver = true
             return
@@ -374,6 +377,8 @@ export function createEditorSession(
         if (session !== own || !editor) return
         // Nobody can change the saved text here, so a text of before does not take its place. The row shows it
         if (editor.isUnreadable()) {
+            // On native, only now it is known
+            takeFocus(own, editor)
             own.isBlocked = own.waiting.length > 0
             // The value of a box is no saved text
             own.unreadable = isDraft(rules) ? own.value : null
