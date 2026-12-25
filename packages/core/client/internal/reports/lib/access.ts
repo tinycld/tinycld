@@ -59,6 +59,36 @@ export function isMyShare(share: { user: string | null; group_id: string | null 
     return share.user === userId || share.group_id !== null
 }
 
+type Share = { id: string; user: string | null; group_id: string | null; role: ShareRole | null }
+
+/**
+ * Whether a person who may share the report may change the role of this share. The owner may. For an editor, the server
+ * asks for an editor share besides the changed one, so the one share that makes them an editor stays as it is. They can
+ * delete it.
+ */
+export function canChangeShare(
+    shareId: string,
+    input: {
+        isOwner: boolean
+        userId: string
+        /** Each share of the report that the reader can read. */
+        shares: readonly Share[]
+        /** The groups of the reader. Null when the app cannot know them, as for a guest, who reads no membership. */
+        groupIds: ReadonlySet<string> | null
+    }
+): boolean {
+    const { isOwner, userId, shares, groupIds } = input
+    if (isOwner) return true
+    const editors = shares.filter(share => share.role === 'editor')
+    const isSurelyMine = ({ user, group_id }: Share) =>
+        user === userId || (group_id !== null && groupIds?.has(group_id) === true)
+    const mayBeMine = (share: Share) =>
+        isSurelyMine(share) || (share.group_id !== null && groupIds === null)
+    const changed = editors.find(share => share.id === shareId)
+    if (changed === undefined || !mayBeMine(changed)) return true
+    return editors.some(share => share.id !== shareId && isSurelyMine(share))
+}
+
 /** A reader's share roles per report: one report may hold a direct and a group share. */
 export function rolesByReport(
     shares: readonly { report: string; role: ShareRole }[]

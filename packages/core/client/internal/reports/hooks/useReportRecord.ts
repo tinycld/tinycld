@@ -82,6 +82,7 @@ export function useReportRecord(reportId: string) {
         spec,
         broken,
         access,
+        shares: sharesQuery.data ?? [],
         state,
         retry,
     }

@@ -104,8 +104,47 @@ function CandidateList({ isVisible, children }: { isVisible: boolean; children: 
     return <View className="gap-1 pb-3">{children}</View>
 }
 
-function DirectRow({ share, row }: { share: ReportShares; row: DirectShare }) {
+function DirectRole({ share, row }: { share: ReportShares; row: DirectShare }) {
+    if (!share.canChange(row.id)) {
+        return <Text className="text-sm text-muted-foreground">{roleLabel(row.role)}</Text>
+    }
+    return (
+        <PickMenu
+            label={roleLabel(row.role)}
+            purpose="Role"
+            items={roleItems(row.role, next => share.changeRole(row.id, next))}
+            testID={`report-share-row-role-${row.id}`}
+        />
+    )
+}
+
+interface RemoveShareProps {
+    isVisible: boolean
+    rowId: string
+    name: string
+    onPress: () => void
+}
+
+function RemoveShare({ isVisible, rowId, name, onPress }: RemoveShareProps) {
     const color = useThemeColor('muted-foreground')
+    if (!isVisible) return null
+    return (
+        <Pressable
+            testID={`report-share-row-remove-${rowId}`}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove access of ${name}`}
+            onPress={onPress}
+            className="items-center justify-center"
+            style={{ width: REPORT_TAP_TARGET, height: REPORT_TAP_TARGET }}
+        >
+            <Trash2 size={16} color={color} />
+        </Pressable>
+    )
+}
+
+function DirectRow({ share, row }: { share: ReportShares; row: DirectShare }) {
+    const { record } = useRecord(useUsers(), row.user)
+    const name = record?.name ?? 'this person'
     return (
         <View
             testID={`report-share-row-${row.id}`}
@@ -113,22 +152,13 @@ function DirectRow({ share, row }: { share: ReportShares; row: DirectShare }) {
             style={{ minHeight: REPORT_TAP_TARGET }}
         >
             <UserName userId={row.user} className="min-w-0 flex-1 text-sm text-foreground" />
-            <PickMenu
-                label={roleLabel(row.role)}
-                purpose="Role"
-                items={roleItems(row.role, next => share.changeRole(row.id, next))}
-                testID={`report-share-row-role-${row.id}`}
-            />
-            <Pressable
-                testID={`report-share-row-remove-${row.id}`}
-                accessibilityRole="button"
-                accessibilityLabel="Remove access"
+            <DirectRole share={share} row={row} />
+            <RemoveShare
+                isVisible={share.access.canShare}
+                rowId={row.id}
+                name={name}
                 onPress={() => share.remove(row.id)}
-                className="items-center justify-center"
-                style={{ width: REPORT_TAP_TARGET, height: REPORT_TAP_TARGET }}
-            >
-                <Trash2 size={16} color={color} />
-            </Pressable>
+            />
         </View>
     )
 }
@@ -181,6 +211,8 @@ function Sharing({ share }: { share: ReportShares }) {
                 isError={share.groups.isError}
                 roles={SHARE_ROLES}
                 canManage={share.access.canShare}
+                canAdd={share.canAddGroup}
+                canChangeRole={share.canChange}
                 isPending={share.groups.isPending}
                 onAdd={share.groups.onAdd}
                 onRoleChange={share.groups.onRoleChange}

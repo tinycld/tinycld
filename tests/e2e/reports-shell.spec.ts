@@ -6,10 +6,19 @@ import {
     loginAs,
     PHONE,
     signInAsCollaborator,
+    TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
     TEST_USER_NAME,
 } from './helpers'
-import { hubAction, hubRow, rowMenu, seedGroup, seedReports, uniqueName } from './reports-helpers'
+import {
+    hubAction,
+    hubRow,
+    rowMenu,
+    seedGroup,
+    seedReports,
+    seedShares,
+    uniqueName,
+} from './reports-helpers'
 
 // The seed of this environment has the broken report
 test.use({ seedEnv: 'test-reports-hub' })
@@ -22,6 +31,9 @@ const shareRow = (page: Page, name: string) =>
     shareDialog(page)
         .locator('[data-testid^="report-share-row-"]:not([data-testid*="-role-"])')
         .filter({ has: page.getByText(name, { exact: true }) })
+
+const rows = (page: Page) =>
+    page.locator('[data-testid^="reports-hub-row-"]:not([data-testid*="-menu-"])')
 
 async function openShare(page: Page, title: string) {
     await rowMenu(page, title).click()
@@ -79,8 +91,9 @@ test('the owner renames, duplicates and deletes a report from its menu', async (
     server,
 }) => {
     const title = uniqueName('Sales')
-    await seedReports(server, [{ title }])
+    await seedReports(server, [{ title, description: 'Totals for each month' }])
     await login(page, { startAt: HUB })
+    await expect(hubRow(page, title)).toContainText('Totals for each month')
 
     const renamed = uniqueName('Renamed')
     await rowMenu(page, title).click()
@@ -119,7 +132,8 @@ test('an admin publishes a report to every member, and unpublishes it', async ({
     await login(page, { startAt: HUB })
     const other = await signInAsCollaborator(page, { startAt: `${HUB}?tab=published` })
     try {
-        await expect(other.page.getByTestId('reports-hub')).toBeVisible()
+        // The list has loaded, so it does not have the report
+        await expect(other.page.getByTestId('reports-hub-empty')).toBeVisible()
         await expect(hubRow(other.page, title)).toHaveCount(0)
 
         await openShare(page, title)
@@ -209,12 +223,129 @@ test('a shared report shows for a person and for a member of a group, until the 
         await expect(hubRow(grouped.page, title)).toBeVisible()
 
         await shareDialog(page)
-            .getByRole('button', { name: `Remove ${group}` })
+            .getByRole('button', { name: `Remove ${group}`, exact: true })
             .click()
         await expect(hubRow(grouped.page, title)).toHaveCount(0)
     } finally {
         await person.close()
         await grouped.close()
+    }
+})
+
+test('an editor changes the other shares, and reads their own role as text', async ({
+    page,
+    server,
+    browser,
+    newMember,
+}) => {
+    const title = uniqueName('Edited')
+    const group = uniqueName('Editors')
+    // A guest reads no group and no membership
+    const inGroup = await newMember('guest')
+    const [report = ''] = await seedReports(server, [{ title }])
+    const groupId = await seedGroup(server, group, inGroup.id)
+    // The owner's side of the dialog has its test above; this one starts with two editors
+    const collaborator = await server.signInAs(TEST_COLLABORATOR_EMAIL)
+    const [direct = ''] = await seedShares(server, [
+        { report, user: collaborator.id, role: 'editor' },
+        { report, group_id: groupId, role: 'editor' },
+    ])
+    const person = await signInAsCollaborator(page, { startAt: `${HUB}?tab=shared` })
+    const grouped = await openAs(browser, inGroup)
+    try {
+        const ownRow = person.page.getByTestId(`report-share-row-${direct}`)
+        const ownRole = person.page.getByTestId(`report-share-row-role-${direct}`)
+        const ownRemove = person.page.getByTestId(`report-share-row-remove-${direct}`)
+        const groupRow = (on: Page) => on.getByTestId(`group-grant-row-${groupId}`)
+        await openShare(person.page, title)
+        await expect(ownRow).toContainText('Editor')
+        await expect(ownRole).toHaveCount(0)
+        await expect(ownRemove).toHaveAccessibleName(`Remove access of ${TEST_COLLABORATOR_NAME}`)
+        // An editor by a direct share writes the group share
+        for (const [from, to] of [
+            ['Editor', 'Viewer'],
+            ['Viewer', 'Editor'],
+        ]) {
+            await groupRow(person.page)
+                .getByRole('button', { name: `Role of ${group}: ${from}` })
+                .click()
+            await person.page.getByRole('menuitem', { name: to }).click()
+            await expect(
+                groupRow(person.page).getByRole('button', { name: `Role of ${group}: ${to}` })
+            ).toBeVisible()
+        }
+
+        await tab(grouped.page, 'shared').click()
+        await openShare(grouped.page, title)
+        await expect(groupRow(grouped.page)).toContainText('Editor')
+        await expect(groupRow(grouped.page).getByRole('button', { name: /^Role of / })).toHaveCount(
+            0
+        )
+        await expect(
+            shareDialog(grouped.page).getByRole('button', { name: 'Add group', exact: true })
+        ).toHaveCount(0)
+        // An editor through a group writes the share of a person
+        await grouped.page.getByTestId(`report-share-row-role-${direct}`).click()
+        await grouped.page.getByTestId(`report-share-row-role-${direct}-viewer`).click()
+        await expect(grouped.page.getByTestId(`report-share-row-role-${direct}`)).toContainText(
+            'Viewer'
+        )
+
+        // The open dialog of a person who is a viewer now offers no change
+        await expect(person.page.getByTestId('report-share-search')).toHaveCount(0)
+        await expect(ownRow).toContainText('Viewer')
+        await expect(ownRole).toHaveCount(0)
+        await expect(ownRemove).toHaveCount(0)
+    } finally {
+        await person.close()
+        await grouped.close()
+    }
+})
+
+// One `inList` value is one node of a filter, and the server takes 256 nodes
+test('the shared tab lists more reports than a filter can name', async ({
+    server,
+    browser,
+    newMember,
+}) => {
+    const member = await newMember('member')
+    const reports = await seedReports(
+        server,
+        Array.from({ length: 260 }, (_, index) => ({ title: `${uniqueName('Many')} ${index}` }))
+    )
+    await seedShares(
+        server,
+        reports.map(report => ({ report, user: member.id, role: 'viewer' as const }))
+    )
+    const reader = await openAs(browser, member)
+    try {
+        await tab(reader.page, 'shared').click()
+        await expect(rows(reader.page)).toHaveCount(reports.length)
+    } finally {
+        await reader.close()
+    }
+})
+
+// The descriptions of this list are more than one answer of an aggregate takes (1 MiB)
+test('a list with too much text in its descriptions shows without them', async ({
+    browser,
+    server,
+    newMember,
+}) => {
+    const member = await newMember('member')
+    const description = '€'.repeat(2_000)
+    const titles = Array.from({ length: 200 }, (_, index) => `${uniqueName('Long')} ${index}`)
+    await seedReports(
+        server,
+        titles.map(title => ({ title, description })),
+        member.email
+    )
+    const reader = await openAs(browser, member)
+    try {
+        await expect(rows(reader.page)).toHaveCount(titles.length)
+        await expect(reader.page.getByText(description)).toHaveCount(0)
+    } finally {
+        await reader.close()
     }
 })
 

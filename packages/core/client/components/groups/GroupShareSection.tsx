@@ -15,6 +15,10 @@ interface GroupShareSectionProps<Role extends string> {
     /** Must have at least one. The picker starts with the last one. */
     roles: readonly GroupRoleOption<Role>[]
     canManage: boolean
+    /** Whether the user can add a group. Without it, `canManage` says it. */
+    canAdd?: boolean
+    /** Whether the user can change the role of one grant that they manage. Without it, of each. */
+    canChangeRole?: (grantId: string) => boolean
     isPending: boolean
     onAdd: (groupId: string, role: Role) => void
     onRoleChange: (grantId: string, role: Role) => void
@@ -24,6 +28,7 @@ interface GroupShareSectionProps<Role extends string> {
 /** The groups in the share dialog of a package. Give it the result of `useGroupGrants`, the roles and `canManage`. */
 export function GroupShareSection<Role extends string>(props: GroupShareSectionProps<Role>) {
     const { grants, isReady, isError, roles, canManage, isPending, onAdd, ...rowActions } = props
+    const { canAdd = canManage, ...listActions } = rowActions
     const [isPicking, setIsPicking] = useState(false)
     const isEmpty = isReady && !isError && grants.length === 0
     if (!canManage && isEmpty) return null
@@ -32,7 +37,7 @@ export function GroupShareSection<Role extends string>(props: GroupShareSectionP
             <View className="flex-row items-center justify-between">
                 <Text className="text-sm font-semibold text-foreground">Groups</Text>
                 <AddGroupButton
-                    isVisible={canManage && !isError}
+                    isVisible={canAdd && !isError}
                     isDisabled={isPending}
                     onPress={() => setIsPicking(true)}
                 />
@@ -42,7 +47,7 @@ export function GroupShareSection<Role extends string>(props: GroupShareSectionP
                 text="No groups yet. Each member of a group that you add gets its role."
             />
             <Note isVisible={isError} text="The groups did not load." />
-            <GrantList grants={grants} roles={roles} canManage={canManage} {...rowActions} />
+            <GrantList grants={grants} roles={roles} canManage={canManage} {...listActions} />
             <GroupPicker
                 isVisible={isPicking && !isError}
                 excludeIds={new Set(grants.map(({ groupId }) => groupId))}
@@ -84,14 +89,14 @@ function Note({ isVisible, text }: { isVisible: boolean; text: string }) {
 
 type GrantListProps<Role extends string> = Pick<
     GroupShareSectionProps<Role>,
-    'grants' | 'roles' | 'canManage' | 'onRoleChange' | 'onRemove'
+    'grants' | 'roles' | 'canManage' | 'canChangeRole' | 'onRoleChange' | 'onRemove'
 >
 
-function GrantList<Role extends string>({ grants, ...row }: GrantListProps<Role>) {
+function GrantList<Role extends string>({ grants, canChangeRole, ...row }: GrantListProps<Role>) {
     if (grants.length === 0) return null
     const rows = grants.map((grant, index) => (
         <View key={grant.grantId} className={index > 0 ? 'border-t border-border' : ''}>
-            <GroupGrantRow grant={grant} {...row} />
+            <GroupGrantRow grant={grant} {...row} canChangeRole={canChangeRole?.(grant.grantId)} />
         </View>
     ))
     return <View className="overflow-hidden rounded-xl border border-border">{rows}</View>
