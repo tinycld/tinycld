@@ -22,6 +22,7 @@
 @tinycld/core/client/lib/editor/webview-editor-commands
 @tinycld/core/client/lib/notify
 @tinycld/core/client/lib/notify/events
+@tinycld/core/client/lib/notify/local  @tinycld/core/lib/notifications
 @tinycld/core/client/lib/notify/notification-types
 @tinycld/core/client/lib/notify/registry
 @tinycld/core/client/lib/query-failure

@@ -12,6 +12,7 @@ import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
+import { hasSignOutSteps, runSignOutSteps } from '@tinycld/core/client/internal/lib/sign-out-steps'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
@@ -352,8 +353,28 @@ export function subscribeSession(listener: () => void): () => void {
     }
 }
 
-/** Ends the session of `auth` on this device and on the server. It never waits for the network and never rejects. */
-export async function signOutOf(auth: Auth): Promise<void> {
+const signingOut = new WeakMap<Auth, Promise<void>>()
+
+/**
+ * Ends the session of `auth` on this device and on the server. It never rejects. It waits for the steps of
+ * `onBeforeSignOut` for 3 seconds at the most, and apart from them never for the network.
+ */
+export function signOutOf(auth: Auth): Promise<void> {
+    const running = signingOut.get(auth)
+    if (running) return running
+    const run = endSession(auth).finally(() => signingOut.delete(auth))
+    signingOut.set(auth, run)
+    return run
+}
+
+async function endSession(auth: Auth): Promise<void> {
+    const url = [...auths].find(([, opened]) => opened.auth === auth)?.[0]
+    const { user, state } = auth
+    if (url !== undefined && hasSignOutSteps() && (user !== null || state === 'unknown')) {
+        await runSignOutSteps(auth, url)
+        // Another user signed in meanwhile, and that session must live on
+        if (user !== null && auth.user !== null && auth.user.id !== user.id) return
+    }
     const { server, storage } = await auth.signOut()
     void server.then(({ error }) => {
         if (error === null) return
