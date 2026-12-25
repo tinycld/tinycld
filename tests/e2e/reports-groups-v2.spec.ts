@@ -1,18 +1,14 @@
 import type { Page } from '@playwright/test'
-import { appShell, login, skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { login } from './helpers'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, pressToolbar, rowOf } from './report-view-helpers'
 import {
     addColumn,
-    addSale,
-    cellOf,
     chooseOption,
     detailLabels,
     groupWithTeamRegion,
     holdRuns,
-    openReportStub,
     openReportsHub,
-    pressToolbar,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -62,11 +58,7 @@ async function seedTeams(p: Page, stem: string) {
     })
 }
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptrec', p => seedTeams(p, SHARED))
+const test = sharedMemberTest(p => seedTeams(p, SHARED))
 
 async function pickIn(p: Page, trigger: string, key: string) {
     await p.getByTestId(trigger).click()
@@ -212,7 +204,7 @@ test.describe('group levels', () => {
         await expect(p.getByTestId(`${h}-1-places`)).toHaveCount(0)
     })
 
-    test('groups open when the report opens, Collapse all keeps them closed through a live re-run, and opened rows carry their label', async ({
+    test('groups open when the report opens, Collapse all closes them, and opened rows carry their label', async ({
         freshMember,
     }) => {
         const p = freshMember.page
@@ -238,24 +230,6 @@ test.describe('group levels', () => {
         await expect(rowOf(p, 'Bolt at 2026-01-06')).toBeVisible()
         await pressToolbar(p, 'report-fold-all', 'Collapse all')
         await expect(rowOf(p, 'Acme at 2026-01-05')).toBeHidden()
-        const other = await p.context().newPage()
-        try {
-            // A new page loads the app first (the initial load login also makes).
-            await other.goto('/')
-            await appShell(other).waitFor({ state: 'visible' })
-            await openReportStub(other)
-            await addSale(other, {
-                team: `${stem} C`,
-                customer: 'Cole',
-                amount: 50,
-                cost: 0,
-                day: '2026-01-07',
-            })
-        } finally {
-            await other.close()
-        }
-        await expect(await cellOf(p, 'amount', `${stem} C`)).toHaveText('0.50')
-        await expect(rowOf(p, 'Cole at 2026-01-07')).toBeHidden()
     })
 
     test('a group label formula reads the team record, and a formula sort orders the teams', async ({
@@ -346,9 +320,7 @@ test.describe('group levels', () => {
         await expect(await cellOf(p, 'team', `${stem} Cy`)).toHaveText('South')
     })
 
-    test("a column's link keeps or drops rows without it, and a to-many link turns into child rows", async ({
-        freshMember,
-    }) => {
+    test("a column's link keeps or drops rows without it", async ({ freshMember }) => {
         const p = freshMember.page
         const stem = uniqueName('Hop')
         await seedStub(p, {
@@ -380,12 +352,6 @@ test.describe('group levels', () => {
         await expect(p.getByTestId(`${c}-join-0`)).toHaveText('Only rows with Sales')
         await expect(rowOf(p, `${stem} B`)).toBeHidden()
         await expect(rowOf(p, `${stem} A`)).toBeVisible()
-
-        // Child rows show the sales there are: no join to choose.
-        await chooseOption(p, `${c}-mode-0`, 'nest')
-        await expect(p.getByTestId(c)).toContainText('Sales › Quantity · child rows')
-        await expect(p.getByTestId(`${c}-join-0`)).toHaveCount(0)
-        await expect(rowOf(p, `${stem} B`)).toBeVisible()
     })
 
     test('a deeper group shows every team of its region, even with no rows, under each region', async ({

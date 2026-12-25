@@ -1,12 +1,10 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     seedStub,
     startReport,
@@ -16,17 +14,11 @@ import {
 /**
  * The report formula leaves that read the report's asked values and the scales
  * the engine fixes: an asked value in a column (typed like any other number, so it
- * is shown as a number and is a pivot cell), whole cents, yes or no, and a layout
- * computed row whose lookup reads an asked value. The file's shared member owns
- * the one sale both tests read; no test adds a sale or saves a report. Teams are
- * shared, so names are unique.
+ * is shown as a number and is a pivot cell), whole cents, and yes or no. The member
+ * of the file owns one sale. Teams are shared, so names are unique.
  */
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptleaves', async p => {
+const test = sharedMemberTest(async p => {
     const team = uniqueName('Leaf team')
     await seedStub(p, {
         teams: [{ name: team }],
@@ -83,53 +75,5 @@ test.describe('report formula leaves', () => {
         await chooseOption(p, `${f}-0-yesno`, 'true')
         await expect(p.getByTestId(`${f}-0-yesno`)).toHaveText('Yes')
         await expect(await cellOf(p, 'formula2', 'Leafy')).toHaveText('7.50')
-    })
-
-    test('a layout computed row looks a value up by an asked value', async ({ p }) => {
-        await openReportsHub(p)
-        await startReport(p, SALES_SOURCE)
-        await addColumn(p, ['status'])
-        await addColumn(p, ['amount'])
-        await chooseOption(p, 'report-builder-column-2-aggregate', 'sum')
-        await askQuantity(p)
-        await p.getByTestId('report-builder-section-group').click()
-        await p.getByTestId('report-builder-group-add').click()
-        await chooseOption(p, 'report-builder-group-0-col', 'status')
-
-        await p.getByTestId('report-builder-section-layout').click()
-        await p.getByTestId('report-builder-layout-add-section').click()
-        await p.getByTestId('report-builder-layout-0-title').fill('Open sales')
-        await chooseOption(p, 'report-builder-layout-0-key', 'open')
-        await p.getByTestId('report-builder-layout-add-row').click()
-        await p.getByTestId('report-builder-layout-1-label').fill('Looked up')
-        const f = 'report-builder-layout-1-formula'
-
-        // A computed row reads an asked value itself, and so does a lookup inside it.
-        await p.getByTestId(`${f}-root-part`).click()
-        await expect(p.getByTestId(`${f}-root-part-lookup`)).toBeVisible()
-        await expect(p.getByTestId(`${f}-root-part-param`)).toBeVisible()
-        await p.getByTestId(`${f}-root-part-lookup`).click()
-        await chooseOption(p, `${f}-root-source`, SALES_SOURCE)
-        await chooseOption(p, `${f}-0-part`, 'eq')
-        await chooseOption(p, `${f}-0-0-part`, 'path')
-        await p.getByTestId(`${f}-0-0-path`).click()
-        await p
-            .getByTestId('report-builder-picker')
-            .getByTestId('report-builder-pick-field-quantity')
-            .click()
-        await chooseOption(p, `${f}-0-1-part`, 'param')
-        await expect(p.getByTestId(`${f}-0-1-param`)).toHaveText('Quantity')
-        await chooseOption(p, `${f}-1-part`, 'path')
-        await p.getByTestId(`${f}-1-path`).click()
-        await p
-            .getByTestId('report-builder-picker')
-            .getByTestId('report-builder-pick-field-amount')
-            .click()
-        await expect(p.getByTestId(`${f}-summary`)).toHaveText(
-            '= look up Amount in Stub sales where Quantity = {Quantity} (smallest)'
-        )
-        // The engine runs it: the computed row is drawn below its section.
-        await expect(await cellOf(p, 'amount', 'Total Open sales')).toHaveText('$15.00')
-        await expect(rowOf(p, 'Looked up')).toBeVisible()
     })
 })

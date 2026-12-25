@@ -1,11 +1,13 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
-import { skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { listScroller, openPagedTeams, rowIds, rowOf, scrollRowTo } from './reports-helpers'
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import { rowOf, waitForTableFit } from './report-view-helpers'
+import { listScroller, openPagedTeams, rowIds, scrollRowTo } from './reports-helpers'
 
 /**
  * J1 (core paged group rows and fold list) on the stub's "Stub team balance", a
- * report grouped by team whose teams open by default. openPagedTeams seeds two
- * teams of six sales and SMALL_TEAMS teams of one sale (teams A–H) and shrinks each
+ * report grouped by team whose teams open by default. openPagedTeams saves two
+ * teams of six sales and SMALL_TEAMS teams of one sale (teams A–H) in a year of the
+ * test alone, sets the period to that year, and shrinks each
  * page to PAGE_ROWS rows. A page counts group, opening, detail and subtotal rows
  * (J1a): page 1 holds team A (group, opening, six sales, subtotal: 9 rows) and team
  * B's group, opening and first sale; team C first comes on page 2; team H on page 4.
@@ -75,12 +77,13 @@ function scrollListToEnd(row: Locator) {
  * more rows…" while the next page is held, then team C (only page 2 has it), and the
  * report ends in its Total with every team once.
  */
-async function scrollToNextGroups(page: Page, prefix: string, size: typeof DESKTOP) {
+async function scrollToNextGroups(page: Page, prefix: string, year: number, size: typeof DESKTOP) {
     let release = () => {}
     const nextPages = new Promise<void>(resolve => {
         release = resolve
     })
     const { teams, firstSale } = await openPagedTeams(page, prefix, {
+        year,
         smallTeams: SMALL_TEAMS,
         pageRows: PAGE_ROWS,
         nextPages,
@@ -188,8 +191,14 @@ async function shortenList(page: Page, row: Locator, rows: number) {
  * sticky copy) and B's group row where they were, and every other team, also the
  * ones that load after the fold, stays open.
  */
-async function foldNearFirstPageEnd(page: Page, prefix: string, size: typeof DESKTOP) {
+async function foldNearFirstPageEnd(
+    page: Page,
+    prefix: string,
+    year: number,
+    size: typeof DESKTOP
+) {
     const { stem, teams, cursors } = await openPagedTeams(page, prefix, {
+        year,
         smallTeams: SMALL_TEAMS,
         pageRows: PAGE_ROWS,
         height: size.height,
@@ -207,12 +216,11 @@ async function foldNearFirstPageEnd(page: Page, prefix: string, size: typeof DES
     await expect(groupB).toBeInViewport()
     const before = await offsetInList(groupB)
     const topBefore = await topRowInView(page, groupB)
-    // The distinct cursors of the teams run so far are the list's own next pages: at
-    // most pages 2 and 3. Team H is on page 4, so at least one team loads only after
+    // The distinct cursors of the run of the year so far are the list's own next pages:
+    // at most pages 2 and 3. Team H is on page 4, so at least one team loads only after
     // the fold, which is what the test is about. Count distinct cursors, not requests:
-    // a rerun (a live rerun after another worker's stub sales or teams writes from
-    // seedStub, or the mount refetch when the phone layout mounts the screen again)
-    // fetches every loaded page again with the same cursor, and loads no new page.
+    // a rerun (the mount refetch when the phone layout mounts the screen again) fetches
+    // every loaded page again with the same cursor, and loads no new page.
     expect(new Set(cursors).size, 'next pages loaded before the fold').toBeLessThan(3)
 
     await groupB.click()
@@ -241,31 +249,29 @@ async function foldNearFirstPageEnd(page: Page, prefix: string, size: typeof DES
 }
 
 test.describe('reports: paged groups', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
     test('a grouped report with more groups than one page loads the next groups on scroll and ends in the Total', async ({
         page,
     }) => {
-        await scrollToNextGroups(page, 'PgScroll', DESKTOP)
+        await scrollToNextGroups(page, 'PgScroll', 2051, DESKTOP)
     })
 
     // The phone draws core's wrap lines (other code than the desktop line).
     test('on a phone a grouped report loads the next groups on scroll and ends in the Total', async ({
         page,
     }) => {
-        await scrollToNextGroups(page, 'PgPhScroll', PHONE)
+        await scrollToNextGroups(page, 'PgPhScroll', 2052, PHONE)
     })
 
     test('a fold near the end of the first page keeps every other group open after the next page loads', async ({
         page,
     }) => {
-        await foldNearFirstPageEnd(page, 'PgFold', DESKTOP)
+        await foldNearFirstPageEnd(page, 'PgFold', 2053, DESKTOP)
     })
 
     test('on a phone a fold near the end of the first page keeps every other group open', async ({
         page,
     }) => {
-        await foldNearFirstPageEnd(page, 'PgPhFold', PHONE)
+        await foldNearFirstPageEnd(page, 'PgPhFold', 2054, PHONE)
     })
 
     test('a next page that fails shows a row with Retry, and Retry loads the next groups and then the Total', async ({
@@ -273,7 +279,8 @@ test.describe('reports: paged groups', () => {
     }) => {
         // The default 1600 px window: page 1 is shorter than the list, so the list
         // asks for page 2 at once, and that request is refused.
-        const { teams, firstSale, releaseReruns } = await openPagedTeams(page, 'PgRetry', {
+        const { teams, firstSale } = await openPagedTeams(page, 'PgRetry', {
+            year: 2055,
             smallTeams: SMALL_TEAMS,
             pageRows: PAGE_ROWS,
             refuseFirstNextPage: true,
@@ -287,7 +294,6 @@ test.describe('reports: paged groups', () => {
         expect(totals(await rowIds(page))).toEqual([])
 
         await page.getByTestId('report-loading-more-retry').click()
-        releaseReruns()
         const rows = await scrollThrough(page, firstSale)
         expect(rows.some(row => row.text.includes(teams[2] ?? '?'))).toBe(true)
         expect(rows[rows.length - 1]?.id).toMatch(/^total/)

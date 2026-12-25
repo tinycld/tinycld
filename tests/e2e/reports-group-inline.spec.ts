@@ -1,14 +1,12 @@
 import type { Locator, Page } from '@playwright/test'
-import { skipWithoutReportsStub, waitForTableFit } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf, rowOf, waitForTableFit } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     detailLabels,
     listScroller,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -27,11 +25,7 @@ import {
  * report and adds no sale.
  */
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptinl', async p => {
+const test = sharedMemberTest(async p => {
     const team = uniqueName('Inline')
     const sales = (
         [

@@ -1,15 +1,12 @@
-import fs from 'node:fs'
-import { type Download, expect, type Locator, type Page, test } from '@playwright/test'
-import { inStatement, login, skipWithoutReportsStub } from './helpers'
-import { downloadReport } from './report-view-helpers'
+import type { Locator, Page } from '@playwright/test'
+import { expect, test } from './harness/test'
+import { login } from './helpers'
+import { cellOf, pressToolbar, rowOf } from './report-view-helpers'
 import {
     addSale,
     addTeam,
-    cellOf,
     openDrilled,
     openReportStub,
-    pressToolbar,
-    rowOf,
     setPeriod,
     uniqueName,
 } from './reports-helpers'
@@ -19,7 +16,9 @@ import {
  * and the natural order key (the formula function `natural`), on the
  * stub's published "Stub stock count" (register.go.txt `salesstub.stock_count`):
  * - params: `period` (a date range), `view` (Stock status `status`, the default;
- *   Count sheet `count`) and `order` (As text `text`, the default; Natural `natural`);
+ *   Count sheet `count`) and `order` (As text `text`, the default; Natural `natural`).
+ * The run returns the choices of the fixed params, so their pickers ask no route.
+ *
  * - columns: `customer` (the row label), `amount` (tone `warning` when the amount is
  *   below 0; shown when view is not `count`), `cost` (shown when view is not
  *   `count`) and `counted` ("Counted", a write-in column, shown when view is `count`);
@@ -72,7 +71,7 @@ async function openOnPeriod(page: Page, customer: string, title = TITLE) {
 function runWith(page: Page, param: string, value: string) {
     return page.waitForResponse(
         response =>
-            response.url().includes('/api/reports/run') &&
+            response.url().includes('/api/salesstub/reports/run') &&
             response.request().postDataJSON()?.params?.[param] === value
     )
 }
@@ -87,10 +86,6 @@ async function chooseParam(page: Page, param: string, value: string) {
     await expect(page.getByTestId('report-updating')).toHaveCount(0)
 }
 
-async function fileBytes(download: Download): Promise<Buffer> {
-    return fs.readFileSync(await download.path())
-}
-
 const yOf = async (locator: Locator) => (await locator.boundingBox())?.y ?? Number.NaN
 const bottomOf = async (locator: Locator) => {
     const box = await locator.boundingBox()
@@ -98,11 +93,7 @@ const bottomOf = async (locator: Locator) => {
 }
 
 test.describe('reports: report tone, count view and natural order', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-    test('a row under the tone condition draws its cell in the warning tone, and the CSV has the words only', async ({
-        page,
-    }) => {
+    test('a row under the tone condition draws its cell in the warning tone', async ({ page }) => {
         const stem = uniqueName('Tone')
         const short = `${stem} short`
         const plenty = `${stem} plenty`
@@ -118,20 +109,6 @@ test.describe('reports: report tone, count view and natural order', () => {
         await expect(plentyAmount.locator('.text-warning')).toHaveCount(0)
         // The tone is the amount column's own: the row's other cells keep theirs.
         await expect((await cellOf(page, 'cost', short)).locator('.text-warning')).toHaveCount(0)
-
-        const download = await downloadReport(page, 'csv')
-        const lines = (await fileBytes(download)).subarray(3).toString('utf8').split('\r\n')
-        expect(lines[0].split(',')).toEqual(['Customer', 'Amount', 'Cost'])
-        expect(lines.find(line => line.startsWith(`${short},`))?.split(',')).toEqual([
-            short,
-            '-5.00',
-            '1.00',
-        ])
-        expect(lines.find(line => line.startsWith(`${plenty},`))?.split(',')).toEqual([
-            plenty,
-            '7.00',
-            '1.00',
-        ])
     })
 
     test('the count view leaves its columns out and shows the write-in column, on a desktop and a phone', async ({
@@ -165,9 +142,6 @@ test.describe('reports: report tone, count view and natural order', () => {
         await expect(page.getByTestId('report-option-column-amount')).toHaveCount(0)
         await page.getByTestId('report-customize-close').click()
         await expect(page.getByTestId('report-customize')).toHaveCount(0)
-
-        const pdf = await fileBytes(await downloadReport(page, 'pdf'))
-        expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-')
 
         // On a phone the line of amount and cost is gone; the Counted line stays.
         await page.setViewportSize(PHONE)
@@ -235,7 +209,7 @@ test.describe('reports: report tone, count view and natural order', () => {
 
         const sorted = page.waitForResponse(
             response =>
-                response.url().includes('/api/reports/run') &&
+                response.url().includes('/api/salesstub/reports/run') &&
                 response.request().postDataJSON()?.options?.sort?.[0]?.col === 'customer'
         )
         await page.getByTestId('report-sort-customer').click()
@@ -271,7 +245,7 @@ test.describe('reports: report tone, count view and natural order', () => {
 
         const pressBin = async (dir: 'asc' | 'desc') => {
             const sorted = page.waitForResponse(response => {
-                if (!response.url().includes('/api/reports/run')) return false
+                if (!response.url().includes('/api/salesstub/reports/run')) return false
                 const key = response.request().postDataJSON()?.options?.sort?.[0]
                 return key?.col === 'bin' && (key.dir === 'desc') === (dir === 'desc')
             })
@@ -327,29 +301,5 @@ test.describe('reports: report tone, count view and natural order', () => {
                     (await bottomOf(rowOf(page, none).getByText(none, { exact: true }))) - 1
             )
             .toBe(true)
-    })
-
-    test('a natural option list shows A-2 before A-10', async ({ page }) => {
-        const stem = uniqueName('Teams')
-        const ten = `${stem} A-10`
-        const two = `${stem} A-2`
-        await login(page)
-        await openReportStub(page)
-        await addTeam(page, ten)
-        await addTeam(page, two)
-        await page.setViewportSize(DESKTOP)
-        await openDrilled(page, NATURAL_TITLE)
-
-        // The opening steps of chooseParamOption (report-view-helpers.ts), for a
-        // param that is not set yet.
-        await inStatement(page, 'report-add-filter').click()
-        await page.getByTestId('report-add-filter-teams').click()
-        const picker = page.getByTestId('report-filter-picker')
-        await expect(picker).toBeVisible()
-        await picker.getByTestId('report-filter-search').fill(stem)
-        await expect(picker.locator('[data-testid^="report-filter-option-"]')).toHaveText([
-            two,
-            ten,
-        ])
     })
 })

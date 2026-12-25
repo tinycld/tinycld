@@ -1,9 +1,8 @@
 import type { Page } from '@playwright/test'
-import { skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { cellOf } from './report-view-helpers'
 import {
     addColumn,
-    cellOf,
     chooseOption,
     openReportsHub,
     SALES_SOURCE,
@@ -24,11 +23,7 @@ import {
 // new name together with its new member.
 const LOOKUP_TEAM = uniqueName('Lookup team')
 
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
-shareMember('rptlookup', async p => {
+const test = sharedMemberTest(async p => {
     await seedStub(p, {
         teams: [{ name: LOOKUP_TEAM }],
         sales: [{ team: LOOKUP_TEAM, customer: 'Only', amount: 100, cost: 0, day: '2026-01-05' }],

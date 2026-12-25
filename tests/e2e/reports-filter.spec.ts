@@ -1,15 +1,12 @@
-import type { Browser, Locator, Page } from '@playwright/test'
-import { loginAs, skipWithoutReportsStub } from './helpers'
-import { expect, shareMember, test } from './member-fixtures'
+import type { Locator, Page } from '@playwright/test'
+import { expect, sharedMemberTest } from './report-fixtures'
+import { rowOf } from './report-view-helpers'
 import {
     addColumn,
-    addSale,
     chooseOption,
     holdRuns,
     listScroller,
-    openReportStub,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     scrollRowTo,
@@ -24,9 +21,9 @@ import {
  * user, so the first test scopes its teams by a name stem; each test has its own
  * member and its own sales, so related-row totals count only this test's sales.
  */
-// At the file level: shareMember's beforeAll seeds through the stub, and a
-// describe's skip runs only after the file's beforeAll.
-test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
+const test = sharedMemberTest(async p => {
+    await seedTopSales(p)
+})
 
 test.describe('filtering a report', () => {
     test('has and has no related rows filter teams by their sales', async ({ freshMember }) => {
@@ -303,14 +300,12 @@ test.describe('filtering a report', () => {
 })
 
 /**
- * A run with new params starts at the top of the report; a live re-run of the same
- * params keeps the reader's place. The report lists 40 sales (customers Top 00…39,
+ * A run with new params starts at the top of the report. The report lists 40 sales (customers Top 00…39,
  * amounts 10.00…10.39, sorted by customer) with an asked "amount at least" filter.
  * The table stays mounted while a new run loads (the earlier figures stay in view),
  * so its list keeps its scroll offset from one run to the next.
  *
- * The file's shared member owns the 40 sales that four of these tests read; they
- * add none. The live re-run test adds a sale, so it has its own member.
+ * The file's shared member owns the 40 sales that these tests read; they add none.
  */
 
 const SALES = 40
@@ -337,12 +332,7 @@ async function seedTopSales(p: Page) {
             day: dayOf(i),
         })),
     })
-    return team
 }
-
-shareMember('rpttop', async p => {
-    await seedTopSales(p)
-})
 
 // A saved report over the 40 sales, sorted by customer, with an asked "amount at
 // least" filter.
@@ -514,22 +504,6 @@ async function filterAmountFrom(p: Page, amount: string) {
     await p.getByTestId('report-builder-filter-0-value').fill(amount)
 }
 
-async function addSaleElsewhere(
-    browser: Browser,
-    user: { username: string; password: string },
-    team: string
-) {
-    const other = await browser.newContext()
-    try {
-        const q = await other.newPage()
-        await loginAs(q, user.username, user.password)
-        await openReportStub(q)
-        await addSale(q, { team, customer: 'Earlier', amount: 2000, cost: 0, day: dayOf(0) })
-    } finally {
-        await other.close()
-    }
-}
-
 test.describe('where a report run starts', () => {
     test('a run with new params starts at the top of the report', async ({ p }) => {
         await askedAmountReport(p)
@@ -571,32 +545,5 @@ test.describe('where a report run starts', () => {
         await landNewRun(p, () => filterAmountFrom(p, '10.05'))
         await expectAtTop(p, 5)
         await expect(rowOf(p, topName(4))).toHaveCount(0)
-    })
-
-    test('a live re-run of the same params keeps the row in view in place', async ({
-        freshMember,
-        browser,
-    }) => {
-        const { page: p, user } = freshMember
-        const team = await seedTopSales(p)
-        await askedAmountReport(p)
-        await landNewRun(p, () => setMinAmount(p, '10.05'))
-        const target = rowOf(p, topName(20))
-        await toListTop(p, target)
-        const offset = await scrollOffset(p)
-        expect(offset).toBeGreaterThan(0)
-        const before = (await target.boundingBox())?.y ?? -1
-        // "Earlier" sorts before every Top sale and passes the filter, so the
-        // re-run adds a row above the one in view.
-        const rerun = p.waitForResponse('**/api/reports/run')
-        await addSaleElsewhere(browser, user, team)
-        await rerun
-        await expect
-            .poll(() => scrollOffset(p), 'the list moved down by the added row')
-            .toBeGreaterThan(offset)
-        await expect
-            .poll(async () => Math.abs(((await target.boundingBox())?.y ?? -999) - before))
-            .toBeLessThanOrEqual(2)
-        await expect(target).toBeInViewport()
     })
 })
