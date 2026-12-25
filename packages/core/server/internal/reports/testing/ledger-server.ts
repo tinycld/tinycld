@@ -85,9 +85,10 @@ async function serve({ dir, binary, build }: LedgerApp, data: string) {
     const closed = once(child, 'close')
     const lines: string[] = []
     createInterface({ input: child.stderr }).on('line', line => lines.push(line))
+    const logEnd = () => lines.slice(-50).join('\n')
     const url = await new Promise<string>((resolve, reject) => {
         child.once('close', code => {
-            reject(new Error(`serve ended with ${code}\n${lines.slice(-50).join('\n')}`))
+            reject(new Error(`serve ended with ${code}\n${logEnd()}`))
         })
         createInterface({ input: child.stdout }).on('line', line => {
             const event = JSON.parse(line)
@@ -98,7 +99,7 @@ async function serve({ dir, binary, build }: LedgerApp, data: string) {
         child.kill('SIGTERM')
         await closed
     }
-    return { url, stop }
+    return { url, logEnd, stop }
 }
 
 interface SavedReport {
@@ -169,6 +170,8 @@ export async function startLedger(
     return {
         run: (body: object) => call('run', body),
         exported: (body: object) => call('export', body),
+        /** Only the log says why a call ended with 500 or with a broken answer. */
+        logEnd: server.logEnd,
         async stop() {
             await server.stop()
             rmSync(data, { recursive: true, force: true })

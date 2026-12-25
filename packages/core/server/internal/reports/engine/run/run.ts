@@ -277,7 +277,7 @@ export class ReportRun {
             openings: new Map(),
             isFilled: () => false,
         }
-        const children = await readChildren(facts, rows, this.#rowCap)
+        const children = await readChildren(facts, rows, { cap: this.#rowCap })
         const entries = await withFacts(() => [
             ...rows.flatMap(row => detailEntries(shape, row, children)),
             ...assemble(shape, { levels: totals, details: [], leaves: [] }),

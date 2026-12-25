@@ -30,7 +30,8 @@ export function exportDigests(): string[] {
     ]
     return writers.map(([format, writer]) => {
         const notices = [{ code: 'mixedCurrency', message: '=One, 🦁.' }]
-        const parts = [writer.write(typedRows), writer.write(odd), writer.finish(notices)]
+        const rows = [typedRows, odd].flatMap(batch => [...writer.write(batch)])
+        const parts = [...rows, writer.finish(notices)]
         let hash = 0x811c9dc5
         let size = 0
         for (const part of parts) {

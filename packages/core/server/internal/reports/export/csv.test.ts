@@ -22,6 +22,7 @@ describe('a line', () => {
         ['@keeper', "'@keeper"],
         ['\tTab', "'\tTab"],
         ['\rCR', "'\rCR"],
+        ['\n=1+1', "'\n=1+1"],
         ['Leo', 'Leo'],
         ['', ''],
         ['a=b', 'a=b'],

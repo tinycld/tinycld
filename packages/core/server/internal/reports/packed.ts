@@ -6,8 +6,15 @@ export class TooLarge extends Error {
     }
 }
 
-/** The values that are open at one time. */
+/** The values that are open at one time. Long ones are fewer: a block with this length of JSON is full. */
 const BLOCK = 64
+const BLOCK_TEXT = 32 * 1024
+
+interface Block {
+    /** The index of its first value. */
+    readonly start: number
+    readonly bytes: Uint8Array
+}
 
 /**
  * A long list of values, each as its JSON in bytes: an object takes about five times the memory. It throws `TooLarge` past
@@ -15,8 +22,13 @@ const BLOCK = 64
  * one block at a time.
  */
 export class PackedList<T> {
-    readonly #blocks: Uint8Array[] = []
+    readonly #blocks: Block[] = []
+    /** The values after the last block, and the JSON of each one. */
     #last: T[] = []
+    #texts: string[] = []
+    #textLength = 0
+    /** The index of the first of them. */
+    #start = 0
     #bytes = 0
     #open: { readonly index: number; readonly values: readonly T[] } | undefined
 
@@ -29,31 +41,59 @@ export class PackedList<T> {
     }
 
     get length() {
-        return this.#blocks.length * BLOCK + this.#last.length
+        return this.#start + this.#last.length
     }
 
     push(value: T) {
+        const text = JSON.stringify(value)
         this.#last.push(value)
-        if (this.#last.length < BLOCK) return
-        const block = new TextEncoder().encode(JSON.stringify(this.#last))
-        this.reserve(block.length)
-        this.#blocks.push(block)
+        this.#texts.push(text)
+        this.#textLength += text.length
+        if (this.#last.length < BLOCK && this.#textLength < BLOCK_TEXT) return
+        const bytes = new TextEncoder().encode(`[${this.#texts.join(',')}]`)
+        this.reserve(bytes.length)
+        this.#blocks.push({ start: this.#start, bytes })
+        this.#start += this.#last.length
         this.#last = []
+        this.#texts = []
+        this.#textLength = 0
     }
 
     at(index: number): T | undefined {
-        return this.#block(Math.floor(index / BLOCK))[index % BLOCK]
+        if (index >= this.#start) return this.#last[index - this.#start]
+        const block = this.#blockOf(index)
+        return this.#valuesOf(block)[index - this.#startOf(block)]
     }
 
     *[Symbol.iterator](): Generator<T> {
-        for (let index = 0; index <= this.#blocks.length; index++) yield* this.#block(index)
+        for (const block of this.#blocks.keys()) yield* this.#valuesOf(block)
+        yield* this.#last
     }
 
-    #block(index: number): readonly T[] {
-        const block = this.#blocks[index]
-        if (!block) return index === this.#blocks.length ? this.#last : []
+    #startOf(block: number): number {
+        return this.#blocks[block]?.start ?? this.#start
+    }
+
+    /** The block that has the value: most often the open one or the one after it. */
+    #blockOf(index: number): number {
+        const open = this.#open?.index ?? 0
+        const isIn = (block: number) =>
+            this.#startOf(block) <= index && index < this.#startOf(block + 1)
+        if (isIn(open)) return open
+        if (isIn(open + 1)) return open + 1
+        let [low, high] = [0, this.#blocks.length - 1]
+        while (low < high) {
+            const middle = Math.ceil((low + high) / 2)
+            if (this.#startOf(middle) <= index) low = middle
+            else high = middle - 1
+        }
+        return low
+    }
+
+    #valuesOf(index: number): readonly T[] {
         if (this.#open?.index !== index) {
-            this.#open = { index, values: JSON.parse(new TextDecoder().decode(block)) }
+            const text = new TextDecoder().decode(this.#blocks[index]?.bytes)
+            this.#open = { index, values: JSON.parse(text) }
         }
         return this.#open.values
     }

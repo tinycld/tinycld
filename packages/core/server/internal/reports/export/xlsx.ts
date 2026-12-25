@@ -5,6 +5,7 @@
 import { cellCurrency, rowLabelText } from '@tinycld/core/shared/internal/reports/format'
 import type { ResultRow } from '@tinycld/core/shared/internal/reports/types'
 import { headerText, type RawCell, rawCell } from './format'
+import { replaceEach } from './replace-each'
 import {
     cellFormat,
     columnTitle,
@@ -12,6 +13,7 @@ import {
     type ExportWriter,
     fileColumns,
     noticeLines,
+    PART,
     rowView,
     type SheetColumn,
 } from './sheet'
@@ -43,7 +45,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
     '\r': '&#13;',
 }
 
-const entities = (text: string) => text.replace(/[&<>"\r]/g, ch => ENTITIES[ch] ?? ch)
+const entities = (text: string) => replaceEach(text, /[&<>"\r]/g, ch => ENTITIES[ch] ?? ch)
 
 function excelCharacter(ch: string): string {
     if (SURROGATE.test(ch)) return '\ufffd'
@@ -52,9 +54,8 @@ function excelCharacter(ch: string): string {
 
 /** The text of a cell as XML. A text that looks like an escape of Excel is escaped itself. */
 function cellXml(text: string): string {
-    return entities(
-        text.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replace(NOT_XML, excelCharacter)
-    )
+    const kept = replaceEach(text, /_(?=x[0-9A-Fa-f]{4}_)/g, () => '_x005F_')
+    return entities(replaceEach(kept, NOT_XML, excelCharacter))
 }
 
 // Cuts at a count of UTF-16 units, as Excel counts, and not inside a pair.
@@ -211,9 +212,12 @@ export function createXlsxWriter(sheet: ExportSheet): ExportWriter {
     let rowNumber = headingRow
     let isStarted = false
 
-    // The widths come before the rows in the file, so the first batch with rows sets them
+    // The widths come before the rows in the file, so the rows of its first part set them
     const fit = (column: number, text: string) => {
-        if (!isStarted) widths[column] = Math.max(widths[column] ?? 0, [...text].length)
+        if (isStarted) return
+        // A character has at most two units, so this start is enough for the largest width
+        const { length } = [...text.slice(0, 2 * MAX_WIDTH)]
+        widths[column] = Math.max(widths[column] ?? 0, length)
     }
 
     const textCell = (column: number, n: number, style: number, text: string) =>
@@ -290,11 +294,16 @@ export function createXlsxWriter(sheet: ExportSheet): ExportWriter {
     }
 
     return {
-        write(batch) {
+        *write(batch) {
             let body = ''
-            for (const row of batch) if (rows.keeps(row)) body += rowXml(row)
-            if (body === '') return new Uint8Array()
-            return isStarted ? zip.part(body) : concatBytes(start(body))
+            const take = () => (isStarted ? zip.part(body) : concatBytes(start(body)))
+            for (const row of batch) {
+                if (rows.keeps(row)) body += rowXml(row)
+                if (body.length < PART) continue
+                yield take()
+                body = ''
+            }
+            if (body !== '') yield take()
         },
         finish(notices) {
             const out = isStarted ? [] : start('')

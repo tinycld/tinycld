@@ -26,15 +26,54 @@ const GROUPS = 16_663
 /** The entries with a larger amount than 1767. */
 const LARGE_GROUPS = 15_975
 
+/** What an entry can have as its memo. The last two are much longer in an Excel file than in the row. */
+const TEXTS = {
+    html: '<p class="m">Dear sir, &amp; so</p> '.repeat(120),
+    words: 'word '.repeat(2000),
+    ands: '&'.repeat(5000),
+    controls: '\u0001'.repeat(5000),
+}
+/** The entries with each of the texts, one after the other. */
+const ENTRIES_OF_TEXT = 800
+const ENTRIES_WITH_TEXT = ENTRIES_OF_TEXT * Object.keys(TEXTS).length
+/** The number of the entry with a text that is too long for a file. Its amount is less than `LEAST`. */
+const HUGE = 'huge'
+const HUGE_ENTRY = 5000
+
+function* entries() {
+    const texts = Object.entries(TEXTS)
+    for (let i = 0; i < LINES / 2; i++) {
+        const id = `bent${String(i).padStart(11, '0')}`
+        if (i === HUGE_ENTRY) {
+            yield { id, number: HUGE, memo: 'word '.repeat(150_000) }
+            continue
+        }
+        const [name, text] = texts[Math.floor(i / ENTRIES_OF_TEXT)] ?? []
+        yield name && text
+            ? { id, number: `${name}-${i}`, memo: `${i} ${text}` }
+            : { id, number: `E${i}`, memo: '' }
+    }
+}
+
 const readJson = (name: string) =>
     JSON.parse(readFileSync(join(import.meta.dirname, '../corpus/ledger', `${name}.json`), 'utf8'))
 const { spec: ledgerSpec, fixture } = readJson('fixture')
 
 const names = ['zoo.ledger_lines', 'zoo.ledger_accounts', 'zoo.ledger_entries']
+const linesLink = {
+    ...{ key: 'lines', label: 'Lines', target: 'zoo.ledger_lines' },
+    ...{ cardinality: 'toMany', backField: 'entry' },
+}
 const ledgerSources = () =>
     zooSources(
         {
-            sources: fixture.sources,
+            sources: {
+                ...fixture.sources,
+                'zoo.ledger_entries': {
+                    ...fixture.sources['zoo.ledger_entries'],
+                    links: [linesLink],
+                },
+            },
             fixtures: { ledger: { sources: names, collections: [], users: {} } },
         } as unknown as RecordedFile,
         'ledger',
@@ -69,7 +108,55 @@ const byEntry = (columns: object[], amount: number) =>
         ...above(amount),
     })
 
+const memo = { id: 'memo', path: field('entry', 'memo') }
+const nested = (...path: string[]) => [{ link: 'lines', mode: 'nest' }, ...field(...path)]
+const whereNumber = (op: string, text: string, ...links: string[]) => ({
+    filter: { op, args: [{ path: field(...links, 'number') }, { value: text }] },
+})
+
 const SPECS = {
+    ...Object.fromEntries(
+        Object.keys(TEXTS).map(name => [
+            name,
+            lines({
+                columns: [flat[0], memo, debit],
+                sort: [{ col: 'date' }],
+                ...whereNumber('startsWith', name, 'entry'),
+            }),
+        ])
+    ),
+    textGroups: byEntry([memo, debit], LEAST),
+    byText: lines({
+        columns: [memo, debit],
+        groups: [{ id: 'byMemo', col: 'memo' }],
+        ...whereNumber('contains', '-', 'entry'),
+    }),
+    textParents: {
+        ...{ version: 4, source: 'zoo.ledger_entries', noTotal: true },
+        columns: [
+            { id: 'number', path: field('number') },
+            { id: 'memo', path: field('memo') },
+            { id: 'line', path: nested('debit') },
+        ],
+        ...whereNumber('contains', '-'),
+    },
+    textChildren: {
+        ...{ version: 4, source: 'zoo.ledger_entries', noTotal: true },
+        columns: [
+            { id: 'number', path: field('number') },
+            { id: 'memo', path: nested('entry', 'memo') },
+        ],
+        ...whereNumber('contains', '-'),
+    },
+    huge: lines({ columns: [memo, debit], ...whereNumber('eq', HUGE, 'entry') }),
+    // One of these accounts has more than 1 MiB of texts under it
+    accountTexts: {
+        ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
+        columns: [
+            { id: 'name', path: field('full_name') },
+            { id: 'memo', path: nested('entry', 'memo') },
+        ],
+    },
     rows: lines({ columns: flat, sort: [{ col: 'date' }] }),
     wide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }] }),
     groups: byEntry(flat, LEAST),
@@ -88,7 +175,8 @@ let ledger: Ledger
 beforeAll(async () => {
     app = buildLedgerApp(ledgerSources())
     const reports = Object.entries(SPECS).map(([name, spec]) => ({ id: ids[name] ?? '', spec }))
-    ledger = await startLedger(app, benchLedger({ lines: LINES, accounts: ACCOUNTS }), reports)
+    const rows = { ...benchLedger({ lines: LINES, accounts: ACCOUNTS }), entries: entries() }
+    ledger = await startLedger(app, rows, reports)
 })
 afterAll(async () => {
     await ledger?.stop()
@@ -121,6 +209,45 @@ test.each([
     expect(linesOf(text)).toBe(count)
     const sheet = await exported(name, 'xlsx')
     expect(sheet.status, sheet.text.slice(0, 200)).toBe(200)
+})
+
+/** The number of rows on the sheet. The title and the headings are the only other ones. */
+const rowsOf = (text: string) => [...text.matchAll(/<row /g)].length - 2
+
+/** The file, or the text of the refusal. For a broken answer and for another status, the log says why. */
+async function answerOf(name: string, format: string) {
+    const answer = await exported(name, format).catch(error => ({ status: 0, text: `${error}` }))
+    const { status, text } = answer
+    expect([200, 422], `${text.slice(0, 200)}\n${ledger.logEnd()}`).toContain(status)
+    return answer
+}
+
+// Each text fills a call when many of its rows are in memory at one time. It takes the seconds of about 150 MB of files
+test.each([
+    ...Object.keys(TEXTS).map(name => [name, 2 * ENTRIES_OF_TEXT + 1] as const),
+    ['textGroups', 3 * GROUPS + 1] as const,
+    ['textParents', 3 * ENTRIES_WITH_TEXT] as const,
+    ['textChildren', 3 * ENTRIES_WITH_TEXT] as const,
+])('the report "%s" with long texts has a file with %i rows', async (name, count) => {
+    const csv = await answerOf(name, 'csv')
+    expect([csv.status, linesOf(csv.text)]).toEqual([200, count])
+    const sheet = await answerOf(name, 'xlsx')
+    expect([sheet.status, rowsOf(sheet.text)]).toEqual([200, count])
+})
+
+test.each([
+    ['byText', 'csv'],
+    ['byText', 'xlsx'],
+    ['byText', 'pdf'],
+    ['words', 'pdf'],
+    ['controls', 'pdf'],
+    ['accountTexts', 'csv'],
+    ['accountTexts', 'xlsx'],
+    ['huge', 'csv'],
+    ['huge', 'xlsx'],
+])('the report "%s" with long texts is too large for %s', async (name, format) => {
+    const { status, text } = await answerOf(name, format)
+    expect([status, JSON.parse(text).error.code]).toEqual([422, 'too_large'])
 })
 
 test.each(['few', 'fewGroups', 'fewWideGroups'])('the report "%s" has a PDF', async name => {

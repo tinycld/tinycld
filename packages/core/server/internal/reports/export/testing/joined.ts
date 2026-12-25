@@ -7,6 +7,6 @@ export function joined(
     batches: readonly (readonly ResultRow[])[],
     notices: readonly Notice[] = []
 ): Uint8Array {
-    const parts = [...batches.map(batch => writer.write(batch)), writer.finish(notices)]
+    const parts = [...batches.flatMap(batch => [...writer.write(batch)]), writer.finish(notices)]
     return Buffer.concat(parts)
 }

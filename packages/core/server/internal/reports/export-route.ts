@@ -72,10 +72,7 @@ function dataUri({ logo, logoType }: Logo): string | undefined {
 /** The bytes of the file in order. The end of it, also an early one, ends the read of the rows. */
 async function* bytesOf(writer: ExportWriter, rows: ExportRows, format: ExportFormat) {
     try {
-        for await (const batch of rows.rows()) {
-            const bytes = writer.write(batch)
-            if (bytes.length > 0) yield bytes
-        }
+        for await (const batch of rows.rows()) yield* writer.write(batch)
         // A PDF makes its whole document here
         if (format === 'pdf') await newTurn()
         const last = writer.finish(rows.notices())

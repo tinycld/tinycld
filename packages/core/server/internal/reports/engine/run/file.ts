@@ -36,6 +36,7 @@ import {
     runError,
     startRun,
 } from '@tinycld/core/server/internal/reports/engine/run/run'
+import { textLength } from '@tinycld/core/server/internal/reports/engine/run/text-length'
 import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import { foldedSections } from '@tinycld/core/shared/internal/reports/row-cells'
 import type {
@@ -65,9 +66,24 @@ export interface ReportFile {
 /** The most rows and cells of a batch: a call has little memory beside the groups. */
 const BATCH_ROWS = 200
 const BATCH_CELLS = 1500
+/** A batch whose texts have this length is full. */
+const BATCH_TEXT = 128 * 1024
+/** The most rows of one answer of the server. It can have long texts, and nobody knows before it comes. */
+const ANSWER_ROWS = 20
+/** The text of one row is in the memory about five times: as JSON, as a value, in a line, and as bytes. */
+const MOST_ROW_TEXT = 512 * 1024
 const FEW_KEYS = 500
-/** The most child rows of one level in memory. */
+const KEYS_TEXT = 64 * 1024
+/** The most child rows of one level in memory, and the most bytes of all levels. */
 const CHILD_ROWS = 4000
+const CHILD_BYTES = 1024 * 1024
+
+/** The length of the texts of a row that the server gave. */
+function lengthOf(row: RawRow): number {
+    const length = textLength(row)
+    if (length > MOST_ROW_TEXT) throw new TooLarge()
+    return length
+}
 
 /** What the rows tell of the file around them. */
 class Tally {
@@ -111,19 +127,30 @@ class Tally {
 /** The open groups in the order of the file. A long list of them is text, because the call has little memory. */
 class OpenKeys {
     #few: GroupKey[] = []
+    /** The JSON of each of them. */
+    #texts: string[] = []
+    #length = 0
     readonly #parts: string[] = []
 
+    /** `reserve` counts the text of a long list. */
+    constructor(readonly reserve: (bytes: number) => void) {}
+
     push(key: GroupKey) {
+        const text = JSON.stringify(key)
         this.#few.push(key)
-        if (this.#few.length < FEW_KEYS) return
-        this.#parts.push(JSON.stringify(this.#few).slice(1, -1))
+        this.#texts.push(text)
+        this.#length += text.length
+        if (this.#few.length < FEW_KEYS && this.#length < KEYS_TEXT) return
+        this.reserve(this.#length)
+        this.#parts.push(this.#texts.join(','))
         this.#few = []
+        this.#texts = []
+        this.#length = 0
     }
 
     get list(): LeafRows['leaves'] {
         if (this.#parts.length === 0) return this.#few
-        const last = this.#few.length > 0 ? [JSON.stringify(this.#few).slice(1, -1)] : []
-        return `[${[...this.#parts, ...last].join(',')}]`
+        return `[${[...this.#parts, ...this.#texts].join(',')}]`
     }
 }
 
@@ -146,10 +173,12 @@ class DetailRows {
 
     async #read(): Promise<boolean> {
         while (this.#at === this.#part.rows.length) {
+            // The next rows need the memory of these
+            this.#part = { rows: [] }
+            this.#at = 0
             const { value, done } = await this.#parts.next()
             if (done) return false
             this.#part = value
-            this.#at = 0
         }
         return true
     }
@@ -183,6 +212,7 @@ type Started = Awaited<ReturnType<typeof startRun>>
 
 class FileRun {
     readonly #batch: number
+    readonly #answer: number
 
     constructor(
         readonly input: RunInput,
@@ -191,6 +221,7 @@ class FileRun {
     ) {
         const { length } = input.spec.plan.columns
         this.#batch = Math.max(1, Math.min(BATCH_ROWS, Math.floor(BATCH_CELLS / length)))
+        this.#answer = Math.min(ANSWER_ROWS, this.#batch)
     }
 
     #compileDetails(leaves: LeafRows['leaves'] | undefined, limit: number, wholes?: Wholes) {
@@ -220,6 +251,7 @@ class FileRun {
             // The detail rows are in no group
             flat: { group: { ...FLAT, trail: [{ cnt: count }] }, page },
             pageOf: async () => page,
+            reserve: () => {},
             facts,
         }
     }
@@ -235,10 +267,11 @@ class FileRun {
         }
         const plan = await withFacts(() => compileGroups(report.rows(), input))
         const rows = new PackedRows(plan.currencies.length)
-        for await (const batch of facts.stream<RawRow>(plan.statement, this.#batch)) {
+        for await (const batch of facts.stream<RawRow>(plan.statement, this.#answer)) {
             for (const row of batch) {
                 const isOver = Number(row[LEVEL]) > 0 && Number(row.seen) > this.mostRows
                 if (isOver) throw new PastRows({ topics: [] })
+                lengthOf(row)
                 rows.push(row)
             }
         }
@@ -271,10 +304,9 @@ class FileRun {
             conditions: [...markedPlaces(plan.probes, totals), ...(layout?.conditions ?? [])],
             notices: pivotNotices(pivot),
             flat: undefined,
-            pageOf: (leaves: LeafRows['leaves'], limit: number) => {
-                if (typeof leaves === 'string') rows.reserve(leaves.length)
-                return this.#compileDetails(leaves, limit, wholesOf(plan.wholes, count, totals))
-            },
+            pageOf: (leaves: LeafRows['leaves'], limit: number) =>
+                this.#compileDetails(leaves, limit, wholesOf(plan.wholes, count, totals)),
+            reserve: (bytes: number) => rows.reserve(bytes),
             facts,
         }
     }
@@ -313,7 +345,7 @@ class FileRun {
         const groups = await withFacts(async () => {
             const turn = shortTurns()
             const tally = new Tally(columns)
-            const leaves = new OpenKeys()
+            const leaves = new OpenKeys(parts.reserve)
             let details = 0
             for (const item of items()) {
                 await turn()
@@ -387,23 +419,43 @@ class FileRun {
     async *#parts({ statement }: PagePlan, count: number): AsyncGenerator<Details> {
         if (count === 0) return
         const { facts } = this.started
-        for await (const rows of facts.stream<RawRow>(statement, this.#batch)) {
+        let rows: RawRow[] = []
+        let length = 0
+        for await (const answer of facts.stream<RawRow>(statement, this.#answer)) {
+            for (const row of answer) {
+                rows.push(row)
+                length += lengthOf(row)
+            }
+            if (rows.length < this.#batch && length < BATCH_TEXT) continue
             yield* this.#withChildren(rows)
+            rows = []
+            length = 0
         }
+        if (rows.length > 0) yield* this.#withChildren(rows)
+    }
+
+    /**
+     * All child rows of these parents, or nothing when they are too many or too long. The rows of a cut read end with this
+     * function: `#withChildren` calls itself, and would have those of each call in memory.
+     */
+    async #childrenOf(rows: readonly RawRow[]): Promise<ChildRows | undefined> {
+        const { facts } = this.started
+        const mostBytes = Math.floor(CHILD_BYTES / facts.plan.nest.length)
+        const children = await readChildren(facts, rows, { cap: CHILD_ROWS, mostBytes })
+        return children.notices.length === 0 ? children : undefined
     }
 
     async *#withChildren(rows: readonly RawRow[]): AsyncGenerator<Details> {
-        const { facts } = this.started
-        if (facts.plan.nest.length === 0) {
+        if (this.started.facts.plan.nest.length === 0) {
             yield { rows }
             return
         }
-        const children = await readChildren(facts, rows, CHILD_ROWS)
-        if (children.notices.length === 0) {
+        const children = await this.#childrenOf(rows)
+        if (children) {
             yield { rows, children }
             return
         }
-        // Some child rows are left out, so fewer parents at one time
+        // Fewer parents at one time
         if (rows.length === 1) throw new TooLarge()
         const half = Math.ceil(rows.length / 2)
         yield* this.#withChildren(rows.slice(0, half))
@@ -415,12 +467,24 @@ class FileRun {
         const { items, rowsIn, assembly, page } = way
         const details = new DetailRows(this.#parts(page, way.details))
         let batch: Batch = { entries: [], conditions: [] }
+        let length = 0
+        const add = (entry: Entry) => {
+            batch.entries.push(entry)
+            length += entry.row.label.length + textLength(entry.row.cells)
+        }
+        const isFull = () => batch.entries.length >= this.#batch || length >= BATCH_TEXT
+        const take = () => {
+            const full = batch
+            batch = { entries: [], conditions: [] }
+            length = 0
+            return full
+        }
         let leaf = 0
         const turn = shortTurns()
         try {
             for (const item of items()) {
                 await turn()
-                if (isRow(item)) batch.entries.push(item)
+                if (isRow(item)) add(item)
                 else if (rowsIn(item) > 0) {
                     for (;;) {
                         const part = await details.take(leaf)
@@ -430,16 +494,12 @@ class FileRun {
                         const added = await withFacts(() =>
                             rows.flatMap(row => assembly.details(item, row, children))
                         )
-                        for (const entry of added) batch.entries.push(entry)
-                        if (batch.entries.length < this.#batch) continue
-                        yield batch
-                        batch = { entries: [], conditions: [] }
+                        for (const entry of added) add(entry)
+                        if (isFull()) yield take()
                     }
                     leaf += 1
                 }
-                if (batch.entries.length < this.#batch) continue
-                yield batch
-                batch = { entries: [], conditions: [] }
+                if (isFull()) yield take()
             }
             await details.check(way.details)
             yield batch

@@ -19,6 +19,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/types'
 import { headerText } from './format'
 import { INDENT_PT, labelWidth, pdfLayout, textWidth } from './pdf-layout'
+import { replaceEach } from './replace-each'
 import { cellFormat, type ExportSheet, type ExportWriter, noticeLines, rowView } from './sheet'
 import { concatBytes } from './zip'
 
@@ -48,7 +49,11 @@ const ENTITIES: Readonly<Record<string, string>> = {
 const CONTROL = /(?![\t\n\r])\p{Cc}/gu
 
 const escapeHtml = (text: string) =>
-    text.replace(CONTROL, '\ufffd').replace(/[&<>"']/g, ch => ENTITIES[ch] ?? ch)
+    replaceEach(
+        replaceEach(text, CONTROL, () => '\ufffd'),
+        /[&<>"']/g,
+        ch => ENTITIES[ch] ?? ch
+    )
 
 // A CSS string: letters, digits, spaces and , . : as they are, any other character as a hex escape.
 function cssString(text: string): string {
@@ -212,7 +217,7 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
     return {
         write(batch) {
             for (const row of batch) if (view.keeps(row)) keep(row)
-            return new Uint8Array()
+            return []
         },
         finish: notices => encoded(document(notices)),
     }
