@@ -71,20 +71,23 @@ test('a press in the middle of a word puts the caret there', async ({ page, newM
     const word = 'Incomprehensibilities'
     await writeBody(page, saves, word)
 
-    // The box of the word only, not of its line, so the middle of it is in the word
+    // Where the letter in the middle starts. The letters have other widths in another font, so the middle of the word in
+    // pixels can be some letters away from it.
+    const middle = Math.floor(word.length / 2)
     const text = bodyOf(page).getByText(word, { exact: true })
-    const box = await text.evaluate(element => {
+    const start = await text.evaluate((element, index) => {
+        const letters = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()
+        if (letters === null) throw new Error('The word has no text')
         const range = document.createRange()
-        range.selectNodeContents(element)
-        const { x, y, width, height } = range.getBoundingClientRect()
-        return { x, y, width, height }
-    })
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+        range.setStart(letters, index)
+        range.setEnd(letters, index + 1)
+        const { x, y, height } = range.getBoundingClientRect()
+        return { x, y: y + height / 2 }
+    }, middle)
+    await page.mouse.click(start.x, start.y)
     await expect(bodyField(page)).toBeFocused()
     await page.keyboard.type('|')
-    const [before, after] = (await bodyField(page).innerText()).trim().split('|')
-    expect(before + after).toBe(word)
-    expect(Math.abs(before.length - word.length / 2)).toBeLessThanOrEqual(2)
+    await expect(bodyField(page)).toHaveText(`${word.slice(0, middle)}|${word.slice(middle)}`)
 })
 
 test('a member who is not the owner reads the note and gets no editor', async ({
