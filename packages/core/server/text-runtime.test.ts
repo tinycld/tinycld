@@ -148,7 +148,9 @@ test('both functions work in the server', async () => {
     )
 })
 
-test('a compare of two texts of 500 blocks takes at most 300 ms', async () => {
+// Its time is only for `docs/v1/notify-speed.md`: the same work takes twice as long on one CI machine as on another.
+// `turns.test.ts` counts the work.
+test('compares two texts of 500 blocks', async () => {
     const from = document(500, 'old')
     const to = document(500, 'new')
     const times: number[] = []
@@ -159,7 +161,6 @@ test('a compare of two texts of 500 blocks takes at most 300 ms', async () => {
     }
     times.sort((a, b) => a - b)
     process.stdout.write(`diffHtml of 500 blocks, ${from.length} characters each, ms: ${times}\n`)
-    expect(times[3]).toBeLessThanOrEqual(300)
 })
 
 // Texts at the limits: each one must fit in the memory of a call, also as both sides of a compare
@@ -238,19 +239,25 @@ const LARGEST: [string, (side: string) => string][] = [
 ]
 
 /**
- * The ms of each step of the work. The steps are the same each time, so the shortest time of a step in three calls is its
- * work: a pause of the machine makes a step long in one of them, and a step with much work is long in all of them.
+ * The ms of the longest step of the work. The steps are the same each time, so the shorter time of a step in two calls is
+ * its work: a pause of the machine makes a step long in one of them, and a step with much work is long in both.
  */
-async function leastTimes(path: StepsPath, from: string, to?: string): Promise<number[]> {
+async function longestStep(path: StepsPath, from: string, to?: string): Promise<number> {
     const { times: first } = await call(path, from, to)
     const { times: second } = await call(path, from, to)
-    const { times: third } = await call(path, from, to)
-    expect([second.length, third.length]).toEqual([first.length, first.length])
-    return first.map((time, step) => Math.min(time, second[step], third[step]))
+    expect(second).toHaveLength(first.length)
+    return Math.max(...first.map((time, step) => Math.min(time, second[step])))
 }
 
+// The server stops a call that has one second of JavaScript in a turn. A turn is over at the first end of a step after
+// `TURN_MS`, as `turns.test.ts` shows, so the longest step tells the longest turn. Half of the second is about four times
+// the longest turn that we saw on the slowest CI machine (121 ms).
+const LONGEST_TURN_MS = 500
+// The server stops a call after 10 s, and each case makes six
+const CASE_MS = 60_000
+
 describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
-    test('is compared with another one, and read', async () => {
+    test('is compared with another one, and read', { timeout: CASE_MS }, async () => {
         const from = make('a')
         const to = make('b')
         expect(from.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
@@ -259,15 +266,13 @@ describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
         expect(diff.code).toBeUndefined()
         const plain = await call('plain', to)
         expect(plain.code).toBeUndefined()
-        // A call has one second of JavaScript in a turn. A turn is over at the first end of a step after `TURN_MS`, as
-        // `turns.test.ts` shows, so the longest step tells the longest turn
-        const ofDiff = Math.max(...(await leastTimes('diff-steps', from, to)))
-        const ofPlain = Math.max(...(await leastTimes('plain-steps', to)))
+        const ofDiff = await longestStep('diff-steps', from, to)
+        const ofPlain = await longestStep('plain-steps', to)
         process.stdout.write(
             `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, longest step ${ofDiff} ms, plainText ${plain.ms} ms, longest step ${ofPlain} ms\n`
         )
-        expect(TURN_MS + ofDiff).toBeLessThanOrEqual(200)
-        expect(TURN_MS + ofPlain).toBeLessThanOrEqual(200)
+        expect(TURN_MS + ofDiff).toBeLessThanOrEqual(LONGEST_TURN_MS)
+        expect(TURN_MS + ofPlain).toBeLessThanOrEqual(LONGEST_TURN_MS)
     })
 })
 

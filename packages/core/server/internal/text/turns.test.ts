@@ -2,6 +2,7 @@ import { diffSteps } from '@tinycld/core/server/internal/text/diff'
 import { atOnce, inTurns, type Steps, TURN_MS } from '@tinycld/core/server/internal/text/turns'
 import { MAX_HTML_LENGTH_IN_HOOK, plainText } from '@tinycld/core/server/text/html'
 import { diffHtml } from '@tinycld/core/server/text/htmldiff'
+import { Tokenizer } from 'parse5'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // The clock moves only when a step moves it, so the speed of the machine is not in the result
@@ -44,6 +45,12 @@ test('a turn ends after the first step that passes its time', async () => {
 const fill = (count: number, part: (i: number) => string) =>
     Array.from({ length: count }, (_, i) => part(i)).join('')
 
+function countSteps(steps: Steps<string>): number {
+    let count = 1
+    while (!steps.next().done) count += 1
+    return count
+}
+
 // A step has no clock. So each kind of work that grows with the text must stop after a part of it
 test.each<[string, (side: string) => string, number]>([
     // 4,096 characters in a step, for each text
@@ -56,10 +63,21 @@ test.each<[string, (side: string) => string, number]>([
     // 1,000,000 cells, 20,000 in a step
     ['the words of a long block', side => `<p>${fill(1000, i => `${side}${i} `)}</p>`, 50],
 ])('%s stops often', (_name, make, least) => {
-    const steps = diffSteps(make('a'), make('b'))
-    let count = 1
-    while (!steps.next().done) count += 1
-    expect(count).toBeGreaterThanOrEqual(least)
+    expect(countSteps(diffSteps(make('a'), make('b')))).toBeGreaterThanOrEqual(least)
+})
+
+// The time of a compare depends on the machine, so these count its work
+test('a compare of 500 blocks reads the texts in large parts, and its steps grow with the blocks', () => {
+    const paragraph = (i: number, end: string) =>
+        `<p>Paragraph ${i} of the <strong>report</strong> has a few words to compare, the ${end}.</p>`
+    const make = (changed: string) => fill(500, i => paragraph(i, i % 10 === 0 ? changed : 'same'))
+    const [from, to] = [make('old'), make('new')]
+    // The parser reads each character that is not in a tag or a large part with this
+    const tokenizer = Tokenizer.prototype as unknown as { _stateData(cp: number): void }
+    const readOne = vi.spyOn(tokenizer, '_stateData')
+    // The parts of the texts, their blocks, the parts of the table of blocks, the changed blocks, the output, and the end
+    expect(countSteps(diffSteps(from, to))).toBe(2 * 11 + 2 * 500 + 12 + 50 + 500 + 1)
+    expect(readOne.mock.calls.length).toBeLessThan((from.length + to.length) / 5)
 })
 
 describe('with a clock that is one step later at each look', () => {

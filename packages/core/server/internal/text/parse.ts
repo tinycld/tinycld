@@ -4,8 +4,8 @@ import type { Steps } from './turns'
 export type HtmlNode = DefaultTreeAdapterTypes.ChildNode
 export type HtmlElement = DefaultTreeAdapterTypes.Element
 
-// The limits fit the memory of a call, and the second of JavaScript that it has, with two such texts and their compare:
-// `text-runtime.test.ts` holds that.
+// The limits fit the memory and the time of a call, with two such texts and their compare: `text-runtime.test.ts` holds
+// that.
 /** In UTF-16 code units, the `length` of a string. Also the limit of the attributes of all elements together. */
 export const MAX_HTML_LENGTH = 96 * 1024
 /** Elements and comments, with those that the parser adds itself. The text nodes need no limit of their own. */
