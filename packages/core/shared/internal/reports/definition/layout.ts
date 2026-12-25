@@ -7,6 +7,7 @@ import type { ColumnPlan, ResultType } from './plan'
 import { Refused } from './problems'
 import type { ReportSpec, SpecHop, SpecNode } from './schema'
 import { isFigure, type Value, withCurrency } from './values'
+import { partOf } from './walk'
 
 type LayoutItem = NonNullable<ReportSpec['layout']>[number]
 
@@ -26,6 +27,7 @@ export class LayoutChecker {
     readonly #rows = new Map<string, ComputedRow>()
     readonly #within = new Map<string, readonly ComputedRow[]>()
     readonly #cells = new Map<ComputedRow, Map<string, Value>>()
+    readonly #blank = new Map<ComputedRow, Map<string, boolean>>()
 
     constructor(
         readonly checker: Checker,
@@ -97,7 +99,7 @@ export class LayoutChecker {
         const { id, formula } = column.column
         if (plan.percents.has(id)) return { type: 'percent' }
         if (this.#isBlank(row, column)) return { type: this.typeOf(id) }
-        const own = row.item.cells?.[id]
+        const own = partOf(row.item.cells, id)
         if (own) {
             const cellAt = `${row.at}.cells.${id}`
             const value = evaluate(new LayoutContext(this, row, column), own, cellAt)
@@ -120,10 +122,19 @@ export class LayoutChecker {
 
     /** The section totals that the cell reads are blank in this column, so the cell is blank. */
     #isBlank(row: ComputedRow, column: ColumnPlan): boolean {
+        const { id } = column.column
+        const answers = this.#blank.get(row) ?? new Map<string, boolean>()
+        this.#blank.set(row, answers)
+        const answer = answers.get(id) ?? this.#findBlank(row, column)
+        answers.set(id, answer)
+        return answer
+    }
+
+    #findBlank(row: ComputedRow, column: ColumnPlan): boolean {
         const { plan } = this.checker
         const { id } = column.column
         if (plan.percents.has(id)) return false
-        const own = row.item.cells?.[id]
+        const own = partOf(row.item.cells, id)
         const derived = plan.derived.has(id) ? column.column.formula : undefined
         const formula = own ?? derived ?? row.item.formula
         const reads = (node: SpecNode): boolean => {
@@ -147,7 +158,7 @@ class LayoutContext extends RowContext {
         readonly layout: LayoutChecker,
         readonly row: ComputedRow,
         /** Absent for the check of the formula alone. */
-        readonly column_: ColumnPlan | undefined,
+        readonly inColumn: ColumnPlan | undefined,
         open?: OpenColumns
     ) {
         super(layout.checker, open)
@@ -188,7 +199,7 @@ class LayoutContext extends RowContext {
     }
 
     override subtotal(id: string, at: string): Value {
-        const { layout, row, column_: column } = this
+        const { layout, row, inColumn: column } = this
         const earlier = layout.row(id)
         if (earlier) return layout.cell(earlier, column, at)
         if (!layout.hasSection(id)) {
@@ -269,7 +280,7 @@ class LayoutSizes {
     #cellSize(item: LayoutItem, id: string, cell: (id: string) => number): number {
         const { plan } = this.layout.checker
         if (id !== '' && !isFigure(this.layout.typeOf(id))) return 1
-        const own = item.cells?.[id]
+        const own = partOf(item.cells, id)
         if (own) return this.#formulaSize(own, id)
         const derived = plan.derived.has(id) ? plan.byId.get(id)?.column.formula : undefined
         if (derived) return this.#derivedSize(derived, cell)

@@ -18,7 +18,7 @@ import { Refused } from './problems'
 import type { SpecNode } from './schema'
 import type { SourceDefinition } from './sources'
 import { checkAggregate, isCondition, isFigure, type Value } from './values'
-import { formulasOf } from './walk'
+import { formulasOf, partOf } from './walk'
 
 // The types of all formulas, in the places where the engine compiles them. The first problem stops the checks: what comes
 // after it reads the part that is wrong.
@@ -178,7 +178,7 @@ function checkOpening(level: Level) {
     const { group, at } = plan.groups[level.index - 1] ?? {}
     for (const bound of plan.columns) {
         const { id } = bound.column
-        const cell = group?.opening?.cells?.[id]
+        const cell = partOf(group?.opening?.cells, id)
         if (!cell) continue
         const cellAt = `${at}.opening.cells.${id}`
         const value = evaluate(new LevelContext(level), cell, cellAt)

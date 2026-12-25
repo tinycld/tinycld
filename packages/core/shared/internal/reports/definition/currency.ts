@@ -15,6 +15,8 @@ export interface Currency {
     id: string
     /** The `<source>.<field>` that holds it. Two rows of one field can differ, and the run compares them. */
     field?: string
+    /** The ids of the currencies of a sum that reads them from more than one place. */
+    places?: readonly string[]
 }
 
 const isSame = (a: Currency, b: Currency) =>
@@ -34,9 +36,11 @@ export function combine(
     }
     const last = known.at(-1)
     if (!last?.field) return last
-    const places = new Set(known.filter(one => one.field === last.field).map(one => one.id))
-    if (places.size < 2) return last
-    return { kind: 'read', id: `any:${[...places].join()}`, field: last.field }
+    // Each place is in the id one time: an id made from the ids of sums would be twice as long after each sum
+    const same = known.filter(one => one.field === last.field)
+    const places = [...new Set(same.flatMap(one => one.places ?? [one.id]))].sort()
+    if (places.length < 2) return last
+    return { kind: 'read', id: `any:${places.join()}`, field: last.field, places }
 }
 
 /** The currency of the amount at the end of a path. `place` says which row the path starts at. */

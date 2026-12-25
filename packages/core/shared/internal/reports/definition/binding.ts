@@ -30,25 +30,23 @@ export const groupAtLevel = ({ spec }: Plan, level: number) => spec.groups?.[lev
 
 /**
  * The first column that a formula reads, also through other columns, which has no total above a level below `above`. Each
- * column says in `blankReadLevel` if there is one behind it, so the search goes only to such a column.
+ * column says in `blankReadLevel` if there is one behind it, so the search goes only to such a column. The nodes that wait
+ * are in a list, not on the call stack: a chain of columns that is too long is refused, but this comes here too.
  */
 export function blankColumn(plan: Plan, node: SpecNode, above: number): ColumnPlan | undefined {
     const seen = new Set<ColumnPlan>()
-    const find = (read: SpecNode | undefined): ColumnPlan | undefined => {
-        if (!read) return
+    const waiting = [node]
+    for (let read = waiting.pop(); read; read = waiting.pop()) {
+        const parts = [...(read.args ?? []), read.where]
         const column = read.col ? plan.byId.get(read.col) : undefined
         if (column && column.blankReadLevel > above && !seen.has(column)) {
             seen.add(column)
             if (column.blankLevel > above) return column
-            const found = find(column.column.formula) ?? find(column.column.rollup)
-            if (found) return found
+            parts.unshift(column.column.formula, column.column.rollup)
         }
-        for (const part of [...(read.args ?? []), read.where]) {
-            const found = find(part)
-            if (found) return found
-        }
+        // The last one is the next one
+        waiting.push(...parts.filter(part => part !== undefined).reverse())
     }
-    return find(node)
 }
 
 /** Writes `blankReadLevel`: the highest level of a column and of all that it reads. */

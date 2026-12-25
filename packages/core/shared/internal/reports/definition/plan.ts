@@ -53,6 +53,8 @@ export interface ColumnPlan {
     blankLevel: number
     /** As `blankLevel`, with the columns that its formulas read. */
     blankReadLevel: number
+    /** The cell of the column on a group is a figure over the rows of the group. */
+    totalsRows: boolean
     /** The hidden column with the condition of the tone. */
     tone?: ColumnPlan
     /** On the column of a tone: the column that has it. */
@@ -151,6 +153,9 @@ export interface Plan {
     detailTypes: Map<string, ResultType>
     levelTypes: Map<string, ResultType>
 }
+
+export const isGroupColumn = ({ groups }: Plan, column: ColumnPlan) =>
+    groups.some(group => group.column === column)
 
 /** '' is a formula with no type of its own, such as null. */
 export type ResultType = FieldType | ''

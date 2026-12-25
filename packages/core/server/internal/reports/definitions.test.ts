@@ -99,6 +99,15 @@ function isOfTheRun({ problems }: Refusal): boolean {
     )
 }
 
+/** The engine ran these. */
+const REFUSED_HERE: Record<string, unknown> = {
+    // Its list has 1e400, which is Infinity in JavaScript
+    'TestAListComparesAsBoundValues fixture~31 spec~138': {
+        status: 400,
+        codes: { 'columns.2.formula.args.1.value.2': 'invalid' },
+    },
+}
+
 describe.each(TOPICS)('%s', topic => {
     const content = readTopic(topic)
 
@@ -116,6 +125,9 @@ describe.each(TOPICS)('%s', topic => {
             if (isRefused || !(key in wanted))
                 wanted[key] = partsOf(isRefused ? refusal : undefined)
         }
+        for (const [key, refused] of Object.entries(REFUSED_HERE)) {
+            if (key in wanted) wanted[key] = refused
+        }
         expect(found).toEqual(wanted)
     })
 })
@@ -129,15 +141,50 @@ interface RefusedDefinition {
     spec: unknown
 }
 
-// Where the checks say more than the Go engine, or say it at a better place
-const DIFFERENCES: Record<string, string> = {
-    TestABrokenMarkIsBounded: 'the list ends at 50 problems',
-    TestValidateRefusesAFormulaChainThatDoubles: 'the list ends at 50 problems',
-    TestADrillIsRefusedWhereItsPivotOrFormDoesNotFit: 'the path goes to the part of the range',
-    TestASortFormulaMayLookUp: 'a fault of the form hides the faults of the names',
-    TestDisplayLayoutsAreChecked: 'a fault of the form hides the faults of the names',
-    TestWriteInRefusals: 'Go also refused the path that it had removed',
+interface Difference {
+    test: string
+    /** The paths of Go name the one case of the test. */
+    go: string[]
+    here: string[]
 }
+
+const paths = (from: number, count: number, path: (i: number) => string) =>
+    Array.from({ length: count }, (_, i) => path(from + i))
+
+// The cases with other paths than those of the Go engine
+const DIFFERENCES: Difference[] = [
+    // The list ends at 50 problems
+    {
+        test: 'TestABrokenMarkIsBounded',
+        go: paths(0, 60, i => `columns.${i}.path.0.field`),
+        here: paths(0, 50, i => `columns.${i}.path.0.field`),
+    },
+    {
+        test: 'TestValidateRefusesAFormulaChainThatDoubles',
+        go: paths(9, 91, i => `columns.${i}`),
+        here: paths(9, 50, i => `columns.${i}`),
+    },
+    // A fault of the form hides the faults of the names
+    {
+        test: 'TestASortFormulaMayLookUp',
+        go: ['sort.0.formula.value', 'sort.1.dir'],
+        here: ['sort.1.dir'],
+    },
+    {
+        test: 'TestDisplayLayoutsAreChecked',
+        go: ['display.layouts.0.cells', 'display.layouts.0.width'],
+        here: ['display.layouts.0.width'],
+    },
+    // Go also refused the path that it had removed
+    {
+        test: 'TestWriteInRefusals',
+        go: ['columns.3.path', 'columns.3.writeIn'],
+        here: ['columns.3.writeIn'],
+    },
+]
+
+const hasPaths = (found: readonly (readonly [string, string])[], expected: readonly string[]) =>
+    found.length === expected.length && found.every(([path]) => expected.includes(path))
 
 /** Go had the form of the whole definition at one path, and the form of a header line at the line. */
 const isBelow = (path: string, above: string) => above === 'spec' || path.startsWith(`${above}.`)
@@ -149,7 +196,7 @@ test('each definition that the Go checks refused is refused at the same parts', 
     const { sources, cases }: { sources: SourceDefinition[]; cases: RefusedDefinition[] } =
         JSON.parse(readFileSync(`${import.meta.dirname}/corpus/refusals.json`, 'utf8'))
     const wrong: string[] = []
-    const differ = new Set<string>()
+    const differ: Difference[] = []
     for (const { tests, sources: ids, shipped = {}, status, problems, spec } of cases) {
         const known = ids.flatMap(id => sources[id] ?? [])
         const reports = Object.entries(shipped).map(([key, defs]) => [key, defs ?? []] as const)
@@ -173,12 +220,17 @@ test('each definition that the Go checks refused is refused at the same parts', 
                 })
             )
         if (isEqual) continue
-        const reason = tests.find(name => name in DIFFERENCES)
-        if (reason && refusal?.status === status) differ.add(reason)
+        const difference = DIFFERENCES.find(
+            ({ test, go, here }) =>
+                tests.includes(test) && hasPaths(wanted, go) && hasPaths(found, here)
+        )
+        if (difference && refusal?.status === status) differ.push(difference)
         else wrong.push(JSON.stringify({ tests, wanted, status, refusal, spec }))
     }
     expect(wrong).toEqual([])
-    expect([...differ].sort()).toEqual(Object.keys(DIFFERENCES).sort())
+    // One case for each difference
+    expect(new Set(differ)).toEqual(new Set(DIFFERENCES))
+    expect(differ).toHaveLength(DIFFERENCES.length)
 })
 
 // The reports of a ledger, with the size of the largest real ones

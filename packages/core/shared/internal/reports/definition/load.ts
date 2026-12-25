@@ -2,6 +2,7 @@ import { type Alias, replaceAliases } from './aliases'
 import { bind } from './bind'
 import type { ShippedReports } from './binding'
 import { checkTypes } from './check'
+import { hasTooMany } from './counts'
 import { readForm } from './form'
 import { readLookups } from './lookups'
 import type { Plan } from './plan'
@@ -44,9 +45,10 @@ export function loadSpec(
             `the source "${definition.source}" does not exist`
         )
     }
-    const lookups = base && readLookups(definition, problems)
+    const isTooLong = hasTooMany(definition, problems)
+    const lookups = base && !isTooLong ? readLookups(definition, problems) : undefined
     const aliased = lookups ? replaceAliases(definition, sources, lookups) : []
-    const plan = lookups && bind(definition, base, sources, lookups, shipped, problems)
+    const plan = base && lookups && bind(definition, base, sources, lookups, shipped, problems)
     const refusal = problems.refusal()
     if (refusal) return { refusal }
     if (!plan) throw new Error('a definition with no plan was not refused')

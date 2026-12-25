@@ -1,13 +1,11 @@
-import { MOST_COLUMNS } from './bind-columns'
 import { type Binding, blankColumn, columnAt, groupAtLevel, isPivotCell } from './binding'
 import { countKinds } from './context'
+import { MOST_COLUMNS } from './counts'
 import { isId, MOST_LABEL } from './params'
 import type { ColumnPlan } from './plan'
-import { cellPlaceProblem, DISPLAY_WIDTHS, type DisplayLayout, type ReportSpec } from './schema'
+import { cellPlaceProblem, type DisplayLayout, type ReportSpec } from './schema'
 import { characters } from './text'
 import { formulasOf, sorted, walk } from './walk'
-
-const MOST_ITEMS = 200
 
 type LayoutItem = NonNullable<ReportSpec['layout']>[number]
 
@@ -85,9 +83,6 @@ export function bindLayout(binding: Binding) {
     const { plan, problems } = binding
     const items = plan.spec.layout ?? []
     if (items.length === 0) return
-    if (items.length > MOST_ITEMS) {
-        problems.bad('layout', `a layout has at most ${MOST_ITEMS} items`)
-    }
     checkFirstGroup(binding)
     const ids = new Set<string>()
     const sections = new Set<string>()
@@ -242,13 +237,6 @@ export function bindDisplay(binding: Binding) {
         if (columnAt(binding, id, at)?.column.hidden) {
             problems.bad(at, 'a hidden column is never shown, so it has no fit')
         }
-    }
-    if (layouts.length > DISPLAY_WIDTHS.length) {
-        problems.bad(
-            'display.layouts',
-            `a report has at most ${DISPLAY_WIDTHS.length} display layouts, one per width`
-        )
-        return
     }
     const widths = new Set<string>()
     for (const [i, layout] of layouts.entries()) {

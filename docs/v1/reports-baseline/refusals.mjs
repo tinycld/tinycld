@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const [recorded, target] = process.argv.slice(2)
 const { sources, cases } = JSON.parse(readFileSync(recorded, 'utf8'))
-// `load.test.ts` makes the large ones
+// Six definitions are longer. `worst.test.ts` makes the same faults: a long name of a part, the size of a rollup and of an
+// opening cell, and layouts that are too large through their sections, their earlier rows and their columns.
 const MOST_CHARACTERS = 8000
 
 const texts = []

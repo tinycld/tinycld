@@ -1,6 +1,7 @@
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
 import { type Binding, isPivotCell } from './binding'
 import { isAggregate, isRunning } from './context'
+import { COLUMN_COUNT } from './counts'
 import { MOST_SCALE } from './functions'
 import { isId, MOST_LABEL } from './params'
 import { bindPath } from './paths'
@@ -10,7 +11,6 @@ import { allowsAggregate } from './sources'
 import { characters } from './text'
 import { someNode } from './walk'
 
-export const MOST_COLUMNS = 100
 const MOST_FORMAT = 32
 
 /** The column that a detail label of only `{ col }` repeats. */
@@ -199,6 +199,7 @@ function bindColumn(binding: Binding, column: SpecColumn, index: number) {
         scale: 0,
         blankLevel: 0,
         blankReadLevel: 0,
+        totalsRows: false,
     }
     const report = (part: string, message: string | undefined) => {
         if (message) problems.bad(part ? `${at}.${part}` : at, message)
@@ -240,6 +241,7 @@ function addToneColumns({ plan }: Binding) {
             scale: 0,
             blankLevel: 0,
             blankReadLevel: 0,
+            totalsRows: false,
             toneOf: column,
         }
         column.tone = toneColumn
@@ -251,9 +253,7 @@ function addToneColumns({ plan }: Binding) {
 export function bindColumns(binding: Binding) {
     const { plan, problems } = binding
     const { columns } = plan.spec
-    if (columns.length === 0 || columns.length > MOST_COLUMNS) {
-        problems.bad('columns', `a report has 1 to ${MOST_COLUMNS} columns`)
-    }
+    if (columns.length === 0) problems.bad('columns', COLUMN_COUNT)
     for (const [i, column] of columns.entries()) bindColumn(binding, column, i)
     addToneColumns(binding)
     for (const { column } of plan.columns) {

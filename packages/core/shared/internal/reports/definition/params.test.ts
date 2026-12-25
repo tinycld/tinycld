@@ -256,11 +256,6 @@ describe('the params of a definition', () => {
             [{ ...teams('All {group}'), header: 'Teams' }],
             'params.0.header: a header line names the chosen options with {label}',
         ],
-        [
-            '21 params',
-            Array.from({ length: 21 }, (_, i) => text(`p${i}`)),
-            'params: a report has at most 20 params',
-        ],
     ])('%s is refused', (_name, defs, refusal) => {
         expect(refusalOf(() => checkParamDefs(defs))).toContain(refusal)
     })

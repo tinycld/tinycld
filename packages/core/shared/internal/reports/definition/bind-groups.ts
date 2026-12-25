@@ -14,8 +14,6 @@ import { LABEL_VALUE_TOKEN, type SpecGroup } from './schema'
 import { characters } from './text'
 import { sorted } from './walk'
 
-const MOST_SORTS = 10
-const MOST_GROUPS = 6
 const MOST_PIVOT_COLUMNS = 200
 const USUAL_PIVOT_COLUMNS = 50
 
@@ -27,9 +25,6 @@ export const countOf = (text: string, part: string) => text.split(part).length -
 export function bindSort(binding: Binding) {
     const { plan, problems } = binding
     const keys = plan.spec.sort ?? []
-    if (keys.length > MOST_SORTS) {
-        problems.bad('sort', `a report sorts by at most ${MOST_SORTS} columns`)
-    }
     for (const [i, { col, formula, dir }] of keys.entries()) {
         const at = `sort.${i}`
         const isDescending = dir === 'desc'
@@ -112,9 +107,6 @@ function checkLevel({ problems }: Binding, group: SpecGroup, at: string, i: numb
 export function bindGroups(binding: Binding) {
     const { plan, problems } = binding
     const groups = plan.spec.groups ?? []
-    if (groups.length > MOST_GROUPS) {
-        problems.bad('groups', `a report has at most ${MOST_GROUPS} group levels`)
-    }
     const ids = new Set<string>()
     for (const [i, group] of groups.entries()) {
         const at = `groups.${i}`

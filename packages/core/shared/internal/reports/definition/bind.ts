@@ -117,9 +117,10 @@ export function bind(
             if (op === 'lookup' && source) readSource(plan, source)
         })
     }
-    checkSizes(binding)
     bindSort(binding)
     bindGroups(binding)
+    // It needs the columns of the groups
+    checkSizes(binding)
     bindPivot(binding)
     bindBlankLevels(binding)
     bindLayout(binding)

@@ -1,6 +1,6 @@
-import type { ReportSpec, SpecColumn, SpecHop, SpecNode } from './schema'
+import type { ReportSpec, SpecHop, SpecNode } from './schema'
 import { fieldOf, linkOf, type SourceDefinition, type SourceMap } from './sources'
-import { formulasOf } from './walk'
+import { formulasOf, partOf } from './walk'
 
 /** An old name of a field or a link, which the load replaced. */
 export interface Alias {
@@ -22,8 +22,7 @@ export function replaceAliases(
 
     const present = (source: SourceDefinition, key: string) => {
         if (fieldOf(source, key) || linkOf(source, key)) return key
-        const aliases = source.aliases ?? {}
-        const to = Object.hasOwn(aliases, key) ? aliases[key] : undefined
+        const to = partOf(source.aliases, key)
         if (to === undefined) return key
         found.push({ source: source.key, from: key, to })
         return to
@@ -89,40 +88,49 @@ function groupTargets(
     const columns = new Map(spec.columns.map(column => [column.id, column]))
     const targets = new Map<string, Source>()
 
-    const ofColumn = (column: SpecColumn | undefined, seen: Set<string>): Source => {
-        if (!column || seen.has(column.id)) return
-        seen.add(column.id)
-        if (column.path) return pathTarget(sources, base, column.path)
-        return column.formula && ofNode(base, column.formula, seen)
-    }
-    const firstOf = (source: Source, nodes: readonly SpecNode[], seen: Set<string>): Source => {
-        for (const node of nodes) {
-            const target = ofNode(source, node, seen)
-            if (target) return target
-        }
-    }
-    const ofNode = (source: Source, node: SpecNode, seen: Set<string>): Source => {
-        const { op, args = [] } = node
+    const ofNode = (source: Source, node: SpecNode): Source => {
         if (node.record) return pathTarget(sources, targets.get(node.record), node.path ?? [])
         if (node.outer) return pathTarget(sources, base, node.outer)
         if (node.path) return pathTarget(sources, source, node.path)
-        if (node.col) return ofColumn(columns.get(node.col), seen)
-        if (op === 'lookup') {
+    }
+    // The first part with a target gives it. The parts that wait are in a list, not on the call stack: no check has looked
+    // at the length of a chain of columns before this.
+    const ofColumn = (id: string): Source => {
+        const seen = new Set<string>()
+        const waiting: { source: Source; node: SpecNode }[] = [{ source: base, node: { col: id } }]
+        for (let next = waiting.pop(); next; next = waiting.pop()) {
+            const { source, node } = next
+            if (node.col && !node.record && !node.outer && !node.path) {
+                const column = columns.get(node.col)
+                if (!column || seen.has(column.id)) continue
+                seen.add(column.id)
+                const { path, formula } = column
+                if (path) waiting.push({ source: base, node: { path } })
+                else if (formula) waiting.push({ source: base, node: formula })
+                continue
+            }
+            const target = ofNode(source, node)
+            if (target) return target
             const read = lookups.get(node)
-            return read && ofNode(sources.get(node.source ?? ''), read, seen)
+            if (read) waiting.push({ source: sources.get(node.source ?? ''), node: read })
+            // The last one is the next one
+            for (const result of [...resultsOf(node)].reverse()) {
+                waiting.push({ source, node: result })
+            }
         }
-        if (op === 'if') return firstOf(source, args.slice(1), seen)
-        if (op === 'case') {
-            const results = args.filter((_, i) => i % 2 === 1 || i === args.length - 1)
-            return firstOf(source, results, seen)
-        }
-        if (op === 'coalesce') return firstOf(source, args, seen)
     }
     for (const { id, col, bucket } of spec.groups ?? []) {
-        if (targets.has(id)) continue
-        targets.set(id, bucket ? undefined : ofColumn(columns.get(col), new Set()))
+        if (!targets.has(id)) targets.set(id, bucket ? undefined : ofColumn(col))
     }
     return targets
+}
+
+/** The parts of a formula that can be its value. */
+function resultsOf({ op, args = [], path, record, outer }: SpecNode): readonly SpecNode[] {
+    if (path || record || outer) return []
+    if (op === 'if') return args.slice(1)
+    if (op === 'case') return args.filter((_, i) => i % 2 === 1 || i === args.length - 1)
+    return op === 'coalesce' ? args : []
 }
 
 function pathTarget(sources: SourceMap, from: Source, path: readonly SpecHop[]): Source {
@@ -130,7 +138,8 @@ function pathTarget(sources: SourceMap, from: Source, path: readonly SpecHop[]):
     for (const step of path) {
         if (!source) return
         if (!step.link) return step.field === 'id' ? source : undefined
-        const link = linkOf(source, step.link) ?? linkOf(source, source.aliases?.[step.link] ?? '')
+        const alias = partOf(source.aliases, step.link) ?? ''
+        const link = linkOf(source, step.link) ?? linkOf(source, alias)
         if (link?.cardinality !== 'toOne') return
         source = sources.get(link.target)
     }

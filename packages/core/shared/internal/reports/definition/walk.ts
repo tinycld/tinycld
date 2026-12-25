@@ -32,6 +32,10 @@ export interface Formula {
 export const sorted = <T>(parts: Readonly<Record<string, T>> = {}) =>
     Object.entries(parts).sort(([a], [b]) => (a < b ? -1 : 1))
 
+/** The part that the definition itself gives an id. An object also has `constructor` and other parts that nobody gave it. */
+export const partOf = <T>(parts: Readonly<Record<string, T>> | undefined, id: string) =>
+    parts && Object.hasOwn(parts, id) ? parts[id] : undefined
+
 type DrillValues = NonNullable<NonNullable<ReportSpec['columns'][number]['drill']>['pivotCells']>
 
 /** Each formula of the definition: the one list, so no check leaves a part out. */

@@ -7,19 +7,38 @@ import { CURRENT_VERSION, type ReportSpec, reportSpecSchema } from './schema'
 
 /** A formula has at most 32 levels. Each level is an object in a list, below at most 12 levels of other parts. */
 const MOST_DEPTH = 80
-/** `null` in these parts is a value: a formula that gives null, and a layout section for the blank group. */
-const NULL_PARTS: ReadonlySet<string> = new Set(['value', 'key'])
 const TOO_DEEP = 'a formula has at most 32 levels and 1000 nodes'
+const TOO_LARGE = 'this number is too large'
 
 type Parts = Record<string, unknown> | unknown[]
 type Path = readonly (string | number)[]
 
 const isParts = (value: unknown): value is Parts => typeof value === 'object' && value !== null
 
+/** The objects whose keys are ids of the definition: the cells by column, and the values of a drill by group and param. */
+const BY_ID = [
+    /^layout\.\d+\.cells$/,
+    /^groups\.\d+\.opening\.cells$/,
+    /^display\.columns$/,
+    /^columns\.\d+\.drill\.(levels|levels\.[^.]*|pivotCells)$/,
+]
+
+/** `null` is a value in a formula that gives null, and in the key of a layout section for the blank group. */
+function isNullValue(path: Path, key: string): boolean {
+    if (key === 'key') return path.length === 2 && path[0] === 'layout'
+    return key === 'value' && (path.length > 5 || !BY_ID.some(form => form.test(path.join('.'))))
+}
+
+const DRILL_RANGE =
+    /^(columns\.\d+\.drill\.(?:levels\.[^.]*|pivotCells)\.[^.]*)\.range\.(from|to)(?=\.|$)/
+
+/** The later checks name the days of a drill's range without `range`, so one part has one path. */
+const pathOf = (path: Path) => path.join('.').replace(DRILL_RANGE, '$1.$2') || 'spec'
+
 /** The formula that a path goes into: the parts below its first operands, condition or read value are its own. */
 function formulaPath(path: Path): string {
     const inside = path.findIndex(part => part === 'args' || part === 'where')
-    return (inside > 0 ? path.slice(0, inside) : path.slice(0, 1)).join('.') || 'spec'
+    return pathOf(inside > 0 ? path.slice(0, inside) : path.slice(0, 1))
 }
 
 /**
@@ -36,6 +55,10 @@ function withoutNulls(input: Parts, problems: Problems): unknown {
             return
         }
         const copy = (value: unknown, part: string | number) => {
+            // `JSON.parse` reads 1e999 as Infinity, which no answer and no SQL can hold
+            if (typeof value === 'number' && !Number.isFinite(value)) {
+                problems.bad(pathOf([...path, part]), TOO_LARGE)
+            }
             if (!isParts(value)) return value
             const child: Parts = Array.isArray(value) ? [] : {}
             waiting.push({ from: value, to: child, path: [...path, part] })
@@ -49,8 +72,8 @@ function withoutNulls(input: Parts, problems: Problems): unknown {
         if (Array.isArray(to)) continue
         for (const [key, value] of Object.entries(from)) {
             // An object cannot hold this key as data
-            if (key === '__proto__') problems.bad([...path, key].join('.'), noPart(key))
-            else if (value !== undefined && (value !== null || NULL_PARTS.has(key))) {
+            if (key === '__proto__') problems.bad(pathOf([...path, key]), noPart(key))
+            else if (value !== undefined && (value !== null || isNullValue(path, key))) {
                 to[key] = copy(value, key)
             }
         }
@@ -71,6 +94,11 @@ const WORDS: Record<string, string> = {
 }
 
 function messageOf(issue: z.core.$ZodIssue): string {
+    // The schema gives its own text to each limit but the one of a whole number
+    if (issue.code === 'too_big' && issue.message.startsWith('Too big')) return TOO_LARGE
+    if (issue.code === 'too_small' && issue.message.startsWith('Too small')) {
+        return 'this number is too small'
+    }
     if (issue.code !== 'invalid_type') return issue.message
     if (issue.message !== '' && !issue.message.startsWith('Invalid input')) return issue.message
     return `this part is ${WORDS[issue.expected] ?? issue.expected}`
@@ -79,10 +107,10 @@ function messageOf(issue: z.core.$ZodIssue): string {
 function addIssue(issue: z.core.$ZodIssue, problems: Problems) {
     const path = issue.path.map(String)
     if (issue.code === 'unrecognized_keys') {
-        for (const key of issue.keys) problems.bad([...path, key].join('.'), noPart(key))
+        for (const key of issue.keys) problems.bad(pathOf([...path, key]), noPart(key))
         return
     }
-    problems.bad(path.join('.') || 'spec', messageOf(issue))
+    problems.bad(pathOf(path), messageOf(issue))
 }
 
 /** A definition with the correct form. Only `loadSpec` says if its parts agree, and if its sources exist. */

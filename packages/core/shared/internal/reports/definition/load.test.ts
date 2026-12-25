@@ -158,16 +158,47 @@ describe('each problem is at its own part', () => {
         expect(drill({ range: { from: day, to: day }, x: 1 })).toEqual({
             [`${at}.x`]: 'a report has no part "x" here',
         })
+        // The later checks have the same path for a part of a range
         expect(drill({ range: { from: day } })).toEqual({
-            [`${at}.range.to`]: 'a formula node is missing',
+            [`${at}.to`]: 'a formula node is missing',
         })
         expect(drill({ range: { from: day, to: { pivotBound: 'end' } } })).toEqual({
-            [`${at}.range.to.pivotBound`]: 'pivotBound is from or to',
+            [`${at}.to.pivotBound`]: 'pivotBound is from or to',
         })
         expect(drill({ group: day, x: 1 })).toEqual({
             [`${at}.x`]: 'a report has no part "x" here',
         })
         expect(drill({ param: 4 })).toEqual({ [`${at}.param`]: 'this part is a text' })
+    })
+
+    test.each(['1e999', '-1e999', '[1, 1e999]'])('%s is not a finite number', value => {
+        const filter = JSON.parse(`{"op":"eq","args":[{"path":[]},{"value":${value}}]}`)
+        const at = `filter.args.1.value${value.startsWith('[') ? '.1' : ''}`
+        expect(problemsOf({ filter })).toEqual({ [at]: 'this number is too large' })
+    })
+
+    test('a number that is too large is not in the words of the schema library', () => {
+        const large = 'this number is too large'
+        const key = JSON.parse('1e999')
+        expect(problemsOf({ layout: [{ section: 'a', key }] })).toEqual({ 'layout.0.key': large })
+        expect(problemsOf(withFormula({ op: 'round', scale: 1e300 }))).toEqual({
+            'columns.1.formula.scale': large,
+        })
+        expect(problemsOf(withFormula({ op: 'round', scale: -1e300 }))).toEqual({
+            'columns.1.formula.scale': 'this number is too small',
+        })
+    })
+
+    test('null is a value only in a formula and in the key of a section', () => {
+        const grouped = {
+            columns: [name, { id: 'value', path: field('weight'), aggregate: 'sum' as const }],
+            groups: [{ id: 'g', col: 'name', opening: { label: 'Open', cells: { value: null } } }],
+            layout: [
+                { section: 's', title: 'None', key: null },
+                { row: 'r', label: 'R', formula: { value: null }, cells: { value: null } },
+            ],
+        }
+        expect(problemsOf(grouped as never)).toEqual({})
     })
 
     test('more than one column', () => {
@@ -304,56 +335,5 @@ describe('the size of a formula', () => {
             'columns.11',
             'columns.12',
         ])
-    })
-})
-
-describe('the worst input of 128 KiB is refused at once', () => {
-    const size = 128 * 1024
-    const lists = JSON.parse('['.repeat(size / 2) + ']'.repeat(size / 2))
-    const filters = JSON.parse(
-        `${'{"op":"not","args":['.repeat(size / 22)}{"value":true}${']}'.repeat(size / 22)}`
-    )
-    const keys = Object.fromEntries(Array.from({ length: size / 10 }, (_, i) => [`k${i}`, 1]))
-    const wide = {
-        op: 'and',
-        args: Array.from({ length: size / 15 }, () => ({ value: true })),
-    }
-    const readers = [
-        name,
-        ...Array.from({ length: 99 }, (_, i) => ({
-            id: `c${i}`,
-            formula: { op: 'add', args: Array.from({ length: 99 }, (_, j) => ({ col: `c${j}` })) },
-        })),
-    ]
-    test.each<[string, unknown]>([
-        ['lists in lists as the definition', lists],
-        ['lists in lists as a part', { ...valid, filter: lists }],
-        ['lists in lists as a value', { ...valid, filter: { value: lists } }],
-        ['conditions in conditions', { ...valid, filter: filters }],
-        ['one object with many keys', { ...valid, ...keys }],
-        ['one condition with many parts', { ...valid, filter: wide }],
-        ['columns that read each other', { ...valid, columns: readers }],
-        [
-            'columns that read each other and are blank above a group',
-            {
-                ...valid,
-                columns: readers.map((column, i) =>
-                    i > 0 ? { ...column, blankAbove: 'g' } : column
-                ),
-                groups: [{ id: 'g', col: 'name' }],
-            },
-        ],
-        [
-            'a list of many columns',
-            { ...valid, columns: Array.from({ length: size / 20 }, () => name) },
-        ],
-    ])('%s', (_, input) => {
-        const times = [1, 2, 3].map(() => {
-            const start = performance.now()
-            expect(loadSpec(input, zooSources)).toMatchObject({ refusal: { status: 400 } })
-            return performance.now() - start
-        })
-        // The other programs of the machine can stop one run, but not each of them
-        expect(Math.min(...times)).toBeLessThan(50)
     })
 })

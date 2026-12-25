@@ -13,7 +13,7 @@ import {
 import { evaluate, isAggregate } from './context'
 import { amountCurrency, combine } from './currency'
 import { bindPath } from './paths'
-import { type ColumnPlan, formulaAt, type Plan } from './plan'
+import { type ColumnPlan, formulaAt, isGroupColumn, type Plan } from './plan'
 import { Refused } from './problems'
 import type { SpecHop, SpecNode } from './schema'
 import {
@@ -31,32 +31,9 @@ import {
 export const keyIndex = ({ groups }: Plan, column: ColumnPlan, level: number) =>
     groups.findIndex((group, i) => i < level && group.column === column && !group.group.bucket)
 
-export const isGroupColumn = ({ groups }: Plan, column: ColumnPlan) =>
-    groups.some(group => group.column === column)
-
 /** The cell of the column on this level is its rollup. */
 export const showsRollup = ({ groups }: Plan, { column }: ColumnPlan, level: number) =>
     column.rollup !== undefined && (column.total !== 'rows' || level === groups.length)
-
-/** The cell of the column on a group is a figure over the rows of the group. */
-export function totalsRows(plan: Plan, column: ColumnPlan): boolean {
-    const seen = new Set<string>()
-    const inColumn = (read: ColumnPlan): boolean => {
-        if (read.column.aggregate) return true
-        if (seen.has(read.column.id)) return false
-        seen.add(read.column.id)
-        return read.column.formula !== undefined && inFormula(read.column.formula)
-    }
-    const inFormula = (node: SpecNode): boolean => {
-        // A lookup reads the rows of another source: one value for each row, not a total of these rows
-        if (node.op === 'lookup') return false
-        if (isAggregate(node)) return true
-        const read = node.col ? plan.byId.get(node.col) : undefined
-        if (read && (read.column.total === 'rows' || inColumn(read))) return true
-        return (node.args ?? []).some(inFormula)
-    }
-    return inColumn(column)
-}
 
 /**
  * The value of the column on one row that a total of the rows adds. It is checked on each level, so a column that has no sum
@@ -101,6 +78,8 @@ export function checkInColumn(
 /** The values of the columns on one level. Many formulas read one column, so each is checked one time. */
 export class Level {
     readonly #cells = new Map<string, Value>()
+    /** By the id of a column: its cell here reads a value of one row. */
+    readonly #oneRow = new Map<string, boolean>()
 
     constructor(
         readonly checker: Checker,
@@ -146,7 +125,7 @@ export class Level {
         const at = `${bound.at}.total`
         const added = addedCell(checker, bound)
         const isInnermost = index >= 1 && index === plan.groups.length
-        if (keyIndex(plan, bound, index) >= 0 || (isInnermost && totalsRows(plan, bound))) {
+        if (keyIndex(plan, bound, index) >= 0 || (isInnermost && bound.totalsRows)) {
             return this.#total(bound, bound.at, open)
         }
         return withCurrency({ type: added.type }, checker.totalCurrency(added, at))
@@ -194,11 +173,17 @@ export class Level {
     readsOneRow(formula: SpecNode): boolean {
         const { index, checker } = this
         const { plan } = checker
-        const seen = new Set<string>()
 
+        // Each answer is final: `checkSizes` refused the columns that read each other in a circle
         const inColumn = (id: string): boolean => {
+            const known = this.#oneRow.get(id)
+            if (known !== undefined) return known
             const bound = plan.byId.get(id)
-            if (!bound || seen.has(id)) return false
+            const found = bound !== undefined && ofColumn(bound)
+            this.#oneRow.set(id, found)
+            return found
+        }
+        const ofColumn = (bound: ColumnPlan): boolean => {
             const { column, path, blankLevel, totalHop } = bound
             if (index < blankLevel) return true
             let read = column.formula
@@ -207,11 +192,7 @@ export class Level {
             else if (keyIndex(plan, bound, index) >= 0) return false
             else if (path) return totalHop < 0
             else if (isGroupColumn(plan, bound)) return true
-            if (!read) return false
-            seen.add(id)
-            const found = inNode(read, false)
-            seen.delete(id)
-            return found
+            return read !== undefined && inNode(read, false)
         }
         const inLookup = (node: SpecNode): boolean => {
             if (node.col) return inColumn(node.col)

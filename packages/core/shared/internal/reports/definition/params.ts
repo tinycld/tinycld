@@ -12,7 +12,6 @@ import { GROUP_LABEL_TOKEN, HEADER_LABEL_TOKEN, type OptionsFrom, type ParamDef 
 import { characters } from './text'
 
 export const MOST_LABEL = 200
-const MOST_PARAMS = 20
 
 const ID = /^[A-Za-z][A-Za-z0-9_]{0,63}$/
 export const isId = (id: string) => ID.test(id)
@@ -304,9 +303,6 @@ function checkHeader({ type, header }: ParamDef, path: string) {
 
 /** Throws at the first param that is not valid. */
 export function checkParamDefs(defs: readonly ParamDef[]) {
-    if (defs.length > MOST_PARAMS) {
-        throw new Refused('params', `a report has at most ${MOST_PARAMS} params`)
-    }
     const seen = new Set<string>()
     for (const [i, def] of defs.entries()) {
         const path = `params.${i}`
