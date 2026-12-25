@@ -85,6 +85,7 @@ async function isThere(db: Db, id: string) {
 /** A submission that cannot go must not keep the others past their days, so an error does not stop the run. */
 async function remove(db: Db, id: string): Promise<'gone' | 'passing' | 'refused'> {
     try {
+        // Not in a transaction with no key: a run again would take it for one that the run before it did, and leave the row
         await db.delete('core/form_submissions', id)
         return 'gone'
     } catch (error) {
