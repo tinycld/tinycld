@@ -478,7 +478,8 @@ describe('change shares', () => {
         const draft = await makeReport()
         const open = await makeReport({ published: true })
         for (const client of [boss, admin, member, guest]) {
-            const group = await makeGroup(client)
+            // No group takes a guest (`org-guest-groups.test.ts`)
+            const group = await makeGroup(...(client === guest ? [] : [client]))
             for (const { id } of [draft, open]) {
                 await expect(
                     share(client, id, { user: client.id }, 'editor')
@@ -602,23 +603,21 @@ describe('read shares', () => {
 
 describe('a share of a group', () => {
     test('a viewer group reads the report and its own share, and changes nothing', async () => {
-        const [inGroup, inGuest] = [await clients.signIn('member'), await clients.signIn('guest')]
+        const inGroup = await clients.signIn('member')
         await server.hooks.settled()
-        const group = await makeGroup(inGroup, inGuest)
+        const group = await makeGroup(inGroup)
         const { id } = await makeReport()
         const added = await share(author, id, { group_id: group.id }, 'viewer')
-        for (const client of [inGroup, inGuest]) {
-            expect(await reads(client, id)).toBe(true)
-            expect(await sharesOf(client, id)).toEqual([added.id])
-            await expect(rename(client, id)).rejects.toMatchObject(denied)
-            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(denied)
-            await expect(share(client, id, { user: member.id }, 'viewer')).rejects.toMatchObject(
-                denied
-            )
-            await expect(
-                update(client, SHARES, added.id, { role: 'editor' })
-            ).rejects.toMatchObject(denied)
-        }
+        expect(await reads(inGroup, id)).toBe(true)
+        expect(await sharesOf(inGroup, id)).toEqual([added.id])
+        await expect(rename(inGroup, id)).rejects.toMatchObject(denied)
+        await expect(remove(inGroup, REPORTS, id)).rejects.toMatchObject(denied)
+        await expect(share(inGroup, id, { user: member.id }, 'viewer')).rejects.toMatchObject(
+            denied
+        )
+        await expect(update(inGroup, SHARES, added.id, { role: 'editor' })).rejects.toMatchObject(
+            denied
+        )
         expect(await reads(member, id)).toBe(false)
     })
 
