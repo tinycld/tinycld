@@ -5,6 +5,7 @@
 // many for the form, no screen of core stores a setting with a secret, a program writes with an API token, and an access of a
 // person who is deleted.
 import { randomUUID } from 'node:crypto'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import type { Locator, Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
 import { deleteUser, impersonate, inviteAsOwner, newUserId, ownerOf } from './harness/accounts'
@@ -192,12 +193,10 @@ for (const { layout, viewport } of [
         const own = events(page).filter({ hasText: 'Signed in' }).filter({ hasText: 'New User' })
         await expect(own.first()).toContainText('Chrome on')
         await expect(own.first()).toContainText('Network 198.')
-        // An admin may not change the account of the owner
-        await expect(
-            page.getByText('The events of other owners and admins do not show')
-        ).toBeVisible()
+        // An admin sees the events of the owner too, who does not manage the server
+        await expect(page.getByText('also of other owners and admins')).toBeVisible()
         const signIns = events(page).filter({ hasText: 'Signed in' })
-        await expect(signIns.filter({ hasText: TEST_USER_NAME })).toHaveCount(0)
+        await expect(signIns.filter({ hasText: TEST_USER_NAME }).first()).toBeVisible()
         await expectNoSidewaysScroll(page)
     })
 }
@@ -594,9 +593,18 @@ test('a deleted person keeps the name in the log', async ({ page, server, newMem
 test('a member and a guest have no link, and the address gives a text', async ({
     browser,
     newMember,
+    server,
 }) => {
     for (const role of ['member', 'guest'] as const) {
         const { email, password } = await newMember(role)
+        // No screen asks for them, so the server is asked: it gives no event of another person
+        const auth = createAuth({
+            url: server.url,
+            storage: memoryStorage(),
+            plainStorage: memoryStorage(),
+        })
+        await auth.signIn(email, password)
+        await expect(auth.admin.events()).rejects.toMatchObject({ code: 'forbidden' })
         const context = await browser.newContext()
         const page = await context.newPage()
         await loginAs(page, email, password)
