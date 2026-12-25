@@ -24,6 +24,8 @@ export const UI_CONTENT_HEIGHT = 'content-height'
 export const UI_CARET = 'caret'
 /** Page to host, in `ui`: the page scrolled. */
 export const UI_DOCUMENT_SCROLL = 'document-scroll'
+/** Page to host, in `ui`: the page got the focus of the app by a tap on a text that the user cannot change. */
+export const UI_FOCUS_TAKEN = 'focus-taken'
 
 /**
  * In `yjs`, both ways: one update of the shared document. The host sends what comes from the room, and the page sends

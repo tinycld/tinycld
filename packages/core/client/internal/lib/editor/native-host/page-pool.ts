@@ -1,5 +1,4 @@
 import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address'
-import type { Press } from './keep-field-focus'
 
 /** The part of a web view that the host of an editor uses. */
 export interface PageView {
@@ -19,8 +18,8 @@ export interface PageSource {
     onLost: () => void
     /** The web view got the size of its place on the screen. */
     onLayout?: () => void
-    /** The presses on the web view. */
-    press?: Press
+    /** A finger came down on the web view. */
+    onTouch?: () => void
 }
 
 export interface PooledPage {
