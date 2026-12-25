@@ -25,7 +25,7 @@ import {
 } from '@tinycld/core/client/ui/drawer'
 import type { MemberActions } from '@tinycld/core/shared/internal/lib/member-actions'
 import { X } from 'lucide-react-native'
-import { Text, View } from 'react-native'
+import { Platform, Text, View } from 'react-native'
 
 interface MemberDrawerProps {
     /** The drawer is open while there is a member. */
@@ -42,26 +42,34 @@ interface MemberDrawerProps {
     isMemberGone: boolean
     /** Moves the focus to the list of the members. */
     focusList: () => void
+    /** Native: to the row that opened the drawer, or to the list when that row is gone. */
+    focusOpener: () => void
 }
 
-export function MemberDrawer({ onClose, isMemberGone, focusList, ...props }: MemberDrawerProps) {
+export function MemberDrawer(all: MemberDrawerProps) {
+    const { onClose, isMemberGone, focusList, focusOpener, ...props } = all
     const { member } = props
     const isMobile = useBreakpoint() === 'mobile'
+    // Web gives the focus back by itself, to the row. Native has no such restore
+    const onWeb = isMemberGone ? focusList : undefined
     return (
         <Drawer
             isOpen={member !== undefined}
             onClose={onClose}
-            onRestoreFocus={isMemberGone ? focusList : undefined}
+            onRestoreFocus={Platform.OS === 'web' ? onWeb : focusOpener}
             anchor="right"
             size={isMobile ? 'full' : 'md'}
         >
-            <DrawerBackdrop />
+            <DrawerBackdrop hasOwnClose />
             <OpenedMember key={member?.id} {...props} />
         </Drawer>
     )
 }
 
-type OpenedMemberProps = Omit<MemberDrawerProps, 'onClose' | 'isMemberGone' | 'focusList'>
+type OpenedMemberProps = Omit<
+    MemberDrawerProps,
+    'onClose' | 'isMemberGone' | 'focusList' | 'focusOpener'
+>
 
 function OpenedMember(props: OpenedMemberProps) {
     const { member, actions, hasFailed, onRetry, onRemoved } = props

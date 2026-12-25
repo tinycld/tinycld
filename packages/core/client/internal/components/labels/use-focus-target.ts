@@ -1,3 +1,4 @@
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useCallback, useRef } from 'react'
 import { Platform, type ViewInstance } from 'react-native'
 
@@ -15,12 +16,12 @@ export function useFocusTarget() {
         if (instance === null || wait.current === undefined) return
         const { from } = wait.current
         wait.current = undefined
-        if (isFocusLeftOn(from)) instance.focus()
+        if (isFocusLeftOn(from)) moveFocus(instance)
     }, [])
     const focus = () => {
         const isThere = button.current !== null
         wait.current = isThere ? undefined : { from: activeElement() }
-        button.current?.focus()
+        if (button.current) moveFocus(button.current)
         return isThere
     }
     const forget = useCallback(() => {

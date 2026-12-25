@@ -1,5 +1,6 @@
 import { fieldInUse, useShowContent } from '@tinycld/core/client/internal/lib/page-focus'
-import { useLayerActive } from '@tinycld/core/client/ui/overlay/escape'
+import { useIsInLayer, useLayerActive } from '@tinycld/core/client/ui/overlay/escape'
+import { autoFocusFieldCount } from '@tinycld/core/client/ui/overlay/user-field'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Text, type TextInstance, type TextProps } from 'react-native'
 
@@ -29,17 +30,19 @@ function useFocusOfStep(
     takesFocusOnMount: boolean
 ) {
     const shown = useRef(takesFocusOnMount ? null : { step })
-    // React focuses an `autoFocus` field as it puts it on the page, and only an insertion effect runs before that
-    const start = useRef({ step, field: null as ReturnType<typeof fieldInUse> })
+    // On web React focuses an `autoFocus` field as it puts it on the page, and only an insertion effect runs before that.
+    // On native the field gets the focus later, so the count of such fields is read here too
+    const start = useRef({ step, field: null as ReturnType<typeof fieldInUse>, asked: 0 })
     const show = useShowContent(ref)
     // A sheet keeps its content while it slides out
     const isLayerActive = useLayerActive()
+    const isInLayer = useIsInLayer()
     useInsertionEffect(() => {
-        start.current = { step, field: fieldInUse() }
-    }, [step])
+        start.current = { step, field: fieldInUse(), asked: autoFocusFieldCount(isInLayer) }
+    }, [step, isInLayer])
     useEffect(() => {
         if (shown.current !== null && shown.current.step === step) return
         shown.current = { step }
-        if (isLayerActive) show(start.current.field)
+        if (isLayerActive) show(start.current.field, start.current.asked)
     }, [step, show, isLayerActive])
 }

@@ -4,6 +4,7 @@ import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { UnavailableReason } from '@tinycld/core/client/internal/components/settings/members/MemberSection'
 import { ThisPhonePrompt } from '@tinycld/core/client/internal/components/settings/notifications/ThisPhone'
+import { focusNotificationOpener } from '@tinycld/core/client/internal/lib/layer-opener'
 import {
     type NotificationItem,
     useNewestNotifications,
@@ -20,7 +21,7 @@ import { Drawer, DrawerBackdrop, DrawerBody, DrawerContent } from '@tinycld/core
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import { Bell, X } from 'lucide-react-native'
 import { type RefObject, useRef } from 'react'
-import { Pressable, Text, View, type ViewInstance } from 'react-native'
+import { Platform, Pressable, Text, View, type ViewInstance } from 'react-native'
 
 const TITLE = 'Notifications'
 
@@ -43,7 +44,12 @@ export function NotificationDrawer() {
     const isOpen = useWorkspaceStore(s => s.isNotificationsOpen)
     const setOpen = useWorkspaceStore(s => s.setNotificationsOpen)
     const isPhone = useBreakpoint() === 'mobile'
-    const props = { isOpen, mutations, onClose: () => setOpen(false) }
+    const props = {
+        isOpen,
+        mutations,
+        onClose: () => setOpen(false),
+        onRestoreFocus: Platform.OS === 'web' ? undefined : focusNotificationOpener,
+    }
     return isPhone ? <PhoneSheet {...props} /> : <SidePanel {...props} />
 }
 
@@ -54,11 +60,18 @@ interface ListProps {
 
 interface PanelProps extends ListProps {
     isOpen: boolean
+    onRestoreFocus: (() => void) | undefined
 }
 
-function PhoneSheet({ isOpen, ...list }: PanelProps) {
+function PhoneSheet({ isOpen, onRestoreFocus, ...list }: PanelProps) {
     return (
-        <Sheet isOpen={isOpen} onClose={list.onClose} label={TITLE} testID="notifications-sheet">
+        <Sheet
+            isOpen={isOpen}
+            onClose={list.onClose}
+            onRestoreFocus={onRestoreFocus}
+            label={TITLE}
+            testID="notifications-sheet"
+        >
             <SheetList {...list} />
         </Sheet>
     )
@@ -79,10 +92,15 @@ function SheetList(props: ListProps) {
     )
 }
 
-function SidePanel({ isOpen, ...list }: PanelProps) {
+function SidePanel({ isOpen, onRestoreFocus, ...list }: PanelProps) {
     return (
-        <Drawer isOpen={isOpen} onClose={list.onClose} anchor="right">
-            <DrawerBackdrop />
+        <Drawer
+            isOpen={isOpen}
+            onClose={list.onClose}
+            onRestoreFocus={onRestoreFocus}
+            anchor="right"
+        >
+            <DrawerBackdrop hasOwnClose />
             <DrawerContent aria-label={TITLE}>
                 <DrawerList {...list} />
             </DrawerContent>

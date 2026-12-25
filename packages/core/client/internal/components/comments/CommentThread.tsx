@@ -15,6 +15,7 @@ import type {
     DrawerRow,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import type { WrittenComment } from '@tinycld/core/client/lib/use-comment-mutations'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
@@ -99,7 +100,7 @@ function useFocusBack() {
     const ref = (button: ViewInstance | null) => {
         if (button === null || !isWaiting.current) return
         isWaiting.current = false
-        button.focus()
+        moveFocus(button)
     }
     const ask = () => {
         isWaiting.current = true

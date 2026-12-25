@@ -24,6 +24,7 @@ import {
     useCanManageLabel,
     useLabels,
 } from '@tinycld/core/client/lib/labels/use-labels'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -121,7 +122,9 @@ interface OpenerOptions {
 function useOpener({ list, dialog, open, rows, elseButton }: OpenerOptions) {
     const button = useFocusTarget()
     const { forget } = button
-    const focusElse = () => elseButton.current?.focus()
+    const focusElse = () => {
+        if (elseButton.current) moveFocus(elseButton.current)
+    }
     const idsAtOpen = useRef<string[]>([])
     /** The label that the dialog made. */
     const createdId = useRef<string>(undefined)

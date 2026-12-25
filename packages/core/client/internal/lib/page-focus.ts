@@ -261,9 +261,15 @@ function showContent(node: PageNode, before: HTMLElement | null): void {
     if (page.isKnown() || isInLayer(target)) content = null
 }
 
-/** The function that gives the focus to the heading of new content. `before`: `fieldInUse` before the change. */
+/**
+ * The function that gives the focus to the heading of new content. `before`: `fieldInUse` before the change. The count of
+ * `autoFocus` fields is for native: a browser focuses such a field before the effect of the heading.
+ */
 export const useShowContent = (ref: RefObject<TextInstance | null>) =>
-    useCallback((before: HTMLElement | null) => showContent(ref.current, before), [ref])
+    useCallback(
+        (before: HTMLElement | null, _asked: number) => showContent(ref.current, before),
+        [ref]
+    )
 
 /** The start of the page. */
 function focusStart(): void {

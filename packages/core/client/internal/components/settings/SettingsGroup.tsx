@@ -2,23 +2,38 @@ import { PressableLink } from '@tinycld/core/client/components/PressableLink'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ChevronRight, type LucideIcon } from 'lucide-react-native'
 import type { Href } from 'one'
-import type { ReactNode } from 'react'
-import { Text, View } from 'react-native'
+import type { ReactNode, Ref } from 'react'
+import { Text, type TextInstance, View } from 'react-native'
+
+interface GroupTitleProps {
+    title: string
+    ref?: Ref<TextInstance>
+}
 
 /** The title of a group whose rows are in a list, and so not in the box of a `SettingsGroup`. */
-export function GroupTitle({ title }: { title: string }) {
+export function GroupTitle({ title, ref }: GroupTitleProps) {
     return (
-        <Text accessibilityRole="header" className="text-sm font-semibold text-muted-foreground">
+        <Text
+            ref={ref}
+            accessibilityRole="header"
+            className="text-sm font-semibold text-muted-foreground"
+        >
             {title}
         </Text>
     )
 }
 
+interface SettingsGroupProps {
+    title: string
+    titleRef?: Ref<TextInstance>
+    children: ReactNode
+}
+
 /** A titled box with rows on the settings page. */
-export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+export function SettingsGroup({ title, titleRef, children }: SettingsGroupProps) {
     return (
         <View className="gap-2">
-            <GroupTitle title={title} />
+            <GroupTitle ref={titleRef} title={title} />
             <View className="overflow-hidden rounded-xl border border-border bg-surface">
                 {children}
             </View>
