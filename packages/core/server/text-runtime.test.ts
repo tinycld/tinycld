@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
+import { TURN_MS } from '@tinycld/core/server/internal/text/turns'
 import { MAX_DEPTH, MAX_HTML_LENGTH, MAX_NODES } from '@tinycld/core/server/text/html'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -14,6 +15,7 @@ const SERVER = `
 import { routes } from 'ferrobase:server'
 import { HtmlLimitError, plainText } from '@tinycld/core/server/text/html'
 import { diffHtml } from '@tinycld/core/server/text/htmldiff'
+import { diffSteps, inTurns, plainSteps } from '@tinycld/core/server/text/steps-of-test'
 
 const answer = async work => {
     try {
@@ -35,26 +37,29 @@ routes.post(
     { public: true }
 )
 
-// A timer that sets itself again runs once between two turns, so the longest time between two runs is the longest turn
+function* timed(steps) {
+    const times = []
+    for (;;) {
+        const start = Date.now()
+        const step = steps.next()
+        times.push(Date.now() - start)
+        if (step.done) return times
+        yield
+    }
+}
 routes.post(
-    '/turns',
+    '/diff-steps',
     async request => {
         const { from, to } = await request.json()
-        let last = Date.now()
-        let longest = 0
-        let count = 0
-        let isDone = false
-        const tick = () => {
-            longest = Math.max(longest, Date.now() - last)
-            last = Date.now()
-            count += 1
-            if (!isDone) setTimeout(tick, 0)
-        }
-        setTimeout(tick, 0)
-        await diffHtml(from, to)
-        isDone = true
-        tick()
-        return Response.json({ longest, count })
+        return Response.json({ times: await inTurns(timed(diffSteps(from, to))) })
+    },
+    { public: true }
+)
+routes.post(
+    '/plain-steps',
+    async request => {
+        const { from } = await request.json()
+        return Response.json({ times: await inTurns(timed(plainSteps(from))) })
     },
     { public: true }
 )
@@ -69,6 +74,13 @@ routes.post(
 )
 `
 
+// A package cannot import an internal file of core, so the copy of the app has this file that gives them
+const STEPS = `
+export { diffSteps } from '@tinycld/core/server/internal/text/diff'
+export { plainSteps } from '@tinycld/core/server/internal/text/plain'
+export { inTurns } from '@tinycld/core/server/internal/text/turns'
+`
+
 // In MiB. On Linux the engine adds 8 bytes to each allocation (`MALLOC_OVERHEAD`), so a case that fits on macOS can have
 // no memory there: a tree of many nodes took about 1.7 MiB more. So macOS has 2 MiB less than Linux, and finds such a
 // fault before CI does. Both are under `CALL_MEMORY`, the memory of a call of a server.
@@ -81,6 +93,7 @@ const directory = mkdtempSync(join(tmpdir(), 'tinycld-text-runtime-'))
 beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': SERVER })
     addPage(app)
+    writeFileSync(join(app.dir, 'packages/core/server/text/steps-of-test.ts'), STEPS)
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(MEMORY_OF_TEST))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
     server = await startWithLog(directory, binary =>
@@ -99,12 +112,13 @@ interface Answer {
     out: string
     ms: number
     code?: string
-    /** Of the `turns` route: the longest turn in ms, and how many turns there were. */
-    longest: number
-    count: number
+    /** Of the two `-steps` routes: the ms of each step of the work. */
+    times: number[]
 }
 
-async function call(path: 'plain' | 'diff' | 'turns', from: string, to = ''): Promise<Answer> {
+type StepsPath = 'plain-steps' | 'diff-steps'
+
+async function call(path: 'plain' | 'diff' | StepsPath, from: string, to = ''): Promise<Answer> {
     let answer: Answer | undefined
     // With the log of the call: only it says that a call had no memory
     await withLog(server, async () => {
@@ -134,7 +148,9 @@ test('both functions work in the server', async () => {
     )
 })
 
-test('a compare of two texts of 500 blocks takes at most 300 ms', async () => {
+// Its time is only for `docs/v1/notify-speed.md`: the same work takes twice as long on one CI machine as on another.
+// `turns.test.ts` counts the work.
+test('compares two texts of 500 blocks', async () => {
     const from = document(500, 'old')
     const to = document(500, 'new')
     const times: number[] = []
@@ -145,7 +161,6 @@ test('a compare of two texts of 500 blocks takes at most 300 ms', async () => {
     }
     times.sort((a, b) => a - b)
     process.stdout.write(`diffHtml of 500 blocks, ${from.length} characters each, ms: ${times}\n`)
-    expect(times[3]).toBeLessThanOrEqual(300)
 })
 
 // Texts at the limits: each one must fit in the memory of a call, also as both sides of a compare
@@ -223,23 +238,49 @@ const LARGEST: [string, (side: string) => string][] = [
     ],
 ]
 
-describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
+/**
+ * The ms of the longest step of the work. The steps are the same each time, so the shortest time of a step in three calls
+ * is its work: a pause of the machine makes a step long in one of them, and a step with much work is long in all of them.
+ */
+async function longestStep(path: StepsPath, from: string, to?: string): Promise<number> {
+    const { times: first } = await call(path, from, to)
+    const { times: second } = await call(path, from, to)
+    const { times: third } = await call(path, from, to)
+    expect([second.length, third.length]).toEqual([first.length, first.length])
+    return Math.max(...first.map((time, step) => Math.min(time, second[step], third[step])))
+}
+
+// The server stops a call that has one second of JavaScript in a turn. A turn is over at the first end of a step after
+// `TURN_MS`, as `turns.test.ts` shows, so the longest step tells the longest turn. Half of the second is about four times
+// what the slowest CI machine needs (40 ms, and a step of 81 ms).
+const LONGEST_TURN_MS = 500
+
+describe.each(LARGEST)('a text at a limit: %s', (name, make) => {
+    const from = make('a')
+    const to = make('b')
+
     test('is compared with another one, and read', async () => {
-        const from = make('a')
-        const to = make('b')
         expect(from.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
         expect(to.length).toBeLessThanOrEqual(MAX_HTML_LENGTH)
         const diff = await call('diff', from, to)
         expect(diff.code).toBeUndefined()
         const plain = await call('plain', to)
         expect(plain.code).toBeUndefined()
-        // A call has one second of JavaScript in a turn, and a slow server takes a few times as long as this Mac. The
-        // longest turn on this Mac is about 50 ms; a compare with no waits takes more than this limit
-        const turns = await call('turns', from, to)
-        expect(turns.longest).toBeLessThanOrEqual(200)
         process.stdout.write(
-            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms, longest turn ${turns.longest} ms of ${turns.count}\n`
+            `${name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms\n`
         )
+    })
+
+    test('has no long turn in the compare', async () => {
+        const longest = await longestStep('diff-steps', from, to)
+        process.stdout.write(`${name}: longest step of diffHtml ${longest} ms\n`)
+        expect(TURN_MS + longest).toBeLessThanOrEqual(LONGEST_TURN_MS)
+    })
+
+    test('has no long turn in the read', async () => {
+        const longest = await longestStep('plain-steps', to)
+        process.stdout.write(`${name}: longest step of plainText ${longest} ms\n`)
+        expect(TURN_MS + longest).toBeLessThanOrEqual(LONGEST_TURN_MS)
     })
 })
 

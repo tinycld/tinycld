@@ -1,11 +1,11 @@
 import { type DefaultTreeAdapterTypes, defaultTreeAdapter, html, Parser } from 'parse5'
-import { atOnce, type Steps } from './turns'
+import type { Steps } from './turns'
 
 export type HtmlNode = DefaultTreeAdapterTypes.ChildNode
 export type HtmlElement = DefaultTreeAdapterTypes.Element
 
-// The limits fit the memory of a call, and the second of JavaScript that it has, with two such texts and their compare:
-// `text-runtime.test.ts` holds that.
+// The limits fit the memory and the time of a call, with two such texts and their compare: `text-runtime.test.ts` holds
+// that.
 /** In UTF-16 code units, the `length` of a string. Also the limit of the attributes of all elements together. */
 export const MAX_HTML_LENGTH = 96 * 1024
 /** Elements and comments, with those that the parser adds itself. The text nodes need no limit of their own. */
@@ -120,8 +120,6 @@ export function* parseSteps(source: string): Steps<HtmlNode[]> {
     release(childNodes)
     return childNodes
 }
-
-export const parseHtml = (source: string): HtmlNode[] => atOnce(parseSteps(source))
 
 /**
  * Lets the engine free each node when its last user ends. A node and its parent hold each other, and the engine does not

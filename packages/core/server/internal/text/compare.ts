@@ -5,8 +5,8 @@ import { escapeHtml } from './write'
 
 /**
  * The cells of all tables of one compare: that of blocks by blocks, and then those of words by words. Each table is
- * quadratic, and each reader can ask for a compare. A call has one second of JavaScript, and the two parses take half of
- * it for the largest texts: `text-runtime.test.ts` has that case.
+ * quadratic, and each reader can ask for a compare. The server stops a call after 10 s, and the largest compare takes about
+ * 2 s on a slow machine: `text-runtime.test.ts` has that case.
  */
 const MAX_LCS_CELLS = 1_500_000
 /** The word overlap above which a removed and an added block in the same place are one block with word marks. */
