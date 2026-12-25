@@ -66,7 +66,7 @@ async function openAs(browser: Browser, { email, password }: Account, startAt = 
     return { page, close: () => context.close() }
 }
 
-/** The path of the page of the app for the link on the screen. The link itself has no port (`global-setup.ts`). */
+/** The path of the page of the app for the link on the screen. */
 async function shownResetPath(page: Page) {
     await expect(linkUrl(page)).toBeVisible()
     return `/a/reset-password${new URL((await linkUrl(page).textContent()) ?? '').hash}`

@@ -128,7 +128,7 @@ interface LinkPaths {
     path: string
 }
 
-/** The link of the server has no port (`global-setup.ts`), so a spec opens a path on the address of its server. */
+/** The paths of a link of the server, which a spec opens on the address of its server. */
 function pathsOf(link: string | null, page: string): LinkPaths {
     if (link === null) throw new Error('the server gave no link')
     const { pathname, hash } = new URL(link)

@@ -51,6 +51,15 @@ interface WorkerFixtures {
     seedClock: SeedStart
 }
 
+// The links of the mails. `test-server` puts its own address in the place of `{origin}`, in a setting of its start only
+const LINKS = {
+    'auth.urls.invite': '{origin}/a/accept-invite#token={token}',
+    'auth.urls.reset': '{origin}/a/reset-password#token={token}',
+    'auth.urls.setup': '{origin}/a/setup#token={token}',
+    'auth.urls.verify': '{origin}/a/verify-email#token={token}',
+    'auth.urls.emailChange': '{origin}/a/confirm-email#token={token}',
+}
+
 // `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
 // `accounts.ts` and for `giveAddress`
 const start = (env: string) =>
@@ -61,6 +70,7 @@ const start = (env: string) =>
         env,
         binary: process.env.FERROBASE_BIN,
         trustProxy: true,
+        settings: LINKS,
     })
 
 /**
