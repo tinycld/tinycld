@@ -1,6 +1,7 @@
 // The rules with a schedule. A cron entry is fixed at the load, so one job each minute looks for the rules that are due.
 
 import type { Db } from 'ferrobase:server'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { requestRun } from '@tinycld/core/server/internal/automation/request-run'
 import { type DueRule, dueRules } from '@tinycld/core/server/internal/automation/rule-reads'
@@ -56,7 +57,7 @@ async function startRule(head: DueRule, db: Db, server: EngineServer) {
     } catch (error) {
         server.log.error('automation.schedule', 'a schedule could not start its rule', {
             ruleId,
-            error: String(error),
+            ...kindOfError(error),
         })
     }
 }
