@@ -1,5 +1,6 @@
 import { getIcon } from '@tinycld/core/client/internal/components/workspace/package-icon-map'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import { moreTab } from '@tinycld/core/client/internal/lib/layer-opener'
 import {
     unreadText,
     useUnreadCount,
@@ -12,7 +13,8 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { Ellipsis, type LucideIcon } from 'lucide-react-native'
-import { Pressable, Text, View } from 'react-native'
+import type { Ref } from 'react'
+import { Pressable, Text, View, type ViewInstance } from 'react-native'
 
 /** The others are in the More drawer. */
 export const MAX_VISIBLE_TABS = 4
@@ -46,6 +48,7 @@ function MoreTab() {
     const noun = unread === '1' ? 'notification' : 'notifications'
     return (
         <Tab
+            ref={moreTab}
             testID="nav-more"
             label="More"
             accessibilityLabel={unread === '' ? 'More' : `More (${unread} unread ${noun})`}
@@ -87,14 +90,16 @@ interface TabProps {
     hasMark?: boolean
     accessibilityLabel?: string
     onPress: () => void
+    ref?: Ref<ViewInstance>
 }
 
 function Tab(props: TabProps) {
-    const { testID, label, Icon, isActive, isExpanded, hasMark = false, onPress } = props
+    const { testID, label, Icon, isActive, isExpanded, hasMark = false, onPress, ref } = props
     const { accessibilityLabel = label } = props
     const color = useThemeColor(isActive ? 'rail-active-text' : 'rail-text')
     return (
         <Pressable
+            ref={ref}
             testID={testID}
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}

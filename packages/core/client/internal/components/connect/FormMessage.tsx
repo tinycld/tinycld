@@ -1,8 +1,9 @@
 import { Text, View } from 'react-native'
 
 const TONES = {
-    danger: { box: 'bg-danger-soft', letters: 'text-danger', role: 'alert' },
-    info: { box: 'bg-surface-secondary', letters: 'text-info', role: 'status' },
+    // `text-danger` on its tint, and `text-info` in light mode, have less than the contrast of 4.5 that text needs
+    danger: { box: 'bg-danger-soft', letters: 'text-danger-soft-foreground', role: 'alert' },
+    info: { box: 'bg-surface-secondary', letters: 'text-foreground', role: 'status' },
     plain: { box: 'bg-surface-secondary', letters: 'text-foreground', role: undefined },
 } as const
 

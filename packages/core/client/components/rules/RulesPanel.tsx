@@ -24,6 +24,7 @@ import { useGateOf } from '@tinycld/core/client/internal/lib/closed-packages'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
@@ -135,7 +136,10 @@ export function RulesPanel({ scope, pkgFilter, canEdit }: RulesPanelProps) {
                 pkgFilter={pkgFilter}
                 onClose={close}
                 // The delete takes the row away, with the button that opened the dialog
-                focusAfterDelete={() => (menuButton.current ?? newButton.current)?.focus()}
+                focusAfterDelete={() => {
+                    const target = menuButton.current ?? newButton.current
+                    if (target) moveFocus(target)
+                }}
             />
         </View>
     )

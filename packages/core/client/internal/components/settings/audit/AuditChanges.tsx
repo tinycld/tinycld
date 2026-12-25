@@ -115,6 +115,8 @@ function Entries({ log, header, isFiltered, labelOfType, ...on }: EntriesProps) 
     return (
         <View
             ref={box}
+            // Android makes no view for a plain box, and the cursor needs one
+            collapsable={false}
             role="group"
             aria-label="Changes"
             tabIndex={-1}

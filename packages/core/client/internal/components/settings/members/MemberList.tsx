@@ -8,8 +8,8 @@ import {
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ChevronRight } from 'lucide-react-native'
-import type { ReactElement } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import type { ReactElement, Ref } from 'react'
+import { Pressable, Text, View, type ViewInstance } from 'react-native'
 
 interface MemberListProps {
     members: Member[]
@@ -20,18 +20,24 @@ interface MemberListProps {
     empty: ReactElement
     /** What is below the rows. */
     footer: ReactElement
+    /** Gets the row `openedId`, while that row is on the screen. */
+    openedRow: Ref<ViewInstance>
+    openedId: string | undefined
 }
 
 /** Only the rows on the screen are in the page: an organization can have 1,000 members. */
-export function MemberList({ members, onOpen, header, empty, footer }: MemberListProps) {
+export function MemberList(props: MemberListProps) {
+    const { members, onOpen, header, empty, footer, openedRow, openedId } = props
     const last = members.length - 1
     return (
         <FlashList<Member>
             data={members}
+            extraData={openedId}
             keyExtractor={({ id }) => id}
             renderItem={({ item, index }) => (
                 <ListColumn>
                     <MemberRow
+                        ref={item.id === openedId ? openedRow : undefined}
                         member={item}
                         isFirst={index === 0}
                         isLast={index === last}
@@ -52,19 +58,21 @@ export function MemberList({ members, onOpen, header, empty, footer }: MemberLis
 }
 
 interface MemberRowProps {
+    ref: Ref<ViewInstance> | undefined
     member: Member
     isFirst: boolean
     isLast: boolean
     onOpen: () => void
 }
 
-function MemberRow({ member, isFirst, isLast, onOpen }: MemberRowProps) {
+function MemberRow({ ref, member, isFirst, isLast, onOpen }: MemberRowProps) {
     const mutedColor = useThemeColor('muted-foreground')
     const name = memberName(member)
     const top = isFirst ? 'rounded-t-xl border-t' : 'border-t'
     const bottom = isLast ? 'rounded-b-xl border-b' : ''
     return (
         <Pressable
+            ref={ref}
             testID={`member-row-${member.email ?? member.id}`}
             accessibilityRole="button"
             onPress={onOpen}

@@ -2,6 +2,7 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { useBlurOnOpen } from './hold-native-focus'
+import { pagePath } from './page-path'
 
 const FOCUSABLE =
     'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), ' +
@@ -41,8 +42,9 @@ interface UseFocusTrapOptions {
      * inside the closing layer (a Sheet sliding out) — the same rules as the default
      * restore — and also when the opener is no longer in the document. On
      * native, which has no default restore, it is called one frame after the
-     * layer closes or unmounts. A change of the other options while the layer
-     * stays open does not call it.
+     * layer closes or unmounts, but not when the path is another one than at the
+     * open: the new page takes the cursor. A change of the other options while
+     * the layer stays open does not call it.
      *
      * It also runs when the layer's owner unmounts while the layer is open,
      * with no close (browser Back from a screen with an open Dialog), so the
@@ -170,10 +172,14 @@ export function useLayerFocus({
     useEffect(() => {
         if (Platform.OS === 'web' || !isActive) return
         isOpenRef.current = true
+        const openedAt = pagePath()
         return () => {
             isOpenRef.current = false
             if (!restoreRef.current) return
             nextFrame(() => {
+                // The heading of the new page got the cursor before this, and the opener is on the page that was left.
+                // With a path that changes later, the heading comes after the opener, and wins
+                if (pagePath() !== openedAt) return
                 const latest = onRestoreFocusRef.current
                 if (latest && !isOpenRef.current) callRestoreFocus(latest)
             })
