@@ -26,8 +26,6 @@ async function smallButtons(page: Page, root: string): Promise<string[]> {
     return buttons.evaluateAll(
         (els, smallest) =>
             els.flatMap(el => {
-                // Playwright finds the buttons in an earlier step, and one that left the page since then has no size
-                if (!el.isConnected) return []
                 const { width, height } = el.getBoundingClientRect()
                 if (width >= smallest && height >= smallest) return []
                 const name =
