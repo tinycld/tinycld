@@ -5,7 +5,10 @@ import {
 } from '@tinycld/core/shared/internal/reports/definition/sources'
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 
-/** The sources as the editor of a report offers them. */
+/**
+ * The sources as the editor of a report offers them. `sources` can have only the ones that a person can open, so a link to
+ * another one is left out.
+ */
 export function catalogOf(sources: SourceMap): CatalogSource[] {
     return [...sources.values()].map(({ key, label, fields, links }) => ({
         key,
@@ -18,11 +21,8 @@ export function catalogOf(sources: SourceMap): CatalogSource[] {
             ...(field.options && { options: [...field.options] }),
             ...(field.currency && { currency: field.currency }),
         })),
-        links: links.map(({ key, label, target, cardinality }) => ({
-            key,
-            label,
-            target,
-            cardinality,
-        })),
+        links: links
+            .filter(({ target }) => sources.has(target))
+            .map(({ key, label, target, cardinality }) => ({ key, label, target, cardinality })),
     }))
 }

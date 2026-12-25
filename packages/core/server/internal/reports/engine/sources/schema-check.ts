@@ -31,6 +31,12 @@ export const collectionsOf = (source: ReportSource) =>
         ? source.reads.parts.map(({ collection }) => collection)
         : [source.reads.collection]
 
+/** `read.field` of the server refuses the name of a table, in capitals too. The address of a built-in table is its name. */
+function* tableNameProblems(schema: SchemaInfo, collection: string, column: string) {
+    if (Object.hasOwn(schema, column.toLowerCase()))
+        yield `the server cannot read the column "${column}" of "${collection}", because a table has this name`
+}
+
 function* columnProblems(
     schema: SchemaInfo,
     collection: string,
@@ -43,6 +49,7 @@ function* columnProblems(
         yield `the collection "${collection}" has no column "${column}"`
         return
     }
+    yield* tableNameProblems(schema, collection, column)
     if (info.type === 'id') {
         if (type !== 'relation' && type !== 'text') yield `${name} is a relation or a text`
         return
@@ -77,6 +84,8 @@ function* linkProblems(
     // A relation has one target. So a source with parts can hold the id of a row of another one with parts as text
     const canBeText = link.field !== undefined && partsOf(source) && partsOf(target)
     for (const [collection, column] of columnsOfLink(from, link.field ?? link.backField ?? '')) {
+        for (const problem of tableNameProblems(schema, collection, column))
+            yield `link "${link.key}": ${problem}`
         const info = infoOf(schema, collection, column)
         if (info?.type === 'text' && canBeText) continue
         if (info?.type !== 'relation' || !targets.includes(info.target ?? '')) {
