@@ -78,6 +78,7 @@ const parts = {
 provide({ ...parts, key: 'widgets.parts' })
 // With no branch in the query, the value is undefined
 provide({ ...parts, key: 'widgets.branch_parts', scope: ({ branch }) => [{ field: 'branch', equals: branch }] })
+provide({ ...parts, key: 'widgets.sized_parts', scope: ({ size }) => [{ field: 'size', equals: Number(size) }] })
 provide({ ...orders, key: 'widgets.slow', heading: () => new Promise(done => setTimeout(done, 4000, 'late')) })
 provide({ ...orders, key: 'widgets.faulty', heading: async () => { throw new Error('secret of the package') } })
 provide({

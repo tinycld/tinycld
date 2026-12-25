@@ -47,6 +47,16 @@ describe('the answer for an error of a run', () => {
         expect(await answer.text()).not.toContain('widgets')
     })
 
+    // A client shows the problems of a 400, so a code with no problem gives no reason
+    test('too many rows say what to do', async () => {
+        const answer = answerOf(refusalOf(failure('too_many_rows')).refusal)
+        const message = 'The report reads too many rows. Add a filter or choose a shorter period.'
+        expect(await answer.json()).toEqual({
+            error: { code: 'too_many_rows', message },
+            problems: { spec: { code: 'too_many_rows', message } },
+        })
+    })
+
     test('a caller who went away gets no text of the database', async () => {
         const { refusal, isFault } = refusalOf(new Error(SECRET), true)
         expect({ status: refusal.status, isFault }).toEqual({ status: 499, isFault: false })

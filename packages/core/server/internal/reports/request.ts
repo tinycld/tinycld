@@ -32,7 +32,7 @@ export const runBodySchema = z.strictObject({
             expandAll: z.boolean().optional(),
             collapse: groupKeys.optional(),
             cursor: z.string().optional(),
-            limit: z.int().optional(),
+            limit: z.int().min(1, 'limit is 1 or more').optional(),
             sort: z
                 .array(z.strictObject({ col: z.string(), dir: z.string().optional() }))
                 .optional(),
