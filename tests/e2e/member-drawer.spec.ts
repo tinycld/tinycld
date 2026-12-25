@@ -179,6 +179,7 @@ test('a disabled member cannot sign in, an enabled one can', async ({
     await page.getByTestId('member-disable').click()
     await confirm.getByRole('button', { name: /^Disable/ }).click()
     await expect(drawer).toContainText('Disabled')
+    await expect(drawer).toContainText('the share links of this person also work again.')
     await expect(page.getByTestId('member-enable')).toBeFocused()
     await expect(page.getByTestId('member-disable')).toHaveCount(0)
     await expect(page.getByTestId('member-send-reset')).toHaveCount(0)

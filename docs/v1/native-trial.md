@@ -1820,7 +1820,7 @@ adb -s $S shell dumpsys input_method | grep mInputShown
 | "Download" of a file below 8 MB | the share sheet opens with the name of the file, and the link counts one download | owed | owed |
 | "Download" of a file above 8 MB | iOS: the share sheet. Android: "This file is too large to download on this device." | owed | owed |
 | Leave the page open for 11 minutes, then open another picture of the same link | it shows | owed | owed |
-| Close the link, put the app in the background, and open it again | "Link expired" in the place of the picture | owed | owed |
+| Close the link, put the app in the background, and open it again | "Link not available" in the place of the picture | owed | owed |
 | After that: airplane mode, then open the link again | the picture does not show from a store of the phone. Look also in the files of the app: the picture viewer can keep a picture on the disk | owed | owed |
 | Airplane mode with the picture open, then back to the app | the picture stays, and a line says that the server could not be asked | owed | owed |
 | Portrait and landscape | the name and "Download" are below the camera and beside it | owed | owed |

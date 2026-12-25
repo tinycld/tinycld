@@ -185,14 +185,15 @@ function NotYetOpen({ error, onRetry }: { error: Error | null; onRetry: () => vo
 }
 
 function Refused({ status }: { status: number }) {
+    // Also a link that can open again. The server does not say why a link is not open
     const isGone = status === 410
     return (
         <Message
             icon={Link2Off}
-            title={isGone ? 'Link expired' : 'Link not found'}
+            title={isGone ? 'Link not available' : 'Link not found'}
             text={
                 isGone
-                    ? 'This link has ended, or it was closed.'
+                    ? 'This link is not open now. Open it again later, or ask the person who sent it.'
                     : 'This link does not exist, or the file was removed.'
             }
         />

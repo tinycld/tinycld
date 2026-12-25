@@ -61,7 +61,8 @@ and cannot sign in. The app passwords stop. The data stays. The share links of t
 person do not work while the account is disabled.
 
 To give the access back, choose **Enable the account**. The person signs in with
-the same password, and makes new app passwords.
+the same password, and makes new app passwords. The share links of the person work
+again, but not those of a guest.
 
 For a person who did not accept the invite yet, a disable stops the invite link.
 After the enable, make a new link and send it.
