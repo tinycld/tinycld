@@ -4510,7 +4510,7 @@ onCommit={text => {
 - **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
 - A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
 - A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
-- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard`, `editor-draft-use-saved` and `editor-draft-copy`. `editor-draft-text` is the text of the user in the row, when the editor cannot show it.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -4556,6 +4556,7 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - When the editor cannot read a block, it shows the plain text of that block. A text that would stop the page, such as 50 KB of `*a ` or 200 quotes in each other, shows as it is, with a notice. Nobody can edit it, and `getEditorMarkdown` gives the same characters back. `isUnreadable` of the handle says so. Its limits are much larger than the ones of `MarkdownRenderer`. In both cases `onMarkdownError` of `buildRichEditorExtensions` gets an error with no text of the user. Without that option, the window gets the error.
 - **A feature never fills a shared document (Yjs) from a Markdown with an `Editor` of its own.** When that editor cannot read the text, the document gets the block that nobody can edit, and the server then gives it to each person. The document stays locked for all of them, and two clients that fill it at the same time put the text in two times.
 - When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
+- A message that nobody can edit, and that the server refused, comes back into its box as it was: alone, with no other refused message beside it, and still locked. It never takes the place of a text that the user typed since then. While it is in the box, the row has "Copy" and "Discard". The other refused messages come back after it, one empty box at a time.
 
 ## Date and number fields
 
