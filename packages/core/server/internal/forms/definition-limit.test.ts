@@ -13,6 +13,7 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
+import { inTime as runInTime } from '@tinycld/core/server/internal/server-log'
 import {
     type Form,
     oldStamp,
@@ -39,6 +40,9 @@ afterAll(async () => {
     clients?.close()
     await forms?.stop()
 })
+
+// Each save goes through this. A hook that runs out of time shows at once, and not as a test that is silent for 30 s
+const inTime = <T>(run: () => Promise<T>) => runInTime(forms.server, run)
 
 const formOf = async (id: string) => (await rows(admin, 'core/forms')).find(form => form.id === id)
 
@@ -73,7 +77,7 @@ function withDatabase(work: (database: DatabaseSync) => void) {
 
 /** A published form whose stored definition is above the limit, as one from before the limit. No hook lets one in. */
 async function oldLargeForm(): Promise<Form & { definition: Row }> {
-    const form = await publishForm(admin)
+    const form = await inTime(() => publishForm(admin))
     const definition = largeDefinition('fields', 2 * DEFINITION_MAX_BYTES)
     withDatabase(database =>
         database
@@ -95,10 +99,10 @@ describe('the limit of a definition', () => {
                 return { ...f, label: `a${letter.repeat(added)}` }
             }),
         })
-        await expect(create(padded(1))).rejects.toMatchObject(TOO_LARGE)
+        await inTime(() => expect(create(padded(1))).rejects.toMatchObject(TOO_LARGE))
         // Two bytes each, so the characters are within the limit
-        await expect(create(padded(0, 'é'))).rejects.toMatchObject(TOO_LARGE)
-        const id = await create(padded(0))
+        await inTime(() => expect(create(padded(0, 'é'))).rejects.toMatchObject(TOO_LARGE))
+        const id = await inTime(() => create(padded(0)))
         expect((await formOf(id))?.definition).toEqual(padded(0))
     })
 })
@@ -118,25 +122,24 @@ describe('a stored form above the limit', () => {
 
     test('can be archived, renamed and put back', async () => {
         const { id, definition } = await oldLargeForm()
-        await update(admin, 'core/forms', id, { archived: true, name: 'Old order' })
+        await inTime(() => update(admin, 'core/forms', id, { archived: true, name: 'Old order' }))
         expect(await formOf(id)).toMatchObject({ archived: true, name: 'Old order', definition })
-        await update(admin, 'core/forms', id, { archived: false })
+        await inTime(() => update(admin, 'core/forms', id, { archived: false }))
         expect(await formOf(id)).toMatchObject({ archived: false, definition })
     })
 
     test('refuses a smaller definition that is still too large', async () => {
         const { id, definition } = await oldLargeForm()
         const smaller = largeDefinition('fields', DEFINITION_MAX_BYTES + 10_000)
-        await expect(
-            update(admin, 'core/forms', id, { definition: smaller })
-        ).rejects.toMatchObject(TOO_LARGE)
+        const write = () => update(admin, 'core/forms', id, { definition: smaller })
+        await inTime(() => expect(write()).rejects.toMatchObject(TOO_LARGE))
         expect((await formOf(id))?.definition).toEqual(definition)
     })
 })
 
 // The hook must not read the forms that have the name, and one query for each number takes more time than a hook has
 test('a new form gets a free slug when 3,000 forms, 400 of them large, have the same name', async () => {
-    const original = await create(largeDefinition('fields', DEFINITION_MAX_BYTES))
+    const original = await inTime(() => create(largeDefinition('fields', DEFINITION_MAX_BYTES)))
     const small = JSON.stringify(largeDefinition('fields', 1_000))
     withDatabase(database => {
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM core_forms WHERE false')
@@ -150,7 +153,7 @@ test('a new form gets a free slug when 3,000 forms, 400 of them large, have the 
         }
         database.exec('COMMIT')
     })
-    const id = await create(largeDefinition('fields', 1_000), 'same')
+    const id = await inTime(() => create(largeDefinition('fields', 1_000), 'same'))
     expect(await formOf(id)).toMatchObject({ slug: 'same_3001' })
     withDatabase(database => database.exec("DELETE FROM core_forms WHERE slug GLOB 'same*'"))
 })
@@ -158,19 +161,23 @@ test('a new form gets a free slug when 3,000 forms, 400 of them large, have the 
 describe('at the limit, with each kind of large definition', () => {
     test.each(VARIANT_NAMES)('%s: save, public page and 50 forms', async variant => {
         const definition = largeDefinition(variant, DEFINITION_MAX_BYTES)
-        const form = await publishForm(admin)
-        await update(admin, 'core/forms', form.id, { definition })
+        const form = await inTime(() => publishForm(admin))
+        await inTime(() => update(admin, 'core/forms', form.id, { definition }))
         const changed = { ...definition, pages: [{ key: 'main', title: 'Other' }] }
-        await update(admin, 'core/forms', form.id, { definition: changed })
+        await inTime(() => update(admin, 'core/forms', form.id, { definition: changed }))
 
         const shown = await forms.server.fetch(form.path)
         expect(shown.status).toBe(200)
         expect((await shown.json()).definition).toEqual(changed)
 
         // The call reads the default form of the host, and a new form reads the other ones
-        for (let i = 0; i < 50; i++) await create(definition)
-        const made = await admin.connection.call('core.ensureDefaultForm', { host: HOST })
+        await inTime(async () => {
+            for (let i = 0; i < 50; i++) await create(definition)
+        })
+        const made = await inTime(() =>
+            admin.connection.call('core.ensureDefaultForm', { host: HOST })
+        )
         expect(made).toMatchObject({ form: expect.any(String) })
-        await create(definition)
+        await inTime(() => create(definition))
     })
 })
