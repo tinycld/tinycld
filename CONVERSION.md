@@ -405,7 +405,7 @@ export default function WidgetsLayout() {
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
 - **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists. At its address the owner gets the terms in the place of the page, and each other user reads "Waiting for the owner to accept the terms of" with the name of the app. While the app does not know the state, the package stays closed with no limit of time, and "Try again" reads it again. The lists do not wait for it longer than for the hidden apps. When the app loses the state after it knew an acceptance, the page stays open with its text that is not saved.
-- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
+- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most. An app also stays out while the access of the user to it is not known, with no limit of time, and an app with `none` never comes. `useAreAppsKnown()` is false for at most the 2 seconds, so do not show an "empty" text in that time. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -1852,6 +1852,29 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.LevelFor` | `packageAccessOf` |
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
+
+**In client code,** read the level of the signed-in user to hide what they cannot use. It is live: a change by an admin shows with no reload.
+
+```tsx
+import { usePkgAccess, usePkgAccessResult } from '@tinycld/core/client/lib/use-pkg-access'
+
+const canEdit = usePkgAccess('widgets') === 'full'
+
+// Before you say that the user has no access, wait: the level is `none` while it loads
+const { access, isReady } = usePkgAccessResult('widgets')
+```
+
+- The argument is the name of the package in its manifest.
+- With no signed-in user, as on a public page, the level is `none` and `isReady` is true.
+- **A package has no code for the level `none`.** The frame does it, as for a hidden app: the app is not in the lists that `useOpenPackages` gives (rail, tab bar, start page, search, settings, help, slots that are drawn), and at its address the user reads "You do not have access to" with the name of the app. An app that is hidden stays "turned off". A user with no access does not get the terms of the app.
+- So a `readonly` level is what a package handles: it hides or disables the controls that write.
+
+| Old | New |
+|---|---|
+| `usePkgAccess`, `usePkgAccessResult` of `lib/use-pkg-access` | The same names of `@tinycld/core/client/lib/use-pkg-access` |
+| `PackageAccessLevel` | `AccessLevel` |
+| `useAccessiblePackages` of `lib/use-accessible-packages` | `usePackages` to know if a peer is there, and `usePkgAccess` for the level of the user in it |
+| `PackageAccessDenied` | Nothing: the frame shows the page |
 
 ## Go route to route or RPC
 

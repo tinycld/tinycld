@@ -20,6 +20,7 @@
 @tinycld/core/client/lib/members/member-panel
 @tinycld/core/client/lib/members/use-invite-member
 @tinycld/core/client/lib/use-persons
+@tinycld/core/client/lib/use-pkg-access
 @tinycld/core/client/lib/use-reauth
 @tinycld/core/server/audit
 @tinycld/core/server/pkgaccess

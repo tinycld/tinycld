@@ -1,6 +1,7 @@
 import type { SlotEntry } from 'ferrobase:packages'
 import { useQueries } from '@tanstack/react-query'
 import { useAreAppsKnown, useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import { compareStepOrder, isValidOrderKey } from '@tinycld/core/client/internal/lib/setup/order'
 import {
@@ -243,6 +244,8 @@ export function useSetupSteps() {
         doubles.forEach(reportDouble)
     }, [doubles])
     const areAppsKnown = useAreAppsKnown()
-    const isReady = useStaysReady(areLoaded && areAppsKnown)
+    // Not only `areAppsKnown`: that one has a limit of time, and then the steps of each package miss
+    const { state: accessState } = useAccessFacts()
+    const isReady = useStaysReady(areLoaded && areAppsKnown && accessState === 'ready')
     return { steps, isReady, isError, retry }
 }
