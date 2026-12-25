@@ -8,8 +8,11 @@ import {
 } from '@tinycld/core/server/internal/forms/check-record'
 import { ensureDefaultForm } from '@tinycld/core/server/internal/forms/default-form'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
+import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
+
+const SIBLING_PAGE = 10
 
 export interface HostHookDeps {
     reject: typeof serverReject
@@ -53,19 +56,36 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
     const unreadable = () =>
         reject('unreadable_form', 'The form of this record cannot be read.', { field: formColumn })
 
-    async function siblings(db: Tx) {
-        const forms = await db.find('core/forms', {
-            where: { host: { _eq: host.key } },
-            orderBy: [
-                { field: 'position', direction: 'asc' },
-                { field: 'id', direction: 'asc' },
-            ],
-        })
-        return forms.map(form => {
-            const definition = storedDefinition(form.definition, host)
-            if (definition === null) log.warn('forms.definition', 'unreadable', { form: form.id })
-            return definition
-        })
+    // In pages: the forms of a host can be many and large, and a check can know its answer from the first of them
+    async function* siblings(db: Tx) {
+        let after: { position: number; id: string } | undefined
+        for (;;) {
+            const forms = await db.find('core/forms', {
+                where: {
+                    host: { _eq: host.key },
+                    ...(after && {
+                        _or: [
+                            { position: { _gt: after.position } },
+                            { position: { _eq: after.position }, id: { _gt: after.id } },
+                        ],
+                    }),
+                },
+                orderBy: [
+                    { field: 'position', direction: 'asc' },
+                    { field: 'id', direction: 'asc' },
+                ],
+                limit: SIBLING_PAGE,
+            })
+            for (const form of forms) {
+                const definition = storedDefinition(form.definition, host)
+                if (definition === null)
+                    log.warn('forms.definition', 'unreadable', { form: form.id })
+                yield definition
+            }
+            const last = forms.at(-1)
+            if (forms.length < SIBLING_PAGE || last === undefined) return
+            after = { position: last.position, id: last.id }
+        }
     }
 
     async function formOf(db: Tx, record: Row) {
@@ -92,9 +112,14 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
     async function checkPeople(db: Tx, people: Checked['people']) {
         const ids = [...new Set(people.flatMap(person => person.ids))]
         if (ids.length === 0) return
-        // The `db` of a `before` hook has full authority, so a user that it does not give does not exist
-        const found = await db.find('users', { where: { id: { _in: ids } } })
-        const users = new Set(found.filter(user => !user.deleted).map(user => user.id))
+        // The `db` of a `before` hook has full authority, so a user that it does not give does not exist. The groups have
+        // only the ids: 100 whole rows with a large `metadata` take much of the time and of the memory of the hook
+        const found = await db.aggregate('users', {
+            where: { id: { _in: ids }, deleted: { _eq: false } },
+            groupBy: ['id'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        const users = new Set(found.map(({ group }) => String(group[0])))
         for (const { key, label, ids: named } of people) {
             const unknown = named.find(id => !users.has(id))
             if (unknown === undefined) continue
@@ -118,14 +143,23 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
             record,
             old,
             client: isTrusted ? null : { oldForm },
+            hasSizeLimit: true,
         })
         if (checked.isUnreadable) throw unreadable()
         const [problem] = Object.entries(checked.errors)
         if (problem !== undefined) {
             const [field, message] = problem
-            throw reject('invalid_record', message, { field })
+            const reason = checked.notInForm === undefined ? 'invalid_record' : NOT_IN_FORM
+            throw reject(reason, message, { field })
         }
         await checkPeople(db, checked.people)
+        const { missing } = checked
+        if (missing.length > 0) {
+            log.debug('forms.record', 'kept the values of fields that the form does not have', {
+                record: record.id,
+                keys: missing,
+            })
+        }
         for (const [column, value] of Object.entries(checked.record)) {
             if (value !== record[column]) record[column] = value
         }

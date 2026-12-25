@@ -1,4 +1,3 @@
-import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { HelpPage } from '@tinycld/core/client/internal/components/help/HelpPage'
 import {
     NO_PACKAGE_HELP,
@@ -7,6 +6,7 @@ import {
 import { ReportIssueRow } from '@tinycld/core/client/internal/components/help/ReportIssueRow'
 import { TopicLinks } from '@tinycld/core/client/internal/components/help/TopicRow'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { UnknownApp } from '@tinycld/core/client/internal/components/workspace/PackageGate'
 import { usePackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useHelpGroup } from '@tinycld/core/client/internal/lib/help/use-help-topics'
 import { View } from 'react-native'
@@ -15,7 +15,7 @@ import { View } from 'react-native'
 export function PackageHelpScreen({ packageName }: { packageName: string }) {
     const group = useHelpGroup(packageName)
     // Not "Not found": the topics can still come
-    if (usePackageGate(packageName) === 'loading') return <LoadingState />
+    if (usePackageGate(packageName) === 'loading') return <UnknownApp name={packageName} />
     if (group === null) {
         return (
             <HelpPage title="Not found">

@@ -2,6 +2,7 @@
 // The page of the test has another origin than the test server:
 // @vitest-environment-options {"settings":{"fetch":{"disableSameOriginPolicy":true}}}
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { DraftRow } from '@tinycld/core/client/internal/components/editor/DraftRow'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { log } from '@tinycld/core/client/lib/logger'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
@@ -33,9 +34,11 @@ import {
     type SurfaceProps,
     surface,
     typeAtEnd,
+    UNREADABLE_MARKDOWN,
     UNWRITABLE,
 } from '../editor-test-surface'
 import { MAX_DRAFT_LENGTH } from './draft-storage'
+import { createDraftStore } from './draft-store'
 
 // The copy of an open edit on the device: when it is written, when it goes away, and what the next start shows.
 
@@ -45,6 +48,9 @@ const PASSWORD = 'TestUser1234!'
 
 // A web page has only the server of its own address, and the page of the test has none
 vi.mock('@tinycld/core/client/internal/lib/page-origin', () => ({ pageOrigin: () => null }))
+// The browser of the test has no clipboard
+const copied = vi.hoisted(() => vi.fn(async (_text: string) => {}))
+vi.mock('@tinycld/core/client/internal/lib/copy-text', () => ({ copyText: copied }))
 
 let server: TestServer
 let probe: Probe
@@ -144,6 +150,48 @@ describe('a record after a reload', () => {
         view.unmount()
         render(note())
         expect(row()).not.toBeNull()
+    })
+
+    test('the text waits when the saved one is now too complex for the editor', async () => {
+        await editNote()
+        await reload()
+        const save = vi.fn()
+        const value = UNREADABLE_MARKDOWN
+        const view = render(note({ value, onCommit: save, commitOnDisplace: true }))
+        await press('editor-draft-continue')
+        await editorOf('note:a', value)
+        await eventually(() => expect(row()?.textContent).toContain('too complex to edit'))
+        expect(screen.getByTestId('editor-draft-text').textContent).toBe('one more')
+        await press('editor-draft-copy')
+        expect(copied).toHaveBeenCalledExactlyOnceWith('one more')
+        await act(async () => probe.handle?.submit())
+        expect(row()?.textContent).toContain('This text changed')
+        act(() => probe.handle?.edit())
+        await editorOf('note:a', value)
+        await act(async () => view.rerender(page()))
+        expect(save).not.toHaveBeenCalled()
+        expect(storedTexts()).toEqual(['one more'])
+
+        const cancel = vi.fn()
+        view.rerender(note({ value, onCommit: save, onCancel: cancel }))
+        await press('editor-draft-continue')
+        await eventually(() => expect(screen.queryByTestId('editor-draft-text')).not.toBeNull())
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+        expect(probe.handle?.isEditing()).toBe(false)
+        expect(cancel).toHaveBeenCalledOnce()
+        expect(save).not.toHaveBeenCalled()
+    })
+
+    test('the button to copy forgets the text of before', async () => {
+        const blocked = (text: string) => page(h(DraftRow, { state: 'blocked', text, actions: [] }))
+        const view = render(blocked('one'))
+        await press('editor-draft-copy')
+        const label = () => screen.getByTestId('editor-draft-copy').textContent
+        await eventually(() => expect(label()).toBe('Copied'))
+        view.rerender(blocked('two'))
+        expect(label()).toBe('Copy')
     })
 
     test('Discard removes the text', async () => {
@@ -335,6 +383,31 @@ describe('a reply box', () => {
         await act(async () => probe.handle?.submit())
         await eventually(() => expect(stored()).toHaveLength(0))
         expect(row()).toBeNull()
+    })
+
+    test('such a message that is too complex for the editor comes back as it was', async () => {
+        createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+        render(reply({ onCommit: () => new Promise(() => {}) }))
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await act(async () => probe.handle?.submit())
+        await editorOf('reply:a', '')
+        await reload()
+        render(reply(closed))
+        await press('editor-draft-continue')
+        const editor = await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        expect(editor.view.editable).toBe(false)
+
+        // Its box has it as a draft now, and Discard still finds it
+        await eventually(() => expect(screen.queryByTestId('editor-draft-copy')).not.toBeNull())
+        await reload()
+        render(reply())
+        await editorOf('reply:a', UNREADABLE_MARKDOWN)
+        await eventually(() => expect(screen.queryByTestId('editor-draft-copy')).not.toBeNull())
+        await press('editor-draft-discard')
+        expect(row()).toBeNull()
+        expect(stored()).toHaveLength(0)
+        act(() => probe.handle?.edit())
+        await editorOf('reply:a', '')
     })
 
     test('drops such a message with Discard', async () => {
@@ -677,6 +750,45 @@ describe('a last text that the device does not take', () => {
             expect(marks()).toEqual([1])
             rerender(note())
             expect(row()?.textContent).toContain(OLDER)
+        })
+
+        // The new edit takes the text while the old one still has it
+        test('it is not saved yet after a move to another parent', async () => {
+            const save = vi.fn(async () => {})
+            const cancel = vi.fn()
+            const props = { startOpen: true, onCommit: save, onCancel: cancel }
+            const { rerender } = await olderNote(props)
+            const moved = surface({ surfaceId: 'note:a', probe, value: 'one', ...props })
+            await act(async () => rerender(page(h('section', {}, moved))))
+            await editorOf('note:a', 'one more')
+            await eventually(() => expect(row()?.textContent).toContain(OLDER))
+            await act(async () => probe.handle?.submit())
+            expect(save).toHaveBeenCalledExactlyOnceWith('one more')
+            expect(cancel).not.toHaveBeenCalled()
+        })
+
+        test('it comes back also when the owner fails at the end of the edit', async () => {
+            const logged = vi.spyOn(log, 'error')
+            const error = new Error('of the owner')
+            const onCancel = () => {
+                throw error
+            }
+            const props = { startOpen: true, commitOnDisplace: true, onCancel }
+            const { rerender } = await olderNote(props)
+            const other = newProbe()
+            const first = surface({ surfaceId: 'note:a', probe, value: 'one', ...props })
+            const second = surface({ surfaceId: 'note:b', probe: other, value: 'two' })
+            await act(async () => rerender(page(first, second)))
+            await editorOf('note:a', 'one more')
+            await act(async () => other.handle?.edit())
+            await editorOf('note:b', 'two')
+            const place = { surfaceId: 'note:a' }
+            await eventually(() =>
+                expect(logged).toHaveBeenCalledWith('core.editor.lazy.leave', error, place)
+            )
+            await act(async () => probe.handle?.edit())
+            await editorOf('note:a', 'one more')
+            await eventually(() => expect(row()?.textContent).toContain(OLDER))
         })
 
         test('Continue makes it a usual edit, which a leave saves', async () => {

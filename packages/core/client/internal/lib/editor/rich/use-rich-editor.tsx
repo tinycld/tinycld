@@ -34,11 +34,12 @@ import {
     shareFiles,
     withoutLocalPictures,
 } from './extract-image-files'
-import type { RichEditorHandle, RichEditorResult } from './handle'
+import { EditorGoneError, type RichEditorHandle, type RichEditorResult } from './handle'
 import { useLinkShortcutListeners } from './link-shortcut-listeners'
 import { mentionsAsText, resetMentionLabels, setMentionLabels } from './mention-node'
 import type { UseRichEditorOptions } from './options'
 import { richToolbarStateOf } from './toolbar-state'
+import { isUnreadable } from './unreadable-text'
 
 // Outside the hook, because a new value would build the editor again at each render
 const IMAGE_NODE_VIEW = ReactNodeViewRenderer(AuthedImageView)
@@ -204,6 +205,7 @@ export function useRichEditor(options: UseRichEditorOptions = {}): RichEditorRes
                 ? () => live.options.onSubmitShortcut?.()
                 : undefined,
             onLinkShortcut: linkShortcut.fire,
+            onMarkdownError: (error, extra) => log.error('core.editor.markdown', error, extra),
             // The user and the awareness come later than the document. They are read here, and a change of them does not
             // build the editor again: that would take the caret away.
             collab:
@@ -317,7 +319,7 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
     const steps = createDocumentSteps(tiptapEditor, memory)
     // An empty text for an editor that is gone would be saved over the text of a record
     const readable = () => {
-        if (tiptapEditor.isDestroyed) throw new Error('the editor is gone')
+        if (tiptapEditor.isDestroyed) throw new EditorGoneError()
         return tiptapEditor
     }
     const writable = (method: string) => {
@@ -362,10 +364,10 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
             if (!tiptapEditor.isDestroyed) steps.markStart()
             return texts
         },
-        replaceStart: async (html, format) => {
+        replaceStart: async (html, format, unreadable) => {
             readable()
             if (!writable('replaceStart')) return { text: null, hasTyped: false }
-            return steps.replaceStart(html, format)
+            return steps.replaceStart(html, format, unreadable)
         },
         readNow: format => {
             if (tiptapEditor.isDestroyed || isCollab) return null
@@ -373,6 +375,7 @@ function handleOf(tiptapEditor: Editor, isCollab: boolean): RichEditorHandle {
             const html = steps.writeOrNull('html', doc)
             return html === null ? null : { html, text: steps.writeOrNull(format, doc) }
         },
+        isUnreadable: () => !tiptapEditor.isDestroyed && isUnreadable(tiptapEditor.state.doc),
         onChange: listener => {
             tiptapEditor.on('update', listener)
             return () => {

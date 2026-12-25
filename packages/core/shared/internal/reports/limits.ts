@@ -9,10 +9,10 @@ export const MOST_DEFINITION_BYTES = 128 * 1024
 
 /**
  * The most parts: each object, list, text, number, boolean and null is one, with the definition itself, and each key of an
- * object is one. With this number, each write passes in 33 ms, so a server can be three times slower than the one of the
- * measurement.
+ * object is one. An interim: with G120 in the pin, it goes back to 16,000 or away. With 16,000, a save most probably passed
+ * the 100 ms on a slow CI runner: the client sends it again for 31 s with no message. The largest old report has 7,253.
  */
-export const MOST_DEFINITION_PARTS = 16_000
+export const MOST_DEFINITION_PARTS = 10_000
 
 const isParent = (value: unknown): value is object => typeof value === 'object' && value !== null
 

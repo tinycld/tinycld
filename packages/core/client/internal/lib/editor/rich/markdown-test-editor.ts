@@ -77,6 +77,10 @@ export const list = (
     type: 'bulletList' | 'orderedList',
     ...content: JSONContent[]
 ): JSONContent => ({ type, content: [{ type: 'listItem', content }] })
+export const taskList = (...content: JSONContent[]): JSONContent => ({
+    type: 'taskList',
+    content: [{ type: 'taskItem', attrs: { checked: false }, content }],
+})
 export const doc = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content })
 
 /** A table of two columns with the content in the first cell of its second row. */

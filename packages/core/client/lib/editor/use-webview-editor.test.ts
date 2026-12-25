@@ -9,9 +9,10 @@ import {
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
 import { createElement, useLayoutEffect } from 'react'
 import { AppState, type AppStateStatus, Platform, TextInput } from 'react-native'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { setOS } from '../../../../../tests/native-os'
 import type { EditorMessage } from './message-bus/types'
+import type { EditorCommands } from './types'
 import { useWebViewEditor } from './use-webview-editor'
 
 vi.mock('one', () => ({ One: { UI: { PortalHost: () => null } } }))
@@ -211,8 +212,6 @@ test('a value from a dialog gives the focus back to the text', () => {
     show()
     vi.advanceTimersByTime(1000)
     const { commands } = hook.result.current
-    act(() => commands.toggleBold())
-    expect(view.requestFocus).not.toHaveBeenCalled()
     act(() => commands.setLink('https://example.com'))
     expect(view.requestFocus).toHaveBeenCalledOnce()
     expect(posted().slice(-2)).toEqual([
@@ -235,6 +234,103 @@ test('a value from a dialog opens the keyboard again when an input had the focus
     focused.mockReturnValue(field)
     act(() => commands.removeLink())
     expect(view.requestFocus.mock.calls).toEqual([[true], [false], [true]])
+})
+
+type Field = NonNullable<ReturnType<typeof TextInput.State.currentlyFocusedInput>>
+const newField = (): Field => Object.create(null)
+
+/** An open edit whose focus went to the hidden input of a menu. The device has not enabled the input of the editor yet. */
+function editBehindMenu() {
+    const all = mount()
+    all.start()
+    all.show()
+    vi.advanceTimersByTime(1000)
+    act(() => all.hook.result.current.editor.focus())
+    const saysFocus = (isFocused: boolean) =>
+        all.says({ type: 'stateUpdate', payload: { generation: 1, isFocused } })
+    saysFocus(true)
+    let field: Field | null = newField()
+    vi.spyOn(TextInput.State, 'currentlyFocusedInput').mockImplementation(() => field ?? undefined)
+    const endLook = focusInput.lookAtOthers(() => field)
+    saysFocus(false)
+    focusInput.note({ isWanted: false, isReady: true })
+    onTestFinished(() => {
+        endLook()
+        focusInput.note(null)
+    })
+    view.requestFocus.mockReset()
+    view.postMessage.mockReset()
+    return {
+        ...all,
+        saysFocus,
+        commands: all.hook.result.current.commands,
+        touch: (next: Field | null) => {
+            field = next
+        },
+        enableInput: () => act(() => focusInput.note({ isWanted: true, isReady: true })),
+    }
+}
+
+test.each<[string, (commands: EditorCommands) => void]>([
+    ['Bold', commands => commands.toggleBold()],
+    ['Undo', commands => commands.undo()],
+    ['a color', commands => commands.setTextColor?.('#000000')],
+])('%s in a menu gives the focus back to the text, after the command', (_name, run) => {
+    const { commands, touch, enableInput } = editBehindMenu()
+    act(() => run(commands))
+    // The menu closes
+    touch(null)
+    enableInput()
+    expect(view.requestFocus.mock.calls).toEqual([[true]])
+    expect(posted()).toEqual([
+        expect.objectContaining({ namespace: 'format' }),
+        { namespace: 'app', type: 'focus', payload: 'keep' },
+    ])
+})
+
+test('a command does not take the focus from an input that the user went to after the menu', () => {
+    const { commands, touch, enableInput } = editBehindMenu()
+    act(() => commands.toggleBold())
+    expect(focusInput.isWanted()).toBe(true)
+    touch(newField())
+    enableInput()
+    expect(view.requestFocus).not.toHaveBeenCalled()
+    expect(focusInput.isWanted()).toBe(false)
+})
+
+test.each<[string, (commands: EditorCommands) => void]>([
+    ['Bold', commands => commands.toggleBold()],
+    ['a link', commands => commands.setLink('https://example.com')],
+])('%s after the end of the edit asks for no focus', (_name, run) => {
+    const { hook, commands, enableInput } = editBehindMenu()
+    hook.rerender({ generation: 1, editable: false })
+    act(() => run(commands))
+    enableInput()
+    expect(view.requestFocus).not.toHaveBeenCalled()
+    expect(focusInput.isWanted()).toBe(false)
+})
+
+test('an edit that ends before the page got the focus of a command does not get it later', () => {
+    const { hook, commands, enableInput } = editBehindMenu()
+    act(() => commands.toggleBold())
+    hook.rerender({ generation: 1, editable: false })
+    // For another editor
+    enableInput()
+    expect(view.requestFocus).not.toHaveBeenCalled()
+})
+
+test('a command does not change the focus of a page that has it, or that waits for it', () => {
+    const { hook, start, show, says } = mount()
+    start()
+    const { commands, editor } = hook.result.current
+    act(() => editor.focus('start'))
+    act(() => commands.toggleBold())
+    show()
+    vi.advanceTimersByTime(1000)
+    expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'start' })
+    says({ type: 'stateUpdate', payload: { generation: 1, isFocused: true } })
+    act(() => commands.toggleItalic())
+    expect(view.requestFocus).toHaveBeenCalledOnce()
 })
 
 test('the view around a growing editor scrolls to the caret, until the page loses the focus', () => {
