@@ -454,9 +454,10 @@ describe('a deleted comment', () => {
 
     // A `beforeCommit` hook of the comments, also one that does nothing, has no memory for these 150 MB of text
     test('of a record with the most and the longest comments can go with it', async () => {
-        const remarks = { note, author: by.member.id, body: 'Long ', count: 100 }
-        for (let made = 0; made < 4900; made += remarks.count) await post('remarks', remarks)
-        await post('remarks', { ...remarks, count: 99 })
+        // 100 in one call need nearly all of its memory
+        const remarks = { note, author: by.member.id, body: 'Long ', count: 50 }
+        for (let made = 0; made < 4950; made += remarks.count) await post('remarks', remarks)
+        await post('remarks', { ...remarks, count: 49 })
         await post('remarks', { ...remarks, body: token(by.admin), count: 1 })
         await expect.poll(() => noticesOf(by.admin), { timeout: 10_000 }).toHaveLength(1)
         await remove(by.member, NOTES, note)
