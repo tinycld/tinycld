@@ -28,7 +28,7 @@ import { type ReactNode, type RefObject, useMemo, useRef } from 'react'
 import type { Resolver } from 'react-hook-form'
 import { type LayoutChangeEvent, type ScrollViewInstance, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ConfirmationText } from './Confirmation'
+import { Confirmation } from './Confirmation'
 import { TrapField } from './TrapField'
 
 /** `?theme=` of the address, else that of the device. */
@@ -166,11 +166,7 @@ function PublicFormBody(p: PublicFormBodyProps) {
     const b = usePublicFormBody(p.token, p.form, p.receivedAt)
     if (b.submit.isGone) return <Gone />
     if (b.submit.isDone) {
-        return (
-            <View testID="web-form-confirmation">
-                <ConfirmationText body={p.form.confirmation} />
-            </View>
-        )
+        return <Confirmation body={p.form.confirmation} scrollRef={p.scrollRef} />
     }
     return (
         <View>

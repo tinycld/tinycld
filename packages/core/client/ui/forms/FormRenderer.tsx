@@ -50,7 +50,7 @@ import { useContainerWidth } from './use-container-width'
 import { useFormState } from './use-form-state'
 import { type LayoutRect, type MeasureRect, useMeasuredRect } from './use-measure-rect'
 import type { FormSchema } from './use-schema-ref-resolver'
-import { WizardSteps } from './WizardSteps'
+import { WizardPageTitle, WizardSteps } from './WizardSteps'
 
 /** A stable empty object, so the schema memo does not rebuild when the host has no schemas. */
 const NO_SCHEMAS: HostSchemas = {}
@@ -524,6 +524,13 @@ function useWizard(props: BodyProps) {
     // isDisabled, so a fast double press would otherwise submit twice.
     const inFlight = useRef(false)
     const [reveal, setReveal] = useState<Reveal | null>(null)
+    const goTo = (index: number) => {
+        setStep({ index, attemptedNext: false })
+        // An old one would take the focus from the heading when its field appears again
+        setReveal(null)
+        // Native keeps the offset of the page before, and the move of a screen reader's cursor does not scroll
+        props.scrollRef?.current?.scrollTo({ y: 0, animated: false })
+    }
     const firstError = () => {
         for (const [index, p] of pages.entries()) {
             const field = definition.fields.find(
@@ -548,20 +555,20 @@ function useWizard(props: BodyProps) {
                 return
             }
             if (!isLast) {
-                setStep({ index: current + 1, attemptedNext: false })
+                goTo(current + 1)
                 return
             }
             await form.handleSubmit(() => onSubmit?.())()
             // Of the whole form, and from the server: the field can be on an earlier page
             const wrong = firstError()
             if (!wrong) return
-            setStep({ index: wrong.index, attemptedNext: false })
+            goTo(wrong.index)
             setReveal({ key: wrong.key })
         } finally {
             inFlight.current = false
         }
     }
-    const back = () => setStep({ index: Math.max(0, current - 1), attemptedNext: false })
+    const back = () => goTo(Math.max(0, current - 1))
     const { attemptedNext } = step
     return { pages, page, index: current, isLast, next, back, attemptedNext, reveal }
 }
@@ -624,6 +631,7 @@ function Wizard(props: BodyProps) {
             {/* What changes during a send would not be sent */}
             <LockedRegion isLocked={formState.isSubmitting} announcement="Sending your answers">
                 <WizardSteps pages={w.pages} index={w.index} />
+                <WizardPageTitle pages={w.pages} index={w.index} />
                 <SubmitErrors {...props} attempted={w.attemptedNext} />
                 <PageFields {...props} page={w.page} onSubmitEditing={w.next} reveal={w.reveal} />
             </LockedRegion>
