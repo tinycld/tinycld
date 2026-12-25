@@ -164,7 +164,8 @@ routes.post('/probe/prune', async (request, ctx) => {
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
 }, { public: true })
 
-// Tells the trigger of web forms about one run two times, as a job that runs again does
+// Tells the trigger of web forms about one run more than one time: two jobs at one time, and each of them two times,
+// as a job that runs again does
 jobs.define('probe-tell', async ({ payload }) => {
     const { entry, trigger } = findTrigger('core:form-submitted')
     const parts = entry.triggerParts.get(trigger.id)
@@ -172,7 +173,8 @@ jobs.define('probe-tell', async ({ payload }) => {
     await parts.onRun(payload)
 })
 routes.post('/probe/tell-twice', async request => {
-    await jobs.enqueue('probe-tell', await request.json())
+    const outcome = await request.json()
+    await Promise.all([jobs.enqueue('probe-tell', outcome), jobs.enqueue('probe-tell', outcome)])
     return Response.json(true)
 }, { public: true })
 

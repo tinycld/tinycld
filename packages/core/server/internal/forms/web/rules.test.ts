@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
+import type { FormDeliveries } from '@tinycld/core/server/internal/forms/web/deliveries'
 import {
     insert,
     remove,
@@ -275,7 +276,7 @@ describe('a value of a visitor', () => {
         const before = capturedMail().length
         await send(form, { email: 'a@x.test, eve@x.test', name: 'Ann' }, { pow: true })
         expect((await runsOf(to))[0]?.results).toMatchObject([
-            { status: 'error', message: 'The recipient is not one email address.' },
+            { status: 'skipped', message: 'The recipient is not one email address.' },
         ])
         expect(capturedMail()).toHaveLength(before)
 
@@ -330,7 +331,14 @@ describe('a failed destination', () => {
         const form = await publishForm(admin)
         const rule = await saveRule(form, { name: 'Ledger' })
         const record = { id: newId(), form: form.id }
-        const outcome = { rule: { id: rule, name: 'Ledger' }, record, matched: true, failed: true }
+        const outcome = {
+            rule: { id: rule, name: 'Ledger' },
+            runId: newId(),
+            record,
+            matched: true,
+            failed: true,
+            limitReached: false,
+        }
         const told = await server.fetch('/api/core/probe/tell-twice', {
             method: 'POST',
             body: JSON.stringify(outcome),
@@ -555,21 +563,41 @@ describe('at most 20 rules of one form are on', () => {
 })
 
 describe('large answers', () => {
-    test('a submission of 900 KB runs its rules, and no job gets the answers', async () => {
-        // One text takes at most 10,000 characters
-        const keys = Array.from({ length: 89 }, (_, i) => `part_${i}`)
+    /** A form with `count` texts, each filled to the 10,000 characters that one text takes. */
+    async function sendLarge(count: number) {
+        const keys = Array.from({ length: count }, (_, i) => `part_${i}`)
         const form = await publishForm(
             admin,
             {},
             keys.map(key => text(key, key))
         )
-        const rules = [await saveRule(form), await saveRule(form)]
+        const rule = await saveRule(form)
         await send(form, Object.fromEntries(keys.map(key => [key, 'a'.repeat(10_000)])))
-        for (const rule of rules) {
-            const [run] = await runsOf(rule)
-            expect(run?.results).toMatchObject([{ status: 'ok' }])
-        }
+        return { form, rule }
+    }
+
+    test('a submission of 250 KB runs its rules, and no job gets the answers', async () => {
+        const { rule } = await sendLarge(25)
+        const [run] = await runsOf(rule)
+        expect(run?.results).toMatchObject([{ status: 'ok' }])
         const [jobs] = query(forms.directory, 'SELECT max(length(payload)) AS most FROM _jobs')
+        // The one job with values is that of the next step
         expect(Number(jobs?.most)).toBeLessThan(10_000)
+    })
+
+    // The limit of the engine for the values of one run. The visitor chose the size, so the rule stays on
+    test('a submission that is too large for a run shows as not delivered, and is told', async () => {
+        const { form, rule } = await sendLarge(89)
+        const [run] = await runsOf(rule)
+        expect(run?.error).toMatch(/too large together/)
+        const { runs } = (await admin.connection.call('core.formDeliveries', {
+            form: form.id,
+            submissions: [String(run?.record_id)],
+            detail: false,
+        })) as FormDeliveries
+        expect(runs.map(({ state }) => state)).toEqual(['failed'])
+        expect(noticesOf(form)).toHaveLength(1)
+        const [stored] = query(forms.directory, 'SELECT enabled FROM core_rules WHERE id = ?', rule)
+        expect(stored?.enabled).toBe(1)
     })
 })

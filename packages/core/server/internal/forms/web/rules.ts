@@ -213,14 +213,19 @@ const shortName = (name: string) => Array.from(name).slice(0, NAME_CHARACTERS).j
 
 /**
  * Tells the administrators that a destination failed, one time in 24 hours for each rule. The submissions of the form
- * show which ones did not arrive. The notice has no data of a visitor.
+ * show which ones did not arrive. The notice has no data of a visitor. A limit that stops an action is told too.
  */
-async function onFormRun({ rule, record, failed }: RunOutcome) {
-    if (!failed || record === null) return
+async function onFormRun({ rule, record, failed, limitReached, runId }: RunOutcome) {
+    if ((!failed && !limitReached) || record === null) return
     const form = await db.get('core/forms', String(record.form))
     if (form === null) return
     const mark = `forms.notice:${rule.id}`
-    // In one transaction: the mark is there exactly when the notice is on its way. A job calls this, also in a loop
+    const [name, ofForm] = [shortName(rule.name), shortName(form.name)]
+    const body = failed
+        ? `${name} could not deliver a submission of ${ofForm}.`
+        : `${name} did not deliver a submission of ${ofForm}: it reached its limit for one hour.`
+    // In one transaction: the mark is there exactly when the notice is on its way. A job calls this, also in a loop,
+    // and it can call it again for the same run, also at the same time
     await db.transaction(
         async () => {
             const since = Date.now()
@@ -230,14 +235,14 @@ async function onFormRun({ rule, record, failed }: RunOutcome) {
                 {
                     type: 'core.web_form.delivery_failed',
                     title: 'A web form destination failed',
-                    body: `${shortName(rule.name)} could not deliver a submission of ${shortName(form.name)}.`,
+                    body,
                     path: `/a/settings/forms/${form.id}`,
                     record: { collection: 'core/forms', id: form.id },
                 },
                 { key: `delivery:${rule.id}:${since}` }
             )
         },
-        { key: `notice-${rule.id}-${record.id}` }
+        { key: `notice-${rule.id}-${runId}` }
     )
 }
 

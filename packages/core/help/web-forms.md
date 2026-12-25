@@ -55,7 +55,7 @@ The switch beside a destination turns it off. The menu changes it, shows its run
 
 An email to an address that a visitor typed needs **Ask the browser to prove it is not a bot**. When the builder refuses such a destination, select **Turn on the proof for this form** there. This check reads only the rules of the form, and only actions of installed packages. It does not see a chain: when a destination writes a record, and another rule sends email to a value of that record, turn the proof on yourself. Do the same before you install again a package that a destination uses.
 
-When a destination fails, the owner and the admins get at most one notification each day for that destination. A second failure of the same destination in that day sends none, also when its cause is another one: look at the **Submissions** tab.
+The owner and the admins get a notification when a destination fails, or when a limit for one hour stops it. A skipped action sends none, for example an email to a wrong address that a visitor typed. Each destination sends at most one notification a day, also when a later failure has another cause: look at the **Submissions** tab.
 
 ## To read the submissions of a web form
 
@@ -67,7 +67,7 @@ The owner and the admins can read what visitors sent.
 4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
 5. To remove a submission and its files, select **Delete**, then confirm. Records that a rule already made from it stay.
 
-When the form has destinations, the list shows how many got each submission, for example **1 of 2 delivered**. A destination whose conditions did not match does not count. Select the submission to see what each destination did. An action that the server did not do is not delivered, and the submission shows the reason, for example an email over the limit for one hour, or a record that exists already. **Retry** runs a destination that failed again. A destination that is off shows **Off** and has no **Retry**. A destination also has no **Retry** when it did not run for the submission, for example because you made it later.
+When the form has destinations, the list shows how many got each submission, for example **1 of 2 delivered**. A destination whose conditions did not match does not count. Select the submission to see what each destination did. An action that the server did not do is not delivered, and the submission shows the reason, for example an email over the limit for one hour, or a record that exists already. **Retry** runs a destination that failed again. A submission with more than about 300,000 characters of text is too large for a destination: it is not delivered. A destination that is off shows **Off** and has no **Retry**. A destination also has no **Retry** when it did not run for the submission, for example because you made it later.
 
 If another admin saves the **Publish** tab while you edit it, your changes stay. A message under a setting names the value that the other admin saved.
 

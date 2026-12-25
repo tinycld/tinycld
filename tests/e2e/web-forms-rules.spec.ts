@@ -38,6 +38,16 @@ async function addNotifyDestination(page: Page, title: string) {
     await saveRule(page)
 }
 
+/** A real failure with no outside service: `{{missing}}` names no answer, so the email has no address. */
+async function addFailingDestination(page: Page) {
+    await newDestination(page)
+    await addAction(page, 'core:send-email')
+    await fillParam(page, 'to', '{{missing}}')
+    await fillParam(page, 'subject', 'New lead')
+    await fillParam(page, 'body', 'It arrived.')
+    await saveRule(page)
+}
+
 /** The name of a new destination is the name of its form. */
 const nameOfFirstDestination = async (page: Page) => {
     const menu = destinations(page).getByTestId('rule-row-menu').first()
@@ -81,8 +91,7 @@ test('a failed destination shows as not delivered, and retry delivers it after a
     browser,
 }) => {
     const url = await buildAndPublish(page, 'Retry')
-    // The title is empty when the rule runs: the form has no such field
-    await addNotifyDestination(page, '{{fields.missing}}')
+    await addFailingDestination(page)
     await send(browser, url, 'Retry Visitor')
 
     await openTab(page, 'submissions')
@@ -90,7 +99,7 @@ test('a failed destination shows as not delivered, and retry delivers it after a
 
     await openTab(page, 'publish')
     await chooseInMenu(page, await nameOfFirstDestination(page), 'Edit')
-    await fillParam(page, 'title', 'Fixed {{fields.name}}')
+    await fillParam(page, 'to', 'lead@example.com')
     await saveRule(page)
 
     await openTab(page, 'submissions')
@@ -105,7 +114,7 @@ test('a failed destination shows as not delivered, and retry delivers it after a
 
 test('a turned-off destination shows Off instead of Retry', async ({ page, browser }) => {
     const url = await buildAndPublish(page, 'Off')
-    await addNotifyDestination(page, '{{fields.missing}}')
+    await addFailingDestination(page)
     await send(browser, url, 'Off Visitor')
     // The job of the run can start after the visitor has the answer, and a rule that is off by then gets no run
     await openTab(page, 'submissions')
