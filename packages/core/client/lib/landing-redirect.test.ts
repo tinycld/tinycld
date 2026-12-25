@@ -130,6 +130,13 @@ it('sends a target that comes late, one time', () => {
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
 })
 
+it('moves one time when StrictMode runs the effects of the page two times', async () => {
+    renderHook(() => useLandingRedirect('/gizmos', HOME), { reactStrictMode: true })
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    await pass(LONG)
+    expect(h.replace).toHaveBeenCalledOnce()
+})
+
 it('does not move a user who went to another page before the target came', () => {
     const { rerender } = land(null)
     h.pathname = '/a/settings'
