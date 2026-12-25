@@ -155,7 +155,8 @@ describe('the organization', () => {
     /** Makes each read of the row fail. */
     function renameTable() {
         const [path] = globSync(join(directory, '*/db/data.sqlite'))
-        const database = new DatabaseSync(path)
+        // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
+        const database = new DatabaseSync(path, { timeout: 5_000 })
         try {
             database.exec('ALTER TABLE core_org_branding RENAME TO gone')
         } finally {

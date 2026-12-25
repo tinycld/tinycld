@@ -164,6 +164,17 @@ describe('submission answers', () => {
         expect(cellsOf(list, 0)).toEqual([['part', 'Nut']])
     })
 
+    it('shows rows with one more column than an item has as cells, so none is lost', () => {
+        const rows = [{ id: '1', text: 'Nut', done: true, count: '2' }]
+        const [gone] = removedAnswersOf(definition, { gone: rows }, new Set())
+
+        expect(cellsOf(gone, 0)).toEqual([
+            ['text', 'Nut'],
+            ['done', 'Yes'],
+            ['count', '2'],
+        ])
+    })
+
     it('shows the stored text of a day or a time that does not exist', () => {
         for (const day of ['2026-99-99', '2026-02-31', '2026-02-31T10:00', '2026-03-01T99:99']) {
             const answers = answersOf(rich, { day }, new Set())
@@ -188,5 +199,19 @@ describe('submission answers', () => {
             'Ada · London'
         )
         expect(previewOf(definition, {})).toBe('')
+    })
+
+    // A key of a field can be the name of a member of each object. `__proto__` and `hasOwnProperty` cannot be keys
+    it('takes no answer from a member of each object', () => {
+        const named = definitionSchema.parse({
+            version: 1,
+            pages: [{ key: 'main', title: 'Main' }],
+            fields: [{ ...page, key: 'constructor', label: 'Constructor', kind: 'text' }],
+        })
+
+        expect(answersOf(named, {}, new Set())).toEqual([
+            { key: 'constructor', label: 'Constructor', text: '' },
+        ])
+        expect(previewOf(named, {})).toBe('')
     })
 })

@@ -11,13 +11,7 @@ import { hapticImpactLight } from '@tinycld/core/client/lib/haptics'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react-native'
 import { createContext, type ReactNode, use, useRef } from 'react'
-import {
-    type AccessibilityActionEvent,
-    ScrollView,
-    type ScrollViewInstance,
-    View,
-    type ViewInstance,
-} from 'react-native'
+import { type AccessibilityActionEvent, View, type ViewInstance } from 'react-native'
 import { DraxHandle, SortableContainer, SortableItem, useSortableList } from 'react-native-drax'
 
 interface SortableListProps<T> {
@@ -71,9 +65,8 @@ const SortableRowContext = createContext<SortableRow | null>(null)
 /**
  * Handle-activated, single-list reorder built on react-native-drax's sortable
  * primitives, for the app's short, non-scrolling reorder editors (package
- * order, nav order). The list never scrolls itself — it sizes to its content
- * inside a scrollEnabled={false} ScrollView. It works only below a
- * `DraxProvider`.
+ * order, nav order). The list never scrolls itself — it sizes to its content.
+ * It works only below a `DraxProvider`.
  */
 export function SortableList<T>({
     data,
@@ -83,7 +76,7 @@ export function SortableList<T>({
     renderItem,
     isDraggable,
 }: SortableListProps<T>) {
-    const scrollRef = useRef<ScrollViewInstance>(null)
+    const scrollRef = useRef<ViewInstance>(null)
     const moves = useRowMoves({ data, keyExtractor, labelOf, onReorder, isDraggable })
     const sortable = useSortableList<T>({
         data,
@@ -106,7 +99,10 @@ export function SortableList<T>({
 
     return (
         <SortableContainer sortable={sortable} scrollRef={scrollRef}>
-            <ScrollView ref={scrollRef} scrollEnabled={false}>
+            {/* Not a `ScrollView` with no scroll: Android then gives no hover to its rows, and TalkBack does not find
+                them by touch. Drax only measures and scrolls this view, and this list never scrolls. The classes are the
+                styles of a `ScrollView`: its size in a flex parent, and on web no page scroll from a finger on a row */}
+            <View ref={scrollRef} className="grow shrink web:overflow-hidden web:touch-none">
                 {sortable.data.map((item, index) => (
                     <SortableItem
                         // Not drax's stableKeyExtractor (`__drax_${index}`): an index key
@@ -133,7 +129,7 @@ export function SortableList<T>({
                         </SortableRowContext>
                     </SortableItem>
                 ))}
-            </ScrollView>
+            </View>
             <Announcement {...moves.announcement} />
         </SortableContainer>
     )

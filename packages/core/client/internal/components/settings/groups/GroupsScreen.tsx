@@ -5,6 +5,7 @@ import { GroupList } from '@tinycld/core/client/internal/components/settings/gro
 import { useGroups } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Plus } from 'lucide-react-native'
 import { type Ref, useRef } from 'react'
@@ -31,6 +32,10 @@ function GroupManager() {
     // From the live rows: the drawer closes when another manager deletes the group
     const group = drawer.dialog.isOpen ? groups.find(({ id }) => id === groupId) : undefined
     const openGroup = (id: string) => drawer.open('group', id)
+    const focusOpener = () => {
+        const target = openedRow.current ?? newButton.current
+        if (target) moveFocus(target)
+    }
     const openCreated = (id: string) => {
         form.close()
         openGroup(id)
@@ -67,7 +72,7 @@ function GroupManager() {
                 group={group}
                 onClose={drawer.close}
                 // The row is gone after a delete
-                onRestoreFocus={() => (openedRow.current ?? newButton.current)?.focus()}
+                onRestoreFocus={focusOpener}
             />
         </View>
     )

@@ -1,12 +1,12 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { type Ref, useRef, useState } from 'react'
-import { Pressable, Text, type TextInputInstance, View, type ViewInstance } from 'react-native'
+import { Pressable, Text, type TextInputInstance, type TextInstance, View } from 'react-native'
 
 const nameOf = ({ name, email }: Person) => name || email || 'No name'
 
@@ -49,7 +49,8 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const { heirs, isReady, isError, retry } = list
     const [query, setQuery] = useState('')
     const input = useRef<TextInputInstance>(null)
-    const chosenRow = useRef<ViewInstance>(null)
+    const chosenName = chosen ? `The new owner is ${spokenNameOf(chosen)}` : ''
+    const chosenRow = useBoxFocus(chosenName)
     if (isError) return <PersonsFailure onRetry={retry} />
     if (!isReady) {
         return <Text className="text-sm text-muted-foreground">Loading the persons…</Text>
@@ -62,7 +63,8 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
         }
         return (
             <ChosenPerson
-                ref={chosenRow}
+                boxProps={chosenRow.boxProps}
+                nameRef={chosenRow.textRef}
                 person={chosen}
                 onChange={change}
                 isDisabled={isDisabled}
@@ -72,9 +74,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const choose = (person: Person) => {
         onChange(person.id)
         // The pressed row is gone
-        requestAnimationFrame(() => {
-            if (chosenRow.current) moveFocus(chosenRow.current)
-        })
+        requestAnimationFrame(chosenRow.focus)
     }
     const found = findPersons(heirs, query)
     const rows = found
@@ -118,12 +118,17 @@ function PersonsFailure({ onRetry }: { onRetry: () => void }) {
     )
 }
 
-function PersonLine({ person }: { person: Person }) {
+interface PersonLineProps {
+    person: Person
+    nameRef?: Ref<TextInstance>
+}
+
+function PersonLine({ person, nameRef }: PersonLineProps) {
     return (
         <>
             <Avatar user={{ ...person, name: nameOf(person) }} size={28} />
             <View className="min-w-0 flex-1">
-                <Text className="text-sm text-foreground" numberOfLines={1}>
+                <Text ref={nameRef} className="text-sm text-foreground" numberOfLines={1}>
                     {nameOf(person)}
                 </Text>
                 <Text className="text-xs text-muted-foreground" numberOfLines={1}>
@@ -158,25 +163,22 @@ function PersonRow({ person, onPress }: { person: Person; onPress: () => void })
     )
 }
 
-interface ChosenPersonProps {
-    ref: Ref<ViewInstance>
-    person: Person
+interface ChosenPersonProps extends PersonLineProps {
+    boxProps: ReturnType<typeof useBoxFocus>['boxProps']
     onChange: () => void
     isDisabled: boolean
 }
 
-function ChosenPerson({ ref, person, onChange, isDisabled }: ChosenPersonProps) {
+function ChosenPerson({ boxProps, nameRef, person, onChange, isDisabled }: ChosenPersonProps) {
     const touchTarget = useTouchTarget()
     return (
         <View
-            ref={ref}
-            tabIndex={-1}
+            {...boxProps}
             testID="heir-chosen"
             role="group"
-            accessibilityLabel={`The new owner is ${spokenNameOf(person)}`}
             className="flex-row items-center gap-3 rounded-lg border border-border px-3 py-2 web:outline-none"
         >
-            <PersonLine person={person} />
+            <PersonLine person={person} nameRef={nameRef} />
             <Button
                 size="sm"
                 variant="outline"

@@ -215,7 +215,7 @@ const MARKS: Record<RunResult['status'], { mark: string; label: string; color: s
     error: { mark: '✗', label: 'Failed', color: 'text-danger' },
 }
 
-function ResultRow({ result, label }: { result: RunResult; label: string }) {
+export function ResultRow({ result, label }: { result: RunResult; label: string }) {
     const { mark, label: state, color } = MARKS[result.status]
     return (
         <View testID={`run-result-${result.status}`}>
@@ -233,7 +233,7 @@ function ResultMessage({ text }: { text: string | undefined }) {
     return <Text className="pl-4 text-xs text-muted-foreground">{text}</Text>
 }
 
-function RunError({ text }: { text: string | null }) {
+export function RunError({ text }: { text: string | null }) {
     if (!text) return null
     return <Text className="text-xs text-danger">{text}</Text>
 }
