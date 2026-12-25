@@ -28,7 +28,8 @@ export function useLeaveGuard(isDirty: boolean) {
     const guarding = isDirty && leaving === null
 
     // A link and `openPage` keep the editor in the history but unmount it, so no removal is seen
-    const blocker = useBlocker(() => guarding && !isBrowserMove())
+    const blocker = useBlocker(() => guarding && !isBrowserMove() && !isParamWrite())
+    useEffect(trackAddressWrites, [])
     const link =
         blocker.state === 'blocked' && isElsewhere(blocker.location) ? blocker.location : null
     const move: Move | null = held ?? (link === null ? null : { kind: 'link', href: link })
@@ -72,6 +73,33 @@ export function useLeaveGuard(isDirty: boolean) {
 // the two then move the history to and fro without end. `window.event` is the only way to say which call it is
 function isBrowserMove() {
     return window.event?.type === 'popstate'
+}
+
+// The address that a `replaceState` is writing now
+let replacing: string | URL | null = null
+let isTracking = false
+
+// Put around the `replaceState` of `useBlocker`, which asks about each write and gives no way to know the one that it
+// asks about. It stays: a later wrapper can be around it
+function trackAddressWrites() {
+    if (isTracking) return
+    isTracking = true
+    const replace = window.history.replaceState.bind(window.history)
+    window.history.replaceState = (state, unused, url) => {
+        replacing = url ?? null
+        try {
+            replace(state, unused, url)
+        } finally {
+            replacing = null
+        }
+    }
+}
+
+// A screen writes its view in the parameters of its own address: the editor stays. A link asks `useBlocker` before it
+// writes an address, so it is held also when only its parameters differ
+function isParamWrite() {
+    if (replacing === null) return false
+    return new URL(replacing, window.location.href).pathname === window.location.pathname
 }
 
 function isElsewhere(href: string) {
