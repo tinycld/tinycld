@@ -86,6 +86,9 @@ export default defineSchema({
             // `order` is a word of SQL, which a name cannot be
             parent: relation('orders', { required: true, onDelete: 'cascade' }),
             position: int({ required: true, default: 0 }),
+            // The kind of the row, from `rowKinds` of the host
+            kind: text({ required: true, default: 'line' }),
+            note: text(),
             item: text(),
             qty: real(),
             rate: real(),

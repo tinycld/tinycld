@@ -84,7 +84,7 @@ function PublishPanel({ publication: p }: Omit<PublishTabProps, 'isVisible'>) {
         <View className="gap-4 max-w-2xl pb-6" testID="web-form-publish">
             <View className="flex-row items-center gap-1">
                 <Text className="text-foreground text-lg font-semibold">Publish</Text>
-                <HelpIcon topic="core:forms" />
+                <HelpIcon topic="core:web-forms" />
             </View>
             <PublishErrors control={control} />
             <Toggle
