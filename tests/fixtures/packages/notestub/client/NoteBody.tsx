@@ -1,3 +1,4 @@
+import type { FerrobaseRow } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import {
     type LazyEditorSlots,
@@ -18,15 +19,11 @@ import { useCallback, useEffect, useRef } from 'react'
 import { Text, View } from 'react-native'
 import schema from '../schema'
 
-interface Note {
-    id: string
-    body?: string | null
-    image?: string | null
-}
+type Note = FerrobaseRow<typeof schema.notes>
 
 const SCALE = editorScaleFor('description')
 
-function useBodyWrites({ id }: Note) {
+function useBodyWrites({ id }: Pick<Note, 'id'>) {
     const notes = usePackage('notestub').collection(schema.notes)
     const { uploadFile } = useFiles()
     const commands = useRef<EditorCommands | null>(null)
@@ -53,7 +50,7 @@ function useBodyWrites({ id }: Note) {
 }
 
 /** The editor takes a stored file by itself. The read view needs the signed address from its caller. */
-function BodyView({ body, image }: Note) {
+function BodyView({ body, image }: Pick<Note, 'body' | 'image'>) {
     const { url } = useFileUrl(image)
     const addressOf = useCallback(
         (uri: string) => (image && url && uri === fileSrc(image) ? url : uri),

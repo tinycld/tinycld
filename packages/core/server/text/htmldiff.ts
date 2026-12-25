@@ -52,7 +52,7 @@ export function diffHtml(from: string, to: string): string {
     if (marked !== null) return marked
 
     const items = after.blocks.map(block => ({ block, markup: markupOf(block), isRemoved: false }))
-    // With no removed block, no list is split, so this is as long as `to` at most
+    // The output escapes text and attribute values, so it can be longer than `to`, and also over the limit
     const plain = writeItems(items, wrapper)
     if (plain === null) throw new HtmlLimitError('html_too_large', MAX_OUTPUT_LENGTH)
     return TOO_LARGE + plain

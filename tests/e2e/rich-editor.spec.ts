@@ -59,6 +59,9 @@ for (const { layout, viewport } of [
         await expect(bodyOf(page)).toContainText('The first text')
         await expect(bodyOf(page)).not.toContainText('and more')
         await expect(storedOf(page)).toHaveText('The first text')
+        await expect(page.getByTestId('editor-draft')).toHaveCount(0)
+        await editBody(page)
+        await expect(bodyField(page)).toHaveText('The first text')
     })
 }
 
@@ -101,10 +104,10 @@ test('a member who is not the owner reads the note and gets no editor', async ({
     await expect(other.getByRole('button', { name: 'Edit: Body', exact: true })).toHaveCount(0)
     await expect(other.getByRole('button', { name: 'Write the body' })).toHaveCount(0)
     await bodyOf(other).getByText('For all to read').click()
-    // The reply box of the reader opens after the press on the body, so a body editor had its time to come
+    await expect(bodyField(other)).toHaveCount(0)
+    // The same reader has an editor in the reply box
     await replyOf(other).getByTestId('note-second-read').click()
     await expect(replyField(other)).toBeFocused()
-    await expect(bodyField(other)).toHaveCount(0)
     await context.close()
 })
 
