@@ -5,6 +5,7 @@ import { getEditorMarkdown } from './editor-markdown'
 import type { Replaced } from './handle'
 import { mentionsAsText } from './mention-node'
 import type { EditorContentFormat } from './options'
+import { unreadableDocument } from './unreadable-text'
 
 /** The start of `RichEditorHandle`. The next editor of the same generation takes it over. */
 export interface StartMemory {
@@ -65,9 +66,16 @@ export function createDocumentSteps(editor: Editor, memory: StartMemory) {
         markStart() {
             memory.start = editor.state.doc
         },
-        replaceStart(html: string, format: EditorContentFormat): Replaced {
+        replaceStart(html: string, format: EditorContentFormat, unreadable?: string): Replaced {
             const typed = typedSince(start(), editor.state.doc)
-            editor.commands.setContent(html)
+            // The unreadable text is the only block of its document
+            if (typed && unreadable !== undefined) {
+                return { text: null, hasTyped: true, isRefused: true }
+            }
+            // Not through the parser again: it can take some seconds, only to refuse the text one more time
+            editor.commands.setContent(
+                unreadable === undefined ? html : unreadableDocument(unreadable)
+            )
             memory.start = editor.state.doc
             if (typed) insertAtEnd(editor, typed)
             else editor.commands.setTextSelection(editor.state.doc.content.size)

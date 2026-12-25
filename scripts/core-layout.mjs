@@ -39,6 +39,8 @@ const VIEW_MODULE = /(^|[/-])react([/-]|$)|^one(\/|$)/
 // order of the alphabet, with its reason above it.
 const PACKAGES = {
     shared: [
+        // The keys of the SQL functions `fold` and `natural`. It imports only its own table
+        '@ferrobase/client/text',
         // The rules of a form, one time for the app and the server. It has no dependency
         'json-logic-js',
         // The schemas of data. It has no dependency
@@ -51,6 +53,8 @@ const PACKAGES = {
         '@ferrobase/client/schema',
         // `defineSeed` and the types of a seed. Its one import is of types
         '@ferrobase/client/seed',
+        // The keys of the SQL functions `fold` and `natural`. It imports only its own table
+        '@ferrobase/client/text',
         // The server gives this module at run time
         SERVER_MODULE,
         // The rules of a form, which the server checks as the app does. It has no dependency
@@ -301,6 +305,29 @@ export const listedTexts = content =>
         .map(line => line.trim().split(/\s+/)[0])
         .filter(text => text !== '' && !text.startsWith('#'))
 
+const GROUP_HELPER = 'schema/through-group.ts'
+// A rule names the collection by these two words. The client says `ferrobaseSchema`
+const GROUP_READ = [/\bferrobaseTables\b/, /\bgroup_members\b/]
+
+/**
+ * A rule that reads `group_members` gives a right to a guest whose row is not deleted yet. So only the helper reads it,
+ * and each feature has a copy of the helper of core: Ferrobase lets a schema import no file of another package.
+ * `files` has each source file and its text. A comment counts too: a pattern that removes comments can remove a rule.
+ */
+export function groupRuleProblems(files) {
+    const helper = files.get(CORE + GROUP_HELPER)
+    return [...files].flatMap(([file, text]) => {
+        if (!file.startsWith('packages/') || TEST.test(file) || GENERATED.test(file)) return []
+        if (file.endsWith(`/${GROUP_HELPER}`)) {
+            return text === helper ? [] : [`${file} is not the same as ${CORE}${GROUP_HELPER}`]
+        }
+        if (!GROUP_READ.every(word => word.test(text))) return []
+        return [
+            `${file} reads group_members of ferrobaseTables: use throughGroup of ${GROUP_HELPER}`,
+        ]
+    })
+}
+
 export function layoutProblems(appDir) {
     const glob = pattern =>
         globSync(pattern, { cwd: appDir, exclude: ['**/node_modules/**'] }).sort()
@@ -311,7 +338,8 @@ export function layoutProblems(appDir) {
     const names = new Map(
         glob('packages/*/package.json').map(file => [JSON.parse(read(file)).name, packageOf(file)])
     )
-    const graph = importsOf(new Map(sources.map(file => [file, read(file)])), names)
+    const files = new Map(sources.map(file => [file, read(file)]))
+    const graph = importsOf(files, names)
 
     const paths = globSync(`${CORE}**/*`, { cwd: appDir, withFileTypes: true })
         .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
@@ -322,6 +350,7 @@ export function layoutProblems(appDir) {
     const lists = mapped.map(([file, content]) => [file, listedTexts(content)])
     return [
         ...borderProblems(graph),
+        ...groupRuleProblems(files),
         ...exportProblems(paths.sort(), lists),
         ...missingProblems(mapped, contents(glob(MISSING_TEXTS))),
         ...rowProblems(read(LAYOUT), path => existsSync(join(appDir, path))),

@@ -2,6 +2,7 @@ import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { HelpDrawer } from '@tinycld/core/client/internal/components/help/HelpDrawer'
 import { HelpSearchPalette } from '@tinycld/core/client/internal/components/help/HelpSearchPalette'
+import { NotificationDrawer } from '@tinycld/core/client/internal/components/notifications/NotificationDrawer'
 import { SearchPalette } from '@tinycld/core/client/internal/components/search/SearchPalette'
 import { MobileTabBar } from '@tinycld/core/client/internal/components/workspace/MobileTabBar'
 import { MoreDrawer } from '@tinycld/core/client/internal/components/workspace/MoreDrawer'
@@ -75,6 +76,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
                     <MobileTabBar isVisible={isMobile} />
                 </FrameBar>
             </View>
+            <NotificationDrawer />
             <HelpDrawer />
             <HelpSearchPalette />
             <SearchPalette />

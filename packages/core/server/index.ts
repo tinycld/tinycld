@@ -17,3 +17,6 @@ import './internal/shell/public-config'
 import './internal/terms'
 import './internal/webhooks'
 import './rpc'
+
+// The build puts code that `import()` loads in its own file. It refuses a file that shares code with an entry with no export.
+export const hasLazyFiles = true

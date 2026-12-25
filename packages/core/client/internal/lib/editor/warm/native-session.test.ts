@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
     liveEditor,
     loadEditor,
@@ -7,10 +7,13 @@ import {
     page,
     ReplyBox,
     surface,
+    UNREADABLE_MARKDOWN,
 } from '@tinycld/core/client/internal/lib/editor/editor-test-surface'
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
+import { DOCUMENT_REPLACE } from '@tinycld/core/client/internal/lib/editor/rich/webview/messages'
 import { startEditorPage } from '@tinycld/core/client/internal/lib/editor/rich/webview/page'
+import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { dropSurfaceDraft } from '@tinycld/core/client/lib/editor/warm'
 import { Platform } from 'react-native'
 import {
@@ -24,6 +27,10 @@ import {
     vi,
 } from 'vitest'
 import { h } from '../../../../../../../tests/element'
+import { deviceDrafts } from './device-drafts'
+import type { DraftOwner } from './draft-storage'
+import { createDraftStore } from './draft-store'
+import { loadKeptTexts, refusedTextsOf, textsToShow } from './kept-texts'
 import { useEditorNeeded } from './use-editor-needed'
 
 // The rules of an edit with the editor of the native app. Its page answers later, and the user types in the meantime:
@@ -43,6 +50,12 @@ vi.mock('@tinycld/core/client/internal/lib/editor/rich/use-rich-editor', async (
     )
     return { useRichEditor: useNativeRichEditor }
 })
+/** With no server there is no user, and then the device stores nothing. */
+const device = vi.hoisted(() => ({ owner: null as DraftOwner | null }))
+vi.mock('./device-drafts', async importOriginal => ({
+    ...(await importOriginal<typeof import('./device-drafts')>()),
+    draftOwnerNow: () => device.owner,
+}))
 
 const DELAY = 10
 let running: ReturnType<typeof startEditorPage> | null = null
@@ -130,6 +143,29 @@ async function notes() {
     return { a, b, removeFirst: () => rerender(page(second)) }
 }
 
+test('a text that is too complex for the editor is never saved, also after a stop of the page', async () => {
+    const a = newProbe()
+    const onCommit = vi.fn()
+    const note = { surfaceId: 'note:a', value: UNREADABLE_MARKDOWN, commitOnDisplace: true }
+    const { rerender } = render(page(surface({ ...note, probe: a, onCommit })))
+    await pass(100)
+    act(() => a.handle?.edit())
+    await pass(200)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    crash()
+    await pass(300)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    expect(liveEditor()?.isEditable).toBe(false)
+    act(() => a.handle?.submit())
+    await pass(200)
+    expect(a.handle?.isEditing()).toBe(false)
+    act(() => a.handle?.edit())
+    await pass(200)
+    rerender(page())
+    await pass(200)
+    expect(onCommit).not.toHaveBeenCalled()
+})
+
 describe('a change of the surface', () => {
     test('saves what the user typed until the last moment', async () => {
         const { a, b } = await notes()
@@ -206,6 +242,179 @@ describe('a change of the surface', () => {
         await pass(200)
         expect(a.onCommit).not.toHaveBeenCalled()
     })
+})
+
+/** A reply box that sent a text that is too complex for the editor. The server did not answer yet. */
+async function sendUnreadable() {
+    const probe = newProbe()
+    const { promise, reject } = Promise.withResolvers<void>()
+    const onCommit = vi.fn<(text: string) => Promise<void>>()
+    onCommit.mockReturnValueOnce(promise).mockResolvedValue()
+    createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+    const { rerender } = render(page(h(ReplyBox, { surfaceId: 'reply:a', probe, onCommit })))
+    await pass(300)
+    act(() => probe.handle?.submit())
+    await pass(200)
+    expect(textNow()).toBe('')
+    const submit = async () => {
+        act(() => probe.handle?.submit())
+        await pass(200)
+    }
+    return { onCommit, submit, rerender, refuse: () => act(() => reject(new Error('no'))) }
+}
+
+test('a refused message that is too complex for the editor comes back as it was', async () => {
+    const { onCommit, submit, refuse } = await sendUnreadable()
+    refuse()
+    await pass(200)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    expect(liveEditor()?.view.editable).toBe(false)
+    crash()
+    await pass(300)
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+    await submit()
+    expect(onCommit.mock.calls).toEqual(Array(2).fill([UNREADABLE_MARKDOWN.trim()]))
+    expect(textNow()).toBe('')
+})
+
+// The app asks if the box is empty, and then sends the text to the page
+const comebacks = [5, 15, 21, 25, 29, 31, 35]
+test.each(comebacks)('such a message takes no key press of %i ms after the refusal', async wait => {
+    const { onCommit, submit, refuse } = await sendUnreadable()
+    refuse()
+    await pass(wait)
+    const isBack = textNow() === UNREADABLE_MARKDOWN
+    if (!isBack) type('typed')
+    await pass(200)
+    if (!isBack) {
+        expect(textNow()).toBe('typed')
+        await submit()
+        expect(onCommit).toHaveBeenLastCalledWith('typed')
+    }
+    expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+})
+
+/** From now on the device stores the drafts of the test. */
+function signIn(): DraftOwner {
+    const owner = { url: 'https://a.example', userId: 'u1' }
+    device.owner = owner
+    onTestFinished(() => {
+        device.owner = null
+        localStorage.clear()
+    })
+    deviceDrafts.setUser(owner.url, owner.userId)
+    return owner
+}
+
+test('such a message that does not come back yet still knows its older copy on a full device', async () => {
+    signIn()
+    const write = deviceDrafts.write
+    vi.spyOn(deviceDrafts, 'write').mockImplementation(
+        (owner, draft) => draft.kind !== 'sent' && write(owner, draft)
+    )
+    onTestFinished(() => void vi.mocked(deviceDrafts.write).mockRestore())
+    const { refuse } = await sendUnreadable()
+    const copies = () => refusedTextsOf('reply:a').map(({ olderCopies }) => olderCopies.length)
+    refuse()
+    await pass(1)
+    const [before] = copies()
+    expect(before).toBeGreaterThan(0)
+    await pass(24)
+    type('typed')
+    await pass(200)
+    expect(textNow()).toBe('typed')
+    expect(copies()).toEqual([before])
+})
+
+const ends = ['stops', 'hangs'] as const
+const lateDrafts = ends.flatMap(end =>
+    [0, 5, 15].flatMap(wait => ['', ' typed'].map(typed => [end, wait, typed] as const))
+)
+test.each(
+    lateDrafts
+)('a draft of a record stays when the page %s before the editor has it, %i ms after a change of the surface, with %j', async (end, wait, typed) => {
+    const owner = signIn()
+    const began = { value: 'one', written: null }
+    const place = { kind: 'text', surfaceId: 'note:a', id: 'x' } as const
+    const html = '<p>one more</p>'
+    const text = 'one more'
+    deviceDrafts.write(owner, { ...place, html, text, began, at: Date.now(), isOlder: false })
+    loadKeptTexts('note:a')
+    const kept = () => textsToShow('note:a', 'one').map(one => one.text)
+    const stored = () => deviceDrafts.list(owner).map(one => one.text)
+    const onCommit = vi.fn()
+    const other = newProbe()
+    const note = { surfaceId: 'note:a', value: 'one', commitOnDisplace: true, onCommit }
+    render(
+        page(
+            surface({ ...note, probe: newProbe() }),
+            surface({ surfaceId: 'note:b', value: 'two', probe: other })
+        )
+    )
+    await pass(100)
+    act(() => void fireEvent.click(screen.getByTestId('editor-draft-continue')))
+    while (!running) await pass(1)
+    // The edit has the draft, and the page never gets it
+    let isLost = (data: string) => data.includes('"replace"')
+    const own = running
+    const receive = own.receive
+    vi.spyOn(own, 'receive').mockImplementation(data => {
+        if (!isLost(String(data))) receive(data)
+    })
+    while (kept().length > 0) await pass(1)
+    expect(stored()).toEqual([text])
+    if (typed !== '') type(typed)
+    await pass(300)
+    isLost = () => end === 'hangs'
+    act(() => other.handle?.edit())
+    await pass(wait)
+    if (end === 'stops') crash()
+    await pass(4000)
+    expect(onCommit.mock.calls).toEqual(typed === '' ? [] : [[`one${typed}`]])
+    expect(kept()).toEqual([text])
+    expect(stored()).toEqual([text])
+})
+
+/** A box can keep its text itself, or save it as a record does. */
+const boxes = [
+    ['with a draft', {}],
+    ['with no `onRelease`', { onRelease: undefined }],
+    ['with `commitOnDisplace`', { onRelease: undefined, commitOnDisplace: true }],
+] as const
+const leaves = [21, 25, 29, 31, 35, 39, 41]
+const cases = boxes.flatMap(([name, more]) => leaves.map(wait => [name, wait, more] as const))
+test.each(
+    cases
+)('such a message in a box %s stays when another surface takes the editor %i ms after the refusal', async (_name, wait, more) => {
+    const owner = signIn()
+    const reply = newProbe()
+    const other = newProbe()
+    const { promise, reject } = Promise.withResolvers<void>()
+    const onCommit = vi.fn<(text: string) => Promise<void>>()
+    onCommit.mockReturnValueOnce(promise).mockResolvedValue()
+    createDraftStore().stash('reply:a', UNREADABLE_MARKDOWN)
+    const both = (props: object) =>
+        page(
+            h(ReplyBox, { key: 'reply', surfaceId: 'reply:a', probe: reply, onCommit, ...props }),
+            surface({ surfaceId: 'note:b', value: 'two', probe: other })
+        )
+    const { rerender } = render(both({}))
+    await pass(300)
+    act(() => reply.handle?.submit())
+    await pass(200)
+    rerender(both(more))
+    await pass(100)
+    act(() => reject(new Error('no')))
+    // The app sends the message to the page after 20 ms, and it is there 10 ms later
+    await pass(20)
+    type('typed')
+    await pass(wait - 20)
+    act(() => other.handle?.edit())
+    await pass(300)
+    expect(textNow()).toBe('two')
+    expect(refusedTextsOf('reply:a').map(({ text }) => text)).toEqual([UNREADABLE_MARKDOWN])
+    const sent = deviceDrafts.list(owner).filter(({ kind }) => kind === 'sent')
+    expect(sent.map(({ text }) => text)).toEqual([UNREADABLE_MARKDOWN])
 })
 
 test('a key press before the kept text comes back is behind it', async () => {
@@ -393,6 +602,231 @@ describe('a page that stops', () => {
         expect(focusInput.isWanted()).toBe(false)
     })
 
+    test('a press wants the hidden input of Android in its own call, with no gap until the page has the focus', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        await pass(100)
+        act(() => {
+            note.handle?.edit()
+            // Before a render: the page has no editor for this text yet
+            expect(focusInput.isWanted()).toBe(true)
+        })
+        const heard = vi.fn()
+        const stop = focusInput.subscribe(() => heard(focusInput.isWanted()))
+        await pass(300)
+        expect(textNow()).toBe('one')
+        expect(heard).not.toHaveBeenCalled()
+        stop()
+        act(() => liveEditor()?.commands.blur())
+        await pass(100)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    /** A press on a text whose page starts only with `load`, and then says nothing more. */
+    function pressWithSilentPage(contentFormat: 'markdown' | 'html' = 'markdown') {
+        const heard = vi.fn()
+        onTestFinished(onErrorNotice(heard))
+        stopBoots()
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one', contentFormat })))
+        act(() => note.handle?.edit())
+        const load = () => {
+            const pooled = editorPages.get().at(-1)
+            if (!pooled) throw new Error('no page')
+            const { source, boot } = pooled
+            editorPages.attach(source.key, boot, { postMessage: () => {}, requestFocus: () => {} })
+            const data = JSON.stringify({ type: 'editor-ready' })
+            act(() => editorPages.receive(source.key, boot, 'about:blank', data))
+        }
+        return { note, heard, load }
+    }
+
+    test('a page that does not load in 10 s ends the need of a press, and the user hears of it', async () => {
+        const { heard } = pressWithSilentPage()
+        await pass(9500)
+        expect(focusInput.isWanted()).toBe(true)
+        expect(heard).not.toHaveBeenCalled()
+        await pass(1000)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).toHaveBeenCalledOnce()
+    })
+
+    // To read a long Markdown takes a phone more than 3 s
+    test.each([
+        ['html', 3000],
+        ['markdown', 20_000],
+    ] as const)('a page that loads late with a text in %s has %i ms from then', async (format, time) => {
+        const { heard, load } = pressWithSilentPage(format)
+        await pass(8000)
+        load()
+        await pass(time - 200)
+        expect(focusInput.isWanted()).toBe(true)
+        expect(heard).not.toHaveBeenCalled()
+        await pass(400)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).toHaveBeenCalledOnce()
+    })
+
+    test('a page that stops during the wait gives a message only the second time', async () => {
+        const { heard, load } = pressWithSilentPage()
+        await pass(100)
+        load()
+        await pass(100)
+        crash()
+        await pass(5000)
+        expect(focusInput.isWanted()).toBe(true)
+        expect(heard).not.toHaveBeenCalled()
+        load()
+        await pass(100)
+        crash()
+        await pass(10)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).toHaveBeenCalledOnce()
+    })
+
+    test('a press that ended before gives no message: with a cancel, or in the background', async () => {
+        const first = pressWithSilentPage()
+        await pass(1000)
+        act(() => first.note.handle?.cancel())
+        await pass(11000)
+        expect(first.heard).not.toHaveBeenCalled()
+        cleanup()
+        const second = pressWithSilentPage()
+        await pass(1000)
+        focusInput.endPresses()
+        await pass(11000)
+        expect(second.heard).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['takes no focus from another input', {}, 0],
+        ['takes the focus when no input has it', null, 1],
+    ])('a page that comes after the press ended %s', async (_, other, count) => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        act(() => note.handle?.edit())
+        focusInput.endPresses()
+        const focus = spyOnFocus()
+        await pass(300)
+        expect(note.handle?.isEditing()).toBe(true)
+        expect(focus.mock.calls.length > 0).toBe(count > 0)
+    })
+
+    function spyOnFocus() {
+        const focus = vi.spyOn(editorPages, 'focus')
+        onTestFinished(() => focus.mockRestore())
+        return focus
+    }
+
+    test('a page that comes during the press takes the focus from the input of before the press', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        const before = {}
+        onTestFinished(focusInput.lookAtOthers(() => before))
+        const focus = spyOnFocus()
+        act(() => note.handle?.edit())
+        await pass(300)
+        expect(focus).toHaveBeenCalled()
+    })
+
+    // iOS has no hidden input that says so
+    test.each([
+        ['no input', null],
+        ['another one', {}],
+    ])('a page takes no focus from an input that the user went to after the press, from %s', async (_, before) => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        let other: object | null = before
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        const focus = spyOnFocus()
+        act(() => note.handle?.edit())
+        other = {}
+        await pass(300)
+        expect(note.handle?.isEditing()).toBe(true)
+        expect(focus).not.toHaveBeenCalled()
+    })
+
+    test('a page that does not come gives no message to a user who went to another input', async () => {
+        let other: object | null = null
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        const { heard } = pressWithSilentPage()
+        await pass(100)
+        other = {}
+        await pass(11000)
+        expect(focusInput.isWanted()).toBe(false)
+        expect(heard).not.toHaveBeenCalled()
+    })
+
+    /** The page says that its text has the focus. */
+    const focusText = () => liveEditor()?.view.dom.dispatchEvent(new FocusEvent('focus'))
+
+    /** The page gets a kept text only after 150 ms, as on a slow device. */
+    function slowKeptTexts() {
+        const own = running
+        if (!own) throw new Error('no page')
+        const { receive } = own
+        vi.spyOn(own, 'receive').mockImplementation(data => {
+            if (String(data).includes(`"${DOCUMENT_REPLACE}"`)) setTimeout(() => receive(data), 150)
+            else receive(data)
+        })
+    }
+
+    test.each([
+        ['takes no focus from an input that the user went to', {}, 1],
+        ['puts the caret behind it when no input has the focus', null, 2],
+    ])('a kept text that comes later %s', async (_, next, count) => {
+        const note = newProbe()
+        const failed = vi.fn(async () => {
+            throw new Error('refused')
+        })
+        render(page(surface({ surfaceId: 'note:a', value: 'one', probe: note, onCommit: failed })))
+        await pass(100)
+        act(() => note.handle?.edit())
+        await pass(200)
+        type(' kept')
+        act(() => note.handle?.submit())
+        await pass(200)
+        let other: object | null = null
+        onTestFinished(focusInput.lookAtOthers(() => other))
+        const focus = spyOnFocus()
+        slowKeptTexts()
+        act(() => note.handle?.edit())
+        while (focus.mock.calls.length === 0) await pass(1)
+        focusText()
+        await pass(30)
+        expect(textNow()).toBe('one')
+        other = next
+        await pass(400)
+        expect(textNow()).toBe('one kept')
+        expect(focus).toHaveBeenCalledTimes(count)
+    })
+
+    test('a cancel before the page is ready ends the need for the hidden input', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: 'one' })))
+        act(() => note.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => note.handle?.cancel())
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a surface that goes away before the page is ready ends the need for the hidden input', async () => {
+        const note = newProbe()
+        const { rerender } = render(
+            page(surface({ surfaceId: 'note:a', probe: note, value: 'one' }))
+        )
+        act(() => note.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        act(() => rerender(page()))
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a box that opens by itself does not want the hidden input before its page is ready', () => {
+        render(page(h(ReplyBox, { surfaceId: 'reply:a', probe: newProbe() })))
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
     test('a press on another text keeps the hidden input of Android until its page has the focus', async () => {
         const { a, b } = await notes()
         act(() => liveEditor()?.commands.focus())
@@ -409,6 +843,47 @@ describe('a page that stops', () => {
         await pass(300)
         expect(focusInput.isWanted()).toBe(false)
         expect(a.onCommit).not.toHaveBeenCalled()
+    })
+
+    // Nobody can edit it, so its page never says that it has the focus
+    test('a press on a text that is too complex for the editor does not keep the hidden input of Android', async () => {
+        const note = newProbe()
+        render(page(surface({ surfaceId: 'note:a', probe: note, value: UNREADABLE_MARKDOWN })))
+        act(() => note.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        await pass(300)
+        expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+        expect(focusInput.isWanted()).toBe(false)
+        act(() => note.handle?.edit())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(false)
+    })
+
+    test('a press on such a message does not keep it either, and the empty box after it takes the focus', async () => {
+        const { refuse, rerender } = await sendUnreadable()
+        rerender(page())
+        await pass(200)
+        refuse()
+        await pass(200)
+        const probe = newProbe()
+        rerender(page(h(ReplyBox, { surfaceId: 'reply:a', probe })))
+        act(() => probe.handle?.edit())
+        expect(focusInput.isWanted()).toBe(true)
+        await pass(300)
+        expect(textNow()).toBe(UNREADABLE_MARKDOWN)
+        expect(focusInput.isWanted()).toBe(false)
+        act(() => probe.handle?.edit())
+        await pass(300)
+        expect(focusInput.isWanted()).toBe(false)
+
+        act(() => probe.handle?.submit())
+        await pass(300)
+        expect(textNow()).toBe('')
+        expect(focusInput.isWanted()).toBe(false)
+        act(() => probe.handle?.edit())
+        await pass(300)
+        expect(liveEditor()?.isFocused).toBe(true)
+        expect(focusInput.isWanted()).toBe(true)
     })
 
     test('after a message was sent: the message does not come back into the box', async () => {

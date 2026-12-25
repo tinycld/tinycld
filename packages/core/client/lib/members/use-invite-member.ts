@@ -150,7 +150,8 @@ export function useInviteMember({
         isEmptyAfterSave: isForMany,
         save: async values => {
             const { name, email, role: newRole } = values
-            const { id, isMaybeSaved: isRepeat } = store.getState()
+            const { id, sent } = store.getState()
+            const isRepeat = sent.length > 0
             // First, and not after a refusal: the own invite can also cause another one, such as "no seat is free"
             const stored = isRepeat ? await findInvite(id, values) : null
             if (stored) return stored
@@ -163,7 +164,7 @@ export function useInviteMember({
                 return { person: { id, name, email }, link: linkOf(invite, email) }
             } catch (cause) {
                 const isLost = isAnswerLost(cause)
-                if (isLost) store.setState({ id, isMaybeSaved: true })
+                if (isLost) store.setState({ id, sent: [...sent, values] })
                 // The lost request can also come between the look and this one, and then cause any refusal
                 const made = isLost || isRepeat ? await findInvite(id, values) : null
                 if (made) return made
@@ -171,7 +172,7 @@ export function useInviteMember({
             }
         },
         onSaved: made => {
-            store.setState({ id: newId(), isMaybeSaved: false })
+            store.setState({ id: newId(), sent: [] })
             onInvited(made)
         },
     })

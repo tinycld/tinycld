@@ -13,7 +13,8 @@ the role that you choose. A person who joins the group later gets it too. A
 person who leaves the group loses it.
 
 Only an owner or an admin can make groups and change who is in them. You cannot
-add a guest to a group.
+add a guest to a group. A person who becomes a guest leaves all groups, and does
+not come back to them with a new role.
 
 ## Make a group
 

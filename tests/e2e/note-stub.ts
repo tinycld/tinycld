@@ -25,6 +25,15 @@ export async function addNote(page: Page, title: string): Promise<void> {
     await expect(noteField(page)).toHaveValue('')
 }
 
+/**
+ * Opens the package, and asks for a notification that opens the page About. The server makes the row, and the message at
+ * the edge of the page does not wait for it.
+ */
+export async function askForNotification(page: Page): Promise<void> {
+    await navigateToPackage(page, 'notestub')
+    await page.getByTestId('notestub-ready').click()
+}
+
 /** Opens the package and adds the notes. */
 export async function addNotes(page: Page, titles: string[]): Promise<void> {
     await navigateToPackage(page, 'notestub')
