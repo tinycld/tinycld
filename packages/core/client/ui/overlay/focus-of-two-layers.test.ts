@@ -163,6 +163,73 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
     })
 })
 
+// A drawer, a question in it, and the question for the password above that one
+describe.each(
+    CASES.filter(([, , place]) => place === 'beside it')
+)('a %s below two questions, each a %s', (lowerName, questionName) => {
+    type Name = 'lower' | 'middle' | 'top'
+
+    it.each([
+        ['the lowest first', [['middle', 'top'], ['top']]],
+        ['the middle one first', [['lower', 'top'], ['top']]],
+        ['in one commit', [['top']]],
+    ] as [
+        string,
+        Name[][],
+    ][])('asks the owner of the lowest one after the close of the top one, %s', async (_, steps) => {
+        const wasInert: boolean[] = []
+        const onRestoreFocus = () => {
+            const isInert = document.getElementById('other')?.closest('[inert]') != null
+            wasInert.push(isInert)
+            focus('other')
+        }
+        const question = QUESTION[questionName]
+        const root = (...open: Name[]) =>
+            page(
+                button('opener'),
+                button('other'),
+                h(
+                    View,
+                    { key: 'lower' },
+                    LOWER[lowerName]({
+                        isOpen: open.includes('lower'),
+                        onRestoreFocus,
+                        children: button('delete'),
+                    })
+                ),
+                h(
+                    View,
+                    { key: 'middle' },
+                    question({ isOpen: open.includes('middle'), children: button('yes') })
+                ),
+                h(
+                    View,
+                    { key: 'top' },
+                    question({ isOpen: open.includes('top'), children: button('confirm') })
+                )
+            )
+        const { rerender } = render(root())
+        const show = async (...open: Name[]) => {
+            rerender(root(...open))
+            await settle()
+        }
+        focus('opener')
+        await show('lower')
+        focus('delete')
+        await show('lower', 'middle')
+        focus('yes')
+        await show('lower', 'middle', 'top')
+        focus('confirm')
+        expect(focused()).toBe('confirm')
+        document.getElementById('confirm')?.blur()
+        for (const open of steps) await show(...open)
+        expect(wasInert).toEqual([])
+        await show()
+        expect(wasInert).toEqual([false])
+        expect(focused()).toBe('other')
+    })
+})
+
 // The sheet slides out with its backdrop, and the backdrop is gone when the dialog closes
 it('a press on a backdrop that closes a sheet and opens a dialog keeps the opener', async () => {
     const root = (open: 'sheet' | 'dialog' | null) =>
