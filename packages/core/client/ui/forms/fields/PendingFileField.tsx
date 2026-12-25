@@ -1,11 +1,18 @@
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import {
+    type FileUpload,
+    useFileUploads,
+} from '@tinycld/core/client/internal/lib/forms/file-uploads-store'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
-import { errorToString } from '@tinycld/core/client/lib/errors'
-import { log } from '@tinycld/core/client/lib/logger'
-import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
-import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { Pressable, Text, View } from 'react-native'
+import { View } from 'react-native'
+import {
+    FileRow,
+    mimeTypesOf,
+    PickButton,
+    showPickerFailure,
+    UploadStatus,
+    usePickButton,
+} from './file-parts'
 
 export interface PendingFileFieldProps {
     value: string | string[] | null
@@ -22,27 +29,12 @@ function idsOf(value: PendingFileFieldProps['value']): string[] {
     return Array.isArray(value) ? value : [value]
 }
 
-// The picker filters by MIME type; extension entries are checked by the server.
-function mimeTypesOf(accept: string[]): string[] | undefined {
-    const types = accept.filter(a => a.includes('/'))
-    return types.length ? types : undefined
-}
-
-function showPickerFailure(error: unknown) {
-    log.error('core.web_forms.pick', error)
-    useToastStore.getState().addToast({
-        title: 'The file could not be added',
-        body: errorToString(error),
-        variant: 'error',
-        duration: 5000,
-    })
-}
-
 function usePendingFileField(p: PendingFileFieldProps) {
     const { pickFiles } = usePickFiles()
     const files = usePendingFiles(s => s.files)
     const add = usePendingFiles(s => s.add)
     const remove = usePendingFiles(s => s.remove)
+    const uploads = useFileUploads(s => s.uploads)
     const ids = idsOf(p.value)
     const emit = (next: string[]) => {
         if (p.multiple) p.onChange(next.length ? next : null)
@@ -60,6 +52,8 @@ function usePendingFileField(p: PendingFileFieldProps) {
     }
     return {
         rows: ids.map(id => ({ id, name: files[id]?.name ?? '' })),
+        /** The files that a save of a new record sends now. */
+        sending: ids.flatMap((id): FileUpload[] => (uploads[id] ? [uploads[id]] : [])),
         pick: () => {
             take().catch(showPickerFailure)
         },
@@ -70,60 +64,46 @@ function usePendingFileField(p: PendingFileFieldProps) {
     }
 }
 
-function FileRow({
-    name,
-    onRemove,
-    testID,
-}: {
-    name: string
-    onRemove: () => void
-    testID: string
-}) {
-    const target = useFingerTarget()
-    return (
-        <View className="flex-row items-center gap-2 py-1">
-            <Text className="text-foreground flex-1" numberOfLines={1}>
-                {name}
-            </Text>
-            <Pressable
-                onPress={onRemove}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${name}`}
-                testID={testID}
-                className={target}
-            >
-                <Text className="text-muted-foreground">Remove</Text>
-            </Pressable>
-        </View>
-    )
-}
-
-/** The files of a field of a public page, which wait there until the visitor sends the form. */
+/**
+ * The files of a field of a record that is not stored yet: of a public page, or of a create form. They wait in the page
+ * until the form is sent.
+ */
 export function PendingFileField(p: PendingFileFieldProps) {
     const f = usePendingFileField(p)
-    const target = useFingerTarget()
+    const { button, focus } = usePickButton()
+    const isSending = f.sending.length > 0
+    const drop = (id: string) => {
+        f.drop(id)
+        focus()
+    }
     const rows = f.rows.map(r => (
         <FileRow
             key={r.id}
             name={r.name}
-            onRemove={() => f.drop(r.id)}
-            testID={`${p.testID}-remove`}
+            testID={p.testID}
+            onRemove={p.disabled || isSending ? undefined : () => drop(r.id)}
         />
     ))
+    const part = f.sending.reduce((sum, upload) => sum + upload.part, 0) / (f.sending.length || 1)
+    const uploading = f.sending.find(upload => upload.phase === 'uploading')
     return (
         <View>
             {rows}
-            <Button
-                variant="outline"
-                size="sm"
-                className={`self-start ${target}`}
+            <UploadStatus
+                isVisible={isSending}
+                part={part}
+                label={p.accessibilityLabel ?? 'the files'}
+                onCancel={uploading?.cancel}
+                testID={`${p.testID}-cancel`}
+            />
+            <PickButton
+                buttonRef={button}
+                isDisabled={p.disabled || isSending}
+                multiple={p.multiple}
                 onPress={f.pick}
-                isDisabled={p.disabled}
                 testID={`${p.testID}-pick`}
                 accessibilityLabel={p.accessibilityLabel}
-            >
-                <ButtonText>{p.multiple ? 'Add files' : 'Choose file'}</ButtonText>
-            </Button>
+            />
         </View>
     )
 }

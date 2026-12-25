@@ -37,14 +37,14 @@ export async function withStoredRow<C extends CollectionHandle>(
 }
 
 /**
- * Asks the server for the rows that have `value` in `column`, and runs `work` while the store holds them, which a change
- * and a removal need.
+ * Asks the server for the rows that have `value` in `column`, and runs `work` with them while the store holds them, which
+ * a change and a removal need.
  */
 export async function withStoredRows<C extends CollectionHandle>(
     collection: FerrobaseCollection<C>,
     column: string,
     value: string,
-    work: () => Promise<void>
+    work: (found: Record<string, unknown>[]) => Promise<void>
 ): Promise<void> {
     // The type of the column is not known here, and its name is a field of each row
     const rows = collection as unknown as Collection<{ id: string; parent: string }, string>
@@ -58,7 +58,7 @@ export async function withStoredRows<C extends CollectionHandle>(
     })
     try {
         await answerOf(found.toArrayWhenReady())
-        await work()
+        await work([...found.toArray] as unknown as Record<string, unknown>[])
     } finally {
         await found.cleanup()
     }

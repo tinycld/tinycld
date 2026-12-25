@@ -2,7 +2,7 @@
 //
 // It is only a clean-up. From the commit of the delete on, `ruleActor` refuses each run and each action of these rules,
 // and `secretOfAction` gives no secret of them. So a job can do the work later, and the transaction of the delete does only
-// a small part. The tests delete a person with 20,001 rules that are off, and one with nine rules of 950,000 characters.
+// a small part. The tests delete a person with 10,001 rules that are off, and one with 16 rules of 18,000 actions.
 
 import type { AggregateDb, Db, Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
@@ -267,9 +267,14 @@ export async function cleanUp(
         ...ofUser,
         _or: [{ size: { _gt: LARGEST_SIZE } }, { size: { _is_null: true } }],
     } as const
-    // No save makes such a rule, only raw SQL. Its write can need more than the time of a hook, in each try. So it stays
-    // on, and counts as done: it never runs, and its secrets are gone. No index has `size`, so this reads each rule that is
-    // still on. The job writes each of them after that, which costs more
+    // No save makes such a rule. A size that is too large comes only from raw SQL. An empty one comes from raw SQL too, and
+    // from a rule that no write changed since the migration 0015. The write of such a rule can need more than the time of
+    // a hook, in each try. So it stays on, and counts as done: it never runs, and its secrets are gone.
+    //
+    // No index has `size` here, so this reads each rule that is still on: 16 ms for 20,000 rules of 3,000 characters in
+    // SQLite alone, and 83 ms with 60,000 characters. Ferrobase takes `id` only as the last field of an index. With `size`
+    // before it, each part of `idPartsOf` reads all entries of the person, which costs more. SQLite does not use a second
+    // index with `size`
     const tooLarge = new Set(await idsOf(db, 'core/rules', where))
     const toTurnOff = rulesOn.filter(id => !tooLarge.has(id))
     for (const [index, id] of toTurnOff.entries()) {

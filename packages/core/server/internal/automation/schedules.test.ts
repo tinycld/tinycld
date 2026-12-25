@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
     runDueRules,
     type SchedulesPayload,
@@ -206,9 +207,7 @@ describe('a schedule', () => {
         const ids: string[] = []
         for (let count = 0; count < 5; count++) ids.push(await makeRuleThatIsOff(member))
         ids.sort()
-        const [later, lowerId, last, higherId, earlier] = ids
-        const times = [3000, 2000, 2000, 2000, 1000]
-        const cursor = { after: { at: 2000, id: last } }
+        const cursor = { after: ids[2] }
         // The job of each minute has no cursor and would run the others too, so it does nothing in this test
         onTestFinished(async () => {
             await probe({ op: 'mute', payload: false })
@@ -216,9 +215,9 @@ describe('a schedule', () => {
         await probe({ op: 'mute', payload: true })
         // One that started before can still be at work
         await settle()
-        await job('probe-due', { ids, times, jobs: 1, cursor })
-        for (const id of [later, higherId]) expect(await runsOf(`${id}`)).toHaveLength(1)
-        for (const id of [lowerId, last, earlier]) expect(await runsOf(`${id}`)).toEqual([])
+        await job('probe-due', { ids, jobs: 1, cursor })
+        for (const id of ids.slice(3)) expect(await runsOf(id)).toHaveLength(1)
+        for (const id of ids.slice(0, 3)) expect(await runsOf(id)).toEqual([])
         for (const id of ids) await remove(member, 'core/rules', id)
     })
 
@@ -238,7 +237,7 @@ describe('a schedule', () => {
         const member = await clients.signIn('member')
         const failing = await makeRuleThatIsOff(member, { name: 'refuses its run' })
         const sound = await makeRuleThatIsOff(member)
-        // The job takes the failing rule first: its time is not after that of the other, and its id is lower
+        // The job takes the failing rule first, because its id is lower
         await job('probe-due', { ids: [failing, sound], jobs: 1 })
         expect(await runsOf(sound)).toHaveLength(1)
         expect(await runsOf(failing)).toEqual([])
@@ -267,13 +266,8 @@ describe('the job with a fake database', () => {
                 throw new Error('no run')
             },
         }
-        // Each call gives the next rules, as the database does with the cursor of the call
-        const rest = [...rules]
         const db = {
-            find: vi.fn(
-                async (_: string, { limit }: { limit: number; where: unknown; orderBy: unknown }) =>
-                    rest.splice(0, limit)
-            ),
+            ...fakeRuleReads(() => rules),
             transaction: (run: (handle: typeof tx) => unknown) => run(tx),
         }
         const server = {
@@ -285,23 +279,34 @@ describe('the job with a fake database', () => {
             runDueRules(payload, ...([db, server] as unknown as [never, never]))
         return { tx, db, server, run }
     }
+    const manyDue = (count: number) =>
+        Array.from({ length: count }, (_, index) =>
+            due(`${10_000 + index}`.padStart(26, '0'), '* * * * *')
+        )
 
-    test('a full batch hands the rules after it to a new job, and the last batch does not', async () => {
-        const ids = Array.from({ length: 101 }, (_, index) => `rule-${1000 + index}`)
-        const { tx, db, server, run } = fake(ids.map(id => due(id, '* * * * *')))
+    test('a job with time for all starts each rule one time, and no other job', async () => {
+        const rules = manyDue(2_500)
+        const { tx, server, run } = fake(rules)
         await run()
-        expect(tx.update).toHaveBeenCalledTimes(100)
-        const after = { at: 1, id: 'rule-1099' }
-        // With another order, the filter of the cursor passes over rules that did not run
-        expect(db.find.mock.calls[0]?.[1].orderBy).toEqual([
-            { field: 'next_run_at', direction: 'asc' },
-            { field: 'id', direction: 'asc' },
-        ])
-        expect(server.jobs.enqueue.mock.calls).toEqual([['automation-schedules', { after }]])
-        await run({ after })
-        expect(JSON.stringify(db.find.mock.calls[1]?.[1].where)).toContain('rule-1099')
-        expect(tx.update.mock.calls.map(([, id]) => id)).toEqual(ids)
-        expect(server.jobs.enqueue).toHaveBeenCalledTimes(1)
+        expect(tx.update.mock.calls.map(([, id]) => id)).toEqual(rules.map(({ id }) => id))
+        expect(server.jobs.enqueue).not.toHaveBeenCalled()
+    })
+
+    // Else each job reads them all again, and with too many of them no job comes to its first rule
+    test('a job reads only the start of a very long list', async () => {
+        let now = 10
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        const rules = manyDue(20_000)
+        const { tx, db, server, run } = fake(rules)
+        const read = vi.spyOn(db, 'aggregate')
+        tx.update.mockImplementation(() => {
+            now += 6_000
+        })
+        await run()
+        const after = rules[0]?.id
+        expect(server.jobs.enqueue).toHaveBeenCalledWith('automation-schedules', { after })
+        expect(read.mock.calls.length).toBeLessThan(20)
+        vi.restoreAllMocks()
     })
 
     test('name the rule with a wrong cron, and the rule with an error', async () => {
@@ -313,7 +318,7 @@ describe('the job with a fake database', () => {
         expect(tx.update).toHaveBeenCalledWith('core/rules', 'wrong', { next_run_at: null })
         expect(server.log.error).toHaveBeenCalledWith('automation.schedule', expect.any(String), {
             ruleId: 'failing',
-            error: 'Error: no run',
+            error: 'Error',
         })
     })
 
@@ -329,7 +334,7 @@ describe('the job with a fake database', () => {
         await run()
         expect(tx.update).toHaveBeenCalledTimes(2)
         expect(server.jobs.enqueue).toHaveBeenCalledWith('automation-schedules', {
-            after: { at: 1, id: 'b' },
+            after: 'b',
         })
         vi.restoreAllMocks()
     })

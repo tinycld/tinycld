@@ -3,6 +3,7 @@ import type { CollectionHandle } from '@ferrobase/client/schema'
 import type { Collection, Transaction } from '@tanstack/db'
 import { hasCode, saved } from '@tinycld/core/client/internal/lib/refusals'
 import { withStoredRow, withStoredRows } from '@tinycld/core/client/internal/lib/stored-row'
+import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { atomic } from '@tinycld/core/client/lib/mutations'
 import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { useState } from 'react'
@@ -47,6 +48,11 @@ export interface RowsOfRecord {
     parent: string
     /** The column with the place of a row in its list, `null` when the rows have no order. */
     position: string | null
+    /**
+     * Columns that each row gets when it is inserted, and that no change writes: for rows of a collection with no
+     * `update` rule, where a copy of a value of the record must not be compared.
+     */
+    added?: object
 }
 
 interface NewRecordWrites<V extends object> {
@@ -127,6 +133,13 @@ function changedSince<V extends object>(values: V, sent: readonly object[]): Par
     return Object.fromEntries(changed) as Partial<V>
 }
 
+/** A file field of a create form holds ids of the page until its files are uploaded. */
+function hasWaitingFile(value: unknown): boolean {
+    if (typeof value === 'string') return Object.hasOwn(usePendingFiles.getState().files, value)
+    if (typeof value !== 'object' || value === null) return false
+    return Object.values(value).some(hasWaitingFile)
+}
+
 const rowCollectionOf = ({ collection }: RowsOfRecord) =>
     collection as unknown as FerrobaseCollection<CollectionHandle>
 
@@ -156,6 +169,11 @@ export async function saveNewRecord<C extends CollectionHandle, V extends object
     { store }: RecordOfDraft,
     { values, rows, insert, change }: NewRecordWrites<V>
 ): Promise<void> {
+    if (hasWaitingFile(values)) {
+        throw new Error(
+            'saveNewRecord: a file waits for its upload. A create form with a file field saves with useSaveRecordWithFiles'
+        )
+    }
     const rowsOfKey = Object.entries(rows ?? {}) as [string, RowsOfRecord][]
     const { id, sent } = store.getState()
     // Another save of the same record can end first, for example after a double press
@@ -221,7 +239,9 @@ export async function saveNewRecord<C extends CollectionHandle, V extends object
         const isStored = (rowId: string) => stored.has(rowId)
         const changes = rowChangesSince(listOf(values), sent.map(listOf), isStored, target.position)
         return [
-            ...changes.insert.map(row => () => stored.insert({ ...row, [target.parent]: id })),
+            ...changes.insert.map(
+                row => () => stored.insert({ ...target.added, ...row, [target.parent]: id })
+            ),
             ...changes.update.map(
                 ({ id: rowId, changed }) =>
                     () =>

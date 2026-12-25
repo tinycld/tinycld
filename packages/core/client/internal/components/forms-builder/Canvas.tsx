@@ -14,10 +14,11 @@ import {
     removePage,
     renamePage,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
-import type {
-    CustomKind,
-    FormDefinition,
-    FormPage,
+import {
+    type CustomKind,
+    type FormDefinition,
+    type FormPage,
+    hostAllowsKind,
 } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import { GripVertical } from 'lucide-react-native'
@@ -158,7 +159,7 @@ function designOptionsFor(inputs: DesignInputs): DesignOptions {
         renderPageFooter: page => (
             <KindPicker
                 onPick={kind => onPickKind({ page: page.key, kind })}
-                kinds={editor.host.kinds}
+                allows={kind => hostAllowsKind(editor.host, kind)}
                 hasShortcut={page.key === definition.pages.at(-1)?.key}
                 testID={`form-add-field-${page.key}`}
             />

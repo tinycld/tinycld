@@ -2335,6 +2335,16 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
 - **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on. The end of the memory can come to that `catch` as `null` (G125), and the job would then end well with its work not done. So call `rethrowIfMemoryEnded(error)` of `packages/core/server/memory-ended.ts` first. When the rows after it must go first, keep the error and call it at the end of the job. Do not call it for an error of a function of a package: a package can throw `null`, or reject with no value, and that would stop the work of the others.
+- **A job that reads rows of more than one person** must not trust the size of a row. A person chooses the length of a `text` or `json` field. A job has 16 MiB, and `out_of_memory` ends the full job: no `catch` can help, and each later try ends the same way. So one person can stop the work for all others.
+    - **Never use `db.find` on such a collection**, also not with a small `limit`. It gives full rows, and it has no choice of fields.
+    - **First read the ids and the small fields.** `db.aggregate` with `groupBy: ['id']` and a `min` for each small field gives them. It takes no `json` field, gives at most 1,000 groups and has no pages. `idPartsOf` in `packages/core/server/internal/ids.ts` makes the parts. Give the collection an index with all these fields, also a field of a range in the filter and with `id` last: without one, the server reads each row that matches. `rule-lists.test.ts` shows how to prove it with `EXPLAIN QUERY PLAN`.
+    - **Then read ONE full row at a time**, and keep only what you need of it. The memory of the row before is free again.
+    - **Ask for the size before the full read.** Give the collection a number field for it, which a `before` hook sets at each save, over the value of a client. The same `aggregate` reads it. A small JSON object takes about 20 times its bytes in memory, so count the JSON values and not only the characters: `sizeOf` in `packages/core/shared/internal/lib/automation/rule-size.ts` does it. A row with no size is not a small one. Do not read the size with `db.as(...)` and a role that the person may not have.
+    - **A row that is too large fails alone:** hand it to a job of its own, which tells its owner. The write of this row can fail for its size too. Tell the owner in a transaction of its own, after that write: a notice that fails must not undo it.
+    - **Limit the sum of what the job keeps** until its transaction, and hand the rest to a next job. Count each text that a person can make long, also a name.
+    - **Find what is at fault before you count a failure.** When the server ends each attempt, the row can be the cause, or the record that it works on. Keep the size of the record with the note of the last try. A row within its limits is not at fault when the record is large. With a small record, count the failure: else a row that hangs each time never goes off.
+    - **A hook has the same problem.** To know if there is a row, count it and do not read it.
+    - Example: `rule-reads.ts` and `too-large.ts` in `packages/core/server/internal/automation`. Test it with the rows of ANOTHER person: they must have their result.
 - **A passing error gets a later round.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen, and that it can succeed later (a busy machine gives them). A busy machine stays busy for some time, so do not try again at once: try each row one time, go on, and keep in the payload that rows are left. At the end, enqueue a new round from the start with a `delay` in milliseconds: `jobs.enqueue(JOB, payload, { delay, key })`. The waits grow (1, 5, 15 and 60 minutes). After 4 more rounds, write one `log.error` with the count, and the rows wait for the next run of the schedule. Give a round and a continuation two different keys, so that one does not swallow the other. Each other error gets its log line at once, and no new round.
 - **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await settleJobs(server)` (see "Tests with jobs"). The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `settleJobs` does not wait for a job with a `delay`, such as a later round: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left. A job with no later rounds writes the error to its log only: then start the job again, as `prune.test.ts` does.
 
@@ -2537,7 +2547,7 @@ provideAutomation('widgets', definitions, {
         | 5,000, no rule | 20 ms | 16 ms | 6 ms | 6 ms |
 
         The limits in the test were 8, 12, 16, 20, 25, 30, 40, 50, 60, 75 and 90 ms on the CI. On the M4 Pro they were 4, 6, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75 and 90 ms, at a load of 50 to 65. Before the correction, 5,000 records with short texts took 40 to 50 ms on the M4 Pro, and failed at 100 ms on the CI. The rows with a rule and more than 2,000 records were measured with a higher bound. The tests of the bound are `large-write.test.ts` and `large-delete.test.ts` in `packages/core/server/internal/automation`. `large-write.test.ts` also passed on the M4 Pro at a load of 75 to 81, in one run.
-- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The rules of one user are always in one job, so a save refuses too many of them that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
+- **The order of the rules of one event:** the rules of the organization by `position`, then the rules of each user, one user after the other. When the rules need more than one job (5 s, or 100 runs), a next job goes on after the last rule of the organization or the last user. The first attempt cuts the rules of one user only when their plans take more than 3 MiB of memory (`PLANS_COST`), and one transaction writes 100 runs at most. So a save refuses too many rules of one user that are on for one trigger (`too_many_rules`, with the number in `server/internal/automation/limits.ts`). That job does not wait for the actions of the part before it. It asks `accepts` and `owners` of the trigger again, so these two give the same answer for the same event.
 - **Each action of a rule has a `uid`.** It names the secret of the action, so a new action never takes the `uid` of another one.
 - **An area of core** that has the collection of a trigger in the definitions of core gives its parts with `provideTriggerParts('core:<id>', parts)`, imported from `@tinycld/core/server/internal/automation`. Until then, a trigger in `waiting` is not in the catalog.
 
@@ -2779,19 +2789,20 @@ provideTerms('widgets', terms)
 **Form hosts.** A form host is a kind of record that a person fills with a form that an owner or an admin can change. The old `formHosts` of the manifest is now two calls with the same data. The example is `tests/fixtures/packages/formsstub`.
 
 1. Put the hosts in `packages/widgets/shared/hosts.ts`, as plain data of the type `FormHostDefInput` of `@tinycld/core/shared/lib/forms/host`. Both sides import this file. **In server code, import it by the npm name** (`@tinycld/widgets/shared/hosts`): a relative import makes it server code, and the build of the app then stops with `server_code_imported`.
-2. In the server code, call `provideFormHost` at the top level of a module, and bind `formHostHooks` to the collection of each host.
+2. In the server code, call `bindFormHost` for each host at the top level of a module. It provides the host and binds all its hooks.
 3. In the client, give one entry to the slot `core.formHosts`. Its default export is a `FormHostContribution`: the hosts, and `ui`, which loads the components of the custom built-ins only when a form shows.
 
 ```ts
 // packages/widgets/server/index.ts
 import { hooks, log, reject } from 'ferrobase:server'
-import { formHostHooks, provideFormHost } from '@tinycld/core/server/forms'
+import { bindFormHost } from '@tinycld/core/server/forms'
 import { orderHost } from '@tinycld/widgets/shared/hosts'
 
-const order = formHostHooks({ reject, log }, provideFormHost(orderHost))
-hooks.before('widgets/orders', 'create', order.create)
-hooks.before('widgets/orders', 'update', order.update)
+// Gives the host, which `hostRowProblem` takes
+const order = bindFormHost({ hooks, reject, log }, orderHost)
 ```
+
+- **For a host with files, a `beforeCommit` hook of yours that writes the record comes before `bindFormHost`:** the hooks run in the order of their registration, and the other order fails each such write. The log of the server names both collections.
 
 ```ts
 // manifest.ts
@@ -2812,7 +2823,7 @@ export default contribution
 - **The hooks of core write nothing.** The record and the rows of its tables are written by your screen, in one `atomic`. See "Edit form of a form host".
 - **The collection of a table is yours, so its checks are yours.** In a `before` hook of the line collection, check each row with `hostRowProblem(host, table, row)` and compute the computed cells: a client can send anything. In a `beforeCommit` hook, compute a computed column over rows.
 - **Such a column needs a field rule,** and a test that a client write with a value that is not the default gets `rule_denied`. See "Computed field".
-- **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
+- **A bad host.** The server refuses it first: `bindFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
 - **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady, isFailed, retry }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
 - **A new record with rows:** `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with the rows in `values` and in `rows`, and an `atomic` in `insert`. See "Form over a stored row".
 - **The form column is a relation,** `form: relation('core/forms', { onDelete: 'restrict' })`, beside `fields: json()`. With a text column, a form that records use can be deleted, and their custom fields then have no definition.
@@ -3919,7 +3930,9 @@ These examples compile. They did not run as a screen, for the reasons in "List s
 image: file({ required: true, types: ['image/*'], maxBytes: 5_000_000 }),
 ```
 
-**2. The choice of a file.** `FileField` comes with lane 1b. Until then, use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
+**A file field of a record of a form host needs no code of your screen:** see "Files of a record with a form" below. The steps here are for your own file fields.
+
+**2. The choice of a file.** Use `pickFiles` of `usePickFiles()`. It works on web, iOS and Android:
 
 ```ts
 import { usePickFiles } from '@tinycld/core/client/file-viewer/use-pick-files'
@@ -4404,6 +4417,42 @@ async function send(id: string, file: UploadFile) {
 
 For the crop of a photo or a logo, see "Avatar".
 
+### Files of a record with a form
+
+A file field of a form host keeps one row for each file in the collection that `files` of the host names. The value of the field is the id of that row, or a list of ids. The id of a row is the id of its file. `tests/fixtures/packages/formsstub` is the example.
+
+```ts
+// schema.ts
+export const widgetFiles = collection(
+    'widget_files',
+    {
+        widget: relation(() => widgets, { required: true, onDelete: 'cascade' }),
+        field: text({ required: true }),
+        name: text(),
+        file: file(),
+        size: int(),
+        uploaded_by: relation(() => users),
+    },
+    {
+        rules: {
+            read: notGuest,
+            create: row => and(notGuest(), eq(row.uploaded_by, user.id)),
+            delete: notGuest,
+        },
+    }
+)
+
+```
+
+- **`bindFormHost` binds the checks of the files** (see "Form hosts"). After a write of a client, a record names no file of another record or field and no row that is gone, and a file field names each of its rows (`invalid_file`). So a single field has one row, and of two people who change one field at the same time, the second is refused, tries again and loses no file of the first.
+- **Give no `update` rule,** so that no row moves to another record. The rules say who reads and writes the files: write them as those of the record.
+- **The stored record needs no code.** `FormRenderer` with a `recordId` shows the files and opens them. Each change saves at once, and not with the Save of the form: the upload, then one write of the row, the removal of the replaced row and the value. An upload goes on when the user leaves the record.
+- **A new record needs `useSaveRecordWithFiles(host)`** of `@tinycld/core/client/ui/forms`, in the place of `saveNewRecord`: the picked files wait in the page, and the save uploads them and writes the record and the rows in one `atomic`. It takes `rows` for the lines of the record, as `saveNewRecord` does, but its `insert` must not call `atomic`. The comment of the hook has the call. `saveNewRecord` refuses a file that waits.
+- **A host with no `files`** cannot have a File field: the builder does not offer it, and a saved form with one is refused.
+- **The server does not check the types that the field takes (`accept`),** because a hook cannot read the data of a file. The app checks them before and after the upload. For a limit that the server must hold, give `types` and `maxBytes` to the `file` field of the collection.
+- A field of a host has no size limit of its own: **Largest file (MB)** is for web forms.
+- A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
+
 ## Available at this pin
 
 The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL read: `packages/core/server/internal/quota/use-by-user.ts` is an example of it. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
@@ -4805,7 +4854,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `useThemePreference()` | It gives `{ preference, resolved, setPreference }`, and works only below `DataProvider`. Before the sign-in, use `useResolvedTheme('system')` |
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
-| `FileField` | Not moved. Lane 1b moves it. The names of collections that it needs are there: see `useCollectionByName` |
+| `FileField` | Not an import. `FormRenderer` draws it for a file field: see "Files of a record with a form" |
 | `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
 
 **Pictures**
@@ -5071,6 +5120,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
+| Too many rules on ONE trigger. A job has the ids and the small fields of all of them in memory. Measured at `6fcd7676`: 10,000 rules of the organization pass, and 20,000 do not. Of the personal rules, only those of the people of the event count, together: 20,000 pass, and 50,000 do not, but an event for one person works also with 50,000 on the trigger. Above that, the event starts no rule. The administrators get the notice "Some rules do not run", at most one time a day, and its text blames the app of the trigger. The server log has the numbers of the rules. The history: with too many rules of the organization, no rule has a line for the event. With too many personal rules, each rule of the organization has "The server could not find out if this event is for this rule.", and no personal rule has a line. The way: read the rules of the organization in parts, in the order of their position and id, with an index that has both | When an organization comes near these numbers |
 | **Known state, which the owner accepts for now: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | Nothing to do before the next pin. The PR that raises the pin to a commit with the durable `after` hooks (G88) closes it: the rules then start after the commit, and the bound goes away |
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
