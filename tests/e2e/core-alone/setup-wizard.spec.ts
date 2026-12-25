@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test'
 import { newMemberOf } from '../harness/accounts'
 import { expect, type TestServer, test } from '../harness/test'
+import { untilIdle } from '../held-files'
 import { holdWrites, watchSaves } from '../held-writes'
 import { appShell, clearSession, login, loginAs, PHONE } from '../helpers'
 import { drawPicture } from '../pictures'
@@ -217,6 +218,24 @@ test('the browser goes back to a step, and the list opens one', async ({
     // Nothing changed, so nothing but the state of the setup is saved
     await continueSetupStep(page, WORKSPACE)
     await openAppFromSetup(page)
+})
+
+test('after Skip and a Back, the focus is on the heading, and Space does not skip again', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openSetup(page, server)
+    await setupStep(page, WORKSPACE).getByTestId(SETUP_SKIP_TEST_ID).press('Enter')
+    await expect(setupDone(page)).toBeVisible()
+    await expect(heading(page)).toBeFocused()
+    await page.goBack()
+    await expect(setupStep(page, WORKSPACE)).toBeVisible()
+    await untilIdle(page)
+    await expect(heading(page)).toBeFocused()
+    await page.keyboard.press('Space')
+    await untilIdle(page)
+    await expect(setupStep(page, WORKSPACE)).toBeVisible()
 })
 
 test('a step whose file does not come does not stop the setup', async ({

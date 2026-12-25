@@ -1,4 +1,5 @@
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { setPageRegion, userActed } from '@tinycld/core/client/internal/lib/page-focus'
 import { useDeviceInsets, useSafeAreaPadding } from '@tinycld/core/client/lib/use-safe-area'
 import type { ComponentProps, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native'
@@ -28,7 +29,14 @@ export function PreAuthScreen({
     const contentStyle = { flexGrow: 1, ...padding, paddingTop: padding.paddingTop - top }
 
     return (
-        <View className="flex-1 bg-background" style={{ paddingTop: top }} testID={testID}>
+        <View
+            ref={setPageRegion}
+            role="main"
+            onTouchStart={userActed}
+            className="flex-1 bg-background"
+            style={{ paddingTop: top }}
+            testID={testID}
+        >
             <AboveKeyboard
                 contentContainerStyle={contentStyle}
                 showsVerticalScrollIndicator={false}
