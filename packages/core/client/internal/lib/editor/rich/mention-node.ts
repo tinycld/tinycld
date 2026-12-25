@@ -5,7 +5,7 @@ import {
     TOKEN_PATTERN,
 } from '@tinycld/core/shared/internal/lib/mention-token'
 import { type JSONContent, mergeAttributes, Node, nodeInputRule } from '@tiptap/core'
-import type { NodeType } from '@tiptap/pm/model'
+import type { Mark, NodeType } from '@tiptap/pm/model'
 import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 
 // The `[[@<userId>|<name>]]` mention token, as an editor node.
@@ -138,7 +138,12 @@ export function mentionsAsText({ content, ...node }: JSONContent): JSONContent {
 
 /** The change that makes a node of each token in the text, or `null` if there is none. */
 function replaceTokens(state: EditorState, type: NodeType): Transaction | null {
-    const replacements: { from: number; to: number; attrs: MentionAttrs }[] = []
+    const replacements: {
+        from: number
+        to: number
+        attrs: MentionAttrs
+        marks: readonly Mark[]
+    }[] = []
     state.doc.descendants((node, pos, parent) => {
         if (!node.isText || !node.text) return
         // A token in code is text that someone shows. A node
@@ -147,7 +152,8 @@ function replaceTokens(state: EditorState, type: NodeType): Transaction | null {
         if (isInCode) return
         for (const match of node.text.matchAll(new RegExp(TOKEN_PATTERN.source, 'g'))) {
             const from = pos + match.index
-            replacements.push({ from, to: from + match[0].length, attrs: readMentionToken(match) })
+            const to = from + match[0].length
+            replacements.push({ from, to, attrs: readMentionToken(match), marks: node.marks })
         }
     })
     if (replacements.length === 0) return null
@@ -155,8 +161,8 @@ function replaceTokens(state: EditorState, type: NodeType): Transaction | null {
     const { tr } = state
     // Applied back-to-front so each replacement's positions are
     // still valid — an earlier one would shift everything after it.
-    for (const { from, to, attrs } of replacements.reverse()) {
-        tr.replaceWith(from, to, type.create(attrs))
+    for (const { from, to, attrs, marks } of replacements.reverse()) {
+        tr.replaceWith(from, to, type.create(attrs, null, marks))
     }
     // Not an edit the user made: keeping it out of the undo
     // stack stops their first undo being spent on our rewrite.

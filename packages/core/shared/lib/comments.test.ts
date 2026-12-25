@@ -66,6 +66,8 @@ describe('commentProblem', () => {
         const mention = `[[@${ID}|Ann]]`
         expect(commentProblem('a'.repeat(4000))).toBeNull()
         expect(commentProblem('a'.repeat(4001))).toMatch(/4,000/)
+        expect(commentProblem('a'.repeat(10_000), 10_000)).toBeNull()
+        expect(commentProblem('a'.repeat(10_001), 10_000)).toMatch(/10,000/)
         expect(commentProblem('a'.repeat(3996) + mention)).toBeNull()
         expect(commentProblem('a'.repeat(3997) + mention)).toMatch(/4,000/)
     })

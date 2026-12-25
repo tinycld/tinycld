@@ -5,7 +5,8 @@ import { goBack } from '@tinycld/core/client/internal/lib/page-moves'
 import { useLandingRedirect } from '@tinycld/core/client/lib/landing-redirect'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import type { Href } from 'one'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setOS } from '../../../../tests/native-os'
 
 type OnState = (state: { routes: { name: string }[] }) => void
 
@@ -17,6 +18,8 @@ const h = vi.hoisted(() => ({
     load: vi.fn<(href: string) => Promise<null> | undefined>(),
     /** The addresses whose file is there. */
     loaded: {} as Record<string, null>,
+    /** On native, One throws a promise while the module of the page is on its way. */
+    loadModule: vi.fn<() => object>(),
     listeners: new Set<OnState>(),
     push: vi.fn(),
 }))
@@ -43,6 +46,11 @@ vi.mock('one', () => ({
         preloadedLoaderData: h.loaded,
         preloadingLoader: {},
         normalizeLoaderPath: (href: string) => href,
+        // `landing-redirect-native.test.ts` has the real tree of pages
+        routeNode: { children: [{ route: 'home', children: [], loadRoute: h.loadModule }] },
+        snapshot: () => ({
+            linking: { getStateFromPath: () => ({ routes: [{ name: 'home' }] }) },
+        }),
     },
     useActiveParams: () => ({}),
     useNavigationContainerRef: () => ({
@@ -128,6 +136,13 @@ it('sends a target that comes late, one time', () => {
     rerender({ target: HOME })
     rerender({ target: HOME })
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+})
+
+it('moves one time when StrictMode runs the effects of the page two times', async () => {
+    renderHook(() => useLandingRedirect('/gizmos', HOME), { reactStrictMode: true })
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    await pass(LONG)
+    expect(h.replace).toHaveBeenCalledOnce()
 })
 
 it('does not move a user who went to another page before the target came', () => {
@@ -435,4 +450,77 @@ it('does not change a move that is on its way when a new target comes', () => {
     rerender({ target: null })
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
     expect(isLandingStep('/gizmos', '/gizmos/home')).toBe(true)
+})
+
+describe('on native', () => {
+    beforeEach(() => setOS('android'))
+    afterEach(() => {
+        setOS('web')
+        h.loadModule.mockReset()
+    })
+
+    /** The module of the page comes only when the test calls `arrive` or `fail`. */
+    function holdModule() {
+        const { promise, resolve, reject } = Promise.withResolvers<void>()
+        h.loadModule.mockImplementation(() => {
+            throw promise
+        })
+        return {
+            arrive: () => act(async () => resolve()),
+            fail: () => act(async () => reject(new Error('no module'))),
+        }
+    }
+
+    it('moves at once when the module of the page is there', () => {
+        h.loadModule.mockReturnValue({})
+        land(HOME)
+        expect(h.loadModule).toHaveBeenCalledOnce()
+        expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    })
+
+    it('moves one time, when the module of the page came', async () => {
+        const { arrive } = holdModule()
+        land(HOME)
+        await pass(LONG)
+        expect(h.replace).not.toHaveBeenCalled()
+        await arrive()
+        await pass(LONG)
+        expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    })
+
+    it('does not move a user who went to another page before the module came', async () => {
+        const { arrive } = holdModule()
+        land(HOME)
+        h.pathname = '/widgets'
+        await arrive()
+        await pass(LONG)
+        expect(h.replace).not.toHaveBeenCalled()
+    })
+
+    it('does not move the user after the landing page went away', async () => {
+        const { arrive } = holdModule()
+        const { unmount } = land(HOME)
+        expect(h.replace).not.toHaveBeenCalled()
+        unmount()
+        await arrive()
+        expect(h.replace).not.toHaveBeenCalled()
+    })
+
+    // The user must not stay on the landing page
+    it('moves the user also when the module does not come', async () => {
+        const { fail } = holdModule()
+        land(HOME)
+        expect(h.replace).not.toHaveBeenCalled()
+        await fail()
+        expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    })
+
+    it('moves the user also when the module has an error', () => {
+        h.loadModule.mockImplementation(() => {
+            throw new Error('the module has an error')
+        })
+        land(HOME)
+        expect(h.loadModule).toHaveBeenCalledOnce()
+        expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+    })
 })

@@ -40,4 +40,5 @@
 @tinycld/core/shared/lib/editor/rich/authed-image
 @tinycld/core/shared/lib/editor/rich/editor-scale
 @tinycld/core/shared/lib/editor/share-mount  @tinycld/core/lib/editor/use-share-editor-mount
-@tinycld/core/shared/lib/markdown-scale  @tinycld/core/components/help/markdown-purpose
+@tinycld/core/shared/lib/markdown-references
+@tinycld/core/shared/lib/markdown-scale @tinycld/core/components/help/markdown-purpose

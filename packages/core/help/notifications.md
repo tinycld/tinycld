@@ -47,7 +47,9 @@ When you [remove a server](help://core:servers) in the mobile app, the app first
 
 ## If you lose your phone
 
-Do this in a browser, in this order:
+To sign out each device and stop the notifications of all your phones in one step, use **Sign out everywhere**: see [Your password and your devices](help://core:account-settings).
+
+To stop only the lost phone, do this in a browser, in this order:
 
 1. Open **Settings**, then **Security**, and select **Sign out** beside the device. The app on the phone cannot open your data any more. This alone does not stop the notifications.
 2. Open **Settings**, then **Notifications**. **Your phones** shows each phone that gets your notifications. Select **Remove** beside the phone.

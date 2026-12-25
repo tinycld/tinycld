@@ -1,6 +1,7 @@
 import { isAnswerLost } from '@tinycld/core/client/internal/lib/answer-lost'
 import { secondEnrolStep } from '@tinycld/core/client/internal/lib/second-step'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { showSignInNotice } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { SignInError } from '@tinycld/core/client/lib/auth'
 import { log } from '@tinycld/core/client/lib/logger'
 import { currentSession } from '@tinycld/core/client/lib/session'
@@ -65,8 +66,6 @@ const sendFirstCode = (code: string, hasLeft: () => boolean) =>
 const ANSWER_LOST =
     'Two-step verification may be on already: the answer of the server did not arrive. Sign in again. If the sign-in asks for a code, use your authenticator app. Then go to Settings → Security and select “New recovery codes”.'
 
-const tellAnswerLost = () => useSignInNoticeStore.getState().setNotice(ANSWER_LOST)
-
 /** The answer came after all, and the notice is not true any more. */
 function clearAnswerLost(): void {
     const { notice, clear } = useSignInNoticeStore.getState()
@@ -81,7 +80,7 @@ export function leaveEnrolment(): void {
     const { isAnswerLost, isEnrolling } = useEnrolmentStore.getState()
     leaves += 1
     endEnrolment()
-    if (isAnswerLost || isEnrolling) tellAnswerLost()
+    if (isAnswerLost || isEnrolling) showSignInNotice(ANSWER_LOST)
 }
 
 const hasCode = (error: unknown, code: string) =>
@@ -97,7 +96,7 @@ function afterLateFailure(error: unknown): void {
     const isNextSignIn = state === 'pending' || state === 'signedIn'
     if (isNextSignIn || hasCode(error, 'invalid_code')) clearAnswerLost()
     // `secondEnrolStep` wrote that the sign-in took too long
-    else if (hasCode(error, 'pending_expired')) tellAnswerLost()
+    else if (hasCode(error, 'pending_expired')) showSignInNotice(ANSWER_LOST)
 }
 
 /** The server can have taken the code of a step that failed, and only a refusal of the next code tells. */

@@ -210,7 +210,7 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
 - A value that a member saves goes in `user_preferences`. Only an owner or an admin writes `settings`.
 - One preference has at most 16 KiB of JSON, and one setting 64 KiB. `app`, `name` and the `package` of a row in `hidden_apps` have at most 100 characters each, and a user has at most 200 preferences. The server refuses more, with the name of the field. So a list that grows with the use of the app goes in a collection of the package, and not in a preference with the id of a record in its name.
-- A field of text or JSON has no maximum of its own. For each one that a client can write, add a `before` hook to your package that refuses a value that is too large. Example: `packages/core/server/internal/shell/stored-size.ts`. A server read of the rows of many users needs that limit.
+- A field of text or JSON has no maximum of its own. For each one that a client can write, add a `before` hook to your package that refuses a value that is too large. Example: `packages/core/server/internal/shell/stored-size.ts`. A server read of the rows of many users needs that limit. Two rules make the refusal cheap, because all `before` hooks of a record share 100 ms. (1) Register this hook before the other `before` hooks of the collection: each hook that passes copies the row. For a setting with 256 KB of small objects, the refusal needs 10 ms as the first hook and 140 ms as the last one. (2) Do not make the JSON text of the full value: `isJsonLarger` of `@tinycld/core/shared/lib/json-size` stops at the limit. G133 replaces such a hook.
 
 **A crashed collection.** `reload()` rejects while the collection is crashed. Clean up only what crashed. The query can crash alone:
 
@@ -301,7 +301,7 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `push`, `replace` and `navigate` of `useRouter()` or `router` | A package navigates with the link of the kit (`PressableLink`) or with `openPage(href, { action })` of `@tinycld/core/client/lib/open-page`: on web, `one` waits for the files of a page and then moves the user, also one who chose another page in that time. `scripts/open-page.test.mjs` refuses a direct call. A limit: for 10 s after a download in the same tab or a stopped load, a press opens its page as a new document, because the browser does not tell that a load ended with no new document. A form with `useLeaveGuard` is safe, because the browser asks first. So keep no unsaved work only in memory without that guard |
 | `usePathname`, `useSegments`, `useGlobalSearchParams` | `useUrl()` of `@tinycld/core/client/lib/use-url`. Lint refuses the hooks of `one` |
 | `useLocalSearchParams` for the parameters of its own route | `useParams` of `one` |
-| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed |
+| `<Redirect>` in a landing page | `useLandingRedirect(packageHref('<name>'), target)` of `@tinycld/core/client/lib/landing-redirect`. It has no `isCancelled`: give null until the target is known. It sends the user on one time for each visit. When the file of the target does not come, it loads the file again, for as long as the server does not answer. When the server answers and the file still does not come, the last way is `location.replace`: the target opens as a new document. It does not do that while a page that the user chose loads. So the landing page shows `LoadingState` while it waits, and not an empty page. Do not use `openPage` in an effect: it takes the place of the page that the user chose. Do not use `router.replace` there: it closes the overlay that the user opened, and it moves a user who chose another page while the file of the target was on its way or failed. On native, it loads the module of the target before the move, so the system back goes to the page before the start page. A `router.replace` can lose that page: see "A replace can lose the pages behind it" in `docs/v1/native-trial.md` |
 | `<Link asChild>` around a `Pressable` | `PressableLink` of `@tinycld/core/client/components/PressableLink`. With `<Link asChild>`, the browser loads the whole app again |
 | `<Link>` with text | `PressableLink` around a `Text` |
 | `orgHref('<package>')`, `/a/<package>` as text | `packageHref('<package>')` |
@@ -311,6 +311,31 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `<Stack>` or `<Slot>` in a layout | `PageStack` of `@tinycld/core/client/components/PageStack`: a stack on native, so that the back swipe works, and one page at a time on web |
 | `sidebar` of the manifest | `PackageSidebar` in `routes/_layout.tsx`, as below |
 | A back control | `useNavigateBack(() => packageHref('<name>'))`. It also works when a link opened the page |
+| The title of a page in a `Text` | `PageHeading` of `@tinycld/core/client/components/PageHeading`, one for each page, and a `DocumentTitle`: see "The focus of a new page" |
+
+**The focus of a new page.** After a change of the path, the shell moves the focus to the main heading of the new page. A user of the keyboard then goes on in the page, and a screen reader says the heading. So each page needs these:
+
+- One `PageHeading` with the name of the page. The other titles are a `Text` with `accessibilityRole="header"`. A page that loads its data later can show its heading later: the focus goes to it when it comes, if the user did not move the focus. A page with no `PageHeading` gets the focus on its main region, with the title of the document as its name, and on native the cursor of the screen reader does not move. The frame of the app gives the region. A public page (`/p/...`) has no frame: it has a region only when it uses `PreAuthScreen`, and without one it needs a `PageHeading`.
+- `DocumentTitle`. Without it, the document has the name of the package as its title.
+- A page with a field to type in at once gives this field `autoFocus`. It keeps the focus.
+- No code of its own that moves the focus after a change of page.
+- A `testID` on each row that opens a page. After a way back, the focus goes to the row that the user pressed, which the shell finds by its address or its `testID`.
+
+A list with its detail beside it keeps one `PageHeading` while the detail changes. The focus then stays on the row. When the detail has a `PageHeading` of its own, the focus goes to it. A change of only the query (a filter, a tab, a detail) moves no focus, also when the detail has a `PageHeading`. One case is different: when the element that the user pressed goes away with the change, its focus is lost, and a new `PageHeading` gets it.
+
+**New content on the same page.** The next step of a form, or the text that takes the place of a form after "Send", changes no address, so the shell moves no focus. Give this content a `ContentHeading` of `@tinycld/core/client/components/ContentHeading`. It takes the focus when it mounts, and with each other `step`. It also works on a public page, with no frame and no sign-in.
+
+```tsx
+<ContentHeading step={index} takesFocusOnMount={false} aria-level={2}>
+    {titles[index]}
+</ContentHeading>
+```
+
+- `takesFocusOnMount={false}` is for the first content of a page that must not take the focus at its load, such as a public form in a frame of another site. A change of `step` still moves the focus.
+- On web, a field with `autoFocus` that mounts with the content keeps the focus. On native this is not proved: see `docs/v1/native-trial.md`.
+- Below an open layer, the heading waits for the end of the layer. In the open layer, such as a form in a `Dialog`, it takes the focus at once. The first focus in a layer that opens is the one of the layer, so give the first content there `takesFocusOnMount={false}`.
+- The heading gets the focus and the screen reader says it, so add no live region for it.
+- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there. In a dialog with a question above it, the heading asks for the cursor at once and does not wait, so it can miss it.
 
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'
@@ -605,7 +630,7 @@ The frame gives the list of the steps, the Skip button and the place of the butt
 
 - **A part of the Team step.** The slot `core.setupTeam` takes a component with no props, for example a way to bring in people from another service. Core draws it above the invite form: `client: { slots: { 'core.setupTeam': 'setup/ImportPeople' } }`. The type is `SetupTeamPart` of `@tinycld/core/client/lib/setup/types`. The step is done when the organization has a second person who is not deleted, also when your part made that person.
 - **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
-- **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.
+- **The heading** (`StepHeading`) is the one heading of the page, so a step has no `PageHeading`. It takes the focus when the step opens, also at the load and after a Back of the browser, so a step gives no field an `autoFocus`.
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
 - **Undefined means "not known yet"** in both hooks. The setup then waits up to 10 seconds, and goes on without the step after that. So give an answer also when a read fails. The open step keeps the last answer that it had.
@@ -750,15 +775,15 @@ export function useCreateOrder(close: () => void) {
     const create = useMutation({
         mutationFn: ({ title, due }: OrderValues) =>
             saveNewRecord(orders, record, {
+                values: { title, due },
                 insert: id =>
                     atomic(() => {
                         orders.insert({ id, title, due, status: 'open', author: user.id })
                         lines.insert({ id: newId(), order_id: id })
                     }),
-                change: id =>
+                change: (id, changed) =>
                     orders.update(id, draft => {
-                        draft.title = title
-                        draft.due = due
+                        Object.assign(draft, changed)
                     }),
             }),
         onSuccess: close,
@@ -780,9 +805,9 @@ export function useCreateOrder(close: () => void) {
 - "File field" has a full form with its inputs.
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. On native a form also counts as left while its page is below another page. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
-    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
+    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { values, insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, and with no change of the user it writes nothing. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
     - **The collection needs a `read` rule and an `update` rule for the person who creates.** Without `read`, the look never finds the record, and the save ends with a `conflict`. Without `update`, the server refuses each save after a lost answer that stored the record.
-    - `change` writes each field that the form can change. It replaces a change that another person made after the lost save. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
+    - `values` has each field that the form can change, as the record has it. `change` gets those that the user changed since the lost save, and writes only these: another person can have changed the others. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
@@ -816,6 +841,7 @@ What the hook does when another person saves:
 - A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
 - `changes()` gives only the fields that the user changed. A save writes only these.
 - A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- After a lost answer (`unknown_outcome`), the server can have the save or not. So each field of it is a change with any value, also with the old one that the row still shows, until a save of it succeeds or the row comes. The next `changes()` first reads the row from the server. When another person changed the same field since, it gives null: the input shows the note, a text tells the user to look, and the next press saves. This can take seconds, so `isReading` counts as a save: disable the button. Give `onError` the error with its code: a text of your own for `unknown_outcome` takes the code away.
 - With another `name`, the form drops all of the row before.
 
 The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
@@ -888,7 +914,7 @@ function useWorkshopForm(id: string) {
     }
     return {
         control: live.form.control,
-        canSave: live.isDirty && !save.isPending,
+        canSave: live.isDirty && !save.isPending && !live.isReading,
         onSave: () => void onSave(),
     }
 }
@@ -971,15 +997,16 @@ function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
         },
         onError: live.onError,
     })
+    const isSaving = save.isPending || live.isReading
     const onSave = async () => {
-        if (save.isPending) return
+        if (isSaving) return
         const changes = await live.changes()
         if (changes) save.mutate(changes)
     }
     return {
         control: live.form.control,
         refusal: live.form.formState.errors.root?.message,
-        isSaving: save.isPending,
+        isSaving,
         onSave: () => void onSave(),
     }
 }
@@ -1039,7 +1066,7 @@ function ColorField({ control }: { control: Control<BinValues> }) {
 - **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
 - **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
 - **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
-- **Keep Save off while `save.isPending` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
+- **Keep Save off while `save.isPending` or `live.isReading` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
 - **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
 - **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
 - **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
@@ -1135,7 +1162,7 @@ import { usePersons } from '@tinycld/core/client/lib/use-persons'
 const { persons, isReady, isError, retry } = usePersons()
 ```
 
-- A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, for example a guest who cannot take over work.
+- A person has `id`, `name`, `email` and `isGuest`. The list has each user who is not disabled or deleted, also guests and the signed-in user. The picker leaves out the ones that do not fit, or marks a guest, also in the label that a screen reader reads.
 - A guest gets the names, and `null` for each email. `email` is also null for a user with no email, so the search must take null.
 - Show `isError` with `retry`. An empty list does not mean that there are no persons.
 - The list is read again a short time after each change of a user: the server sends a signal with no data on the channel `core.personsChanged`. A live query of `users` cannot do this, because a member gets no event when the role, the email or the state of another user changes.
@@ -1169,7 +1196,7 @@ return author ? <Avatar user={author} size={24} /> : null
 - `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
 - The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
 - The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`. The server refuses a text that is too long, a crop that is no crop and a color that is not in `AVATAR_COLORS`. The code is `rejected`, with the reason `avatar_crop_invalid`, `avatar_color_invalid` or `avatar_emoji_invalid`.
-- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`, which `catch` does not catch). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes, and `users.metadata` never: server code that writes a text of a user there checks the length itself.
+- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`). A `catch` does not help: at this pin it gets nothing, or `null` (G125, see "One row that fails" and `docs/v1/call-memory.md`). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. The name of a group has 100 characters at most (Ferrobase), and its description 500 (`group-bounds.ts` in the same directory). Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes: server code that writes a text of a user there checks the length itself. The JSON of `users.metadata` has 16 KiB and 500 values at most, for all packages together. Each object, each list and each simple value counts, at every depth. A larger one is refused with `metadata_too_large`, also in a write with full authority. `null` is always possible. This limit can go away when a read of server code can name its fields (G123). Keep the metadata of a package small: when each of 8,000 users has the largest one and 20 clients read the list of persons at the same time, some of the calls end with a time-out (10 s).
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
@@ -1326,7 +1353,14 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 
 The first four are CPU time: the time in which the hook and its calls of the database use the processor. So other work on the machine does not use them up. The two limits of the clock end a hook or a transaction that waits, and a busy machine reaches them with less work. The field `limit` of the line in the server log names the limit: `record`, `commit`, `guard`, `guard_batch`, `transaction`, `hook_wall` or `db_transaction`. Above a hook limit, the write gets `hook_timeout`: nothing is saved, and the client sends the write again at most 5 times, after 1, 2, 4, 8 and 16 s. Then the write fails in the app with `hook_timeout`. So the user of a write that is always too slow waits about 31 s for the error, and the later writes wait too.
 
-**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed, but only while it makes the same writes in the same order. From the first write that differs, it makes that write and each later one again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
+**Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed. Without a key, Ferrobase knows a write only by its place in the run. It compares a single write (`create`, `update`, `delete`, and a `batch` as one write) with the one before: from the first that differs, the run makes each write with no key again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
+
+**A `db.transaction` with no key can lose work in a job (G130).** Ferrobase does not compare what it does: when the first run committed two transactions, the next run skips its first two, also when they are for other rows, and the job ends with no error. A loop over "the rows that are left" has this fault. Use one of two safe forms:
+
+- a key from the ids of the rows, as `deleteNotifications` in `packages/core/server/internal/notify/withdraw.ts` does;
+- one transaction for each run, and then `jobs.enqueue` of the next run with a key.
+
+The key must name the work exactly. The first and the last id of a page are enough only when the transaction deletes the page, because no later page can then have the same two. For a page of which some rows stay, `keysOfRows` in `packages/core/server/internal/notify/bounded-ids.ts` makes the key in core from all the ids and the attempt; it is not public, so a package copies the form. The result of the callback must be JSON, because a run that skips the transaction gets the stored result: `undefined` comes back as `null`.
 
 **The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
 
@@ -1376,7 +1410,8 @@ The first four are CPU time: the time in which the hook and its calls of the dat
 - The field `via` is `api_token` or `impersonation` when the user did not write in a session of their own. The screen says it. It is null for each other entry, also for one of `auditEvent`.
 - **A write with an app password has no `via`.** That is Basic auth, as DAV and mail use it. Its session has the kind `server`, which does not say how the person signed in (`crates/ferrobase-auth/src/basic.rs`). So the entry looks like a change that the person made in the app. The first package with DAV or mail must look at this case.
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. The log alone uses this much CPU time for a write of `core/labels`: 45 to 50 ms for 500 inserts, 55 to 60 ms for 500 updates, 90 to 100 ms for 1,000 inserts, and 100 to 110 ms for 1,000 updates. So a write of 1,000 updates can get `hook_timeout`, and 1,000 inserts are at the limit. These are the smallest limits at which 5 of 5 writes passed (measured on 2026-12-24 at `6fcd7676`, Apple Silicon, 14 cores, load 8 to 13, while another lane had the other slot for heavy runs). It is not measured on a slow server. A write of 200 records uses 30 ms or less, which leaves time for a slower server and for your hooks. That is measured in the same way (load 23 to 26) for inserts of `core/labels` and `core/org_pkg_access`, and for inserts and deletes of `group_members` in 200 groups, whose labels read the names. All records were of one person: the names of 200 persons need one more read. See "Limits" for what happens above the limit.
-- Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts.
+- Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts. The example is `packages/core/server/internal/org/delete-group.ts`: before the first part, it makes the whole delete and takes it back, so that a refusal loses no child.
+- **A group:** the app deletes it with the function `core.deleteGroup`, in parts. A delete of the row in `user_groups` by a client of the API stays one write, so it fails with `hook_timeout` for a large group: one write passed with 500 members and failed with 1,000 (nothing between was tried). The rows of your package that go with a group (`onDelete: 'cascade'`) are in the last write of the function, all at once. A package that must keep a group refuses its delete with `restrict` or in a `before` hook, not in `beforeCommit`: the members are gone by then.
 - `audit.RegisterCollections` with many names is one call for each collection.
 
 **A notification after a write.** The old code started a goroutine in the success hook:
@@ -1694,7 +1729,7 @@ import { bindComments } from '@tinycld/core/server/comments'
 
 const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
 
-bindComments({ hooks, reject, notifications }, {
+bindComments({ cron, hooks, kv, reject, notifications }, {
     collection: 'widgets/comments',
     target: { collection: 'widgets/orders', field: 'order' },
     type: 'comment_mention',
@@ -1709,18 +1744,20 @@ bindComments({ hooks, reject, notifications }, {
 | The server writes `author`, `author_name` and `created_at` of a new comment of a user. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
 | After that, a user can change only `body` and `resolved_at` | `not_changeable` |
 | Only the author can change `body`. Each person whom the rules let update can resolve and reopen | `not_yours` |
-| The text has the limits of `commentProblem`: 4,000 characters and 40 people. The field of the kit shows the same text before the save | `bad_comment` |
+| The text has the limits of `commentProblem`: 4,000 characters and 40 people. A package with its own editor can give `maxCharacters`, at most 10,000. The field of the kit shows the same text before the save | `bad_comment` |
 | A reply belongs to the first comment of a thread, of the same record | `bad_thread`, or `thread_gone` when the thread was deleted |
 | A record has at most 5,000 comments. A client reads all of them, and Ferrobase refuses a read of more than 10,000 rows: then nobody sees a comment | `too_many_comments` |
+| A user can save at most 50 texts in 10 s: new comments and changed ones, in all comment collections of the package. A request with 51 new comments saves none of them. Server code with full authority has no such limit, so a route that writes many comments must have one of its own | `too_many_at_once` |
 
 - Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
 - For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
 - Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
 - `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds. An edit that removes a mention keeps the notification of that person, with the old text.
 - **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
-- **A record that itself goes by a cascade,** such as an order with its customer, runs no `before` hook. So delete the orders yourself in the `before` hook of the customer, or call `withdrawMentions({ collection, type, target })` there for each order. Server code that moves a comment to another record leaves its mentions with the first record: the notification stays until that record is deleted.
+- **A daily check finds the other mentions whose comment is gone,** and deletes them with their notifications. `bindComments` makes its schedule. It is for a record that itself goes by a cascade, such as an order with its customer or a file with its folder: no `before` hook runs for it. It is also for a comment that server code moved to another record and somebody deleted after that. Their notifications thus stay for one day at most. When this is too long, call `withdrawMentions({ collection, type, target })` for each such record in the transaction of the delete.
 - **No `beforeCommit` hook on a comment collection.** Ferrobase gives such a hook the whole row of each comment that goes with the record. With 5,000 long comments the memory is not enough (`out of memory` in the log, `server_error` for the user), and nobody can delete the record. The same is true for a `beforeCommit` hook that reads nothing.
-- **Known limit:** nothing limits how many mentions one author sends. All of them are members of one organization, who can also write in each other way.
+- **Known limit:** an author can mention many people: 50 comments in 10 s, with 40 people each. All of them are members of one organization, who can also write in each other way.
+- **`canRead` of the kind must not walk up folders.** It runs in the hook of the comment, one time for each mentioned person. All hooks of one comment have 100 ms together, and those of one request have 5 s. Above that the save fails, and the client sends it again. With 30 folders, 50 comments with 40 people each fail after 5 s, and no other write runs in that time. The first package whose `canRead` must walk moves the question from the hook to the job before that.
 - Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
 - An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
 - When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
@@ -1729,7 +1766,7 @@ bindComments({ hooks, reject, notifications }, {
 **A field of your own that the server writes,** such as `edited_at` of `boards`. Register your hook after `bindComments`:
 
 ```ts
-bindComments({ hooks, reject, notifications }, { … })
+bindComments({ cron, hooks, kv, reject, notifications }, { … })
 
 hooks.before('widgets/comments', 'create', ({ record }) => {
     record.edited_at = null
@@ -1741,37 +1778,45 @@ hooks.before('widgets/comments', 'update', ({ record, old }) => {
 
 Hooks run in the order of their registration. `bindComments` refuses each changed field that is not `body` or `resolved_at`. Before it, your hook would make each edit fail with `not_changeable`. After it, a client that sends `edited_at` is still refused, so the client does not send it: it reads the value of the server.
 
-**Mentions in another text,** such as the description of a card. There is no comment, so the record is both the comment and the target:
+**Mentions in another text,** such as the description of a card. There is no comment, so the record is both the comment and the target. When several persons write the text together, the server saves it later, and nobody is its author. This is so for `boards`:
 
 ```ts
-const aboutText = (id: string) => ({ collection: 'widgets/orders', id })
+const collection = 'widgets/orders'
+const type = 'comment_mention'
 
-async function tellMentioned(db: Tx, { id, ...order }: Rec<'widgets/orders'>, author: string) {
-    const description = order.description ?? ''
-    if (parseMentions(description).length > MAX_MENTIONS) {
-        throw reject('too_many_people', tooManyMentions, { field: 'description' })
-    }
-    await notifications.notifyMentions(db, {
-        type: 'comment_mention',
-        comment: { ...aboutText(id), body: description, author, authorName: null },
-        target: aboutText(id),
+const tellMentioned = (db: Tx, { id, description }: Rec<'widgets/orders'>, oldBody: string | null) =>
+    notifications.notifyMentions(db, {
+        type,
+        comment: { collection, id, body: description ?? '', author: null, authorName: null },
+        target: { collection, id },
         path: `/a/widgets/${id}`,
+        isOfServer: true,
+        oldBody,
     })
-}
 
-hooks.before('widgets/orders', 'update', async ({ record, old, user, db }) => {
-    if (user !== null && record.description !== old.description) await tellMentioned(db, record, user.id)
+hooks.before(collection, 'create', async ({ record, authority, db }) => {
+    if (authority === 'full') await tellMentioned(db, record, null)
 })
-hooks.before('widgets/orders', 'delete', ({ record: { id } }) =>
-    notifications.withdrawMentions({
-        collection: 'widgets/orders',
-        type: 'comment_mention',
-        target: aboutText(id),
-    })
+hooks.before(collection, 'update', async ({ record, old, authority, db }) => {
+    if (authority !== 'full' || record.description === old.description) return
+    await tellMentioned(db, record, old.description)
+})
+hooks.before(collection, 'delete', ({ record: { id } }) =>
+    notifications.withdrawMentions({ collection, type, target: { collection, id } })
 )
+// For an order that goes with its customer
+checkMentionsDaily({ cron }, { collection, type })
 ```
 
-Do the same in the `before` hook of `create`. A person gets one notification for each text, so a second edit does not tell them again. `parseMentions`, `MAX_MENTIONS` and `tooManyMentions` are in `shared/lib/comments`. The text itself has no limit there: set one of your own.
+- With `isOfServer: true` the title is "You were mentioned", with no name. With more than 40 people, the first 40 of the text are mentioned, and the save does not fail. The log has a warning when the save adds a person after the first 40; without `oldBody`, it has one at each save. **Never set it for the write of a user:** test `authority === 'full'`. Else a guest could mention people.
+- **Known limit:** `authority === 'full'` is no full guard. A hook or a route that writes with full authority for a user passes it too. So a guest who edits a shared text can mention a person. `canRead` of the kind still decides who gets the notification.
+- With no author and without `isOfServer`, nobody is mentioned.
+- When a user writes the text directly, give `author: user.id` and no `isOfServer`. Refuse a text for which `parseMentions(description).length > MAX_MENTIONS`, with the message `tooManyMentions`: `notifyMentions` itself only throws. All three are in `shared/lib/comments`.
+- The server knows no author, so a person can get a notification for a mention of oneself. Leave the user out of the people that your editor offers.
+- The `create` hook is for a record that server code makes with a text, such as an import or a copy. Without it, the people in that text get nothing until the next edit.
+- A person gets one notification for each text, so a later edit does not tell them again.
+- **Only the first 100,000 characters of a text are read for mentions,** also by `parseMentions`. A person who is named after them gets nothing. The save does not fail, and the log has one warning when the text becomes that long. This is no limit of the text: set one of your own.
+- `checkMentionsDaily` is in `@tinycld/core/server/comments`.
 
 **3. The client.**
 
@@ -1789,7 +1834,7 @@ Do the same in the `before` hook of `create`. A person gets one notification for
 - `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
 - The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
 - A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
-- **Comments in Markdown,** as in `boards`. The drawer and the composer are for plain text only. Make a list of your own from `buildThreads` and `useBaseCommentMutations`, as the old activity list of `boards` was. Show a body with `<CommentMarkdown body={…} />`: it has the props of `MarkdownRenderer`, writes the name of now for each mention, and works on a public page too. Edit it with `LazyEditor` and a trigger with `insertsMentionNode: true`, whose `allItems` are the people of your record: see "Text editor". The editor writes the same token. `bindComments` counts the Markdown marks in the 4,000 characters. The old limit of `boards` was 10,000.
+- **Comments in Markdown,** as in `boards`. The drawer and the composer are for plain text only. Make a list of your own from `buildThreads` and `useBaseCommentMutations`, as the old activity list of `boards` was. Show a body with `<CommentMarkdown body={…} />`: it has the props of `MarkdownRenderer`, writes the name of now for each mention, and works on a public page too. In code, a name with a Markdown mark shows its backslash (`Ann\_B`): the editor makes no mention there, so only a token that somebody typed by hand can do it. Edit it with `LazyEditor` and a trigger with `insertsMentionNode: true`, whose `allItems` are the people of your record: see "Text editor". The editor writes the same token. The limit counts the Markdown marks too. **`boards` gives `maxCharacters: 10_000` to `bindComments`,** its old limit, so no comment of today is too long. Its editor then asks `commentProblem(body, 10_000)` before the save.
 - Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
 - Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
 - **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
@@ -1991,7 +2036,7 @@ export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undef
         const result = await edit.patch()
         if (result) save.mutate({ ...result, id: order.id })
     }
-    return { edit, onSave, isSaving: save.isPending }
+    return { edit, onSave, isSaving: save.isPending || edit.isReading }
 }
 
 /** A screen with no Save button: each change saves itself. */
@@ -2008,7 +2053,9 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 
 - **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
 
-- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written, error)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **After a lost answer (`unknown_outcome`),** the next `patch()` first asks the server for the rows of that save. When another person changed the same thing since, `patch()` gives null, the field shows the note, and a text asks the user to look and save again. An auto save shows only the note, and goes on with the next change. When the user left the record, such a change is not sent, and a message says so. Write the rows of one save in one `atomic`: of two parallel writes with no answer, the form knows only the rows of the first.
+- **A field that a rule hides:** its value is not sent when it is wrong. It is a change of the user only while it differs from the record, also after a lost answer.
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
 - The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
@@ -2224,9 +2271,10 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **No user.** A hook gets `user === null` for the writes of the job.
 - **A schedule that a user makes** cannot be a cron entry. Store it as a row with an indexed field for the next time. One cron entry reads the rows that are due. For each row, one transaction reads it again, sets the next time after now and does the work. So one time never runs two times. Example: `packages/core/server/internal/automation/schedules.ts`.
 - **Batches.** One transaction can take 1 s. Delete or change at most some 100 rows in one transaction, and give each of these transactions a key of its own. Example: `packages/core/server/internal/automation/prune.ts`.
+- **Large rows.** A run has 16 MiB in all, and `find` gives full rows. For a delete, read only the ids, with `idPartsOf` or `datedPartsOf` of `packages/core/server/internal/ids.ts`. The server also holds each deleted row until the commit: with rows that can have 1 MiB of small JSON objects, delete 3 in one transaction.
 - **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
-- **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on.
+- **One row that fails** must not stop the others: catch its error, log it with the name of the job, and go on. The end of the memory can come to that `catch` as `null` (G125), and the job would then end well with its work not done. So call `rethrowIfMemoryEnded(error)` of `packages/core/server/memory-ended.ts` first. When the rows after it must go first, keep the error and call it at the end of the job. Do not call it for an error of a function of a package: a package can throw `null`, or reject with no value, and that would stop the work of the others.
 - **A passing error gets a later round.** `storage`, `hook_timeout` and `server_busy` say that the write did not happen, and that it can succeed later (a busy machine gives them). A busy machine stays busy for some time, so do not try again at once: try each row one time, go on, and keep in the payload that rows are left. At the end, enqueue a new round from the start with a `delay` in milliseconds: `jobs.enqueue(JOB, payload, { delay, key })`. The waits grow (1, 5, 15 and 60 minutes). After 4 more rounds, write one `log.error` with the count, and the rows wait for the next run of the schedule. Give a round and a continuation two different keys, so that one does not swallow the other. Each other error gets its log line at once, and no new round.
 - **Test.** `await server.clock.advance(ms)` past the time of the schedule, then `await settleJobs(server)` (see "Tests with jobs"). The clock never goes back, so make the old rows with dates from `server.clock.advance(0)`. `settleJobs` does not wait for a job with a `delay`, such as a later round: advance the clock again. A busy machine can also give a passing error to the delete of an ordinary row, so pass the waits of the rounds before you expect that no row is left. A job with no later rounds writes the error to its log only: then start the job again, as `prune.test.ts` does.
 
@@ -2380,7 +2428,7 @@ provideAutomation('widgets', definitions, {
 - **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The action gets the secret of now in its `params`. When the action of the rule changed since the event, it does not run. The engine takes the secret out of the text of an error and of the log, but it cannot find a part of it. So put no secret in an error.
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records with the rules of the caller, then asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
-- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. A personal rule with a trigger whose records nobody owns is refused (`trigger_org_only`), also in a seed. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. More gives the reason `too_large`, with a text for the user. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
+- **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. A personal rule with a trigger whose records nobody owns is refused (`trigger_org_only`), also in a seed. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. A full rule has a limit too, also in a write of server code: 100 actions, 1,500 JSON values, and 65,536 characters of JSON (`RULE_LIMITS` in `packages/core/shared/internal/lib/automation/rule-size.ts`). A write that changes none of the name, the config, the conditions and the actions is not checked. More than a limit gives the reason `too_large`, with a text for the user. These three numbers are interim until G120 and G123: see "Open items". The server sets `size` of the rule, about its bytes in the memory of server code: read it with `db.aggregate` before you read a rule. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
 - **A large write.** All the `beforeCommit` hooks of a collection have 100 ms of CPU time together, and the hook that starts the rules is one of them. Its time grows with the records and with their texts, and Ferrobase has no limit for their number (G115).
     - **Write at most 1,000 records of a collection that can have a trigger in one transaction.** Your own hooks share the 100 ms, and your records can be larger than those of the measurement. A person can add a rule at any time, so a write that commits today can be refused tomorrow.
     - **The bound is 2,000 records of one collection that rules wait for** (`MAX_EVENTS_OF_WRITE` in `packages/core/server/internal/automation/limits.ts`). Each collection has its own hook, so each one counts alone. A record counts one time for each trigger that has a rule. A write with more is refused with the reason `too_many_records`, and nothing of it is written. The number decides, and not the time, so the answer is the same on each computer. With no rule on the trigger there is no such refusal.
@@ -3115,23 +3163,25 @@ routes.get(
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"): with no code it stays open to its visitors. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
 
 hooks.offboard(async ({ user, to, db }) => {
-    if (to !== null) return
-    const where = { owner: { _eq: user.id }, is_active: { _eq: true } }
+    if (to !== null && to.role !== 'guest') return
+    // Ferrobase gave the links to the new owner before this hook. A guest cannot read them, so nobody could close them
+    const where = { owner: { _eq: (to ?? user).id }, is_active: { _eq: true } }
     const open = await db.find('widgets/share_links', { where })
     for (const { id } of open) await db.update('widgets/share_links', id, { is_active: false })
     return { linksClosed: open.length }
 })
 ```
 
-  - The new owner is never a guest, whom the read rule gives no link: nobody could close it then. Core refuses a guest for all packages before your hook runs (`offboard_refused`, with the reason `guest_heir`), and nothing changes.
-  - An open session of a visitor goes on after a transfer. After a delete with no transfer, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
-  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
+  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
+  - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
+  - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
+  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
   - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
   - This `find` must have no `limit`: the links after the limit would stay open, and nobody would know. The rows are small, because only the server writes a link. If you add a text that a user writes, give it a largest size. `find` with no `limit` gives every row and never a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
@@ -3704,11 +3754,11 @@ function usePhotoForm(onSaved: () => void) {
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
             await saveNewRecord(photos, record, {
+                values: { title, image: fileId },
                 insert: id => photos.insert({ id, title, image: fileId }),
-                change: id =>
+                change: (id, changed) =>
                     photos.update(id, draft => {
-                        draft.title = title
-                        draft.image = fileId
+                        Object.assign(draft, changed)
                     }),
             })
         },
@@ -4198,6 +4248,8 @@ const notes = collection({
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
 
+**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. With no such code, a share link stays open to its visitors, and nobody can close it. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links".
+
 **The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
 
 ```ts
@@ -4205,7 +4257,8 @@ import { hooks, reject } from 'ferrobase:server'
 
 hooks.offboard(async ({ user, to, db }) => {
     if (to === null) return
-    if (to.role === 'member') throw reject('member_heir', 'Only an owner or an admin can take the orders.')
+    const canManage = to.role === 'owner' || to.role === 'admin'
+    if (!canManage) throw reject('no_manager', 'Only an owner or an admin can take the orders.')
     await db.create('widgets/notes', { title: `The orders of ${user.name}`, owner: to.id })
     return { notesMade: 1 }
 })
@@ -4213,8 +4266,8 @@ hooks.offboard(async ({ user, to, db }) => {
 
 - The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
 - **The names of the counts are for the user.** The dialog that removes a member shows, before the delete, each count that is not zero, below the label of the `nav` of the package. A key shows as words: `keysHandedOver` is "Keys handed over". A marked field shows with the name of its collection. So give each count a name that a user understands, and give none that says nothing to a user.
-- **Changed behavior: who can get the work.** The old server (`core/server/offboard/offboard.go`) looked only if the new owner exists and is not the leaver. So a guest or a disabled user could get the work. Now core refuses a guest for the work of all packages (`offboard_refused`, with the reason `guest_heir`). Ferrobase refuses an unknown, a deleted or a disabled user, and the leaver (`transfer_target_invalid`, 400).
-- **So your `hooks.offboard` can trust `to`:** when it is not null, it is a live user and no guest at the time of the delete. This is not so for your `hooks.offboard.before`: core refuses the guest in the same phase, and the hook of a package with a name before `core` runs first. Core promises nothing for later, when that person can become a guest or leave too. Your package can refuse more, as the example does.
+- **Changed behavior: who can get the work.** The old server (`core/server/offboard/offboard.go`) looked only if the new owner exists and is not the leaver. So a guest or a disabled user could get the work. A guest still can (owner decision, 2026-12-24). Ferrobase refuses an unknown, a deleted or a disabled user, and the leaver (`transfer_target_invalid`, 400).
+- **What your hooks know of `to`:** when it is not null, it is a live user at the time of the delete, of any role. So look at `to.role` before you give a thing that a guest cannot see or manage. Ferrobase also gives each marked field to a guest. When the rules of the collection let only its owner manage a record, and no guest, then nobody can manage it after that. Close it in `hooks.offboard`, as the example of "Share links" does, or refuse, as the example above does. Core promises nothing for later, when that person can become a guest or leave too.
 - **The message of a `reject` is for the user.** The dialog shows it alone, up to 500 characters. So say what the user must do first.
 - **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
 - **Which hooks of a collection run in the delete** (`packages/core/server/offboard.test.ts` proves it). The README at the pin says that no `after` hook runs. That is wrong: Ferrobase confirms the behavior of the server, and corrects the text after the pin:
@@ -4232,23 +4285,55 @@ hooks.offboard(async ({ user, to, db }) => {
 **A part of core.** Core has one `hooks.offboard` too, in `packages/core/server/internal/offboard/index.ts`. So each part of core with rows of a user gives a function, and this hook calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
 
 ```ts
-import { hooks } from 'ferrobase:server'
+import { hooks, jobs } from 'ferrobase:server'
+import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
+import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { removerOf } from '@tinycld/core/server/internal/offboard/remover'
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-hooks.offboard(async ({ user, to, db }) => {
+hooks.offboard(async ({ user, to, actor, self, db }) => {
+    const remover = self ? await removerOf(user.id, db) : null
+    // One start and one limit for all parts
+    const deadline = offboardDeadline({ remover, to })
+    // Each part first checks all that can refuse the delete, and writes nothing
+    const writeRules = await offboardRules({ user, to, self, db, deadline })
+    const writeReports = await offboardReports({ user, to, actor, self, db, deadline })
+    const rules = await writeRules()
+    const reports = await writeReports()
+    // It takes a part of the time that is left, and a job does the rest of the work
+    await startCleanUp(db, user.id, { jobs, deadline })
+    deadline.check()
     await offboardNotifications({ user })
-    await offboardAccount({ user, db })
-    return offboardRules({ user, to, db })
+    deadline.check()
+    await offboardAccount({ user, db, deadline })
+    return { ...reports, ...rules }
 })
 ```
 
+- **Each part gets `deadline`, and calls `deadline.check()` after each piece of its work:** each read, each write of a large row, each batch. A part has no start and no limit of time of its own. All parts of core have 3.5 s together, from the start of this hook, and the rest of the 5 s is for the packages. Two kinds of hooks run before this start and use the same 5 s: the `hooks.offboard.before` of every package, and the `hooks.offboard` of each package with a name before `core`. A package with a name after `core` gets what is left: 1.5 s when core uses all its time and no other hook used any. `check` refuses the delete with one text for all parts (`offboard_refused`, reason `too_much_work`). When a new part of core has rows that a person can delete, name them in that text. For work that can wait for a job, `deadline.left()` gives the time that is left, in ms: use only a part of it, as `startCleanUp` does.
+- **All checks of all parts come before the first write.** A part that can refuse the delete gives a function that does its writes, and refuses before that. Two refusals can still come after a write: the end of the time, and rules that have too many characters in all, which shows only at their writes. So the rules write before the reports. The rollback of the transaction protects both. `packages/core/server/internal/offboard/order.test.ts` proves the order.
+- `offboardReports` gives the published and shipped reports to an owner or an admin when there is no new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
+- `checkTransfer` of the same file is in the `hooks.offboard.before` of core. It refuses a new owner when the reports are too large, before the reassign moves them.
+- **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report on this branch is only a definition, with no result in it. `packages/core/schema/reports.ts` says that each reader runs it with the own rights, but the code that runs a report is not there yet, so nothing here proves that. The lane that adds it must prove it, also for a guest.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
-- The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
-- Use one `db.batch` for many rows. `_in` takes at most 100 values. 100 personal rules with a secret and 50 rules of the organization took about 0.1 s.
+- The function decides if `to` can own its rows. A member or a guest cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
+- **Which work is in the transaction, and which in a job.** In the transaction: what another person must own or see at once, such as the rules of the organization. In a job: what only the leaver has, such as the personal rules. Work in a job cannot stop the delete, so a person with very many or very large rows can go. The example is `startCleanUp` in `packages/core/server/internal/automation/deleted-owner.ts`. For such a job:
+  - **The delete must be safe with no job.** From the commit on, nothing may act as the leaver, and nobody may read a secret of the leaver. One check in the code gives that, not the job: `ruleActor` in `owner.ts` for each run, and `secretOfAction` in `stored-secret.ts` for each secret. Test each way while the rows are as before the job. One gap stays: `sendOnce` checks the owner in its transaction and sends after the commit of it. So a delete between the two lets that one message go. A send that did not have this commit does not start.
+  - Do a small, fixed part in the transaction when it is cheap: about the first 1,000 secrets go with the delete, so almost nobody has one left.
+  - Make the job with `jobs.enqueue` in the hook. It commits with the delete, and a refusal or a dry run drops it.
+  - The job looks for what is left, so it can run again. Give each transaction a key with the id of its row. One row with a fault must not stop the others.
+  - Make a second job in the hook, with a delay, that looks if the work ended. If not, it tells the administrators and tries again each day. A job that fails its last try, or a server that stops in it, says nothing in the app.
+  - Give each count a name that is true at the commit: `personalRulesStopped`, not `personalRulesOff`.
+  - Ferrobase never makes a deleted user active again.
+- **Count first in `hooks.offboard`, and refuse with a reason.** This is for the work in the transaction. All offboard hooks of a delete have 5 s together. After that, the person sees only that an app could not do its part. So count the rows with `db.aggregate` before the first write, and above a limit `throw reject(…)` with a text that says what to do. See `OFFBOARD_LIMITS` in `packages/core/server/internal/automation/limits.ts`. The text has a form for the own account (`self`) and one for another person.
+- **Do not read the rows.** A person can have more than the 10,000 rows of one `db.find`. And 20 rows with 1 MiB of small `json` values fill the 128 MiB of the hook. `idsOf` in `packages/core/server/internal/ids.ts` gives only the ids, and `idPartsOf` gives them in parts. A job that goes over all rows of a collection has the same problem: the off rules of one person stopped `automation-prune` and `automation-lost-runs` with `out_of_memory`, so these take their pages from `idPagesOf`. Give the collection an index of the fields of the filter and then `id`.
+- **Write a row with a large `json` field alone,** not in a batch, and add up the sizes. The commit holds each changed row in the memory of the server (G118): 20 MiB of small values added about 610 MiB. `offboardRules` refuses the delete when more than 5,000 rules of the organization, or more than 8 million characters of them, need a write. These limits are interim, until G118 is solved.
+- Use one `db.batch` for many rows. `_in` takes at most 100 values.
 - **A `before` hook that keeps the owner of a row** sees the write of an offboard with `user` null, `authority` `full` and `origin` `hook`. The own write of a job has the origin `server`. A write of a `before` or `beforeCommit` hook looks the same as an offboard when no user made the first write. So also check the new owner, as `checkNewOwner` in `rules-guard.ts` does.
 - **Work that acts as a user can be at work during the delete.** `db.as(user)` does not look if the user is deleted. Read the user again in the transaction of the write, as `markedTransaction` in `marked-tx.ts` does.
 
@@ -4266,6 +4351,22 @@ hooks.offboard(async ({ user, to, db }) => {
 - `options` is an object of at most 4,096 bytes, only for the hooks and the log.
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
+- **Bounds for a leaver with many or large reports** (`offboard_refused`, with the reason `too_many_reports`). The dry run refuses in the same way. The bounds of the bytes are an interim for G118: they go away or rise at the pin that has the correction. They use the sum of `spec_size`, the bytes of each definition.
+    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts stay with the removed user and do not count. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
+    - On a slower server, or for a person who also owns many rules of the organization, the 3.5 s of all parts of core can end first. Then the refusal has the reason `too_much_work`, and nothing moves. When the time ends at the moves of the reports, the log has the warning `reports.offboard` "the reports did not move in time", with `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
+    - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
+    - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
+    - Nobody can delete a shipped report. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
+    - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
+    - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
+    - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
+- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it passed the 100 ms on a slow CI runner. The largest report of the old packages has 40 KB and 7,253 parts.
+    - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
+    - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
+- **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
+- A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
+- The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
+- To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
 
 | Code | Cause |
 |---|---|
@@ -4602,8 +4703,10 @@ onCommit={text => {
 - **What holds the copy.** On the web, `localStorage`: a key for each draft. After a removal, no page can read the draft, also not after a new start of the browser. But a browser can keep the bytes in its own files for some time: Chromium still had them in `Local Storage/leveldb` after the removal and a new start. On native, each draft is a file in the folder `tinycld-drafts` of the private data of the app, and `One.Storage` has only the name of the file. The file goes away with the draft and at a sign-out. The files are not encrypted by the app, a backup of an iPhone can have them, and the system does not overwrite the bytes of a deleted file (G104). So do not say to a user that a removed text has left the disk. `draft-device.ts` and `draft-device.native.ts` are the only files that know this.
 - **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
 - A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- Two known limits on native. When the page of the editor hangs after "Continue" and the user cancels, the dropped draft comes back in its row after 3 s, or after 20 s when the page hangs while it reads a Markdown. When the page stops after it took a refused message and before the app hears of it, the message can come back two times.
+- Two more, when the page of the editor did not take a draft of a record and the user typed another text. While the save of the typed text runs, the draft is only in memory, so a page or an app that stops in that time loses it. When the server refuses the typed text, the draft stays only in memory too, behind the typed text, and "Discard" in the row then drops both. In a record with neither `commitOnDisplace` nor `onRelease`, the device keeps the draft, and the typed text is only in memory until the next edit.
 - A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
-- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard`, `editor-draft-use-saved` and `editor-draft-copy`. `editor-draft-text` is the text of the user in the row, when the editor cannot show it.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -4638,7 +4741,18 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Extend `EditorImage`, and keep its name `image`. The list then reads the Markdown of an image correctly.
 - Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
-- An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
+- An image keeps the link and the marks around it, as in `[![a](/b)](/c)`. An image that is a block has them in its attribute `marks`, and an image in a line has them as its own marks. The editor does not show the link of an image.
+- A mention keeps its bold, italic, strike and underline, and no link: `[[[@u1|Ada]]](/c)` cannot be read.
+- A list with letters or roman numerals does not exist: Markdown has only numbers.
+- The editor writes a character reference where Markdown would lose a character: `&#32;` for a space at the start of a line, `&lt;` for `<`, and in rare cases the letter beside a bold text. **A code that reads the text of a saved Markdown** changes them with `readReferences` of `@tinycld/core/shared/lib/markdown-references`. It does not remove the Markdown. Use it after the parser, on the parts that are text: before the parser, `&#42;` becomes a mark, and in a code a reference is only text. Its result has `<` and `&`, so it is not safe as HTML. A search index on the stored column cannot use it, so such a search does not find a word with a reference in it. The server has no function that makes a plain text from a Markdown.
+- A punctuation at the edge of a bold, italic or struck text goes out of the mark when a letter is directly beside it: `**Note:**text` becomes `**Note**:text`. No reader of Markdown takes the first one as bold.
+- Two different marks with no space between them can lose a mark, and the text then shows `*`: for example a bold text directly before a text that is bold and italic. The words stay.
+- An edit that ends with the text with which it began saves nothing: `onCommit` of `LazyEditor` does not run, also without `onCancel`. Only a reply box sends its unchanged draft.
+- HTML that the editor cannot show, such as `<!-- x -->`, and an address with no link to it, such as `[TODO]: fix`, show as text.
+- When the editor cannot read a block, it shows the plain text of that block. A text that would stop the page, such as 50 KB of `*a ` or 200 quotes in each other, shows as it is, with a notice. Nobody can edit it, and `getEditorMarkdown` gives the same characters back. `isUnreadable` of the handle says so. Its limits are much larger than the ones of `MarkdownRenderer`. In both cases `onMarkdownError` of `buildRichEditorExtensions` gets an error with no text of the user. Without that option, the window gets the error.
+- **A feature never fills a shared document (Yjs) from a Markdown with an `Editor` of its own.** When that editor cannot read the text, the document gets the block that nobody can edit, and the server then gives it to each person. The document stays locked for all of them, and two clients that fill it at the same time put the text in two times.
+- When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
+- A message that nobody can edit, and that the server refused, comes back into its box as it was: alone, with no other refused message beside it, and still locked. It never takes the place of a text that the user typed since then. While it is in the box, the row has "Copy" and "Discard". The other refused messages come back after it, one empty box at a time.
 
 ## Date and number fields
 
@@ -4677,11 +4791,10 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Item | When, and by whom |
 |---|---|
 | The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
-| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
+| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). In the first edit after a start of the app, a field above the text got the first 5 to 7 letters after the press, 5 of 5. The last form of the correction has unit tests only. Good on the emulator: a press in an open edit, and TalkBack in an open edit (Task 4j is closed: the test caused the stop). Not run yet: that correction, the arrow keys at the end of the text, "New group" with the corrected kit, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, in the first edit after a start of the app, the letters that a fast typist with a hardware keyboard types in the first 0.8 to 2.1 s after the press could go into another field. With the correction they must only be lost, but this did not run on a device yet. When another field already has the focus at the press, it can still get letters until the app handles the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
 | Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
-| Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
@@ -4696,7 +4809,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Underlined text on Android can go away | The PR that raises the pin to a commit with React Native 0.89 |
 | `DEMO_SERVER`, `resolveEnvAddress`, `serverShortcuts` and `webShortcut` of the old sign-in are dropped for now | Later, decided by the owner |
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
-| **Open question for the owner: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | The owner decides. The bound goes away at the pin with the durable `after` hooks (G88) |
+| **Known state, which the owner accepts for now: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | Nothing to do before the next pin. The PR that raises the pin to a commit with the durable `after` hooks (G88) closes it: the rules then start after the commit, and the bound goes away |
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
@@ -4722,6 +4835,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
+| **Interim limit, and the owner wants it gone:** a rule has at most 100 actions, 1,500 values and 65,536 characters (`RULE_LIMITS`). Each write copies the full rule some times, and its hooks have 100 ms. The margin on slower machines is not proved: the largest rule needs 12 to 13 ms on a Mac, and one machine of the CI needed more than 33 ms | The raise of the pin that has G120 and G123 removes these limits or makes them higher. See "Next pin raise" in `FERROBASE-GAPS.md` |
+| A new order of many rules in one write can fail: see G132 and G127 in `FERROBASE-GAPS.md` | It waits for G120 |
 
 **Note for the `mail` lane: shared mailbox state.** Decided by the owner (2026-12-22):
 

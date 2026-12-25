@@ -1,6 +1,11 @@
+import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { setPageRegion, userActed } from '@tinycld/core/client/internal/lib/page-focus'
 import { useDeviceInsets, useSafeAreaPadding } from '@tinycld/core/client/lib/use-safe-area'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native'
+
+/** On the connect page: the hint of the field, which can have two lines, and the button. */
+const BELOW_FIELD_PX = 140
 
 /**
  * The frame of the screens that show before the app opens. The background goes to each edge of the screen, and only
@@ -24,23 +29,40 @@ export function PreAuthScreen({
     const contentStyle = { flexGrow: 1, ...padding, paddingTop: padding.paddingTop - top }
 
     return (
-        <View className="flex-1 bg-background" style={{ paddingTop: top }} testID={testID}>
-            {/* The keyboard covers the button on both systems. `automaticallyAdjustKeyboardInsets` of iOS is not
-                sufficient: it moves only the field with the focus into view. The browser does this itself. */}
-            <KeyboardAvoidingView
-                behavior="padding"
-                enabled={Platform.OS !== 'web'}
-                style={{ flex: 1 }}
+        <View
+            ref={setPageRegion}
+            role="main"
+            onTouchStart={userActed}
+            className="flex-1 bg-background"
+            style={{ paddingTop: top }}
+            testID={testID}
+        >
+            <AboveKeyboard
+                contentContainerStyle={contentStyle}
+                showsVerticalScrollIndicator={false}
+                // The first press on a button must not only close the keyboard
+                keyboardShouldPersistTaps="handled"
             >
-                <ScrollView
-                    contentContainerStyle={contentStyle}
-                    showsVerticalScrollIndicator={false}
-                    // The first press on a button must not only close the keyboard
-                    keyboardShouldPersistTaps="handled"
-                >
-                    {children}
-                </ScrollView>
-            </KeyboardAvoidingView>
+                {children}
+            </AboveKeyboard>
         </View>
+    )
+}
+
+/**
+ * The keyboard covers the button on both systems. `automaticallyAdjustKeyboardInsets` of iOS is not sufficient: it moves
+ * only the field with the focus into view. The browser does this itself.
+ */
+function AboveKeyboard(props: ComponentProps<typeof ScrollView>) {
+    if (Platform.OS === 'android')
+        return <KeyboardScrollView spaceBelowField={BELOW_FIELD_PX} {...props} />
+    return (
+        <KeyboardAvoidingView
+            behavior="padding"
+            enabled={Platform.OS === 'ios'}
+            style={{ flex: 1 }}
+        >
+            <ScrollView {...props} />
+        </KeyboardAvoidingView>
     )
 }

@@ -198,6 +198,15 @@ export const EDITOR_CONTENT_STYLES = `
 .ProseMirror pre code {
     font-size: 0.9em;
 }
+/* A Markdown that nobody can edit here: a notice, and the text as it is. */
+.ProseMirror .unreadable-text pre {
+    padding: 0.6rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.ProseMirror .unreadable-text p {
+    font-weight: 600;
+}
 /* A mention is one indivisible thing, so it reads as a chip rather than as
    styled prose — the tint and rounding are what tell you the name is a
    reference to a person and not a word someone typed. Uses the accent already

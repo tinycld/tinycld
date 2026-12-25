@@ -1,6 +1,7 @@
 // The comments of a feature: see "Comments" in CONVERSION.md. The server code of a package can use this file too.
 
 import {
+    type CommentPart,
     mentionText,
     partsOf,
     unknownPersonText,
@@ -70,10 +71,17 @@ export interface ParsedMention {
     range: { from: number; to: number }
 }
 
-/** The people whom a body mentions, each one time, at the first place. */
-export function parseMentions(body: string): ParsedMention[] {
+/** A hook that reads a longer text uses all its time, and then the save fails (G132 in `FERROBASE-GAPS.md`). */
+export const MOST_READ = 100_000
+
+/** The people whom the first 100,000 characters of a body mention, each one time, at the first place. */
+export const parseMentions = (body: string): ParsedMention[] =>
+    mentionsIn(partsOf(body.slice(0, MOST_READ)))
+
+/** The same, for a body that the caller parsed already. */
+export function mentionsIn(parts: readonly CommentPart[]): ParsedMention[] {
     const mentions = new Map<string, ParsedMention>()
-    for (const { mention, from } of partsOf(body)) {
+    for (const { mention, from } of parts) {
         if (mention === null || mentions.has(mention.userId)) continue
         const { userId, raw } = mention
         mentions.set(userId, { userId, range: { from, to: from + raw.length } })
@@ -102,24 +110,50 @@ export function mentionsAsMarkdown(
 /** The most people whom one comment mentions. */
 export const MAX_MENTIONS = 40
 const MAX_CHARACTERS = 4000
+/** The most that a package can choose. */
+export const MOST_CHARACTERS = 10_000
 /** An id of a user has 26 characters. A longer one is text that somebody hides in a token. */
 const MAX_ID = 32
 
 /**
- * Why nobody can save this body, for the person who writes it. Null when it is right. The fields of the kit ask it, and
- * the server code of the package must ask it too: a text field of a schema has no maximum.
+ * The ids of the mentions are in the body and not in the count, so a right body can be longer than its limit. 40 mentions
+ * have about 1,400 characters that do not count, so only a body that repeats a person hundreds of times comes to this one.
  */
-export function commentProblem(body: string): string | null {
+const MOST_RAW = 4
+
+function tooLong(maxCharacters: number): string {
+    // Not `toLocaleString`: the server and the client have different engines, and the text must be the same
+    const limit = String(maxCharacters).replace(/\B(?=(\d{3})+$)/g, ',')
+    return `A comment has at most ${limit} characters.`
+}
+
+/** Its parts, or why nobody can save it. One parse is enough for the check and for the mentions. */
+export function readComment(
+    body: string,
+    maxCharacters = MAX_CHARACTERS
+): { parts: CommentPart[]; problem: null } | { parts: null; problem: string } {
+    const wrong = (problem: string) => ({ parts: null, problem })
+    // Before the parse: a client can send 1 MiB, and that is 175,000 tokens
+    if (body.length > MOST_RAW * maxCharacters) return wrong(tooLong(maxCharacters))
+    const parts = partsOf(body)
     let length = 0
-    for (const { text, mention } of partsOf(body)) {
+    for (const { text, mention } of parts) {
         const isHiding = mention !== null && mention.userId.length > MAX_ID
         // `text` has the name without its extra spaces and marks, and they can be a long text too
         length += isHiding ? mention.raw.length : Math.max(text.length, mention?.name?.length ?? 0)
     }
-    if (body.trim() === '') return 'Write a comment first.'
-    if (length > MAX_CHARACTERS) return 'A comment has at most 4,000 characters.'
-    if (parseMentions(body).length > MAX_MENTIONS) return tooManyMentions
-    return null
+    if (body.trim() === '') return wrong('Write a comment first.')
+    if (length > maxCharacters) return wrong(tooLong(maxCharacters))
+    if (mentionsIn(parts).length > MAX_MENTIONS) return wrong(tooManyMentions)
+    return { parts, problem: null }
 }
+
+/**
+ * Why nobody can save this body, for the person who writes it. Null when it is right. The fields of the kit ask it, and
+ * the server code of the package must ask it too: a text field of a schema has no maximum. A package with
+ * `maxCharacters` in `bindComments` gives the same number here.
+ */
+export const commentProblem = (body: string, maxCharacters?: number): string | null =>
+    readComment(body, maxCharacters).problem
 
 export const tooManyMentions = `A comment can mention at most ${MAX_MENTIONS} people.`

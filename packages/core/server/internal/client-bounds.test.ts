@@ -1,5 +1,6 @@
-// What a client can write is small enough for each read of the server. A job or a call has 16 MiB, no code can catch the end
-// of that memory, and a client can write a text of almost 1 MiB in each field that has no bound.
+// What a client can write is small enough for each read of the server. A job or a call has 16 MiB, and a client can write a
+// text of almost 1 MiB in each field that has no bound. At the end of that memory, most often no `catch` runs. Sometimes one
+// runs and gets `null`: see `docs/v1/call-memory.md`.
 
 import { appendFileSync, globSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -79,6 +80,10 @@ jobs.define('probe-make', async ({ payload: { key, what, given }, db }) => {
 }, { attempts: 1 })
 rpc.define('core.probeBounds', ({ job, payload }) => jobs.enqueue(job, payload))
 rpc.define('core.probeAnswer', key => kv.get(key))
+rpc.define('core.probeCheck', async user => {
+    await kv.delete('automation.deleted-owner-done:' + user)
+    await jobs.enqueue('automation-deleted-owner', { user, check: 1 })
+})
 `
 
 let app: ScratchApp
@@ -181,6 +186,24 @@ describe('a user with a very large row', () => {
             id: large.id,
             role: 'member',
         })
+    })
+
+    test('has a clean-up after the delete, and its message has the name', async () => {
+        const leaver = await clients.signIn('member')
+        const name = (await rows(boss, 'users')).find(({ id }) => id === leaver.id)?.name
+        const answer = await boss.fetch(`/api/auth/admin/users/${leaver.id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+        })
+        expect(answer.status, await answer.text()).toBe(200)
+        await settleJobs(server)
+        makeLarge(leaver.id)
+        // As if the job of the delete had not come to its end
+        await boss.connection.call('core.probeCheck', leaver.id)
+        await settleJobs(server)
+        const told = (await rows(boss, 'core/notifications')).map(({ body }) => String(body))
+        expect(told).toContainEqual(expect.stringContaining(`the personal rules of “${name}”`))
     })
 })
 
@@ -336,6 +359,24 @@ describe('the options of the classifier', () => {
         ).rejects.toMatchObject(refused('name_too_long', 'name'))
     })
 
+    // The form tests with the same texts are in `taxonomy-schema.test.ts`
+    test('have texts in which an emoji counts as two', async () => {
+        const person = await clients.signIn('member')
+        const collection = 'core/classifier_labels'
+        const label = await newLabel(person)
+        const texts = (name: number, assignWhen: number) => ({
+            name: '😀'.repeat(name),
+            assign_when: '😀'.repeat(assignWhen),
+        })
+        await expect(
+            insert(person, collection, option(person, label, texts(40, 1000)))
+        ).rejects.toMatchObject(refused('name_too_long', 'name'))
+        await expect(
+            insert(person, collection, option(person, label, texts(30, 1001)))
+        ).rejects.toMatchObject(refused('assign_when_too_long', 'assign_when'))
+        await insert(person, collection, option(person, label, texts(30, 1000)))
+    })
+
     test('have a short name of the app', async () => {
         const person = await clients.signIn('member')
         const label = await newLabel(person)
@@ -389,12 +430,16 @@ describe('a setting of the classifier', () => {
             null,
             '',
             {},
-            'x'.repeat(900_000),
+            'x'.repeat(50_000),
         ]) {
             await expect(insert(boss, 'core/settings', setting(name, value))).rejects.toMatchObject(
                 bad
             )
         }
+        // The size of a setting is checked first, because that is the cheapest refusal
+        await expect(
+            insert(boss, 'core/settings', setting(name, 'x'.repeat(900_000)))
+        ).rejects.toMatchObject(refused('value_too_large', 'value'))
         const row = await insert(boss, 'core/settings', setting(name, min))
         await update(boss, 'core/settings', String(row.id), { value: max })
         await expect(
@@ -438,6 +483,17 @@ describe('a label', () => {
         expect(await make('row', { collection: 'core/labels', record: label(long) })).toBe(
             'too_long'
         )
+    })
+
+    // The form tests with the same texts are in `label-schema.test.ts`
+    test.each([
+        ['name', 30, 40],
+        ['color', 16, 17],
+    ])('has a %s in which an emoji counts as two', async (field, most, tooMany) => {
+        await insert(boss, 'core/labels', label({ [field]: '😀'.repeat(most) }))
+        await expect(
+            insert(boss, 'core/labels', label({ [field]: '😀'.repeat(tooMany) }))
+        ).rejects.toMatchObject(refused('too_long', field))
     })
 
     test.each([

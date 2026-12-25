@@ -22,6 +22,12 @@ export const CORE_NOTIFICATIONS: NotificationGroup = {
             label: 'Rules that stop',
             description: 'When one of your rules is turned off after repeated failures.',
         },
+        {
+            type: 'core.web_form.retention_failed',
+            label: 'Old form submissions that stay',
+            description: 'When the server cannot delete or check the old submissions of a form.',
+            isForAdministrators: true,
+        },
     ],
 }
 

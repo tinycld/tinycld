@@ -3,6 +3,7 @@ import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { LazyEditor, type LazyEditorSlots } from '@tinycld/core/client/components/editor/LazyEditor'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useDraft, useDraftStore } from '@tinycld/core/client/lib/editor/warm'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -54,10 +55,11 @@ function useMyNotes() {
     const add = useMutation({
         mutationFn: (title: string) =>
             saveNewRecord(notes, record, {
+                values: { title },
                 insert: id => notes.insert({ id, title, owner: user.id }),
-                change: id =>
+                change: (id, changed) =>
                     notes.update(id, row => {
-                        row.title = title
+                        Object.assign(row, changed)
                     }),
             }),
         onSuccess: () => setDraft(''),
@@ -114,6 +116,7 @@ function Messages() {
 export default function NoteStubLanding() {
     return (
         <View className="flex-1 gap-4 bg-background p-4" testID="notestub-landing">
+            <PageHeading className="text-lg font-semibold text-foreground">Notes</PageHeading>
             <EmptyState message="Note stub landing" />
             <Messages />
             <Notes />

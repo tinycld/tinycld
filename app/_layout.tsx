@@ -6,6 +6,7 @@ import { LateLink } from '@tinycld/core/client/internal/components/connect/LateL
 import { FrameErrorBoundary } from '@tinycld/core/client/internal/components/FrameErrorBoundary'
 import { NotificationTaps } from '@tinycld/core/client/internal/components/notifications/NotificationTaps'
 import { OverlayErrorNotice } from '@tinycld/core/client/internal/components/OverlayErrorNotice'
+import { PageFocus } from '@tinycld/core/client/internal/components/PageFocus'
 import { Providers } from '@tinycld/core/client/internal/components/Providers'
 import { RootErrorBoundary } from '@tinycld/core/client/internal/components/RootErrorBoundary'
 import { SetupLayout } from '@tinycld/core/client/internal/components/setup/SetupLayout'
@@ -16,6 +17,7 @@ import { FrameLayer } from '@tinycld/core/client/internal/components/workspace/F
 import { WorkspaceLayout } from '@tinycld/core/client/internal/components/workspace/WorkspaceLayout'
 import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { acceptLinkToken } from '@tinycld/core/client/internal/lib/accept-link-token'
+import { tellEndedSessions } from '@tinycld/core/client/internal/lib/ended-session-notice'
 import { startErrorReports } from '@tinycld/core/client/internal/lib/error-reports'
 import { acceptServerHandoff } from '@tinycld/core/client/internal/lib/server-handoff'
 import { DataProvider } from '@tinycld/core/client/lib/data-context'
@@ -29,6 +31,7 @@ acceptServerHandoff()
 acceptLinkToken()
 // Here, so that an error of the first render is reported too
 startErrorReports()
+tellEndedSessions()
 
 export default function Layout() {
     return (
@@ -61,6 +64,7 @@ function App() {
             {/* In no boundary: when it unmounts, the app takes that as the end of the root and reads its links again */}
             <LateLink />
             <NotificationTaps />
+            <PageFocus />
             <RootErrorBoundary view={OverlayErrorNotice}>
                 <ToastRenderer />
                 <FilePickerSheetHost />

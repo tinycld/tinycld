@@ -1,8 +1,8 @@
-import { can, hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
+import { can, cron, hooks, jobs, kv, log, newId, push, reject, routes } from 'ferrobase:server'
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
-import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
+import { guardPackageWrites, requirePackageWrite } from '@tinycld/core/server/pkgaccess'
 
 const NOTES = 'notestub/notes'
 const COMMENTS = 'notestub/comments'
@@ -41,7 +41,7 @@ hooks.before(NOTES, 'delete', ({ record: { id } }) =>
 )
 
 bindComments(
-    { hooks, reject, notifications },
+    { cron, hooks, kv, reject, notifications },
     {
         collection: COMMENTS,
         target: { collection: NOTES, field: 'note' },
@@ -50,12 +50,18 @@ bindComments(
     }
 )
 
-/** A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. */
-routes.post('/many-comments', async (request, { user, db }) => {
+/**
+ * A spec of a long list cannot write each comment on the screen. The comment with the lowest number is the oldest. The
+ * writes have full authority, because a user can save only 50 comments in 10 s. So the route looks itself if the user can
+ * write in the package and read the note.
+ */
+routes.post('/many-comments', async (request, { user, db, admin }) => {
     if (user === null) return new Response('Forbidden', { status: 403 })
+    await requirePackageWrite({ db: admin.db, reject }, user, 'notestub')
     const { note, place, first, count } = await request.json()
+    if ((await db.get(NOTES, note)) === null) return new Response('Not found', { status: 404 })
     for (let number = first; number < first + count; number++) {
-        await db.create(COMMENTS, {
+        await admin.db.create(COMMENTS, {
             note,
             place,
             parent_id: null,
@@ -86,4 +92,20 @@ hooks.offboard.before(async ({ user, to, self, db }) => {
     }
     // The dialog leaves out a count that is zero
     return { keysHandedOver: keys, draftsClosed: 0 }
+})
+
+// Core has no screen that makes or shows a report yet. These two act for the caller, with the rules of that user.
+routes.post('/reports', async (request, { user, db }) => {
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const { title, published } = await request.json()
+    const spec = { source: 'notestub.notes' }
+    await db.create('core/reports', { owner: user.id, title, published, spec })
+    return Response.json(null)
+})
+
+/** The titles of the reports that the caller owns. */
+routes.get('/reports', async (_request, { user, db }) => {
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const reports = await db.find('core/reports', { where: { owner: { _eq: user.id } } })
+    return Response.json(reports.map(({ title }) => title))
 })

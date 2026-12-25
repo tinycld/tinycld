@@ -23,9 +23,15 @@ export interface PackageWork {
 const CORE_LABELS: Readonly<Record<string, string>> = {
     orgRulesMoved: 'Rules of the organization that get the new owner',
     orgRulesOff: 'Rules of the organization that go off',
-    personalRulesOff: 'Personal rules that go off',
-    ruleSecretsDeleted: 'Secrets of the personal rules that are deleted',
+    // They stop with the removal, and a job turns them off after it. So no text says that they are off
+    personalRulesStopped: 'Personal rules that stop',
+    reportsMoved: 'Reports that go to an owner or an admin',
+    reportSharesRemoved: 'Shares of reports that end',
+    draftsKept: 'Report drafts that stay with the person who leaves',
 }
+
+/** The counts of core that are work which goes to another person. */
+const MOVES: ReadonlySet<string> = new Set(['orgRulesMoved', 'reportsMoved'])
 
 // It has a sentence of its own: see `rulesNotMoved`
 const NOT_MOVED = 'orgRulesNotMoved'
@@ -41,7 +47,7 @@ function countsOf({ reassigned, packages }: RemovalAnswer) {
         Object.entries(counts).map(([key, count]) => {
             const label = (name === 'core' ? CORE_LABELS[key] : undefined) ?? fieldLabel(key)
             // Nobody knows what a count of a package means, so it can be work that moves
-            return { name, key, label, count, isMoved: name !== 'core' || key === 'orgRulesMoved' }
+            return { name, key, label, count, isMoved: name !== 'core' || MOVES.has(key) }
         })
     )
     return [...ofFields, ...ofHooks].filter(({ count }) => count !== 0)
@@ -85,18 +91,30 @@ const asText = (answer: RemovalAnswer) =>
 
 /**
  * What the manager does not know after the removal, or null. `shown` is the count before the press: a record can come or
- * go between the two. It is null when the work stayed as it was.
+ * go between the two. It is null when the manager chose no new owner.
+ *
+ * With no new owner, the server gives the published reports to an owner or an admin. The answer does not say to whom. The
+ * dialog has no preview then, so this is the only place that counts these reports and the drafts that stay.
  */
 export function removalNews(
     leaver: string,
     done: RemovalAnswer,
     shown: RemovalAnswer | null
 ): string | null {
-    const { personalRulesOff = 0, orgRulesOff = 0 } = done.packages.core ?? {}
-    const rulesOff = personalRulesOff + orgRulesOff
+    const { personalRulesStopped = 0, orgRulesOff = 0 } = done.packages.core ?? {}
+    const stopped = personalRulesStopped + orgRulesOff
     const news: string[] = []
-    if (rulesOff > 0) {
-        news.push(`${rulesOff === 1 ? '1 rule' : `${rulesOff} rules`} of ${leaver} went off.`)
+    if (stopped > 0) {
+        news.push(`${stopped === 1 ? '1 rule' : `${stopped} rules`} of ${leaver} stopped.`)
+    }
+    const { reportsMoved = 0, draftsKept = 0 } = done.packages.core ?? {}
+    if (reportsMoved > 0) {
+        const reports = reportsMoved === 1 ? '1 report' : `${reportsMoved} reports`
+        news.push(`${reports} of ${leaver} went to an owner or an admin.`)
+    }
+    if (draftsKept > 0) {
+        const drafts = draftsKept === 1 ? '1 report draft' : `${draftsKept} report drafts`
+        news.push(`${drafts} of ${leaver} stayed. Only people with a share can open a draft.`)
     }
     if (shown !== null && asText(shown) !== asText(done)) {
         const counts = countsOf(done).map(({ label, count }) => `${label}: ${count}`)

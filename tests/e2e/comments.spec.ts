@@ -23,7 +23,7 @@ import {
     threadButton,
     withName,
 } from './comment-steps'
-import { authorizationOf, deleteUser } from './harness/accounts'
+import { authorizationOf, deleteUser, renameElsewhere } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import { layoutSizeOf, navigateToPackage, PHONE } from './helpers'
@@ -350,6 +350,28 @@ test('a text that is not sent stays when the drawer closes and when a save fails
     await expect(replyField(page)).toHaveCount(0)
     // The server had it after the lost answer, and the last press made no second one
     await expect(commentWith(page, 'Half an answer')).toHaveCount(1)
+})
+
+test('a Markdown comment shows the name of now', async ({ page, server, newMember }) => {
+    const bea = await withName(server, await newMember(), 'Bea')
+    await startNote(page, await newMember())
+    const text = await startComment(page)
+    await text.pressSequentially('**Look here** ')
+    await mention(page, text, bea)
+    await text.press('ControlOrMeta+Enter')
+    await expect(newComment(page)).toHaveCount(0)
+    await page
+        .getByRole('button', { name: 'Show comments of Plan as Markdown', exact: true })
+        .click()
+    const shown = page.getByTestId('markdown-comments')
+    await expect(shown).toContainText(`Look here @${bea.name}`)
+    await expect(shown).not.toContainText('*')
+
+    // The marks in a name stay text
+    const name = `*Bea* [x](https://evil.test) ${bea.id.slice(-6)}`
+    await renameElsewhere(server, bea, name)
+    await expect(shown).toContainText(`Look here @${name}`)
+    await expect(shown.getByRole('link')).toHaveCount(0)
 })
 
 test('the field says why it cannot send a text', async ({ page, newMember }) => {

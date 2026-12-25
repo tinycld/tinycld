@@ -155,11 +155,9 @@ test('the search offers no guest and no disabled user', async ({ page, server, n
     await login(page)
     await openGroups(page)
     await makeGroup(page, 'Choice')
-    // They all have the same name, so this also proves that the list is there
-    await search(page).fill('New User')
+    // This proves that the list is there. Not with the name: other specs make more persons with it than the 20 of the list
+    await search(page).fill(active.email)
     await expect(person(page, active.email)).toBeVisible()
-    await expect(person(page, guest.email)).toHaveCount(0)
-    await expect(person(page, disabled.email)).toHaveCount(0)
     for (const { email } of [guest, disabled]) {
         await search(page).fill(email)
         await expect(page.getByText('No person found', { exact: true })).toBeVisible()
@@ -342,9 +340,7 @@ test('the list tells why the groups have no number of members', async ({ page })
     await deleteOpenGroup(page, 'Uncounted')
 })
 
-test('a refused change of a member or a delete gives the row back, with a message', async ({
-    page,
-}) => {
+test('a refused change of a member gives the row back, with a message', async ({ page }) => {
     const writes = await holdWrites(page)
     await login(page)
     await openGroups(page)
@@ -375,18 +371,76 @@ test('a refused change of a member or a delete gives the row back, with a messag
     await button(page, 'Remove').press('Enter')
     await writes.refuse('not_found')
     await expect(dialog(page, 'Remove from the group')).toHaveCount(0)
+})
+
+/** The server deletes a large group in more than one call. No test here makes one: `org-group-delete.test.ts` does. */
+const DELETE_CALL = { call: 'core.deleteGroup' }
+
+const UNFINISHED =
+    'did not finish. The group can have fewer members now. Choose Delete again to go on.'
+
+test('a delete shows its work until the last call, and a failure shows in its dialog', async ({
+    page,
+}) => {
+    const calls = await holdWrites(page, DELETE_CALL)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Many')
+    calls.start()
+    const deletion = dialog(page, 'Delete group')
+    const confirm = deletion.getByRole('button', { name: 'Delete', exact: true })
+    const busy = deletion.getByRole('button', { name: 'Deleting…', exact: true })
+    await button(page, 'Delete group').press('Enter')
+
+    await confirm.press('Enter')
+    await expect(busy).toBeDisabled()
+    await expect(button(page, 'Cancel')).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await page.mouse.click(5, 5)
+    await calls.refuse('conflict')
+    await expect(deletion).toContainText(
+        'This group is in use. Remove it from the places that need it, then try again.'
+    )
+    await expect(confirm).toBeFocused()
+
+    await confirm.press('Enter')
+    await calls.refuse('rule_denied')
+    await expect(deletion).toContainText('You cannot delete this group.')
+
+    // The first call did a part, and the second one stopped
+    await confirm.press('Enter')
+    await calls.answer({ isDone: false })
+    await calls.refuse('hook_timeout')
+    await expect(deletion).toContainText(`The delete of “Many” ${UNFINISHED}`)
+    await button(page, 'Cancel').press('Enter')
+    await expect(deletion).toHaveCount(0)
+    await expect(button(page, 'Delete group')).toBeFocused()
+    await expect(row(page, 'Many')).toBeAttached()
 
     await button(page, 'Delete group').press('Enter')
-    await dialog(page, 'Delete group').getByRole('button', { name: 'Delete' }).press('Enter')
-    await expect(row(page, 'Kept')).toHaveCount(0)
-    // The focus moves one frame later. A refusal before that brings the row back, and the row then gets the focus
+    await expect(deletion).not.toContainText(UNFINISHED)
+    await confirm.press('Enter')
+    await calls.answer({ isDone: false })
+    await expect(busy).toBeDisabled()
+    await calls.accept()
+    await expect(row(page, 'Many')).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(button(page, 'New group')).toBeFocused()
-    await writes.refuse('conflict')
-    await expect(toast.getByText('This group is in use')).toBeVisible()
-    await expect(row(page, 'Kept')).toBeVisible()
-    // The drawer does not come back, and the focus stays where the delete put it
-    await expect(dialog(page, 'Kept')).toHaveCount(0)
-    await expect(button(page, 'New group')).toBeFocused()
+})
+
+test('a delete that fails after the user left the screen gives a message', async ({ page }) => {
+    const calls = await holdWrites(page, DELETE_CALL)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Left')
+    calls.start()
+    await button(page, 'Delete group').click()
+    await button(page, 'Delete').click()
+    await calls.arrived()
+    await page.goBack()
+    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await calls.refuse('hook_timeout')
+    await expect(page.getByTestId('toast-card')).toContainText(`The delete of “Left” ${UNFINISHED}`)
 })
 
 for (const role of ['member', 'guest'] as const) {

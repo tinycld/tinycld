@@ -25,12 +25,13 @@ The files of core move from `legacy/core/` to `packages/core/`, one area after t
 - Client code cannot use the global `fetch`. Files in `packages/*/server/` can: there it is the `fetch` of Ferrobase.
 - The version of Biome is exact in `package.json`. A patch of Biome can change the format, and a range then gives one result on your machine and another in CI. Upgrade it in one commit, with the new format of all files.
 
-Five plugins in `biome-plugins/` find errors that web and e2e runs do not show:
+Six plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 
 | Plugin | It refuses | Reason, and what to use |
 |---|---|---|
 | `a11y-state-on-web.grit` | A radio, checkbox, switch or selected item with no ARIA state | `accessibilityState` does not reach the browser, so a screen reader and `getByRole(..., { checked })` see the control as unchecked. Spread a helper of `@tinycld/core/client/lib/a11y-state`: `choiceA11y(role, checked, disabled?)` for a radio, checkbox or switch; `selectedA11y(selected, disabled?)` for the selected tab, row or option; `pressedA11y(pressed, disabled?)` for a toggle button |
 | `animated-hook-dependencies.grit` | `useAnimatedStyle`, `useAnimatedProps`, `useDerivedValue`, `useAnimatedScrollHandler` or `useAnimatedReaction` with a dependency array | The builds and Vitest run the worklets transform, which finds the values that the hook reads. Native ignores the array and shows a warning for it in development. Remove the array. Before an adapter of `useAnimatedProps`, write `null` |
+| `choice-by-hand.grit` | A pressable with the role of a radio, checkbox or switch | On the web, the `Pressable` of React Native Web does nothing on Space for these roles. Use `ChoiceGroup` or `PressableChoice`: see [Choices](#choices). A list in the plugin has the files that do not use them yet: these have only the Space key |
 | `hermes-intl.grit` | `formatToParts`, `formatRange`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`, `DisplayNames`, `Locale` | Hermes does not have them on each platform, so the app throws on the phone. Build the text from `format()`. Web-only files, tests, scripts and server code are free |
 | `live-query-key.grit` | `useLiveQuery`, `useLiveSuspenseQuery`, `useLiveInfiniteQuery` or `useMyLiveQuery` with no `queryKey`, or with an empty one | Each render then builds the query again. The key has the name of the query and each value that it uses, and no secret. A value that is absent in the key gives old rows. Tests are free |
 | `no-typeof-dom-global.grit` | `typeof` of `window`, `document`, `navigator` or `location` | These globals exist on native but are not the DOM. Use `Platform.OS === 'web'`. A `typeof` is permitted in the same expression after that check |
@@ -86,6 +87,16 @@ The kit is Gluestack UI (headless parts) with Uniwind (Tailwind 4 for React Nati
   - Computed colors with opacity, e.g. `` `${activeIndicator}12` `` for a semi-transparent overlay (the class `bg-primary/10` covers many cases, so use it when it does).
   - Style-callback APIs that don't accept className (`Pressable`'s `style={({ pressed }) => …}`).
   - Animated styles via reanimated where the value must be a JS string.
+
+### Choices
+
+For a field of a form, use an input of `ui/form`. For a choice with a look of its own, use `@tinycld/core/client/ui/choice`. It has the role, the state for a screen reader, the focus ring and the keys on the web.
+
+- `ChoiceGroup` is a group of radio buttons. Give `label`, `options` (`value`, `label`, `content` and more), `value` and `onChoose`. Tab stops one time in the group, on the chosen option.
+- `arrowKeys` tells what an arrow key, Home and End do:
+  - `choose`: the key moves the focus and chooses. Use it when a choice on the way does no harm, such as a theme or a field that is not saved yet.
+  - `move`: the key only moves the focus, and Space or Enter chooses. Use it when each choice saves at once and has an effect on other persons, such as a role.
+- `PressableChoice` is one checkbox or switch (`kind`). For the usual switch, use `Switch` of `@tinycld/core/client/ui/switch`.
 
 ### Dialogs and other overlays
 

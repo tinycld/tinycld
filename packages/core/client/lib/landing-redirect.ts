@@ -8,11 +8,16 @@ import {
     noteLandingLeft,
     noteLandingStep,
 } from '@tinycld/core/client/internal/lib/landing-step'
-import { addressOf, isPageOnItsWay, loadPage } from '@tinycld/core/client/internal/lib/page-moves'
+import {
+    addressOf,
+    isPageOnItsWay,
+    loadModule,
+    loadPage,
+} from '@tinycld/core/client/internal/lib/page-moves'
 import { getResolvedAddress, probeServer } from '@tinycld/core/client/lib/server-address'
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { type Href, router } from 'one'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 /** The path of an address, in the form of `useUrl`. */
 const pathOf = (address: string) => decodeURIComponent(address.split(/[?#]/)[0])
@@ -31,13 +36,19 @@ const isServerThere = () =>
  * comes first, also while its files are on their way. An overlay that is open, such as the user menu, stays open.
  *
  * On web, a file that does not come loads again, for as long as the server does not answer. The caller must show
- * something in that time. When the server answers and the file is gone, the last way is a new document at `href`.
+ * something in that time. When the server answers and the file is gone, the last way is a new document at `href`. On
+ * native, the move waits for the module of the page, so that the pages behind the landing page stay.
  */
 export function useLandingRedirect(from: string, href: Href | null): void {
     const { pathname } = useUrl()
     const readCommittedUrl = useReadCommittedUrl()
+    // StrictMode runs each effect two times when the page mounts, and the ref stays. Without it, the second run forgets the
+    // move of the first one and makes it again. On native, One then opens the page of the move as the only page.
+    const visited = useRef<string | null>(null)
     useEffect(() => {
-        if (pathname === from) forgetLandingStep(from)
+        const isVisit = pathname === from
+        if (isVisit && visited.current !== from) forgetLandingStep(from)
+        visited.current = isVisit ? from : null
     }, [pathname, from])
 
     // An object is a new one on each render, and the effect must run one time for one target
@@ -107,7 +118,7 @@ function sendOn(from: string, href: Href, readPath: () => string): () => void {
     }
 
     const load = (failures: number) => {
-        const loading = loadPage(address)
+        const loading = loadPage(address) ?? loadModule(address)
         if (loading === null) return whenHere(move)
         void loading.then(hasFiles => {
             if (isStopped) return

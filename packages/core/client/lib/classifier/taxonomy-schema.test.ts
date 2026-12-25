@@ -49,3 +49,14 @@ test('refuses an empty text and one that the server refuses', () => {
         ['rows.0.assignWhen', 'This text has at most 2000 characters'],
     ])
 })
+
+// The server test with the same texts is in `client-bounds.test.ts`
+test('counts an emoji as two, as the server does', () => {
+    const textsOf = (name: number, assignWhen: number) =>
+        row('😀'.repeat(name), '😀'.repeat(assignWhen))
+    expect(problemsOf([textsOf(30, 1000), row('Reply')])).toEqual([])
+    expect(problemsOf([textsOf(40, 1001), row('Reply')])).toEqual([
+        ['rows.0.name', 'A name has at most 60 characters'],
+        ['rows.0.assignWhen', 'This text has at most 2000 characters'],
+    ])
+})

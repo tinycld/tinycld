@@ -1,5 +1,6 @@
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
@@ -34,11 +35,12 @@ import { FieldProperties } from './FieldProperties'
 import { PreviewDialog } from './PreviewDialog'
 import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
+import { SubmissionsTab } from './SubmissionsTab'
 import type { CanvasDrag } from './use-canvas-drag'
 import { useEditorForm } from './use-editor-form'
 
 type Editor = ReturnType<typeof useEditorForm>
-type Tab = 'fields' | 'rules' | 'publish'
+type Tab = 'fields' | 'rules' | 'publish' | 'submissions'
 
 const TABS = [
     { value: 'fields', label: 'Fields' },
@@ -46,11 +48,19 @@ const TABS = [
 ] as const
 
 // Only a web form has a public page
-const WEB_FORM_TABS = [...TABS, { value: 'publish', label: 'Publish' }] as const
+const WEB_FORM_TABS = [
+    ...TABS,
+    { value: 'publish', label: 'Publish' },
+    { value: 'submissions', label: 'Submissions' },
+] as const
 
 const tabsOf = (host: FormHost) => (host.key === WEB_FORM_HOST_KEY ? WEB_FORM_TABS : TABS)
 
 const toList = () => appHref('settings/forms')
+
+const NOT_SAVED = 'This form has changes that are not saved.'
+const MAYBE_SAVED =
+    'The server did not answer, so the public link may be saved already. What you changed after that is lost.'
 
 function useFormEditor(row: FormRow, host: FormHost) {
     const editor = useEditorForm(row, host)
@@ -75,6 +85,7 @@ function useFormEditor(row: FormRow, host: FormHost) {
         openPreview: () => setIsPreviewing(true),
         closePreview: () => setIsPreviewing(false),
         isConfirmingLeave: leave.isConfirming,
+        leaveMessage: publication.isMaybeSaved ? MAYBE_SAVED : NOT_SAVED,
         cancelLeave: leave.cancel,
         discard: leave.discard,
         // A dirty editor is held back by the leave guard, which asks first.
@@ -162,13 +173,9 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
     return (
         <View className="flex-row items-center gap-3 p-5 pb-2">
             <BackArrow onPress={onBack} />
-            <Text
-                accessibilityRole="header"
-                className="text-foreground text-[22px] font-bold flex-1"
-                numberOfLines={1}
-            >
+            <PageHeading className="text-foreground text-[22px] font-bold flex-1" numberOfLines={1}>
                 {title}
-            </Text>
+            </PageHeading>
             <HelpIcon topic="core:forms" />
             <Button
                 variant="outline"
@@ -284,6 +291,11 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                         />
                         <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
                         <PublishTab publication={s.publication} isVisible={s.tab === 'publish'} />
+                        <SubmissionsTab
+                            formId={row.id}
+                            definition={row.definition}
+                            isVisible={s.tab === 'submissions'}
+                        />
                     </KeyboardScrollView>
                     <EditorPanel
                         isOpen={s.tab === 'fields' && editor.selectedKey !== null}
@@ -307,7 +319,7 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                     closesOnNavigate={false}
                     onConfirm={s.discard}
                     title="Discard changes?"
-                    message="This form has changes that are not saved."
+                    message={s.leaveMessage}
                     confirmLabel="Discard"
                     isDestructive
                     requiresServer={false}

@@ -1,21 +1,34 @@
-import { hooks, reject } from 'ferrobase:server'
+import { hooks, jobs } from 'ferrobase:server'
+import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
+import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { removerOf } from '@tinycld/core/server/internal/offboard/remover'
+import { checkTransfer, offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-// For the work of all packages: a guest can read almost nothing, so the work would be lost for the others. In the phase
-// `before`, which ends before the first `hooks.offboard`: the hook of a package with a name before `core` runs before ours.
-hooks.offboard.before(({ to }) => {
-    if (to?.role === 'guest') {
-        throw reject('guest_heir', 'A guest cannot take the work. Choose another person.')
-    }
-})
+// In the phase `before`, because Ferrobase gives the reports to the new owner after it
+hooks.offboard.before(({ user, to, db }) => checkTransfer({ user, to, db }))
 
 // The one `hooks.offboard` of core. It is in the transaction of the delete, so a refusal of a package takes all of it back.
 // A part of core with rows of a user adds the call of its own function here: see "A part of core" in CONVERSION.md.
 // `db` has full authority: each part says what it skips and why that is safe.
-hooks.offboard(async ({ user, to, db }) => {
+hooks.offboard(async ({ user, to, actor, self, db }) => {
+    const remover = self ? await removerOf(user.id, db) : null
+    // One start and one limit for all parts
+    const deadline = offboardDeadline({ remover, to })
+    // Each part first checks all that can refuse the delete, and writes nothing. Two refusals can come after a write, and
+    // the rollback of the transaction protects both: the end of the time, and rules that are too large in all, which
+    // shows only at their writes. So the rules write first
+    const writeRules = await offboardRules({ user, to, self, db, deadline })
+    const writeReports = await offboardReports({ user, to, actor, self, db, deadline })
+    const rules = await writeRules()
+    const reports = await writeReports()
+    // It takes a part of the time that is left, and a job does the rest of the work
+    await startCleanUp(db, user.id, { jobs, deadline })
+    deadline.check()
     await offboardNotifications({ user })
-    await offboardAccount({ user, db })
-    return offboardRules({ user, to, db })
+    deadline.check()
+    await offboardAccount({ user, db, deadline })
+    return { ...reports, ...rules }
 })

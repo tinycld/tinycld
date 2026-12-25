@@ -99,7 +99,19 @@ A web developer can listen for the `tinycld:form-submitted` event of the iframe,
 
     iframe.addEventListener('tinycld:form-submitted', event => { /* event.detail.form */ })
 
-**Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
+**Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. The server deletes them each night. If some are still there some hours after that delete started, or the server cannot check them, the owner and the admins get one notification with a link to the form. The server tries again each night. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
+
+## To read the submissions of a web form
+
+The owner and the admins can read what visitors sent.
+
+1. Open the form in **Settings**, **Forms**, **Web form**.
+2. Open the **Submissions** tab. The newest submission is first. A new one shows with no reload, and **Show more** loads older ones.
+3. Select a submission to read its answers. An answer to a field that you removed shows below **Removed fields**.
+4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
+5. To remove a submission and its files, select **Delete**, then confirm. Records that a rule already made from it stay.
+
+A submission stays for the number of days in **Keep submissions for (days)** on the **Publish** tab. Then the server deletes it with its files.
 
 ## Spam protection of a web form
 

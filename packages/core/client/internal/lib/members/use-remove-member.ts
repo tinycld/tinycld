@@ -5,6 +5,7 @@ import { readStates } from '@tinycld/core/client/internal/lib/members/use-member
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { isCancelled, isSessionEnd, logDefect } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import type { Person } from '@tinycld/core/client/lib/use-persons'
 import type { Reauth } from '@tinycld/core/client/lib/use-reauth'
 
 type WithProof = Reauth['withProof']
@@ -32,7 +33,7 @@ export interface Removal {
     userId: string
     /** The person, for a message. */
     name: string
-    /** Who gets the work, or null: then the work stays as it is. */
+    /** Who gets the work, or null: then the work stays, and only the published reports go to an owner or an admin. */
     heirId: string | null
 }
 
@@ -72,9 +73,10 @@ export function useRemovalPreview(userId: string, withProof: WithProof) {
     const step = useMemberStep(REFUSALS)
     return useMutation({
         mutationKey: [PREVIEW],
-        mutationFn: (heirId: string) =>
+        // `isGuest` stays in the `variables`: a count for a member is not true for a guest
+        mutationFn: ({ id }: Pick<Person, 'id' | 'isGuest'>) =>
             withProof(() =>
-                step(auth => auth.admin.remove(userId, { transferTo: heirId, dryRun: true }))
+                step(auth => auth.admin.remove(userId, { transferTo: id, dryRun: true }))
             ),
         // The dialog shows it
         onError: error => {
