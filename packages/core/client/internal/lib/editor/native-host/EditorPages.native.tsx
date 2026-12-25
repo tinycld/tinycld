@@ -131,7 +131,7 @@ export function EditorPages() {
 }
 
 function EditorPage({ page: { source, boot } }: { page: PooledPage }) {
-    const { key, html, scrollEnabled, backgroundColor } = source
+    const { key, html, scrollEnabled, backgroundColor, onTouch } = source
     const setView = useCallback(
         (view: WebView | null) => {
             if (!view) {
@@ -156,6 +156,7 @@ function EditorPage({ page: { source, boot } }: { page: PooledPage }) {
             <WebView<object>
                 key={boot}
                 onLayout={onLayout}
+                onTouchStart={onTouch}
                 ref={setView}
                 source={{ html }}
                 // Not a list of addresses: the library gives each other one to the device. `followLink` decides.

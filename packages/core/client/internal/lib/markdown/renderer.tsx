@@ -46,6 +46,8 @@ interface TokenRendererOptions {
     listIndent: number
     bodySize: number
     highestHeadingLevel: number
+    /** An editor takes the place of the text, so the space in it is the one of the editor. */
+    isEdited: boolean
 }
 
 /** Gives the words of a picture this style. The library draws the parts of a link first, and tells them no style. */
@@ -94,6 +96,16 @@ export class TokenRenderer extends Renderer {
 
     override del(text: Content, styles?: TextStyle): ReactNode {
         return super.del(this.prose(text), styles)
+    }
+
+    // In the editor, the first paragraph of a quote starts at the top of the quote
+    override blockquote(children: ReactNode[], styles?: ViewStyle): ReactNode {
+        const [first, ...rest] = children
+        if (!this.options.isEdited || !isValidElement<{ style?: ViewStyle }>(first)) {
+            return super.blockquote(children, styles)
+        }
+        const atTop = cloneElement(first, { style: { ...first.props.style, marginTop: 0 } })
+        return super.blockquote([atTop, ...rest], styles)
     }
 
     override heading(text: Content, styles?: TextStyle, depth = 1): ReactNode {

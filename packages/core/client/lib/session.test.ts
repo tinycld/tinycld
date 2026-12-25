@@ -16,6 +16,7 @@ import {
     forgetServer,
     openSession,
     type Session,
+    signOutOf,
     subscribeSession,
     subscribeTabSignOuts,
     subscribeUsers,
@@ -33,6 +34,42 @@ const browser = vi.hoisted(() => {
     globalThis.addEventListener = events.addEventListener.bind(events)
     return events
 })
+
+// The key store of the app. A read that starts while `isHeld` ends only when the test says so, and fails when its item
+// was removed meanwhile
+const device = vi.hoisted(() => {
+    const values = new Map<string, string>()
+    let removals = 0
+    const device = {
+        isHeld: false,
+        running: [] as (() => void)[],
+        lastToken: null as string | null,
+        store: {
+            get: (key: string): Promise<string | null> => {
+                const found = values.get(key) ?? null
+                if (!device.isHeld) return Promise.resolve(found)
+                const before = removals
+                return new Promise((resolve, reject) => {
+                    device.running.push(() => {
+                        if (removals === before) resolve(found)
+                        else reject(new Error('Empty key extracted!'))
+                    })
+                })
+            },
+            set: async (key: string, value: string | null) => {
+                if (value === null) {
+                    removals += 1
+                    values.delete(key)
+                } else {
+                    values.set(key, value)
+                    device.lastToken = value
+                }
+            },
+        },
+    }
+    return device
+})
+vi.mock('@tinycld/core/client/internal/lib/token-storage', () => ({ tokenStorage: device.store }))
 
 const EMAIL = 'user@tinycld.org'
 const PASSWORD = 'TestUser1234!'
@@ -98,6 +135,78 @@ test('a sign-out stays for the next start of the app', async () => {
     const again = open(first.url, storage)
     await again.auth.start()
     expect(again.auth.state).toBe('signedOut')
+})
+
+/** The token is read from the key store while the sign-out removes it. Each read that runs then ends here. */
+async function whileReadsRun(signOut: () => Promise<unknown>): Promise<void> {
+    const requests = vi.spyOn(globalThis, 'fetch')
+    device.isHeld = true
+    const done = signOut()
+    // The writes of the sign-out are asked for, and the read still runs
+    await new Promise(setImmediate)
+    device.isHeld = false
+    for (const end of device.running.splice(0)) end()
+    await done
+    // The request of the server goes out in the background
+    await new Promise(setImmediate)
+    await Promise.all(requests.mock.results.map(({ value }) => value))
+    requests.mockRestore()
+}
+
+async function signedInToken(url: string): Promise<string | null> {
+    setActiveServer(url)
+    await currentSession()?.signIn(EMAIL, PASSWORD)
+    return device.lastToken
+}
+
+const signOutHere = () => {
+    const auth = currentSession()?.auth
+    return auth ? signOutOf(auth) : Promise.reject(new Error('no session'))
+}
+
+// The key store of Android removes the key of an item with the item, so a read that still decrypts it fails (G141)
+test.each([
+    [
+        'the current server',
+        async () => {
+            const token = await signedInToken(first.url)
+            await whileReadsRun(signOutHere)
+            return token
+        },
+    ],
+    [
+        'the current server, with an expired access token',
+        async () => {
+            const token = await signedInToken(first.url)
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+            onTestFinished(() => clock.mockRestore())
+            await whileReadsRun(signOutHere)
+            clock.mockRestore()
+            return token
+        },
+    ],
+    [
+        'a server that is not current, at its removal',
+        async () => {
+            // Another address of the server, so that no `Auth` of the app knows it before the removal
+            const other = first.url.replace('127.0.0.1', 'localhost')
+            await open(other, device.store).signIn(EMAIL, PASSWORD)
+            const token = device.lastToken
+            setActiveServer(second.url)
+            await whileReadsRun(() => forgetServer(other))
+            return token
+        },
+    ],
+])('a sign-out ends the session on the server: %s', async (_name, run) => {
+    const token = await run()
+    const again = await fetch(`${first.url}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: token }),
+    })
+    expect(again.status).toBe(401)
+    // The tests below start with no server
+    await forgetAll()
 })
 
 test.each([

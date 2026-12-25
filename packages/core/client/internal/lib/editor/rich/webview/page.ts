@@ -19,6 +19,7 @@ import {
     STATE_UPDATE,
     UI_CARET,
     UI_CONTENT_HEIGHT,
+    UI_FOCUS_TAKEN,
 } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import { Editor, type JSONContent } from '@tiptap/core'
 import { type Node, Slice } from '@tiptap/pm/model'
@@ -164,6 +165,25 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
         if (mounted?.editor.isEditable === false) post(makeMessage('app', APP_LINK, { address }))
     }
     root.addEventListener('click', stopLink)
+
+    // A tap gives `touchstart`, `focus` and `click`. A scroll or a long press that selects a word gives no `click`: the
+    // focus stays in the page then, because its loss would close the menu with Copy. A tap on a link goes elsewhere.
+    let hasNewFocus = false
+    const noteTouch = () => {
+        hasNewFocus = false
+    }
+    const noteFocus = () => {
+        hasNewFocus = true
+    }
+    const noteTap = (event: Event) => {
+        const isLocked = mounted?.editor.isEditable === false
+        if (hasNewFocus && isLocked && !event.defaultPrevented)
+            post(makeMessage('ui', UI_FOCUS_TAKEN, null))
+        hasNewFocus = false
+    }
+    window.addEventListener('touchstart', noteTouch, { passive: true })
+    window.addEventListener('focus', noteFocus)
+    window.addEventListener('click', noteTap)
 
     // On the window, so the editor and its lists come first
     const stopArrow = (event: KeyboardEvent) => {
@@ -633,6 +653,9 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             window.removeEventListener('blur', noteLoss)
             window.removeEventListener('keydown', stopArrow)
             root.removeEventListener('click', stopLink)
+            window.removeEventListener('touchstart', noteTouch)
+            window.removeEventListener('focus', noteFocus)
+            window.removeEventListener('click', noteTap)
             sheet.remove()
         },
     }

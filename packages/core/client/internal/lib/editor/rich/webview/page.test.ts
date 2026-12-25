@@ -342,6 +342,44 @@ describe('a press on a link', () => {
     })
 })
 
+describe('a tap that gives the page the focus', () => {
+    const touch = () => window.dispatchEvent(new Event('touchstart'))
+    const takeFocus = () => window.dispatchEvent(new Event('focus'))
+    const click = (selector: string) => {
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+        document.querySelector(selector)?.dispatchEvent(event)
+    }
+    const tap = (selector = '.ProseMirror p') => {
+        touch()
+        takeFocus()
+        click(selector)
+    }
+
+    test('tells the host, when the text is locked', () => {
+        start(1, markdown('a [b](https://example.com/x)'), { editable: false })
+        tap()
+        expect(ofType('focus-taken')).toHaveLength(1)
+        // The page has the focus already
+        touch()
+        click('.ProseMirror p')
+        expect(ofType('focus-taken')).toHaveLength(1)
+        configure(1, { editable: true })
+        tap()
+        expect(ofType('focus-taken')).toHaveLength(1)
+    })
+
+    test('says nothing of a link, of a press with no click, or of a focus from before the touch', () => {
+        start(1, markdown('a [b](https://example.com/x)'), { editable: false })
+        tap('.ProseMirror a')
+        expect(ofType('link')).toHaveLength(1)
+        touch()
+        takeFocus()
+        touch()
+        click('.ProseMirror p')
+        expect(ofType('focus-taken')).toEqual([])
+    })
+})
+
 test('a Markdown that the page cannot read says why, and stays as it is', () => {
     const text = `${'>'.repeat(200)}secret`
     start(1, markdown(text))
