@@ -17,6 +17,7 @@ function fakeDb() {
     /** How long `kv` keeps each value, in ms. */
     const lives = new Map<string, number>()
     let isNextRefused = false
+    let isOpen = false
     let made = 0
     let isRefused = (_name: string, _set: object) => false
 
@@ -66,7 +67,12 @@ function fakeDb() {
             stored = before
             throw error
         }
-        const answer = await run(accessTo(copy)).catch(undo)
+        isOpen = true
+        const answer = await run(accessTo(copy))
+            .catch(undo)
+            .finally(() => {
+                isOpen = false
+            })
         if (isNextRefused) {
             isNextRefused = false
             undo(Object.assign(new Error('the disk is full'), { code: 'storage' }))
@@ -100,6 +106,7 @@ function fakeDb() {
     return {
         kv,
         lives,
+        isInTransaction: () => isOpen,
         db: { ...now, as: () => now, transaction } as unknown as Db,
         put: (name: string, row: Row) => void tableOf(tables, name).set(row.id, row),
         rows: (name: string) => [...tableOf(tables, name).values()],
@@ -195,6 +202,22 @@ test('an action of core with no function is an error of the step', async () => {
     expect(rows('core/rule_runs')).toMatchObject([
         { results: [{ status: 'error', message: 'This server cannot run this action.' }] },
     ])
+})
+
+// A stop of the server between the two would lose the notice
+test('the job of `onRun` is made in the transaction that ends the run', async () => {
+    const { step, server, isInTransaction } = await prepare()
+    const { provideTriggerParts } = await import('@tinycld/core/server/internal/automation/entries')
+    const onRun = vi.fn()
+    provideTriggerParts('core:user-added', { onRun })
+    const made: [string, boolean][] = []
+    vi.mocked(server.jobs.enqueue).mockImplementation(async name => {
+        made.push([name, isInTransaction()])
+        return 'job'
+    })
+    await step()
+    expect(made).toEqual([['automation-on-run', true]])
+    expect(onRun).not.toHaveBeenCalled()
 })
 
 const DONE = [{ ref: 'core:apply-label', status: 'ok' }]

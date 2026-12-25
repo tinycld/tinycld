@@ -40,12 +40,20 @@ export interface TriggerFile {
 
 /** What one rule did with one event. `record` is null for a run by hand or by a schedule. */
 export interface RunOutcome {
+    /** A name of more than 200 bytes has only its start here when the rule is gone before the call. */
     rule: { id: string; name: string }
+    /** The id of the run in the history. */
+    runId: string
     record: Row | null
     /** The fields of `record` that have only the start of a long text. Empty when the row is still there. */
     cutFields: readonly string[]
     matched: boolean
     failed: boolean
+    /**
+     * A limit of sends skipped at least one action: that of the rule, that of its owner, or that of the mail server.
+     * Such a skip does not make `failed` true.
+     */
+    limitReached: boolean
 }
 
 export interface ReadContext {
@@ -152,8 +160,9 @@ export interface TriggerParts {
     /** Whether this server can fill the extra field. The catalog leaves out the others. */
     offersField?(key: string): boolean
     /**
-     * Told after a run, at most one time. A stop of the server between the end of the run and the call loses it, so no
-     * data may need it.
+     * Told after a run, at least one time: a job makes the call, and it runs again after a stop of the server. So give a
+     * notification a key of its own for each notice, such as one with `runId`, and write data that a second call does not
+     * change. An error that the function throws is logged, and no call follows.
      */
     onRun?(outcome: RunOutcome, ctx: ReadContext): void | Promise<void>
 }
