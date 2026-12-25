@@ -1,0 +1,103 @@
+import { existsSync, globSync, readFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import ts from 'typescript'
+import { describe, expect, test } from 'vitest'
+
+// The server loads the entry files of each package, with all that they import, for each call that needs a new runtime, and
+// that counts in the memory of the call. The engine of the reports is large, so only `import()` in a handler loads it.
+
+const root = resolve(import.meta.dirname, '../../..')
+const ENGINE =
+    /^packages\/core\/(shared\/internal\/reports\/definition|server\/internal\/reports\/engine)\//
+
+type Read = (path: string) => string | null
+
+const readFile: Read = path => {
+    const file = join(root, path)
+    return existsSync(file) ? readFileSync(file, 'utf8') : null
+}
+
+/** The modules that a file loads at its start: not those of `import type` or of `import()`. */
+function staticImports(source: string): string[] {
+    const { statements } = ts.createSourceFile('a.ts', source, ts.ScriptTarget.Latest)
+    return statements.flatMap(statement => {
+        if (ts.isImportDeclaration(statement)) {
+            if (statement.importClause?.isTypeOnly) return []
+        } else if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) return []
+        const { moduleSpecifier } = statement
+        return moduleSpecifier && ts.isStringLiteral(moduleSpecifier) ? [moduleSpecifier.text] : []
+    })
+}
+
+function fileOf(text: string, from: string, read: Read): string | undefined {
+    const [, name, rest] = /^@tinycld\/([^/]+)\/(.+)$/.exec(text) ?? []
+    const isLocal = text.startsWith('.')
+    if (!isLocal && !name) return
+    const path = isLocal
+        ? relative(root, resolve(root, from, '..', text))
+        : `packages/${name}/${rest}`
+    const file = [path, `${path}.ts`, `${path}/index.ts`].find(
+        one => one.endsWith('.ts') && read(one) !== null
+    )
+    if (!file) throw new Error(`${from} imports ${text}, which is no file`)
+    return file
+}
+
+/** The files on the way from an entry file to the engine, or null. */
+function wayToEngine(entry: string, read: Read = readFile): string[] | null {
+    const seen = new Set([entry])
+    const ways = [[entry]]
+    for (const way of ways) {
+        const from = way.at(-1) ?? entry
+        if (ENGINE.test(from)) return way
+        for (const text of staticImports(read(from) ?? '')) {
+            const file = fileOf(text, from, read)
+            if (!file || seen.has(file)) continue
+            seen.add(file)
+            ways.push([...way, file])
+        }
+    }
+    return null
+}
+
+const entries = globSync('packages/*/server/{index,rpc}.ts', { cwd: root }).sort()
+
+test('there are entry files', () => {
+    expect(entries).toContain('packages/core/server/index.ts')
+    expect(entries).toContain('packages/core/server/rpc.ts')
+})
+
+test.each(entries)('%s does not load the engine of the reports', entry => {
+    expect(wayToEngine(entry)).toBeNull()
+})
+
+describe('the way to the engine', () => {
+    const entry = 'packages/core/server/index.ts'
+    const reports = 'packages/core/server/internal/reports/index.ts'
+    const run = 'packages/core/server/internal/reports/run.ts'
+    const load = 'packages/core/shared/internal/reports/definition/load.ts'
+    const text = '@tinycld/core/shared/internal/reports/definition/load'
+    const wayOf = (files: Record<string, string>) =>
+        wayToEngine(
+            entry,
+            path => ({ [entry]: "import './internal/reports'", ...files })[path] ?? null
+        )
+
+    test('goes through other files', () => {
+        const files = {
+            [reports]: "export * from './run'",
+            [run]: `import { loadSpec } from '${text}'`,
+            [load]: '',
+        }
+        expect(wayOf(files)).toEqual([entry, reports, run, load])
+    })
+
+    test('does not go through import() or the import of a type', () => {
+        const files = {
+            [reports]: `import type { LoadedSpec } from '${text}'\nexport const run = () => import('./run')`,
+            [run]: `import { loadSpec } from '${text}'`,
+            [load]: '',
+        }
+        expect(wayOf(files)).toBeNull()
+    })
+})

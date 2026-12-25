@@ -473,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1202,7 +1202,7 @@ return author ? <Avatar user={author} size={24} /> : null
 - `users.avatar_color` holds a name of `AVATAR_COLORS`, and no hex color. An unknown text counts as no color.
 - The fields and their rules are in `packages/core/schema/users.ts`. A guest reads only the own avatar fields, so for a guest the others have initials.
 - The user alone writes `avatar_crop`, `avatar_color` and `avatar_emoji`. A manager can also write `avatar`. Check the texts in the form with `avatarTextsSchema` of `@tinycld/core/shared/lib/avatar`. The server refuses a text that is too long, a crop that is no crop and a color that is not in `AVATAR_COLORS`. The code is `rejected`, with the reason `avatar_crop_invalid`, `avatar_color_invalid` or `avatar_emoji_invalid`.
-- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`). A `catch` does not help: at this pin it gets nothing, or `null` (G125, see "One row that fails"). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. The name of a group has 100 characters at most (Ferrobase), and its description 500 (`group-bounds.ts` in the same directory). Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes: server code that writes a text of a user there checks the length itself. The JSON of `users.metadata` has 16 KiB and 500 values at most, for all packages together. Each object, each list and each simple value counts, at every depth. A larger one is refused with `metadata_too_large`, also in a write with full authority. `null` is always possible. This limit can go away when a read of server code can name its fields (G123). Keep the metadata of a package small: when each of 8,000 users has the largest one and 20 clients read the list of persons at the same time, some of the calls end with a time-out (10 s).
+- **Give each text that a user writes a longest length on the server.** A text field of Ferrobase has none, and `db.find` and `db.get` read whole rows into the memory of the code: 16 MiB for an `rpc.define` function, a route, a job and an `after` hook, and at least 64 MiB for a `before` hook. So a user with one very large row stops each read that has the row, for everybody (`out_of_memory`). A `catch` does not help: at this pin it gets nothing, or `null` (G125, see "One row that fails" and `docs/v1/call-memory.md`). Check the length in a `before` hook, for create and for update. Refuse only a value that changed. The example is `packages/core/server/internal/org/user-bounds.ts`. The name of a group has 100 characters at most (Ferrobase), and its description 500 (`group-bounds.ts` in the same directory). Only core adds a field to `users`. Ferrobase bounds `users.name` only in its own routes: server code that writes a text of a user there checks the length itself. The JSON of `users.metadata` has 16 KiB and 500 values at most, for all packages together. Each object, each list and each simple value counts, at every depth. A larger one is refused with `metadata_too_large`, also in a write with full authority. `null` is always possible. This limit can go away when a read of server code can name its fields (G123). Keep the metadata of a package small: when each of 8,000 users has the largest one and 20 clients read the list of persons at the same time, some of the calls end with a time-out (10 s).
 - On a page with no user (`/p/...`), give `Avatar` no `avatar`: a stored picture needs a signed-in user.
 - The server makes no thumbnail of a HEIC or SVG file, so such a picture shows the initials.
 - **Known cost.** On web, each load of the page and each renewal of the URL (one each hour) gives a new signed address. The cache of the browser then has no match, and each picture loads again. Native has a cache key that stays the same. Each picture also has its own sign request, so a list of 50 persons with a picture sends 50. Measure before the people list of lane 1a.
@@ -1366,7 +1366,7 @@ The first four are CPU time: the time in which the hook and its calls of the dat
 - a key from the ids of the rows, as `deleteNotifications` in `packages/core/server/internal/notify/withdraw.ts` does;
 - one transaction for each run, and then `jobs.enqueue` of the next run with a key.
 
-The key must name the work exactly. The first and the last id of a page are enough only when the transaction deletes the page, because no later page can then have the same two. The result of the callback must be JSON, because a run that skips the transaction gets the stored result: `undefined` comes back as `null`.
+The key must name the work exactly. The first and the last id of a page are enough only when the transaction deletes the page, because no later page can then have the same two. For a page of which some rows stay, `keysOfRows` in `packages/core/server/internal/notify/bounded-ids.ts` makes the key in core from all the ids and the attempt; it is not public, so a package copies the form. The result of the callback must be JSON, because a run that skips the transaction gets the stored result: `undefined` comes back as `null`.
 
 **The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
 
@@ -1500,6 +1500,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
+- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
@@ -1527,13 +1528,74 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 
 - Your package gives the kind (point 1) and calls `bindNotifications`. There is nothing else to do on the server.
 - The function takes `{ package, type, title, body?, path?, record?, details? }`. The limits are those of point 2. A field `user` is refused: the row is for the user who calls. `record.id` must be the id of a row, and `record.collection` an address such as `widgets/orders`.
-- The typed call is `notifySelf(connection, notification)` in `packages/core/client/internal/lib/notify/notify-self.ts`. It is internal: a feature waits for `notify()` of core.
+- A feature calls `notify.emit` (point 6), and not the function itself.
 - The answer `{ queued: true }` does not say that a row comes. The job asks for the access as for each other notification: `canRead` for a kind of `record`, and the role for `administrators`. A type that the user switched off gives no row.
 - No push goes out, because the user is in the app. The old app also made only the row.
 - Each user has 60 calls in an hour.
 - When the delivery fails at each try, the user gets the empty row, and the administrators get no notice.
 - An API token needs the scopes `read` and `write`. With `read` only, the call is `insufficient_scope`.
 - The refusals are `bad_arguments`, `unknown_notification` (no such type in this package, or no `bindNotifications`), `bad_notification` (over a limit, no record, a wrong path) and `too_many_requests`.
+
+**6. An event of the client.** `notify.emit` tells the user what happened: in a message at the edge of the page, and when the event has the channel `bell`, also in the list of notifications. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/notifications.spec.ts`.
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notifyEvents': 'client/notify-events' } },
+```
+
+```ts
+// client/notify-events.ts
+import type { PackageNotifyEvents } from '@tinycld/core/client/lib/notify/registry'
+
+declare module '@tinycld/core/client/lib/notify/events' {
+    interface NotificationEvents {
+        'widgets.copied': { count: number }
+        'widgets.import_done': { file: string }
+    }
+}
+
+export default {
+    'widgets.copied': { channels: ['toast'], variant: 'info' },
+    'widgets.import_done': { channels: ['toast', 'bell'], variant: 'success', type: 'widgets_import' },
+} satisfies PackageNotifyEvents
+```
+
+```ts
+import { notify } from '@tinycld/core/client/lib/notify'
+
+notify.emit({ event: 'widgets.import_done', title: 'Import done', path: '/a/widgets', data: { file: name } })
+```
+
+- The name of an event starts with the name of the package and a dot. Core leaves out a file with another name, with an error in the log.
+- `type` is a kind of point 1, and it is necessary with the channel `bell`. Its access is `self` or `administrators`. An event has no record, so the server refuses a kind with the access `record` (`bad_notification`): no row comes, and the log has the error. The user can switch the kind off, and the message shows also then.
+- `data` has only plain values, because the row keeps it as `details`.
+- `emit` never throws and waits for nothing. A refusal of the server is only in the log (`core.notify`), and with no network no row comes. For something that the user must find later, call `notifyUsers` on the server.
+- `mutation.error` is the one event of core: a message with the variant `error`. Most failures need none, because `useMutation` shows them.
+
+**7. The switches of the user.** Settings → Notifications has one switch for each type that a package names. Give each kind with `isMutable: true`:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.notificationTypes': 'client/notification-types' } },
+```
+
+```ts
+// client/notification-types.ts
+import type { NotificationTypes } from '@tinycld/core/client/lib/notify/notification-types'
+
+const types: NotificationTypes = {
+    label: 'Widgets',
+    types: [
+        { type: 'widgets_import', label: 'Imports that end' },
+        { type: 'widgets_failed', label: 'Imports that fail', isForAdministrators: true },
+    ],
+}
+export default types
+```
+
+- Give `isForAdministrators` to a kind with the access `administrators`. Then a member does not see a switch that does nothing.
+- The switch of `comment_mention` is in the group of core, so no package gives a switch for it. The package gives only the kind on the server: see "Comments".
+- Core leaves out a file with a type that does not start with `<package>_`, with an error in the log.
 
 **The push.** It is not certain, and the row is what counts.
 
@@ -1563,7 +1625,7 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
 
 - After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer`, and a sixth run writes the line and sends nothing. It comes 160 s later, or at the next start after a stop of the server.
-- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. No screen shows it now. A screen that lists notifications must show a fixed text for `not_delivered`, because its title is empty.
+- **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. The list of notifications shows no state, only a fixed text for `not_delivered`, because its title is empty.
 
 **A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
 
@@ -1599,6 +1661,167 @@ The key names the event, not only the record: `order:<id>:<_version>`. With `ord
 | `notify.IsMuted` | `isMuted(db, userId, type)`, only for a message that does not go through `notifyUsers`, such as a mail |
 | `URL` | `path` |
 | `Metadata` | `record` for the subject, `details` for the rest |
+| `notifications.events` of the manifest | The slot `core.notifyEvents` |
+| `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
+| `url` of `notify.emit` | `path` |
+| The channel `os` | Nothing yet |
+| `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Comments
+
+A package has its own comment collection. Core has the field, the drawer, the threads and the mentions. Example: `tests/fixtures/packages/notestub`, with the spec `tests/e2e/comments.spec.ts`. The rules of the server have the test `packages/core/server/comments/index.test.ts`, and the mentions `packages/core/server/internal/notify/mentions.test.ts`.
+
+**1. The collection.** It has the fields of `BaseCommentRow`, and those that say the place of the comment. Take `client/NoteComments.tsx` and `schema.ts` of the fixture as the start.
+
+```ts
+comments: collection({
+    fields: {
+        order: relation('orders', { required: true, onDelete: 'cascade' }),
+        parent_id: relation('comments', { onDelete: 'cascade' }),
+        body: text({ required: true }),
+        resolved_at: date(),
+        author: relation('users', { onDelete: 'setNull' }),
+        author_name: text(),
+        created_at: date({ required: true }),
+    },
+    indexes: [{ fields: ['order', 'id'] }, { fields: ['parent_id'] }],
+    // …rules: the readers of the record read, each person who can comment creates and updates, and the author deletes
+})
+```
+
+- **Make both indexes.** The field of the record and `id`: each drawer reads these comments, and `bindComments` counts them at each new one. `parent_id`: without it, the delete of a record with 5,000 comments reads all comments again for each of them.
+- `author` is null for a visitor with no account. `author_name` has the name then. A public page cannot read `users`, so there it is also the name of a member.
+- A deleted person stays in `users` with the name, and the comments show it. Never delete the comments, the mentions or the `author` of that person.
+
+**2. The server.** Call `bindComments` for each comment collection. It has the rules that no package may leave out, so do not write them again in a hook of your own:
+
+```ts
+import { bindComments } from '@tinycld/core/server/comments'
+
+const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+bindComments({ cron, hooks, kv, reject, notifications }, {
+    collection: 'widgets/comments',
+    target: { collection: 'widgets/orders', field: 'order' },
+    type: 'comment_mention',
+    pathOf: ({ id, order, parent_id }) => `/a/widgets/${order}?thread=${parent_id ?? id}`,
+})
+```
+
+`tsc` refuses a collection without the fields of a comment, a wrong field, and a `pathOf` that reads a field that is not there.
+
+| Rule | Code of the refusal |
+|---|---|
+| The server writes `author`, `author_name` and `created_at` of a new comment of a user. Else a user could write in the name of another person, and that name is in the notification | None: it corrects them |
+| After that, a user can change only `body` and `resolved_at` | `not_changeable` |
+| Only the author can change `body`. Each person whom the rules let update can resolve and reopen | `not_yours` |
+| The text has the limits of `commentProblem`: 4,000 characters and 40 people. A package with its own editor can give `maxCharacters`, at most 10,000. The field of the kit shows the same text before the save | `bad_comment` |
+| A reply belongs to the first comment of a thread, of the same record | `bad_thread`, or `thread_gone` when the thread was deleted |
+| A record has at most 5,000 comments. A client reads all of them, and Ferrobase refuses a read of more than 10,000 rows: then nobody sees a comment | `too_many_comments` |
+| A user can save at most 50 texts in 10 s: new comments and changed ones, in all comment collections of the package. A request with 51 new comments saves none of them. Server code with full authority has no such limit, so a route that writes many comments must have one of its own | `too_many_at_once` |
+
+- Server code with full authority can change each field, for example the place of a comment. It must check the access itself.
+- For a visitor, the server code that takes the comment writes it with `author: null` and the `author_name` that the visitor gave.
+- Give the kind `comment_mention` with the access `record`. Its `canRead` answers for the target, and not for the comment. The user has one switch for the mentions of all packages.
+- `bindComments` calls `notifyMentions`, which stores each mention in `core/comment_mentions`. No client can read or write it. A person gets one notification for a comment. An edit tells only the persons whom it adds. An edit that removes a mention keeps the notification of that person, with the old text.
+- **The delete of a comment takes its mentions and their notifications away,** also for the replies of a deleted thread and for the comments of a deleted record. A job does it a short time after the commit. A push that a device shows already stays there, with the start of the text: nobody can take it back.
+- **A daily check finds the other mentions whose comment is gone,** and deletes them with their notifications. `bindComments` makes its schedule. It is for a record that itself goes by a cascade, such as an order with its customer or a file with its folder: no `before` hook runs for it. It is also for a comment that server code moved to another record and somebody deleted after that. Their notifications thus stay for one day at most. When this is too long, call `withdrawMentions({ collection, type, target })` for each such record in the transaction of the delete.
+- **No `beforeCommit` hook on a comment collection.** Ferrobase gives such a hook the whole row of each comment that goes with the record. With 5,000 long comments the memory is not enough (`out of memory` in the log, `server_error` for the user), and nobody can delete the record. The same is true for a `beforeCommit` hook that reads nothing.
+- **Known limit:** an author can mention many people: 50 comments in 10 s, with 40 people each. All of them are members of one organization, who can also write in each other way.
+- **`canRead` of the kind must not walk up folders.** It runs in the hook of the comment, one time for each mentioned person. All hooks of one comment have 100 ms together, and those of one request have 5 s. Above that the save fails, and the client sends it again. With 30 folders, 50 comments with 40 people each fail after 5 s, and no other write runs in that time. The first package whose `canRead` must walk moves the question from the hook to the job before that.
+- Nobody gets a notification for a mention of oneself, of a deleted or disabled person, or of a person who cannot read the target. A comment of a guest or of a visitor mentions nobody.
+- An id that is no user shows as plain text with no `@`, in the drawer and in the notification: anybody can write such a token.
+- When the record is deleted, call `withdrawNotifications` for it, when it has other notifications too.
+- **The record can be of another package,** such as a file for `text` and `calc`. Then `target.collection` is the collection of that peer, and `canRead` of the kind asks there: `can(reader, 'read', 'files/items', item)`. Do not ask the access to the comment. The rules of the comments read the same access through the relation.
+
+**A field of your own that the server writes,** such as `edited_at` of `boards`. Register your hook after `bindComments`:
+
+```ts
+bindComments({ cron, hooks, kv, reject, notifications }, { … })
+
+hooks.before('widgets/comments', 'create', ({ record }) => {
+    record.edited_at = null
+})
+hooks.before('widgets/comments', 'update', ({ record, old }) => {
+    if (record.body !== old.body) record.edited_at = Date.now()
+})
+```
+
+Hooks run in the order of their registration. `bindComments` refuses each changed field that is not `body` or `resolved_at`. Before it, your hook would make each edit fail with `not_changeable`. After it, a client that sends `edited_at` is still refused, so the client does not send it: it reads the value of the server.
+
+**Mentions in another text,** such as the description of a card. There is no comment, so the record is both the comment and the target. When several persons write the text together, the server saves it later, and nobody is its author. This is so for `boards`:
+
+```ts
+const collection = 'widgets/orders'
+const type = 'comment_mention'
+
+const tellMentioned = (db: Tx, { id, description }: Rec<'widgets/orders'>, oldBody: string | null) =>
+    notifications.notifyMentions(db, {
+        type,
+        comment: { collection, id, body: description ?? '', author: null, authorName: null },
+        target: { collection, id },
+        path: `/a/widgets/${id}`,
+        isOfServer: true,
+        oldBody,
+    })
+
+hooks.before(collection, 'create', async ({ record, authority, db }) => {
+    if (authority === 'full') await tellMentioned(db, record, null)
+})
+hooks.before(collection, 'update', async ({ record, old, authority, db }) => {
+    if (authority !== 'full' || record.description === old.description) return
+    await tellMentioned(db, record, old.description)
+})
+hooks.before(collection, 'delete', ({ record: { id } }) =>
+    notifications.withdrawMentions({ collection, type, target: { collection, id } })
+)
+// For an order that goes with its customer
+checkMentionsDaily({ cron }, { collection, type })
+```
+
+- With `isOfServer: true` the title is "You were mentioned", with no name. With more than 40 people, the first 40 of the text are mentioned, and the save does not fail. The log has a warning when the save adds a person after the first 40; without `oldBody`, it has one at each save. **Never set it for the write of a user:** test `authority === 'full'`. Else a guest could mention people.
+- **Known limit:** `authority === 'full'` is no full guard. A hook or a route that writes with full authority for a user passes it too. So a guest who edits a shared text can mention a person. `canRead` of the kind still decides who gets the notification.
+- With no author and without `isOfServer`, nobody is mentioned.
+- When a user writes the text directly, give `author: user.id` and no `isOfServer`. Refuse a text for which `parseMentions(description).length > MAX_MENTIONS`, with the message `tooManyMentions`: `notifyMentions` itself only throws. All three are in `shared/lib/comments`.
+- The server knows no author, so a person can get a notification for a mention of oneself. Leave the user out of the people that your editor offers.
+- The `create` hook is for a record that server code makes with a text, such as an import or a copy. Without it, the people in that text get nothing until the next edit.
+- A person gets one notification for each text, so a later edit does not tell them again.
+- **Only the first 100,000 characters of a text are read for mentions,** also by `parseMentions`. A person who is named after them gets nothing. The save does not fail, and the log has one warning when the text becomes that long. This is no limit of the text: set one of your own.
+- `checkMentionsDaily` is in `@tinycld/core/server/comments`.
+
+**3. The client.**
+
+| Part | Import |
+|---|---|
+| `buildThreads`, `groupCommentsByKey`, `hasUnresolvedThreads`, `parseMentions`, `commentProblem`, `BaseCommentRow` | `@tinycld/core/shared/lib/comments` |
+| `useBaseCommentMutations` | `@tinycld/core/client/lib/use-comment-mutations` |
+| `CommentComposer`, `CommentDrawer`, `CommentText`, `CommentMarkdown` | `@tinycld/core/client/ui/comments` |
+| `queryFailure`, for the failure of the read | `@tinycld/core/client/lib/query-failure` |
+| `useCommentsDrawerStore` | `@tinycld/core/client/lib/stores/comments-drawer-store` |
+| `useMentionCandidates`, for a field of your own | `@tinycld/core/client/lib/use-mention-candidates` |
+
+- Give `mutateAsync` to `onSubmit`, `onReply` and `onEdit`. The text goes away only after the save, and `useMutation` tells the user of a failure.
+- Pass the `record` of a written comment on to `add` and `reply`. With it, a second try after a lost answer makes no second comment.
+- `draftKey` names the text of a new comment, such as `new:<order>`. The text stays until it is sent or canceled, also when the field goes away. It is not on the device: a reload of the page drops it.
+- The page of `path` reads the thread from the address, calls `open` of the drawer store, and takes it out of the address with `openPage(…, { action: 'replace' })`. Else the same notification does nothing the second time.
+- A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
+- **Comments in Markdown,** as in `boards`. The drawer and the composer are for plain text only. Make a list of your own from `buildThreads` and `useBaseCommentMutations`, as the old activity list of `boards` was. Show a body with `<CommentMarkdown body={…} />`: it has the props of `MarkdownRenderer`, writes the name of now for each mention, and works on a public page too. In code, a name with a Markdown mark shows its backslash (`Ann\_B`): the editor makes no mention there, so only a token that somebody typed by hand can do it. Edit it with `LazyEditor` and a trigger with `insertsMentionNode: true`, whose `allItems` are the people of your record: see "Text editor". The editor writes the same token. The limit counts the Markdown marks too. **`boards` gives `maxCharacters: 10_000` to `bindComments`,** its old limit, so no comment of today is too long. Its editor then asks `commentProblem(body, 10_000)` before the save.
+- Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
+- Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
+- **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
+
+**What is different from the old app:**
+
+| Old | New |
+|---|---|
+| The client inserts `comment_mentions` (`mentions` of `useBaseCommentMutations`) | The server does, in `bindComments` |
+| `drive_item`, `parent_comment`, `''` for no value | The fields of your place, `parent_id`, `null` |
+| `buildInsert` with `insertRow` | `insertRow` gets the whole row, with the fields of `place` |
+| `resolve.mutate({ id })` | `resolve.mutate(id)`, and the same for `reopen` and `remove` |
+| `isPending`, `error`, `isReplyPending`, `replyError` | Gone: each field knows its own save |
+| `useMentionSuggestions` of the composer and the drawer | Gone: the field searches itself, and on a public page it does not |
+| `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
+| `useMentionNames` | Gone: each mention reads its own name |
 
 ## Computed field
 
@@ -2508,6 +2731,120 @@ export default contribution
 - Guard the collections of your package with `guardPackageWrites` of `@tinycld/core/server/pkgaccess`, as `formsstub` does: see "Package access".
 - **The key of a host starts with the name of its package,** the one of its `collection`. The server refuses another key at its load.
 - **A file of a package that did not come:** `useFormHosts()` has the other hosts, with `isFailed` and `retry`. Show a load error with them, not "not found".
+
+**A source of reports, and a report that comes with a package.** Valid from the pull request of the report engine. `packages/widgets/server/reports.ts`, and `index.ts` has the line `import './reports'`:
+
+```ts
+import { routes } from 'ferrobase:server'
+import { provideReportSource, provideShippedReport } from '@tinycld/core/server/reports/registry'
+
+provideReportSource(
+    { routes },
+    {
+        key: 'widgets.orders',
+        label: 'Orders',
+        reads: { collection: 'widgets/orders' },
+        fields: [
+            // `column` is the field of the collection, when it has another name than the key
+            { key: 'number', label: 'Number', type: 'text', column: 'title' },
+            { key: 'sent', label: 'Sent on', type: 'date', column: 'sent_at', aggregates: ['min', 'max'] },
+            { key: 'total', label: 'Total', type: 'money', aggregates: ['sum', 'avg'], currency: 'currency' },
+            { key: 'currency', label: 'Currency', type: 'text' },
+        ],
+        links: [
+            // `field` is the relation of this collection. A `toMany` link has `backField`, the relation of the other one
+            { key: 'team', label: 'Team', target: 'widgets.teams', cardinality: 'toOne', field: 'team' },
+        ],
+        aliases: { amount: 'total' },
+    }
+)
+// The target of the link. Without this source, `widgets.orders` is left out too
+provideReportSource(
+    { routes },
+    {
+        key: 'widgets.teams',
+        label: 'Teams',
+        reads: { collection: 'widgets/teams' },
+        fields: [{ key: 'name', label: 'Name', type: 'text' }],
+        links: [],
+    }
+)
+provideShippedReport({
+    key: 'widgets.orders_by_team',
+    title: 'Orders by team',
+    spec: { version: 4, source: 'widgets.orders', columns: [{ id: 'number', path: [{ field: 'number' }] }] },
+    revision: 1,
+})
+```
+
+| Old | New |
+|---|---|
+| `reports.RegisterSource` | `provideReportSource({ routes }, source)` |
+| `reports.RegisterShipped` | `provideShippedReport(report)`. `spec` is an object |
+| `Collection`, or `Parts` with `Columns` and `Values` | `reads: { collection }`, or `reads: { parts: [{ collection, columns, values }] }` |
+| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address |
+| `FindViewableRecord` | `reader.db.get('widgets/teams', id)`. It gives null for a record that this person may not see |
+| `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
+
+- **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
+- **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
+- **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
+- **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
+- **A field of type `date` or `datetime` reads a `date`.** For a day that is stored as the text `2026-08-11`, add `textDay: true`.
+- **A field with a `read` rule can be in a source.** It is null for a person who may not read it.
+- **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). The other sources stay. `pnpm run check` finds the same errors. It also finds what the server cannot see: a collection, a field or a relation that the schema does not have, a field with the name of a table such as `users`, and a key that starts with the name of another package. Only a key that is not `<package>.<name>`, a key that is there two times and a call after the load stop the load.
+- **An amount of a summary and an amount of its lines** are in one currency for the engine only when the currency field of one has `sameCurrencyAs: '<source>.<field>'`.
+
+**A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:
+
+| The rule | One month, one account | Balance Sheet (limit 2,000) |
+|---|---|---|
+| Each `exists` names ONE field of the row | 47 | 332 |
+| An `exists` names TWO fields of the row | 541 | 2,171, does not pass |
+
+```ts
+// Slow: two fields of the row in one `exists`
+read: row =>
+    exists(access, grant =>
+        and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.branch, row.branch))
+    )
+
+// Fast: one field of the row. `scope` is `<company>:<branch>`, in the row and in the grant
+read: row => exists(access, grant => and(eq(grant.user, user.id), eq(grant.scope, row.scope)))
+```
+
+- **Why.** For one field, the server reads the grants of the user one time, and the rule is then a plain filter: `company IN (…)`. For two fields, the rule stays a subquery that SQLite runs for each row. The server then also puts a barrier around the collection, so that no expression of the statement runs on a hidden row. Because of the barrier, no filter of the statement gets to the table. So SQLite reads all rows of the table (`SCAN`), runs the subquery for each of them, and builds a temporary index of the result, also for a report of one month.
+- **These forms are fast too:** `eq(row.owner, user.id)`, an `or` or an `and` of fast parts, and an `exists` with `through` and one field of the row. Two `exists`, one for the company and one for the branch, are fast, but they are not the same rule: a grant for company A, branch 1 and a grant for company B, branch 2 then also open company A, branch 2.
+- **`scope` decides who reads the row, so a client must never set it.** Server code sets it in a `before` hook, at each create and each update of the row and of the grant, from the company and the branch. Refuse it to clients with `fieldRules: { scope: { write: () => or() } }` in both collections. When only the company changes and `scope` stays, the wrong readers see the row.
+- **`scope` is never empty, in a row or in a grant.** An `exists` matches null with null, and an empty text with an empty text. So a grant with an empty `scope` opens each row with an empty `scope`. The hook refuses a row or a grant with no company or no branch. When the field is `required`, give it a default: `text({ required: true, default: '' })`. The server looks for a missing field before the hook runs, so without the default it refuses each create of a client (`field "scope" is missing`). The rule for `scope` in `fieldRules` does not refuse a create that leaves the field out. `packages/core/server/reports/registry.test.ts` proves both. Fill `scope` in all old rows and grants before the rule changes to it.
+- **Write a test for each of these:** a client that sends `scope`, a row that moves to another branch, a grant that changes, a row and a grant with no company or no branch, and old rows and grants after the fill.
+- **The two compared fields must be stored in the same way,** both as text or both as an integer (`int`, `date`, `bool`). A `real` gives the slow form.
+- **A slow part that is not used for a role does no harm for that role.** `or(eq(user.role, 'admin'), <slow part>)` is fast for an admin and slow for a member.
+- **A small collection** can have the slow form: the cost is one read of all its rows for each use in the statement.
+- **An error can tell that a hidden row exists.** The fast form has no barrier, so an expression of the statement can run on a hidden row, and its error then shows. So an expression that a user writes, for example a formula in a report, never stands beside the rule. It reads only from a common table expression of the rows that passed the rule, and that expression has two barriers: `WITH v AS MATERIALIZED (SELECT … FROM ${read.table(…)} … WHERE <stored fields against bound values> LIMIT -1) SELECT <the user's expressions> FROM v …`. `MATERIALIZED` and `LIMIT -1` each keep SQLite from moving an outer condition into `v`. Do not put a user's expression in the `WHERE` of `v`. Each collection that the expression reads needs its own `v`.
+
+The indexes of a large collection of lines:
+
+- Start with the fields that each report filters: the account, then the date. For totals, add each field that the totals read, and the field of the rule. The totals then come from the index alone. `id` can be only the last field.
+- For the reports, do not make an index of only the field of the row that an `exists` names (`scope` above). The server keeps this filter out of the choice of the index.
+- For the same reason, do not put this field FIRST in an index: SQLite does not use such an index for the filters of a report. Put it after the account and the date.
+- The two items above are not for a plain rule such as `eq(row.owner, user.id)`. SQLite can use an index that starts with `owner` for it.
+- The longer index saved little in the one report that measured it: the Balance Sheet takes 332 ms with it and 363 ms without it. Other reports are not measured. For a new collection, start with `(account, date)`, and add the longer one when a measurement shows a gain. This is no reason to remove an index that a package has.
+
+**The check.** `slowRuleOf(schema, collection)` of `@tinycld/core/server/reports/slow-rule` reads the compiled rule in the default export of `schema.ts`. It gives null for a fast rule, and a text with the reason for a slow one. It needs no server, no reader and no rows. It finds a slow part also when the plan of one reader does not show it: for a reader with no grant, or with another role, the server leaves that part out. It does not know the type of a field of another package, and takes it as the same type. `pnpm run check` calls it for each collection of each source of a package (`scripts/report-sources.mjs`), so a package has nothing to do for it. A slow rule fails the check. For an exception, give the reason in the source: `slowRule: 'the collection has less than 100 rows'`. The check also refuses an exception that the source does not need. `packages/core/server/internal/reports/testing/rule-forms.ts` has an example of each fast and each slow form.
+
+The start of the server cannot refuse a slow rule: the build refuses an import of `schema.ts` in server code, and server code cannot use `db` at its load.
+
+**Look at the plan of a report** with `read.explain(statement)`, as a member who has grants:
+
+| In the plan | Meaning |
+|---|---|
+| `SEARCH r USING INDEX …` | Good. `COVERING INDEX`: the table itself is not read |
+| `CORRELATED SCALAR SUBQUERY` with the same `parent` as a `SCAN r` | The slow form of the rule |
+| `CORRELATED SCALAR SUBQUERY` with another `parent` | A subquery of the statement itself. It says nothing about the rule |
+| `SEARCH (subquery-N) USING AUTOMATIC COVERING INDEX` | SQLite made a temporary index, because it could not use one of the collection |
+| `SCAN r` alone | All rows are read. This is right for a report of all lines |
+
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
@@ -4219,7 +4556,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
-- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it passed the 100 ms on a slow CI runner. The largest report of the old packages has 40 KB and 7,253 parts.
+- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it most probably passed the 100 ms on a slow CI runner. With 10,000, it passes with a limit of 14 ms on the M4 Pro. For the save of a rule, a CI runner needed at least 2.5 times the CPU time of such a laptop. The largest report of the old packages has 40 KB and 7,253 parts.
     - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
     - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
 - **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
@@ -4564,8 +4901,10 @@ onCommit={text => {
 - **What holds the copy.** On the web, `localStorage`: a key for each draft. After a removal, no page can read the draft, also not after a new start of the browser. But a browser can keep the bytes in its own files for some time: Chromium still had them in `Local Storage/leveldb` after the removal and a new start. On native, each draft is a file in the folder `tinycld-drafts` of the private data of the app, and `One.Storage` has only the name of the file. The file goes away with the draft and at a sign-out. The files are not encrypted by the app, a backup of an iPhone can have them, and the system does not overwrite the bytes of a deleted file (G104). So do not say to a user that a removed text has left the disk. `draft-device.ts` and `draft-device.native.ts` are the only files that know this.
 - **The copy belongs to `surfaceId`.** So the id must be the same after a reload. An id from `useId` or `newId()` never finds its text again.
 - A save that the page did not see the end of counts as not saved. A message can then go out two times, if the user sends it again.
+- Two known limits on native. When the page of the editor hangs after "Continue" and the user cancels, the dropped draft comes back in its row after 3 s, or after 20 s when the page hangs while it reads a Markdown. When the page stops after it took a refused message and before the app hears of it, the message can come back two times.
+- Two more, when the page of the editor did not take a draft of a record and the user typed another text. While the save of the typed text runs, the draft is only in memory, so a page or an app that stops in that time loses it. When the server refuses the typed text, the draft stays only in memory too, behind the typed text, and "Discard" in the row then drops both. In a record with neither `commitOnDisplace` nor `onRelease`, the device keeps the draft, and the typed text is only in memory until the next edit.
 - A shared document (`collab`) has no copy, because the server has each character. A text whose HTML has more than 200 K characters gets no new copy. A copy also has the Markdown and the saved text, so it can be some times longer. All copies of a user on one server together have 2 M characters, all parts counted: the oldest go first. During an impersonation there are none.
-- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard` and `editor-draft-use-saved`.
+- A test finds the row and its buttons with `editor-draft`, `editor-draft-continue`, `editor-draft-discard`, `editor-draft-use-saved` and `editor-draft-copy`. `editor-draft-text` is the text of the user in the row, when the editor cannot show it.
 
 **On native**, the editor is a web view that moves from surface to surface. The code of a surface is the same.
 
@@ -4600,7 +4939,18 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - Extend `EditorImage`, and keep its name `image`. The list then reads the Markdown of an image correctly.
 - Give the way to draw a stored file with `imageNodeView`, or with `addNodeView` of the node. Without it, the address of a stored file loads no picture.
 - Read the Markdown with `getEditorMarkdown(editor)` of the same module, and not with `editor.getMarkdown()`: that one changes some texts.
-- An image does not keep a link or a mark around it: `[![a](/b)](/c)` and `**![a](/b)**` load as an image only, and the next save writes `![a](/b)`. The image of core does the same.
+- An image keeps the link and the marks around it, as in `[![a](/b)](/c)`. An image that is a block has them in its attribute `marks`, and an image in a line has them as its own marks. The editor does not show the link of an image.
+- A mention keeps its bold, italic, strike and underline, and no link: `[[[@u1|Ada]]](/c)` cannot be read.
+- A list with letters or roman numerals does not exist: Markdown has only numbers.
+- The editor writes a character reference where Markdown would lose a character: `&#32;` for a space at the start of a line, `&lt;` for `<`, and in rare cases the letter beside a bold text. **A code that reads the text of a saved Markdown** changes them with `readReferences` of `@tinycld/core/shared/lib/markdown-references`. It does not remove the Markdown. Use it after the parser, on the parts that are text: before the parser, `&#42;` becomes a mark, and in a code a reference is only text. Its result has `<` and `&`, so it is not safe as HTML. A search index on the stored column cannot use it, so such a search does not find a word with a reference in it. The server has no function that makes a plain text from a Markdown.
+- A punctuation at the edge of a bold, italic or struck text goes out of the mark when a letter is directly beside it: `**Note:**text` becomes `**Note**:text`. No reader of Markdown takes the first one as bold.
+- Two different marks with no space between them can lose a mark, and the text then shows `*`: for example a bold text directly before a text that is bold and italic. The words stay.
+- An edit that ends with the text with which it began saves nothing: `onCommit` of `LazyEditor` does not run, also without `onCancel`. Only a reply box sends its unchanged draft.
+- HTML that the editor cannot show, such as `<!-- x -->`, and an address with no link to it, such as `[TODO]: fix`, show as text.
+- When the editor cannot read a block, it shows the plain text of that block. A text that would stop the page, such as 50 KB of `*a ` or 200 quotes in each other, shows as it is, with a notice. Nobody can edit it, and `getEditorMarkdown` gives the same characters back. `isUnreadable` of the handle says so. Its limits are much larger than the ones of `MarkdownRenderer`. In both cases `onMarkdownError` of `buildRichEditorExtensions` gets an error with no text of the user. Without that option, the window gets the error.
+- **A feature never fills a shared document (Yjs) from a Markdown with an `Editor` of its own.** When that editor cannot read the text, the document gets the block that nobody can edit, and the server then gives it to each person. The document stays locked for all of them, and two clients that fill it at the same time put the text in two times.
+- When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
+- A message that nobody can edit, and that the server refused, comes back into its box as it was: alone, with no other refused message beside it, and still locked. It never takes the place of a text that the user typed since then. While it is in the box, the row has "Copy" and "Discard". The other refused messages come back after it, one empty box at a time.
 
 ## Date and number fields
 
@@ -4642,9 +4992,10 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The list of sites of a web form (`allowed_domains`) does not refuse an origin of the same site as our server, or an `http` origin of an `https` server. The public page uses no session and asks nothing as a signed-in person (`tests/e2e/web-forms-embed.spec.ts`), so such a frame holds nothing of a user. The hook of `core/form_publications` then checks each origin with `isAllowedFrameOrigin` (G99, G113) | Lane 1b, after the pin has G99 and G113 |
 | An upload of a web form with a progress callback goes by `XMLHttpRequest`, and on web it carries the cookie of our own origin, also with `credentials: 'omit'`. No harm now: a public route never reads it | Lane 1b |
 | The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
-| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
+| **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). In the first edit after a start of the app, a field above the text got the first 5 to 7 letters after the press, 5 of 5. The last form of the correction has unit tests only. Good on the emulator: a press in an open edit, and TalkBack in an open edit (Task 4j is closed: the test caused the stop). Not run yet: that correction, the arrow keys at the end of the text, "New group" with the corrected kit, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, in the first edit after a start of the app, the letters that a fast typist with a hardware keyboard types in the first 0.8 to 2.1 s after the press could go into another field. With the correction they must only be lost, but this did not run on a device yet. When another field already has the focus at the press, it can still get letters until the app handles the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
+| Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
