@@ -42,7 +42,9 @@ const lookups = ({ link, files }) => {
         findLink: async key => {
             reads.push(Object.keys(key).join())
             if (link === 'fails') throw new Error('the lookup ran')
-            return link !== null && ('id' in key ? link.id === key.id : link.token === key.token) ? link : null
+            const isIt = link !== null && ('id' in key ? link.id === key.id : link.token === key.token)
+            // A function cannot be in the request of the test
+            return isIt ? { ...link, ownerCanHold: async () => true } : null
         },
         findFile: async (link, record) => {
             reads.push('file')
@@ -80,7 +82,10 @@ routes.post('/probe/file', read, open)
 `
 
 const token = `${'aB3'.repeat(21)}z`
-const link: ShareLink = {
+/** A link as a request of the test can hold it. */
+type SentLink = Omit<ShareLink, 'ownerCanHold'>
+
+const link: SentLink = {
     id: 'link-1',
     token,
     role: 'editor',
@@ -135,7 +140,7 @@ async function sign(record = 'photo-1', use: ShareFileUse = 'view'): Promise<Sig
 
 interface State {
     scope?: string
-    link?: ShareLink | null | 'fails'
+    link?: SentLink | null | 'fails'
     files?: Record<string, SharedFile>
     now?: number
 }

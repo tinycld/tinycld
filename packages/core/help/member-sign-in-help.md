@@ -57,10 +57,12 @@ same, and the app passwords still work.
 ## Stop the access of a member
 
 Choose **Disable the account**, then **Disable**. The person is signed out at once
-and cannot sign in. The app passwords stop. The data stays.
+and cannot sign in. The app passwords stop. The data stays. The share links of this
+person do not work while the account is disabled.
 
 To give the access back, choose **Enable the account**. The person signs in with
-the same password, and makes new app passwords.
+the same password, and makes new app passwords. The share links of the person work
+again, but the links of a guest do not.
 
 For a person who did not accept the invite yet, a disable stops the invite link.
 After the enable, make a new link and send it.

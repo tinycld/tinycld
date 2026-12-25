@@ -19,6 +19,8 @@ import {
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 
+const GUEST_LINKS_NOTE = 'The share links of this person do not work while the person is a guest.'
+
 interface RoleSectionProps {
     member: Member
     /** The roles that the manager can give to the member. */
@@ -61,14 +63,17 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
     const options = ROLE_ORDER.filter(other => other === role || roles.includes(other)).map(
         option => {
             const isChosen = option === role
+            // What the change takes away, so only before it
+            const note = option === 'guest' && !isChosen ? GUEST_LINKS_NOTE : null
+            const description = ROLE_DESCRIPTIONS[option]
             return {
                 value: option,
                 label: ROLE_LABELS[option],
-                hint: accessibilityHint ?? ROLE_DESCRIPTIONS[option],
+                hint: accessibilityHint ?? [description, note].filter(Boolean).join(' '),
                 testID: `role-option-${option}`,
                 // The option goes to the edge of the drawer, which would cut a ring around it
                 className: `flex-row items-start gap-3 rounded-lg border p-3 web:focus-visible:ring-inset ${touchTarget} ${isDisabled ? 'opacity-60' : ''} ${isChosen ? 'border-primary bg-surface' : 'border-border'}`,
-                content: <RoleOption role={option} isChosen={isChosen} />,
+                content: <RoleOption role={option} isChosen={isChosen} note={note} />,
             }
         }
     )
@@ -144,16 +149,28 @@ function Reason({ text }: { text: string | null }) {
     )
 }
 
-function RoleOption({ role, isChosen }: { role: Role; isChosen: boolean }) {
+interface RoleOptionProps {
+    role: Role
+    isChosen: boolean
+    note: string | null
+}
+
+function RoleOption({ role, isChosen, note }: RoleOptionProps) {
     return (
         <>
             <Dot isChosen={isChosen} />
             <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-sm font-medium text-foreground">{ROLE_LABELS[role]}</Text>
                 <Text className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</Text>
+                <RoleNote text={note} />
             </View>
         </>
     )
+}
+
+function RoleNote({ text }: { text: string | null }) {
+    if (text === null) return null
+    return <Text className="text-sm text-muted-foreground">{text}</Text>
 }
 
 function Dot({ isChosen }: { isChosen: boolean }) {

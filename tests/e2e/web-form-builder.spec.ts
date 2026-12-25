@@ -26,6 +26,7 @@ import {
     openFormsSettings,
     pageKeys,
     pick,
+    pickFormHost,
     propControl,
     properties,
     saveForm,
@@ -549,6 +550,7 @@ for (const viewport of VIEWPORTS) {
 
         // The Back of the header asks, and Discard goes to the list
         await settingsLink(page, 'Forms').click()
+        await pickFormHost(page)
         await openForm()
         await makeDirty(page, 'Draft note', isPhone)
         await page.getByTestId('form-back').click()
@@ -615,6 +617,12 @@ for (const link of LINKS) {
     })
 }
 
+/** Two steps before the editor: its forms list is one step, and the list of hosts is the second one. */
+async function expectHostList(page: Page) {
+    await expect(page.getByTestId('forms-host-core:web_form')).toBeVisible()
+    await expect(page.getByTestId('forms-new')).toHaveCount(0)
+}
+
 test('asks before a jump of two steps in the history, and Discard makes the whole jump', async ({
     page,
 }) => {
@@ -633,7 +641,7 @@ test('asks before a jump of two steps in the history, and Discard makes the whol
     await expect(draft).toBeVisible()
     await jump()
     await discard.click()
-    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await expectHostList(page)
 })
 
 test('asks once for two presses of Back that come before the answer of the first', async ({
@@ -658,10 +666,10 @@ test('asks once for two presses of Back that come before the answer of the first
     await expect(draft).toBeVisible()
     await expect(page).toHaveURL(editorUrl)
 
-    // Discard makes the move of both presses: two steps back is the settings page
+    // Discard makes the move of both presses: two steps back is the list of hosts
     await twice()
     await discard.click()
-    await expect(page.getByTestId('settings-index')).toBeVisible()
+    await expectHostList(page)
 })
 
 test('three presses of Back go back also when there is a page ahead', async ({ page }) => {
@@ -676,7 +684,8 @@ test('three presses of Back go back also when there is a page ahead', async ({ p
     // Entries ahead of the editor: the steps back of the guard can go past it
     await pressSettings(page, false)
     await settingsLink(page, 'Forms').click()
-    await expect(page.getByTestId('forms-new')).toBeVisible()
+    // The list of hosts, so that the history has one entry for this press
+    await expect(page.getByTestId('forms-host-core:web_form')).toBeVisible()
     await page.goBack()
     await page.goBack()
     await expect(page).toHaveURL(editorUrl)

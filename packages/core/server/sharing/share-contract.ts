@@ -24,6 +24,12 @@ export interface ShareChanges {
     end: ShareChange
     /** The row of the link is deleted. */
     remove: ShareChange
+    /**
+     * The owner of the link is disabled, or made a guest, as an admin does it. Do not change the link. Make the link with
+     * an owner of its own, so that this change stops no other share. It takes no sentence: an admin can disable each user,
+     * so each package can have this change.
+     */
+    suspendOwner: () => Promise<unknown>
 }
 
 export interface ShareUnderTest {
@@ -73,8 +79,17 @@ const TITLES: Record<keyof ShareChanges, string> = {
     close: 'a closed link',
     end: 'an ended link',
     remove: 'a removed link',
+    suspendOwner: 'a link whose owner is disabled or a guest',
 }
-const CHANGES = ['moveOut', 'trash', 'replaceFile', 'close', 'end', 'remove'] as const
+const CHANGES = [
+    'moveOut',
+    'trash',
+    'replaceFile',
+    'close',
+    'end',
+    'remove',
+    'suspendOwner',
+] as const
 
 async function openFault(share: ShareUnderTest, title: string): Promise<string | null> {
     const address = await share.addressOf(share.record)
@@ -89,6 +104,8 @@ async function changeFault(
 ): Promise<string | null> {
     const [title, change] = [TITLES[name], share.changes[name]]
     if (typeof change === 'string') {
+        // A caller with no types can pass a sentence here
+        if (name === 'suspendOwner') return `${title}: a package cannot be without this change`
         return change.trim() ? null : `${title}: say why this package cannot have it`
     }
     const before = await share.addressOf(share.record)

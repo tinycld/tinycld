@@ -7,7 +7,7 @@ import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-p
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { useAuth } from '@tinycld/core/client/lib/auth'
-import { type FormHost, useFormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
+import { type FormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { ScopeProvider, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
@@ -32,6 +32,7 @@ import { DragGhost } from './DragGhost'
 import { EditorPanel } from './EditorPanel'
 import { describePath, errorLeaves } from './editor-errors'
 import { FieldProperties } from './FieldProperties'
+import { HostsLoadError } from './HostsLoadError'
 import { PreviewDialog } from './PreviewDialog'
 import { PublishTab } from './PublishTab'
 import { RulesTab } from './RulesTab'
@@ -237,12 +238,27 @@ function NotFound() {
 
 /** Mounts the editor only once the row and its host are known, so the draft is read from a loaded row. */
 export function FormEditor({ formId }: { formId: string }) {
-    const { row, isReady } = useFormRow(formId)
-    const host = useFormHost(row?.host)
+    const { row, isStored, isReady } = useFormRow(formId)
+    const { hosts, isReady: areHostsReady, isFailed, retry } = useFormHosts()
+    const host = hosts.find(found => found.key === row?.host)
     // A row that is there stays on the screen also while its query is not ready. On a phone, a screen that two others
     // cover loses its queries, and they start again at the return: to drop the editor then would lose the draft
-    if (!row || !host) return isReady ? <NotFound /> : null
+    if (!row || !host) {
+        if (!isReady || !areHostsReady) return null
+        return isStored && isFailed ? <HostNotLoaded onRetry={retry} /> : <NotFound />
+    }
     return <LoadedEditor key={formId} row={row} host={host} />
+}
+
+/** The form is there, and the file that says what it is did not come. */
+function HostNotLoaded({ onRetry }: { onRetry: () => void }) {
+    const navigateBack = useNavigateBack(toList)
+    return (
+        <View className="flex-1 bg-background p-5 gap-3 items-start">
+            <BackArrow onPress={navigateBack} />
+            <HostsLoadError isVisible onRetry={onRetry} />
+        </View>
+    )
 }
 
 function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {

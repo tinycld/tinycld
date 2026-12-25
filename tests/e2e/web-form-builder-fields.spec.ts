@@ -783,12 +783,6 @@ test('offers a size limit for a file of a web form', async ({ page }) => {
     await expect(propControl(page, 'maxSizeMb')).toBeVisible()
 })
 
-test('does not offer a second name for a form with one kind of record', async ({ page }) => {
-    await login(page)
-    await openFormsSettings(page)
-    await expect(page.getByTestId('forms-host-heading')).toHaveCount(0)
-})
-
 test.describe('with a finger', () => {
     test.use({ hasTouch: true, isMobile: true })
 

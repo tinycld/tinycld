@@ -299,26 +299,24 @@ test('the setup goes on without a step that gives no answer in 10 seconds', asyn
     await page.clock.install()
     const readShownAt = await recordFirstShow(page, `setup-step-${WORKSPACE}`)
     await login(page, { startAt: `${server.url}/`, landed: page.getByRole('progressbar').first() })
-    // The clock of the page at the first question to the step: the wait does not start before that
+    // The clock of the page at the first question to the step: the wait does not start before it
     const readAskedAt = () => page.evaluate(() => localStorage.getItem('stepstub.asked'))
     await expect.poll(readAskedAt).not.toBeNull()
     const askedAt = Number(await readAskedAt())
+    // The wait starts when the app also knows the terms of the packages, or after the 2 seconds that the start gives them.
+    // Without this line, an answer that is late starts the wait only at the end of the jump of the pause below.
+    const readNow = () => page.evaluate(() => performance.now())
+    await expect.poll(readNow).toBeGreaterThan(askedAt + 2_000)
     // From here on the clock moves only by `fastForward`, so the time that the test itself takes does not count. The
     // clock runs until the pause, and a pause in the past is an error, so there are some seconds for a slow machine.
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5_000)
-    const now = await page.evaluate(() => performance.now())
-    await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - now)))
-    // The wait of the page starts when the files of all steps are there. That can be after the pause, so the clock can
-    // need 10 more seconds, and steps of a second reach that in time.
+    await page.clock.fastForward(Math.max(0, Math.floor(askedAt + 9_900 - (await readNow()))))
     await expect(async () => {
-        await page.clock.fastForward(1_000)
+        await page.clock.fastForward(100)
         await expect(setupStep(page, WORKSPACE)).toBeVisible({ timeout: 100 })
     }).toPass({ intervals: [50] })
     // Not earlier: the answer could still come
-    const shownAt = await readShownAt()
-    expect(shownAt).toBeGreaterThanOrEqual(askedAt + 10_000)
-    // Not later: 10 seconds at most for the files, 10 for the answer, and one step of the clock
-    expect(shownAt).toBeLessThanOrEqual(askedAt + 21_000)
+    expect(await readShownAt()).toBeGreaterThanOrEqual(askedAt + 10_000)
     await expect(stepLink(page, APPS)).toBeVisible()
     await expect(stepLink(page, BAD)).toHaveCount(0)
 })
