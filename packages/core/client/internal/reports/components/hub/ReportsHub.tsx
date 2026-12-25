@@ -1,4 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { type ScopeOwner, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
@@ -103,9 +104,15 @@ function HubHeader({ hub, scopeOwner }: { hub: ReportsHubModel; scopeOwner: Scop
     }
     return (
         <View className="flex-row items-center justify-between gap-2">
-            <Text testID="reports-hub-heading" className="text-2xl font-semibold text-foreground">
-                Reports
-            </Text>
+            <View className="flex-row items-center gap-1">
+                <Text
+                    testID="reports-hub-heading"
+                    className="text-2xl font-semibold text-foreground"
+                >
+                    Reports
+                </Text>
+                <HelpIcon topic="core:reports" />
+            </View>
             <ShortcutButton
                 testID="reports-hub-new"
                 label="New report"

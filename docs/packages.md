@@ -1388,6 +1388,29 @@ topic.
 
 ### Report sources
 
+> **On `v1` (Ferrobase),** the text from here to "Test build tag" describes the
+> old stack where it names Go, PocketBase, a command or an import path. The
+> definition of a report (the JSON) is described here for both. On `v1`:
+>
+> - A package gives its sources and shipped reports with `provideReportSource`
+>   and `provideShippedReport` of `@tinycld/core/server/reports/registry`. See "A
+>   source of reports" in `CONVERSION.md`. A source reads no view: see "View
+>   collection" there.
+> - The client modules are `@tinycld/core/client/reports/…`. `ReportScreen`
+>   takes `id`, not `reportId`.
+> - A record panel is an entry of the slot `core.reportPanels`, of the type
+>   `ReportPanelContribution` (`{ path, load }`,
+>   `@tinycld/core/client/reports/lib/report-panels`). There is no
+>   `reportPanels` manifest field. `tests/fixtures/packages/salesstub` has one.
+> - The catalog of sources is `GET /api/core/reports/sources`. A report runs and
+>   exports at `/api/<package>/reports/…`.
+> - A request parameter that a rule read is `scope(query)` of the source.
+>   `registerReportQuery` gives the query on the client.
+> - With no new owner, the unpublished reports of a removed user stay with the
+>   removed account: see "Offboard" in `CONVERSION.md`.
+> - An open report does not run again at a change of data yet (G64 in
+>   `FERROBASE-GAPS.md`). The app offers no PDF and no email of a report yet.
+
 Core's report engine (`tinycld.org/core/reports`) runs reports over every
 package's data. A report starts from a source and follows the source's
 links. It reads only the collections, fields and links that a source

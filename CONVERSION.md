@@ -3464,7 +3464,27 @@ export { default } from '@tinycld/core/playwright-config'
 
 ## View collection
 
-No recipe yet. The first lane that needs it writes it.
+Ferrobase has no view collections. Do not make a collection that copies the old view. Take the row for what the view does.
+
+| Old | New |
+|---|---|
+| A view that joins a record to its parent, and a report source reads it | A source with a `toOne` link |
+| A view with a `UNION`, and a report source reads it | A source with `parts` |
+| A view with a sum for each parent, for a report | A report with a group, or a `lookup` formula |
+| A view whose rule reads a request parameter, for a report | `scope` of the source, and the rules of the base collections |
+| A view that a screen reads | Not a source. See below |
+
+For the sources, see "A source of reports" in "Registry registration".
+
+**A source reads with the rules of the base collections.** A view had one rule of its own. Now each row and each field follows the rule of its collection, for the person who runs the report. So check that these rules give each person the rows that the view gave, and no more. `scope` only takes rows away.
+
+**A view that a screen reads.** Use one live query on the base collections:
+
+- For a related row: `materialize()` in the `select`. See "pbtsdb query to the Ferrobase adapter".
+- For a sum or a count for each parent: group the rows. `ferrobaseAggregate` of `@ferrobase/client` gives live figures with no rows in the client (`count`, `sum`, `avg`, `min`, `max`). Its limits are 16 aggregates for each connection and 1,000 groups in one answer.
+- When the sum needs more than that: a derived collection that a `beforeCommit` hook keeps (see "Computed field"), or a function of the server (`rpc.define`, see "Go route to route or RPC").
+
+A derived collection needs rules of its own. Its rows must not give a person a figure of rows that the person cannot read.
 
 ## Multi-value field
 
