@@ -269,11 +269,13 @@ async function make(client: SignedInClient, values: object = {}) {
     })
     return id
 }
+/** A character that is not Latin makes each character of the text take two bytes in memory. */
+const LARGE_TEXT = `漢${'x'.repeat(900_000)}`
 /**
- * Above `RULE_COST`, and five of these fill the memory of a job. Not larger: the write that turns the rule off
- * copies all actions in its hook, and on a slow machine its 100 ms ended for 5,000 of them (G120). The rule then stays on.
+ * Two of these fill the memory of a call. One long text and not many small actions: the write that turns the rule off
+ * copies each value in its hook, and on a slow machine its 100 ms ended for 5,000 actions (G120). The rule then stays on.
  */
-const TOO_MANY = { value: 2_000, size: 2_400_000, text: '' }
+const TOO_LARGE_PARTS = { value: 1, size: 2_400_000, text: LARGE_TEXT }
 /** Past the save, which refuses it. */
 async function makeTooLarge(
     client: SignedInClient,
@@ -281,7 +283,7 @@ async function makeTooLarge(
     grown: { value?: number; size?: number | null; text?: string } = {}
 ) {
     const id = await make(client, values)
-    await probe({ op: 'grow', id, ...TOO_MANY, ...grown })
+    await probe({ op: 'grow', id, ...TOO_LARGE_PARTS, ...grown })
     return id
 }
 async function makeMany(client: SignedInClient, count: number, values: object) {
@@ -574,7 +576,7 @@ describe('a rule that is too large to run', () => {
         await settleJobs(server)
         expect(await runsOf(id)).toHaveLength(2)
         // A second time in the same hour
-        await probe({ op: 'grow', id, ...TOO_MANY })
+        await probe({ op: 'grow', id, ...TOO_LARGE_PARTS })
         await addLabel()
         await settleJobs(server)
         expect(await isOn(member, id)).toBe(false)
@@ -585,7 +587,7 @@ describe('a rule that is too large to run', () => {
 
     test('tells its owner also when the server cannot turn it off', async () => {
         const mine = await make(other)
-        const id = await makeTooLarge(member, {}, { value: 25_000 })
+        const id = await makeTooLarge(member, {}, { value: 25_000, text: '' })
         for (let event = 1; event <= 2; event++) {
             await addLabel()
             await settleJobs(server)
@@ -610,7 +612,7 @@ describe('a rule that is too large to run', () => {
     })
 
     test('does not stop the writes of another person', async () => {
-        const id = await makeTooLarge(member, {}, { value: 100_000 })
+        const id = await makeTooLarge(member, {}, { value: 100_000, text: '' })
         // Another person writes. It fails when the hooks of this write need time for the rule of the member
         await addLabel()
         // Past the server, because this is only the clean-up. The hook of a delete gets the full rule, and on a slow machine
@@ -622,7 +624,7 @@ describe('a rule that is too large to run', () => {
     }, 120_000)
 })
 
-/** Past the save. A character that is not Latin makes each character of the text take two bytes in memory. */
+/** Past the save. */
 describe('rules with a long text do not stop the rule of another person', () => {
     const withText = (characters: number) => {
         const body = `漢${'x'.repeat(characters)}`
