@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { startServer } from '@ferrobase/client/testing'
 import {
     insert,
@@ -216,7 +217,28 @@ export const rowsOf = ({ rows = [] }: Answer) =>
         kind === 'detail' ? [cells.title, cells['team@label'], cells.amount] : [kind, cells.amount]
     )
 
-export async function startRouteWorld() {
+/** Gives a client with an API token of the owner, for the scopes. */
+export async function apiTokens(server: Awaited<ReturnType<typeof startServer>>) {
+    const auth = createAuth({
+        url: server.url,
+        storage: memoryStorage(),
+        plainStorage: memoryStorage(),
+    })
+    await auth.signIn('user@tinycld.org', 'TestUser1234!')
+    await auth.reauth({ password: 'TestUser1234!' })
+    return async (scopes: ('read' | 'write')[]) => {
+        const { token } = await auth.createApiToken({ name: 'Script', scopes, expiresInDays: 1 })
+        const authorization = `Bearer ${token}`
+        const fetchAs: typeof server.fetch = (path, init) =>
+            server.fetch(path, { ...init, headers: { ...init?.headers, authorization } })
+        return { fetch: fetchAs }
+    }
+}
+
+type CoreChange = Parameters<typeof changeCore>
+
+/** `changes`: more changes of the files of core in the copy, by the path of the file. */
+export async function startRouteWorld(changes: Record<string, CoreChange[2]> = {}) {
     const app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
     const core = join(app.dir, 'packages/core/server')
@@ -232,6 +254,7 @@ export async function startRouteWorld() {
             "if (await kv.get('probe.stop')) throw new Error('stopped')\n    const hash = await buildHash()\n    if",
         ],
     ])
+    for (const [path, change] of Object.entries(changes)) changeCore(app, path, change)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     const logs = join(app.dir, '../logs')
     mkdirSync(logs)
