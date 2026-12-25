@@ -1,5 +1,13 @@
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
-import { Context, countKinds, evaluate, isAggregate, isRunning, NODE_KINDS } from './context'
+import {
+    CheckContext,
+    type Context,
+    countKinds,
+    evaluate,
+    isAggregate,
+    isRunning,
+    NODE_KINDS,
+} from './context'
 import { amountCurrency, type Currency } from './currency'
 import { bindLinks, bindPath } from './paths'
 import { type BoundPath, type ColumnPlan, formulaAt, type Plan } from './plan'
@@ -235,7 +243,7 @@ export function formulaOf({ column, at }: ColumnPlan): SpecNode {
     throw new Refused(at, 'a column has a path or a formula')
 }
 
-export abstract class RowContext extends Context {
+export abstract class RowContext extends CheckContext {
     readonly isGrouped: boolean = false
 
     constructor(
@@ -442,7 +450,7 @@ export function totalArgument(
 }
 
 /** The rows of another source that a lookup reads. */
-class LookupContext extends Context {
+class LookupContext extends CheckContext {
     readonly isGrouped: boolean
 
     constructor(

@@ -12,12 +12,12 @@ type PathKind = 'column' | 'value'
 /** The sources, and those that the definition reads. */
 export interface Reader {
     sources: SourceMap
-    read: Set<SourceDefinition>
+    usedSources: Set<SourceDefinition>
 }
 
-export function readSource({ sources, read }: Reader, key: string): SourceDefinition | undefined {
-    const source = sources.get(key)
-    if (source) read.add(source)
+export function readSource(reader: Reader, key: string): SourceDefinition | undefined {
+    const source = reader.sources.get(key)
+    if (source) reader.usedSources.add(source)
     return source
 }
 
