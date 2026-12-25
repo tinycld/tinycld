@@ -4,11 +4,12 @@
 import { FerrobaseError, newId } from '@ferrobase/client'
 import { act, cleanup } from '@testing-library/react'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { CHANGED_MEANWHILE, fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { UNKNOWN_OUTCOME_MESSAGE } from '@tinycld/core/client/lib/errors'
-import { insert, rows } from '@tinycld/core/server/internal/schema-client'
+import { insert, rows, update } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
 import type { PublicationValues } from '@tinycld/core/shared/internal/lib/web-forms/publication-schema'
@@ -60,7 +61,8 @@ afterEach(() => {
     db.close()
 })
 
-const NO_ANSWER = new FerrobaseError('unknown_outcome', 'the write may or may not be stored')
+/** Another error for each write, as the client gives it: the app knows the rows of a lost write by its error. */
+const noAnswer = () => new FerrobaseError('unknown_outcome', 'the write may or may not be stored')
 
 const reader = () => ({ id: db.userId, connection: db.connection })
 
@@ -116,9 +118,11 @@ function holdChanges() {
 
 /** The Publish tab of a new form, with no link yet. */
 async function openTab(formId: string) {
+    const drawn: boolean[] = []
     const { result, until } = renderLiveHook(
         () => {
             const publication = usePublication(formId, 'Order')
+            drawn.push(publication.isSaving)
             // As the inputs of the tab do
             publication.form.register('confirmation')
             publication.form.register('retentionDays')
@@ -130,6 +134,9 @@ async function openTab(formId: string) {
     await until(({ canSave, embed }) => expect(canSave || embed !== null).toBe(true))
     return {
         until,
+        /** Each `isSaving` that was drawn. */
+        drawn,
+        noteOfDays: () => fieldNotesOf(result.current.form.control, 'retentionDays')?.theirs,
         shown: () => result.current.form.getValues(),
         type: (values: Partial<PublicationValues>) =>
             act(() => {
@@ -147,6 +154,84 @@ const FIRST = { confirmation: 'First words', retentionDays: 30 }
 // The days are again those of a new link, so the form alone does not know this change
 const NEWEST = { confirmation: 'Newest words', retentionDays: 90 }
 
+async function newLink(formId: string) {
+    const id = newId()
+    await insert(reader(), 'core/form_publications', {
+        id,
+        form: formId,
+        token: '',
+        enabled: true,
+        allowed_domains: '',
+        require_pow: false,
+        confirmation: 'Thanks',
+        retention_days: 90,
+        max_upload_mb: 25,
+    })
+    return id
+}
+
+/** Saves, and the save gets no answer. */
+async function loseSave(tab: Awaited<ReturnType<typeof openTab>>, isStored: boolean) {
+    network.loseNext = async send => {
+        if (isStored) await send()
+        throw noAnswer()
+    }
+    tab.save()
+    await tab.until(({ isSaving }) => {
+        expect(notices).toMatchObject([{ body: UNKNOWN_OUTCOME_MESSAGE }])
+        expect(isSaving).toBe(false)
+    })
+}
+
+// The page does not know yet that another person wrote 45, and the user keeps the sent value, or types another one
+test.each([
+    30, 90, 60,
+])('a save after a lost answer shows a value of another person first: %i', async days => {
+    const formId = await newWebForm()
+    const id = await newLink(formId)
+    const release = holdChanges()
+    const tab = await openTab(formId)
+    const daysOnServer = async () => (await savedLinks(formId))[0]?.retention_days
+    tab.type({ retentionDays: 30 })
+    await loseSave(tab, true)
+    await update(reader(), 'core/form_publications', id, { retention_days: 45 })
+    if (days !== 30) tab.type({ retentionDays: days })
+    tab.drawn.length = 0
+    tab.save()
+    await vi.waitFor(() => expect(notices).toHaveLength(2))
+    // Nothing goes out in this press: the button is off for the look
+    expect(tab.drawn).toContain(true)
+    expect(notices[1]).toMatchObject({ body: CHANGED_MEANWHILE })
+    expect(await daysOnServer()).toBe(45)
+    expect(tab.noteOfDays()).toEqual({ value: 45 })
+    expect(tab.shown().retentionDays).toBe(days)
+
+    // The user saw it, and saves again
+    tab.save()
+    await tab.until(({ isDirty, isSaving }) =>
+        expect({ isDirty, isSaving }).toEqual({ isDirty: false, isSaving: false })
+    )
+    expect(await daysOnServer()).toBe(days)
+    release()
+})
+
+test('a second first save keeps what another person changed in the new link', async () => {
+    const formId = await newWebForm()
+    const release = holdChanges()
+    const tab = await openTab(formId)
+    tab.type({ confirmation: 'Mine' })
+    await loseSave(tab, true)
+    const [{ id }] = await savedLinks(formId)
+    await update(reader(), 'core/form_publications', String(id), { max_upload_mb: 5 })
+    tab.type({ confirmation: 'Newest' })
+    tab.save()
+    await vi.waitFor(async () =>
+        expect(await savedLinks(formId)).toMatchObject([{ confirmation: 'Newest' }])
+    )
+    expect(await savedLinks(formId)).toMatchObject([{ max_upload_mb: 5 }])
+    release()
+})
+
 describe('the old value again after a lost answer', () => {
     // The page has no row with the sent value, so for its store the old value is no difference
     test.each([
@@ -154,30 +239,12 @@ describe('the old value again after a lost answer', () => {
         false,
     ])('is on the server after the save, first save stored: %s', async isStored => {
         const formId = await newWebForm()
-        await insert(reader(), 'core/form_publications', {
-            id: newId(),
-            form: formId,
-            token: '',
-            enabled: true,
-            allowed_domains: '',
-            require_pow: false,
-            confirmation: 'Thanks',
-            retention_days: 90,
-            max_upload_mb: 25,
-        })
+        await newLink(formId)
         const release = holdChanges()
         const tab = await openTab(formId)
-        network.loseNext = async send => {
-            if (isStored) await send()
-            throw NO_ANSWER
-        }
         const daysOnServer = async () => (await savedLinks(formId))[0]?.retention_days
         tab.type({ retentionDays: 30 })
-        tab.save()
-        await tab.until(({ isSaving }) => {
-            expect(notices).toMatchObject([{ body: UNKNOWN_OUTCOME_MESSAGE }])
-            expect(isSaving).toBe(false)
-        })
+        await loseSave(tab, isStored)
         await vi.waitFor(async () => expect(await daysOnServer()).toBe(isStored ? 30 : 90))
 
         tab.type({ retentionDays: 90 })
@@ -204,18 +271,8 @@ describe('a second save of a new link after a lost answer', () => {
         const formId = await newWebForm()
         const release = isSlow ? holdChanges() : () => {}
         const tab = await openTab(formId)
-        const { write } = db.connection
-        const writes = vi.spyOn(db.connection, 'write')
-        writes.mockImplementationOnce(async (...args) => {
-            if (isStored) await write(...args)
-            throw NO_ANSWER
-        })
         tab.type(FIRST)
-        tab.save()
-        await tab.until(({ isSaving }) => {
-            expect(notices).toMatchObject([{ body: UNKNOWN_OUTCOME_MESSAGE }])
-            expect(isSaving).toBe(false)
-        })
+        await loseSave(tab, isStored)
         expect(tab.shown()).toMatchObject(FIRST)
         const [first] = await savedLinks(formId)
         expect(first !== undefined).toBe(isStored)

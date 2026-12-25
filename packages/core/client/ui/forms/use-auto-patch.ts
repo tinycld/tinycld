@@ -7,7 +7,6 @@ import {
     sessionOfSaves,
     subscribeSessionOfSaves,
 } from '@tinycld/core/client/internal/lib/forms/record-saves'
-import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { PatchResult, useFormEdit } from './use-form-edit'
@@ -64,7 +63,7 @@ function watchRecord(
         } catch (err) {
             hasUnsent = true
             log.error('forms.auto-patch', err, { recordId: edit.recordId })
-            if (sent) edit.markFailed(sent, { isUnknown: hasCode('unknown_outcome')(err) })
+            if (sent) edit.markFailed(sent, err)
         }
     }
     const draftOfNow = () => current().edit.recordDraft()

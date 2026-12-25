@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import { QueryClient } from '@tanstack/react-query'
+import { FerrobaseError } from '@ferrobase/client'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
-import type { Db } from '@tinycld/core/client/lib/data'
-import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import { ANSWERED_SAVE_MS } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { createElement } from 'react'
@@ -15,11 +13,17 @@ import type { PatchResult } from './use-form-edit'
 // With nothing to save, the form of a person also goes to another record and back. Each seed is one random order of
 // their acts and of the answers. For a long run, see SEEDS and FROM; ONE seed prints its steps.
 
-/** What the store of each person does to read the rows of its lost writes from the server. */
-const readers = vi.hoisted(() => new Map<unknown, () => void>())
+/** The rows of a lost write. `look` brings what the server has into the store of the person. */
+interface FakeRow {
+    look: () => void
+}
 vi.mock('@tinycld/core/client/internal/lib/lost-writes', () => ({
     watchLostWrites: () => {},
-    readLostRows: async (connection: unknown) => readers.get(connection)?.(),
+    lostRowsOf: (error: { rows?: FakeRow[] }) => error.rows ?? [],
+    readLostRows: async (rows: FakeRow[], work: (outcomes: Map<FakeRow, string>) => unknown) => {
+        for (const row of rows) row.look()
+        return work(new Map())
+    },
 }))
 
 const { FORM_MODEL_SEEDS, FORM_MODEL_FROM, FORM_MODEL_ONE } = process.env
@@ -112,21 +116,15 @@ function written(stored: Stored, result: PatchResult, isStrict: boolean): Stored
     return { name: String(result.columns.name ?? stored.name), rows: [...rows.values()] }
 }
 
-function mount(stored: Stored, readLost: () => void) {
+function mount(stored: Stored) {
     let edit: OrderEdit | undefined
-    const db = { connection: {}, queryClient: new QueryClient(), context: {} } as unknown as Db
-    readers.set(db.connection, readLost)
     const element = (props: OrderEditProps) =>
-        createElement(
-            DbProvider,
-            { db },
-            createElement(OrderEditPage, {
-                ...props,
-                onRender: now => {
-                    edit = now
-                },
-            })
-        )
+        createElement(OrderEditPage, {
+            ...props,
+            onRender: now => {
+                edit = now
+            },
+        })
     const page = render(element(propsOf(stored)))
     const typeIn = (input: HTMLElement, value: unknown) =>
         act(async () => {
@@ -162,6 +160,7 @@ interface OpenSave {
 
 class Person {
     snapshot: Stored
+    looks = 0
     open: OpenSave[] = []
     /** The last value that this person typed in each cell, and in the name. */
     typed = new Map<string, unknown>()
@@ -176,14 +175,33 @@ class Person {
         readonly id: string
     ) {
         this.snapshot = world.server
-        this.hook = mount(this.snapshot, () => {
-            this.snapshot = world.server
-            this.show()
-        })
+        this.hook = mount(this.snapshot)
+    }
+
+    /** The look after a lost save. */
+    look = () => {
+        this.looks += 1
+        this.snapshot = this.world.server
+        this.show()
+    }
+
+    notes() {
+        const { control } = this.hook.edit().form
+        return JSON.stringify(['name', 'lines'].map(key => fieldNotesOf(control, key)))
+    }
+
+    /** A look that brings a note of another person stops the first press. The user then saves again. */
+    async patch() {
+        const before = this.notes()
+        const looks = this.looks
+        const result = await this.press()
+        if (result || this.looks === looks) return result
+        if (this.notes() === before) this.world.fail(`${this.id} saves nothing, and sees no note`)
+        return this.press()
     }
 
     /** The hook can read the rows of a lost save first. They are drawn at the end of the first `act`, as in the app. */
-    async patch() {
+    async press() {
         let result: ReturnType<OrderEdit['patch']> | undefined
         await act(async () => {
             result = this.hook.edit().patch()
@@ -331,7 +349,9 @@ class Person {
         const tell = () => {
             const { markSaved, markFailed } = this.hook.edit()
             if (isLost) {
-                act(() => markFailed(save.result.written, { isUnknown: true }))
+                const error = new FerrobaseError('unknown_outcome', 'No')
+                const rows = [{ look: this.look }]
+                act(() => markFailed(save.result.written, Object.assign(error, { rows })))
                 return
             }
             const mark = save.state === 'saved' ? markSaved : markFailed
@@ -503,7 +523,6 @@ beforeEach(() => {
 })
 afterEach(() => {
     cleanup()
-    readers.clear()
     vi.useRealTimers()
 })
 

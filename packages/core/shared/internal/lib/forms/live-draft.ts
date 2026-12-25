@@ -152,10 +152,83 @@ const notIn = (draft: FormValues, changes: readonly SentChange[]) =>
 export const lostFields = ({ saves }: LiveDraft): ReadonlySet<string> =>
     new Set(lostChanges(saves).map(({ field }) => field))
 
-/** True when the store must have the rows of the server for a right save of `draft`. */
-export const needsRead = ({ saves }: LiveDraft, draft: FormValues): boolean => {
-    const lost = lostChanges(saves)
-    return lost.some(({ kind }) => kind === 'insert') || notIn(draft, lost).length > 0
+const isLost = ({ state, isUnknown = false }: Save) => state === 'lost' || isUnknown
+
+/** The `written` of each save that got no answer and that is still open. The next save must look at the server first. */
+export const lostSaves = ({ saves }: LiveDraft): FormValues[] =>
+    saves.filter(isLost).map(({ written }) => written)
+
+/** Ends the lost changes of `fields`, which no save sends. The live values say what the server has there. */
+export function endLost(
+    state: LiveDraft,
+    draft: FormValues,
+    fields: ReadonlySet<string>,
+    computedOf: ComputedCells,
+    now: number
+): Merged {
+    const saves = state.saves.map(save =>
+        isLost(save)
+            ? { ...save, changes: save.changes.filter(({ field }) => !fields.has(field)) }
+            : save
+    )
+    return receive({ ...state, saves }, draft, state.live, computedOf, now)
+}
+
+/** What became of one row of a lost write. `changed`: another person wrote the row, and it does not have the write. */
+export type Outcome = 'taken' | 'notTaken' | 'changed'
+
+/** The outcome of each row of a lost save, by the id of the row. */
+export type Outcomes = ReadonlyMap<FormValues, ReadonlyMap<string, Outcome>>
+
+/** The outcome of one change. One that names no row of the save has that of the rows that no change names. */
+function outcomeOf(change: SentChange, save: Save, outcomes: Outcomes): Outcome {
+    // The row can have another save of this form, and then no other person needs to have changed it
+    const isMine = (id: string) => [...outcomes.values()].some(rows => rows.get(id) === 'taken')
+    const ofSave = new Map(
+        [...(outcomes.get(save.written) ?? [])].map(([id, outcome]) => [
+            id,
+            outcome === 'changed' && isMine(id) ? 'notTaken' : outcome,
+        ])
+    )
+    const rowOf = (c: SentChange) =>
+        c.kind === 'cell' ? c.row : c.kind === 'value' || c.kind === 'order' ? undefined : c.row.id
+    const own = ofSave.get(rowOf(change) ?? '')
+    if (own) return own
+    const named = new Set(save.changes.map(rowOf))
+    const rest = [...ofSave].filter(([row]) => !named.has(row)).map(([, outcome]) => outcome)
+    const all = new Set(rest.length > 0 ? rest : ofSave.values())
+    return all.size === 1 ? [...all][0] : 'changed'
+}
+
+/**
+ * Settles the lost saves of a draft that no form shows, so no live values come for it. Null when another person changed
+ * what the user changed: nobody can look at that, so nothing may write over it.
+ */
+export function noteOutcomes(
+    state: LiveDraft,
+    draft: FormValues,
+    outcomes: Outcomes,
+    computedOf: ComputedCells,
+    now: number
+): Merged | null {
+    const lost = state.saves.filter(isLost)
+    const ends = lost.map(save => save.changes.map(change => outcomeOf(change, save, outcomes)))
+    if (ends.flat().includes('changed')) return null
+    const partOf = (save: Save, outcome: Outcome) =>
+        save.changes.filter((_change, i) => ends[lost.indexOf(save)][i] === outcome)
+    const saves = state.saves.flatMap((save): Save[] => {
+        if (!isLost(save)) return [save]
+        const known = { ...save, isUnknown: false }
+        return [
+            // The live values are from the time in the form, and can still show it
+            { ...known, written: {}, changes: partOf(save, 'notTaken'), state: 'failed', at: now },
+            { ...known, changes: partOf(save, 'taken'), state: 'sent' },
+        ]
+    })
+    return lost.reduce<Merged>(
+        (merged, { written }) => noteSaved(merged.state, merged.draft, written, computedOf, now),
+        { state: { ...state, saves }, draft }
+    )
 }
 
 /**

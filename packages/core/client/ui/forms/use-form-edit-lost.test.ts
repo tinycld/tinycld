@@ -1,14 +1,23 @@
 // @vitest-environment happy-dom
 import { FerrobaseError } from '@ferrobase/client'
 import { act, renderHook } from '@testing-library/react'
-import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
-import { fieldNotesOf } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import {
+    CHANGED_MEANWHILE,
+    fieldNotesOf,
+    NOT_SAVED_MEANWHILE,
+} from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import {
+    gizmos,
     orderDefinition,
     orderFormHost,
     orderTables,
 } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
+import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import type { Outcome } from '@tinycld/core/shared/internal/lib/forms/live-draft'
+import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
+import { defaultDefinitionFor } from '@tinycld/core/shared/lib/forms/host'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAutoPatch } from './use-auto-patch'
@@ -17,6 +26,26 @@ import { useFormState } from './use-form-state'
 
 // A save of an edit form gets no answer, and the store takes it back. The server can have it, so what the user types
 // then is a change against both: the value that the store shows, and the one that was sent.
+
+/** A row of a lost write. `look` brings what the server has into the form, and tells what became of the write. */
+interface FakeRow {
+    id: string
+    look: () => Outcome | Promise<Outcome>
+}
+
+vi.mock('@tinycld/core/client/internal/lib/lost-writes', () => ({
+    watchLostWrites: () => {},
+    lostRowsOf: (error: { rows?: FakeRow[] }) => error.rows ?? [],
+    readLostRows: async (
+        rows: FakeRow[],
+        work: (outcomes: Map<FakeRow, Outcome>) => Promise<unknown>
+    ) => work(new Map(await Promise.all(rows.map(async row => [row, await row.look()] as const)))),
+}))
+
+const noAnswerFor = (...rows: FakeRow[]) =>
+    Object.assign(new FerrobaseError('unknown_outcome', 'the write may or may not be stored'), {
+        rows,
+    })
 
 const orderForm = { id: 'o1', definition: orderDefinition }
 const orders = { forms: [orderForm], defaultForm: orderForm, isReady: true }
@@ -34,15 +63,16 @@ const line = (id: string, qty = 1): TableRow => ({
 const [a, b, c] = ['a', 'b', 'c'].map(id => line(id))
 
 interface Props {
+    id?: string
     name?: string
     lines: TableRow[]
 }
 
-const useEdit = ({ name = 'N', lines }: Props) =>
+const useEdit = ({ id = 'w1', name = 'N', lines }: Props) =>
     useEditFromChoices(
         orders,
         orderFormHost,
-        { id: 'w1', name, subtotal: 2, form: 'o1', fields: {} },
+        { id, name, subtotal: 2, form: 'o1', fields: {} },
         ctx,
         {},
         orderTables(lines)
@@ -66,10 +96,12 @@ const planOf = ({ tableWrites: { lines } }: Omit<PatchResult, 'written'>) => ({
     remove: lines?.remove ?? [],
 })
 
+let notices: ErrorNotice[] = []
 let stopNotices = () => {}
 beforeEach(() => {
     vi.useFakeTimers()
-    stopNotices = onErrorNotice(() => {})
+    notices = []
+    stopNotices = onErrorNotice(notice => notices.push(notice))
 })
 afterEach(() => {
     stopNotices()
@@ -80,12 +112,126 @@ afterEach(() => {
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 /** Saves what the form has. No answer comes, and the store shows `stored` again. */
-async function loseSave(h: Hook, sent: Props, stored: Props) {
+async function loseSave(h: Hook, sent: Props, stored: Props, error: Error = NO_ANSWER) {
     const result = await patch(h)
     h.rerender(sent)
     h.rerender(stored)
-    act(() => h.result.current.onError(NO_ANSWER, result))
+    act(() => h.result.current.onError(error, result))
+    notices = []
 }
+
+/** A press of Save after a lost answer: the look ends after a moment. */
+async function pressSave(edit: () => ReturnType<typeof useEditFromChoices>) {
+    let result: PatchResult | null | undefined
+    act(() => {
+        void edit()
+            .patch()
+            .then(found => {
+                result = found
+            })
+    })
+    expect(edit().isReading).toBe(true)
+    await wait(1)
+    expect(edit().isReading).toBe(false)
+    if (result === undefined) throw new Error('the save did not end')
+    return result
+}
+
+describe('a save after a lost answer looks at the server first', () => {
+    const STORED: Props = { lines: [a, b] }
+
+    it.each([
+        'Mine',
+        'N',
+        'Newest',
+    ])('and stops for the value of another person: %s', async typed => {
+        const h = start(STORED)
+        set(h, 'name', 'Mine')
+        const look = (): Outcome => {
+            h.rerender({ name: 'Theirs', lines: [a, b] })
+            return 'changed'
+        }
+        const error = noAnswerFor({ id: 'w1', look })
+        await loseSave(h, { name: 'Mine', lines: [a, b] }, STORED, error)
+        set(h, 'name', typed)
+        expect(await pressSave(() => h.result.current)).toBeNull()
+        expect(notices).toMatchObject([{ body: CHANGED_MEANWHILE }])
+        expect(notesOf(h, 'name')?.theirs).toEqual({ value: 'Theirs' })
+        expect((await patch(h)).columns).toEqual({ name: typed })
+    })
+
+    it('and stops for a cell of another person', async () => {
+        const h = start(STORED)
+        set(h, 'lines.0.qty', 3)
+        const look = (): Outcome => {
+            h.rerender({ lines: [line('a', 9), b] })
+            return 'changed'
+        }
+        await loseSave(h, { lines: [line('a', 3), b] }, STORED, noAnswerFor({ id: 'a', look }))
+        expect(await pressSave(() => h.result.current)).toBeNull()
+        expect(notesOf(h)?.cells).not.toEqual({})
+        expect(planOf(await patch(h)).update).toEqual([['a', { qty: 3, amount: 3 }]])
+    })
+
+    it('a row that is not there and that the user removed leaves nothing to save', async () => {
+        const h = start(STORED)
+        set(h, 'lines', [a, b, c])
+        const error = noAnswerFor({ id: 'c', look: () => 'notTaken' })
+        await loseSave(h, { lines: [a, b, c] }, STORED, error)
+        set(h, 'lines', [a, b])
+        expect(isDirty(h)).toBe(true)
+        expect(await pressSave(() => h.result.current)).toHaveProperty('written', {})
+        expect(h.result.current.form.formState.isDirty).toBe(false)
+    })
+
+    it('a live value that is still late does not hide the old value that the user typed', async () => {
+        const h = start(STORED)
+        set(h, 'name', 'Mine')
+        const error = noAnswerFor({ id: 'w1', look: () => 'taken' })
+        await loseSave(h, { name: 'Mine', lines: [a, b] }, STORED, error)
+        set(h, 'name', 'N')
+        expect(await pressSave(() => h.result.current)).toMatchObject({ columns: { name: 'N' } })
+    })
+
+    it('a field that a rule hides is no change for ever', async () => {
+        const base = defaultDefinitionFor(widgetHost)
+        const definition = definitionSchema.parse({
+            ...base,
+            fields: [
+                ...base.fields,
+                { key: 'count', kind: 'number', page: 'main', label: 'Count', max: 10 },
+            ],
+            rules: [
+                {
+                    key: 'r',
+                    when: [{ field: 'name', op: 'eq', value: 'Hide' }],
+                    actions: [{ action: 'hide', field: 'count' }],
+                },
+            ],
+        })
+        const form = { id: 'f2', definition }
+        const choices = { forms: [form], defaultForm: form, isReady: true }
+        // The limit came after the value
+        const start = { id: 'w2', name: 'N', form: 'f2', fields: { count: 50 } }
+        const h = renderHook(record => useEditFromChoices(choices, gizmos, record, ctx), {
+            initialProps: start,
+        })
+        const type = (key: string, value: unknown) =>
+            act(() => h.result.current.form.setValue(key, value, { shouldDirty: true }))
+        type('count', 3)
+        const sent = await act(() => h.result.current.patch())
+        const error = noAnswerFor({ id: 'w2', look: () => 'notTaken' })
+        act(() => h.result.current.markFailed(sent?.written, error))
+        await wait(1)
+        type('count', 50)
+        type('name', 'Hide')
+        const next = await pressSave(() => h.result.current)
+        expect(next?.written).toEqual({ name: 'Hide' })
+        h.rerender({ ...start, name: 'Hide' })
+        act(() => h.result.current.markSaved(next?.written ?? {}))
+        expect(h.result.current.form.formState.isDirty).toBe(false)
+    })
+})
 
 describe('after a lost answer', () => {
     const STORED: Props = { lines: [a, b] }
@@ -209,6 +355,59 @@ describe('useAutoPatch after a lost answer', () => {
         h.unmount()
         await vi.advanceTimersByTimeAsync(0)
         expect(save).toHaveBeenCalledTimes(2)
+    })
+
+    it('a value of another person stops the save until the next change', async () => {
+        const { h, save, columns } = startAuto()
+        const look = (): Outcome => {
+            h.rerender({ name: 'Theirs', lines: [a, b] })
+            return 'changed'
+        }
+        save.mockRejectedValueOnce(noAnswerFor({ id: 'w1', look }))
+        set(h, 'name', 'Mine')
+        await wait(DELAY)
+        set(h, 'name', 'Newest')
+        // Not in one `act`, which would draw the rows of the look only at its end
+        await vi.advanceTimersByTimeAsync(DELAY * 100)
+        expect(columns()).toEqual(['Mine'])
+        expect(notesOf(h, 'name')?.theirs).toEqual({ value: 'Theirs' })
+        expect(notices).toEqual([])
+        set(h, 'name', 'Newer')
+        await wait(DELAY * 100)
+        expect(columns()).toEqual(['Mine', 'Newer'])
+    })
+
+    const CHANGES = {
+        insert: { key: 'lines', value: [a, b, c], id: 'c' },
+        remove: { key: 'lines', value: [a], id: 'b' },
+        cell: { key: 'lines.0.qty', value: 3, id: 'a' },
+        name: { key: 'name', value: 'Mine', id: 'w1' },
+    }
+    const LEAVE = {
+        unmount: (h: Hook) => h.unmount(),
+        'another record': (h: Hook) => h.rerender({ id: 'w2', name: 'Other', lines: [] }),
+    }
+    // The form gets no live values any more, so only the look tells what became of the save
+    describe.each(
+        Object.entries(LEAVE)
+    )('that the user left before the look: %s', (_name, leaveForm) => {
+        const cases = Object.entries(CHANGES).flatMap(([kind, what]) =>
+            (['taken', 'notTaken', 'changed'] as const).map(outcome => ({ kind, outcome, what }))
+        )
+        it.each(cases)('$kind, $outcome', async ({ outcome, what }) => {
+            const { h, save } = startAuto()
+            save.mockRejectedValueOnce(noAnswerFor({ id: what.id, look: () => outcome }))
+            set(h, what.key, what.value)
+            await wait(DELAY)
+            expect(save).toHaveBeenCalledTimes(1)
+            leaveForm(h)
+            await wait(DELAY * 100)
+            const [first, ...others] = save.mock.calls
+            // The same save again, and only when the server does not have it
+            expect(others).toEqual(outcome === 'notTaken' ? [first] : [])
+            const told = outcome === 'changed' ? [NOT_SAVED_MEANWHILE] : []
+            expect(notices.map(({ body }) => body)).toEqual(told)
+        })
     })
 
     it('the row that comes starts no save', async () => {

@@ -77,7 +77,7 @@ function useCopied() {
 export function usePublication(formId: string, formName: string) {
     const { collection, row, isReady } = usePublicationRow(formId)
     const origin = useServerAddress()
-    const { form, isDirty, changes, markSaved, onError } = useLiveForm({
+    const { form, isDirty, isReading, changes, markSaved, onError } = useLiveForm({
         schema: publicationSchema,
         name: formId,
         values: isReady ? toValues(row) : undefined,
@@ -94,12 +94,13 @@ export function usePublication(formId: string, formName: string) {
             }
             const columns = toColumns({ ...PUBLICATION_DEFAULTS, ...changed })
             await saveNewRecord(collection, record, {
+                // Without the token: an empty one asks for a new link
+                values: columns,
                 // The server gives the link its token
                 insert: id => collection.insert({ id, form: formId, token: '', ...columns }),
-                // Without the token: an empty one asks for a new link
-                change: id =>
+                change: (id, changedSince) =>
                     collection.update(id, draft => {
-                        Object.assign(draft, columns)
+                        Object.assign(draft, changedSince)
                     }),
             })
         },
@@ -134,7 +135,7 @@ export function usePublication(formId: string, formName: string) {
         /** The first save got no answer, and the link is not here yet: no text may say that it is not saved. */
         isMaybeSaved: record.isMaybeSaved && !row,
         save: () => void saveChanges(),
-        isSaving: save.isPending,
+        isSaving: save.isPending || isReading,
         regenerate: () => {
             if (row) regenerate.mutate(row.id)
         },

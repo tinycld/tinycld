@@ -14,13 +14,26 @@ import { type LiveRow, type Order, RowPage, type RowValues } from './live-row.co
 // Each person has one form, which goes from one row to the other. Each seed is one random order of their acts and of the
 // answers. For a long run, see SEEDS and FROM; ONE runs one seed. A failure gives its steps.
 
+/** A row of a lost write. `look` brings what the server has into the store of the person. */
+interface FakeRow {
+    look: () => void
+}
+vi.mock('@tinycld/core/client/internal/lib/lost-writes', () => ({
+    watchLostWrites: () => {},
+    lostRowsOf: (error: { rows?: FakeRow[] }) => error.rows ?? [],
+    readLostRows: async (rows: FakeRow[], work: (outcomes: Map<FakeRow, string>) => unknown) => {
+        for (const row of rows) row.look()
+        return work(new Map())
+    },
+}))
+
 const { FORM_MODEL_SEEDS, FORM_MODEL_FROM, FORM_MODEL_ONE } = process.env
 const SEEDS = Number(FORM_MODEL_SEEDS ?? 40)
 const FROM = Number(FORM_MODEL_FROM ?? 1)
 const STEPS = 40
 
 type Field = keyof RowValues
-const FIELDS: Field[] = ['a', 'b', 'c', 'd']
+const FIELDS: Field[] = ['a', 'b', 'c', 'd', 'files']
 // Few values, so that both people often type the same one
 const TEXTS = ['one', 'two', 'three', ' two ']
 const ORDERS: Order[] = [
@@ -30,7 +43,11 @@ const ORDERS: Order[] = [
 ]
 
 /** What the input shows for a value: it is empty for one that the row lacks. */
-const textOf = (value: string | null | undefined) => value ?? ''
+const textOf = (value: RowValues[Field]) => (Array.isArray(value) ? value.join(' ') : (value ?? ''))
+
+/** A list of the server and one of the form are two objects. Null is not the same as a missing value. */
+const isSame = (one: RowValues[Field], two: RowValues[Field]) =>
+    JSON.stringify(one) === JSON.stringify(two)
 
 type Random = (below: number) => number
 
@@ -77,8 +94,10 @@ const mineOf = (row: RowValues): Mine => ({
     lost: new Map(),
 })
 
-function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
-    const all: Record<RowName, Mine> = { r1: mineOf(first.r1), r2: mineOf(first.r2) }
+/** `server` has the rows of now. */
+function startPerson(name: string, server: Rows, { isOptimistic }: Kind) {
+    const all: Record<RowName, Mine> = { r1: mineOf(server.r1), r2: mineOf(server.r2) }
+    let looks = 0
     let at: RowName = 'r1'
     let isLoading = false
     let order = ORDERS[0]
@@ -104,7 +123,8 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
         within(page.container).getByLabelText<HTMLInputElement>(field, {
             selector: 'input, textarea',
         })
-    const shown = (field: Field) => input(field).value
+    const shown = (field: Field) =>
+        field === 'files' ? textOf(hook().form.getValues(field)) : input(field).value
     /** The note that the input draws: none for the value that the user has too. */
     const noted = (field: Field) => {
         const note = fieldNotesOf(hook().form.control, field)?.theirs
@@ -122,10 +142,11 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
     /** The row comes, and tells what became of the lost values. */
     const take = (mine: Mine, values: RowValues) => {
         for (const [field, sent] of mine.lost) {
-            if (values[field] === mine.live[field]) continue
+            if (isSame(values[field], mine.live[field])) continue
             mine.lost.delete(field)
             // The user knows the value that they sent
-            if (sent.includes(values[field])) mine.began.set(field, textOf(values[field]))
+            if (sent.some(value => isSame(value, values[field])))
+                mine.began.set(field, textOf(values[field]))
         }
         Object.assign(mine, { live: values, known: values })
     }
@@ -141,6 +162,29 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
         const { began, known } = all[at]
         if (!began.has(field)) began.set(field, isLoading ? '' : textOf(known[field]))
     }
+    /** The live query of a store with late rows can be late here too. */
+    const look = () => {
+        looks += 1
+        if (!isOptimistic) return
+        take(all[at], server[at])
+        draw()
+    }
+    /** The rows of a look are drawn at the end of the first `act`, as in the app. */
+    const press = async () => {
+        let changes: Partial<RowValues> | null | undefined
+        await act(async () => {
+            void hook()
+                .changes()
+                .then(found => {
+                    changes = found
+                })
+            for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
+        })
+        await act(() => vi.advanceTimersByTimeAsync(1))
+        if (changes === undefined) throw new Error(`${name}: the press did not end`)
+        return changes
+    }
+    const notesNow = () => Object.fromEntries(FIELDS.map(f => [f, noted(f)]))
     return {
         name,
         unmount: page.unmount,
@@ -151,12 +195,17 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
         isDirty: () => hook().isDirty,
         saveOf: (row: RowName) => all[row].save,
         isBehind: (rows: Rows) =>
-            isLoading || (!all[at].save && FIELDS.some(f => rows[at][f] !== all[at].live[f])),
+            isLoading || (!all[at].save && FIELDS.some(f => !isSame(rows[at][f], all[at].live[f]))),
         changed: () => [...all[at].began.keys()],
         type: async (field: Field, text: string) => {
             begin(field)
             // After the first save, the form checks each input, and tells its state after that
             await act(async () => {
+                if (field === 'files') {
+                    const files = text.split(' ').filter(Boolean)
+                    hook().form.setValue(field, files, { shouldDirty: true })
+                    return
+                }
                 fireEvent.change(input(field), { target: { value: text } })
                 fireEvent.blur(input(field))
             })
@@ -214,17 +263,30 @@ function startPerson(name: string, first: Rows, { isOptimistic }: Kind) {
             mine.save = undefined
             takeBack(mine, changes)
             draw()
-            act(() => hook().onError(new FerrobaseError('unknown_outcome', 'No'), changes))
+            const error = new FerrobaseError('unknown_outcome', 'No')
+            act(() => hook().onError(Object.assign(error, { rows: [{ look }] }), changes))
             if (!mine.hasLeft)
                 for (const field of Object.keys(changes) as Field[])
                     lost.set(field, [...(lost.get(field) ?? []), changes[field]])
             if (row === at) forget()
         },
         startSave: async () => {
-            const { began, known } = all[at]
-            const before = Object.fromEntries(FIELDS.map(f => [f, noted(f)]))
-            const changes = await act(() => hook().changes())
+            const { began, lost } = all[at]
+            const hasLost = lost.size > 0
+            let before = notesNow()
+            looks = 0
+            let changes = await press()
+            expect(looks > 0, `${name} looks at the server`).toBe(hasLost)
+            if (!changes) {
+                const now = notesNow()
+                const isNew = FIELDS.some(f => now[f] !== undefined && now[f] !== before[f])
+                expect(isNew, `${name} saves nothing, and sees why`).toBe(true)
+                // The user saw it
+                before = now
+                changes = await press()
+            }
             if (!changes) throw new Error(`${name}: no changes`)
+            const { known } = all[at]
             for (const field of Object.keys(changes) as Field[]) {
                 const what = `${name} writes ${field}`
                 expect(began.has(field), `${what}, which the user did not change`).toBe(true)
@@ -288,8 +350,8 @@ function check(person: Person, row: RowValues | undefined, when: string) {
 async function run(seed: number, kind: Kind) {
     const random = randomOf(seed)
     const rows: Rows = {
-        r1: { a: 'one', b: 'one', c: 'one', d: undefined },
-        r2: { a: 'four', b: 'five', c: 'six', d: 'seven' },
+        r1: { a: 'one', b: 'one', c: 'one', d: undefined, files: [] },
+        r2: { a: 'four', b: 'five', c: 'six', d: 'seven', files: ['eight', 'nine'] },
     }
     const people = ['A', 'B'].map(name => startPerson(name, rows, kind))
     const steps: string[] = []

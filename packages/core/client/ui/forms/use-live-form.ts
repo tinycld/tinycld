@@ -1,6 +1,6 @@
+import { CHANGED_MEANWHILE } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { fillMissing } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
-import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import {
     type FormErrorHandler,
     handleMutationErrorsWithForm,
@@ -108,13 +108,18 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         }
         const reading = live.readLost()
         if (reading) {
+            let isChanged = false
             try {
-                await reading
+                isChanged = await reading
             } catch (error) {
                 if (!live.hasLeft()) showError(error)
                 return null
             }
             if (live.hasLeft()) return null
+            if (isChanged) {
+                showError(new UserError(CHANGED_MEANWHILE))
+                return null
+            }
         }
         // Both before the check, which waits: a value that comes during it is no change of the user
         const typed = { ...live.typed() } as T
@@ -160,6 +165,8 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
          * of `useLeaveGuard` and the Save button read it.
          */
         isDirty,
+        /** True while `changes()` asks the server what became of a save with no answer. It counts as a save. */
+        isReading: live.isReading,
         /**
          * Checks the form, and gives the fields that the user changed: `{}` for none. Null when the save cannot go on,
          * and then the user sees why. A second call at the same time waits for the first.
@@ -183,7 +190,7 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
          */
         onError: (error: unknown, changes?: unknown) => {
             const written = writtenOf(changes)
-            live.noteFailed(written, { isUnknown: hasCode('unknown_outcome')(error) })
+            live.noteFailed(written, error)
             if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
             else showError(error)
         },

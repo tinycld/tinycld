@@ -6,13 +6,15 @@ import {
     expectedValues,
     type LiveDraft,
     lostFields,
+    lostSaves,
     type Merged,
-    needsRead,
     noteFailed,
+    noteOutcomes,
     noteRead,
     noteSaved,
     noteSent,
     notesOf,
+    type Outcome,
     receive,
     startDraft,
     UNANSWERED_SAVE_MS,
@@ -116,8 +118,7 @@ class Session {
 
     /** Before a save, the store reads the rows of the lost writes. */
     read() {
-        const { state, draft } = this
-        if (!needsRead(state, { lines: draft })) return
+        if (lostSaves(this.state).length === 0) return
         this.live = this.withOpenSaves()
         this.show()
         this.take(noteRead(this.state, { lines: this.draft }, noneOf, this.now))
@@ -258,6 +259,55 @@ describe('one value after a lost answer', () => {
         const other = receive(lost(OLD).state, OLD, { name: 'other' }, noneOf, 20)
         expect(other.draft).toEqual(OLD)
         expect(Object.keys(notesOf(other.state, noneOf))).toEqual(['name'])
+    })
+})
+
+describe('the lost saves of a draft that no form shows', () => {
+    const OLD = { name: 'old', lines: [{ id: 'a', qty: 1 }] }
+    const added = { id: 'b', qty: 2 }
+    const FIRST = { name: 'first', lines: [...OLD.lines, added] }
+    const SECOND = { name: 'second' }
+
+    /** Two saves got no answer: a name with a new line, and another name. */
+    function lostTwo() {
+        const draft = { ...FIRST, ...SECOND }
+        const one = noteSent(startDraft(OLD), OLD, { written: FIRST, values: FIRST }, noneOf, 0)
+        const lost = noteFailed(one, FIRST, FIRST, noneOf, 1, true)
+        const sent = { written: SECOND, values: SECOND }
+        const known = expectedValues(lost.state, draft, noneOf)
+        const two = noteSent(lost.state, { ...known, name: 'old' }, sent, noneOf, 2)
+        return noteFailed(two, draft, SECOND, noneOf, 3, true)
+    }
+    /** `w1` is the record itself. */
+    const outcomes = (record: Outcome, line: Outcome, second: Outcome) =>
+        new Map([
+            [
+                FIRST,
+                new Map([
+                    ['w1', record],
+                    ['b', line],
+                ]),
+            ],
+            [SECOND, new Map([['w1', second]])],
+        ])
+    const startAfter = (record: Outcome, line: Outcome, second: Outcome) => {
+        const { state, draft } = lostTwo()
+        const merged = noteOutcomes(state, draft, outcomes(record, line, second), noneOf, 4)
+        return merged && expectedValues(merged.state, merged.draft, noneOf)
+    }
+
+    it('the next save starts from what the server took of each one', () => {
+        expect(startAfter('taken', 'taken', 'notTaken')).toEqual(FIRST)
+        expect(startAfter('notTaken', 'notTaken', 'notTaken')).toEqual(OLD)
+    })
+
+    it('the change of an own later save is not one of another person', () => {
+        expect(startAfter('changed', 'taken', 'taken')).toEqual({ ...FIRST, ...SECOND })
+    })
+
+    it('a change of another person stops all', () => {
+        expect(startAfter('changed', 'taken', 'changed')).toBeNull()
+        expect(startAfter('taken', 'changed', 'taken')).toBeNull()
     })
 })
 
