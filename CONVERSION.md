@@ -2466,8 +2466,6 @@ export default contribution
 - **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
 - **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
 - A new record with rows: `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with an `atomic` in `insert`. After a lost answer, its `change` writes the record only: it does not write rows that the user changed since.
-- A host with files: see "Files of a record with a form" in "File field".
-
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
 1. `entries.ts` has the list, and `checks.ts` finds what is wrong with an entry. They do not reach `ferrobase:server`, because the public file imports them. Each start of the server code fills the list again, so it is not state that a call leaves for the next one.
