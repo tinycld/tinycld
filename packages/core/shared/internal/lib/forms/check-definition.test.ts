@@ -332,6 +332,20 @@ describe('definitionProblems', () => {
         expect(got[`definition.fields.${at + 1}.label`]).toContain('120')
     })
 
+    it('takes the label and the text length of a column at their limits', () => {
+        const column = (key: string, maxLength: number) => ({
+            key,
+            kind: 'text',
+            label: 'l'.repeat(120),
+            maxLength,
+        })
+        const table = custom('lines', {
+            kind: 'table',
+            columns: [column('a', 10000), column('b', 1)],
+        })
+        expect(problemsOf(definitionWith([table]))).toEqual({})
+    })
+
     it('keeps the limits of a file field', () => {
         const file = custom('cv', { kind: 'file', accept: ['application/pdf'], maxSizeMb: 5 })
         const { definition } = definitionProblems(definitionWith([file]), widgetHost)

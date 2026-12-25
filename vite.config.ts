@@ -7,6 +7,12 @@ import type { UserConfig } from 'vite'
 // So the value comes from the environment. `scripts/native-debug.mjs` sets it.
 const runtimeVersion = process.env.TINYCLD_RUNTIME_VERSION ?? 'unset'
 
+// The push service of Apple that gives this binary its token. `development` is for a build from Xcode on an own phone and
+// for the simulator. The app cannot read it, and tells the server `sandbox` from a development bundle, else `production`
+// (`packages/core/client/internal/lib/notify/device-options.ts`). So a release bundle in such a binary gets no push.
+const apsEnvironment =
+    process.env.TINYCLD_APS_ENVIRONMENT === 'development' ? 'development' : 'production'
+
 // `ferrobase build` does not read this file. One reads it when it writes the native projects.
 export default {
     plugins: [
@@ -41,7 +47,7 @@ export default {
                         addOnly: 'Allow TinyCld to save downloaded images to your Photos library.',
                     },
                     // Without `push`, the Android binary has no push code.
-                    notifications: { push: true },
+                    notifications: { push: true, apsEnvironment },
                     updates: { runtimeVersion },
                     ios: {
                         bundleId: 'org.tinycld.app',

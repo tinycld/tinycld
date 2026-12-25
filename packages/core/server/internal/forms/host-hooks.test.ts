@@ -78,9 +78,19 @@ export const formsstub = {
 
 const PROBE = `
 import { hooks, jobs, log, reject, rpc } from 'ferrobase:server'
-import { formHostHooks, hostRecordFiles, provideFormHost, publicFormDefinition } from '@tinycld/core/server/forms'
+import { bindFormHost, hostRecordFiles, publicFormDefinition } from '@tinycld/core/server/forms'
 
-const host = provideFormHost({
+// The total of the rows, in the write of the user who writes a row. It writes the widget, so it comes before the binding
+// of the host: the beforeCommit hooks run in the order of their registration
+hooks.beforeCommit('core/formsstub_lines', async ({ changes, db }) => {
+    for (const { record } of changes) {
+        const lines = await db.find('core/formsstub_lines', { where: { widget: { _eq: record.widget } } })
+        const total = lines.reduce((sum, line) => sum + line.amount, 0)
+        await db.update('core/formsstub_widgets', record.widget, { total })
+    }
+})
+
+const host = bindFormHost({ hooks, reject, log }, {
     // The collections of this test are of core, and a key has the prefix of the package of its collection
     key: 'core:formsstub_widget',
     label: 'Widget',
@@ -115,25 +125,12 @@ const host = provideFormHost({
     },
 })
 
-const widget = formHostHooks({ reject, log }, host)
-hooks.before('core/formsstub_widgets', 'create', widget.create)
-hooks.before('core/formsstub_widgets', 'update', widget.update)
-
-// A custom computed key has no field rule. A \`before\` hook that comes after \`formHostHooks\` can fill it
+// A custom computed key has no field rule. A \`before\` hook that comes after \`bindFormHost\` can fill it
 const double = ({ record }) => {
     if (record.name.startsWith('double')) record.fields = { ...record.fields, twice: record.total * 2 }
 }
 hooks.before('core/formsstub_widgets', 'create', double)
 hooks.before('core/formsstub_widgets', 'update', double)
-
-// The total of the rows, in the write of the user who writes a row
-hooks.beforeCommit('core/formsstub_lines', async ({ changes, db }) => {
-    for (const { record } of changes) {
-        const lines = await db.find('core/formsstub_lines', { where: { widget: { _eq: record.widget } } })
-        const total = lines.reduce((sum, line) => sum + line.amount, 0)
-        await db.update('core/formsstub_widgets', record.widget, { total })
-    }
-})
 
 rpc.define('core.probeWrite', async ({ id, set, asUser }, ctx) => {
     await (asUser ? ctx.db : ctx.admin.db).update('core/formsstub_widgets', id, set)
@@ -197,6 +194,11 @@ beforeAll(async () => {
             .replace('...forms', '...forms, ...formsstub')
     )
     app.run(['migrate', 'generate', '--package', 'core', '--name', 'formsstub'])
+    // The checks of a person and of a long text are there already, and no form can have these fields until Task 15 of the
+    // forms lane: the copy of the app allows them
+    edit('shared/internal/lib/forms/definition-schema.ts', text =>
+        text.replace("['user', 'richtext', 'markdown']", '[]')
+    )
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     edit('server/index.ts', text => `${text}import './probe'\n`)
     allowSql(app)

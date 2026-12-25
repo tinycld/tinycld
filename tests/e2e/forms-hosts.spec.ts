@@ -1,7 +1,7 @@
 // Settings → Forms with the hosts of a package: `formsstub` has the hosts Widget and Order, and its page is `/formsstub`.
 import type { Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
-import { uniqueRecord } from './forms-helpers'
+import { createOrder, openOrder, startOrder, uniqueRecord } from './forms-helpers'
 import { expect, test } from './harness/test'
 import { login, navigateToPackage, openSettingsItem } from './helpers'
 import {
@@ -12,10 +12,15 @@ import {
     formRow,
     openFormsSettings,
     pageKeys,
+    pick,
+    propControl,
+    properties,
     saveForm,
+    select,
 } from './web-forms-helpers'
 
 const WIDGET = 'formsstub:widget'
+const ORDER = 'formsstub:order'
 
 async function newWidget(page: Page, form: string) {
     await navigateToPackage(page, 'formsstub')
@@ -50,6 +55,59 @@ test('builds a form for a host of a package, and a record uses it', async ({ pag
     await newWidget(page, form)
     await page.getByTestId('form-input-colour').fill('Green')
     await createWidget(page, uniqueRecord('Widget'))
+})
+
+// The default form of the host Order changes, and other specs use it: this test has a server of its own
+test('a saved record shows each page as a section, with no steps', async ({
+    page,
+    startSecondServer,
+}) => {
+    const { url } = await startSecondServer()
+    await login(page, { startAt: url })
+    await openFormsSettings(page, ORDER)
+    await page.getByTestId(`forms-open-${await formIdOf(page, 'Order')}`).click()
+    await page.getByTestId('form-add-page').click()
+    await expect.poll(async () => (await pageKeys(page)).length).toBe(2)
+    const [, secondPage = ''] = await pageKeys(page)
+    await addField(page, secondPage, 'text', 'Finish')
+    await saveForm(page)
+
+    const name = uniqueRecord('Order')
+    await navigateToPackage(page, 'formsstub')
+    await startOrder(page, name)
+    await page.getByTestId('form-input-finish').fill('Matt')
+    await createOrder(page)
+    await openOrder(page, name)
+    await expect(page.getByTestId('form-input-finish')).toHaveValue('Matt')
+    await expect(page.getByTestId('form-wizard-next')).toHaveCount(0)
+})
+
+test('a built-in that the record requires cannot be hidden, by its switch or by a rule', async ({
+    page,
+}) => {
+    await login(page)
+    await openFormsSettings(page, WIDGET)
+    await createForm(page, uniqueRecord('Locked'))
+
+    await select(page, 'name', 'Name')
+    await expect(propControl(page, 'hidden')).toBeDisabled()
+    await expect(properties(page)).toContainText('Required by the record')
+    await select(page, 'notes', 'Notes')
+    await expect(propControl(page, 'hidden')).toBeEnabled()
+
+    await page.getByTestId('form-tab-rules').click()
+    await page.getByTestId('form-rule-add').click()
+    await page.getByTestId('form-action-add-0').click()
+    const hide = page.getByTestId('form-action-kind-0-0-hide')
+    await pick(page, 'form-action-target-0-0', 'name')
+    await page.getByTestId('form-action-kind-0-0').click()
+    await expect(page.getByTestId('form-action-kind-0-0-show')).toBeVisible()
+    await expect(hide).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await pick(page, 'form-action-target-0-0', 'notes')
+    await page.getByTestId('form-action-kind-0-0').click()
+    await expect(hide).toBeVisible()
 })
 
 test('a form that a record uses cannot be deleted', async ({ page }) => {

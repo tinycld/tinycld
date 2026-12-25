@@ -187,7 +187,7 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
 | 1a org | `admin-role-access` (what a member sees) | The settings screens |
-| 1b forms | `forms-table`, `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
+| 1b forms | `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | `reports-export-email`, with `reports-helpers.ts`, `report-view-helpers.ts` and the dialog `legacy/core/reports/components/export/ReportEmailDialog.tsx` | Email of a report: Task 15 of the lane, G14. The test reads the captured mail: G27 |
 | 1c reports | `reports-live-top`, with the two helper files | A report that changes by itself: G64. Until then a reader presses Refresh (`tests/e2e/reports-view.spec.ts`). The cases of a live run in the other old specs wait for G64 too: see below |
 | 1c reports | `sheet-swipe-refuse`: the two cases with a refused close. The other cases are in `tests/e2e/sheet-swipe.spec.ts` | The "Email report" dialog, which refuses a close: G14 |

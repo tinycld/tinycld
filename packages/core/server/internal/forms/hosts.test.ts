@@ -30,6 +30,13 @@ test('has the hosts of core and each provided host, with the defaults of the sch
     expect(registry.formHost('formsstub:gadget')).toBeUndefined()
 })
 
+// With it alone, a package would make a host with no hooks, and nothing would check the writes of its records
+test('a package has no way to provide a host without its hooks', async () => {
+    const forPackages = await import('@tinycld/core/server/forms')
+    expect(forPackages).toHaveProperty('bindFormHost')
+    expect(forPackages).not.toHaveProperty('provideFormHost')
+})
+
 test('refuses a host that the schema refuses', () => {
     expect(() => registry.provideFormHost({ ...widget, key: 'widget' })).toThrow(
         'host key is <slug>:<name>'

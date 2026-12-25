@@ -29,6 +29,8 @@ export function pushMessage({ id, user, title, body, path }: PushedRow): PushSen
         title: fitText(title, TITLE).replace(/[\n\t]/g, ' '),
         // A second send for the same notification replaces the first one on the phone
         collapseKey: id,
+        // Without it, an iPhone is silent
+        sound: 'default',
         // The name `notification` is refused: a push service has its own field with this name
         data: { notification_id: id, user, ...(page !== null && { path: page }) },
     }

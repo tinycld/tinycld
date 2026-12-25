@@ -358,13 +358,13 @@ describe('a submit', () => {
         const body = fresh(visit, { proof: await proofOf(visit) })
         expect((await submit(visit, body)).status).toBe(200)
         expect((await submit(visit, body)).status).toBe(200)
-        // One of 200 is counted. The repeat was not: 197 more, then a submit with an error, which counts too
-        await forms.fill('submits', visit.form, 197)
+        // One of 200 is counted. The repeat was not: 198 more, then a submit with an error, which does not count
+        await forms.fill('submits', visit.form, 198)
         expect((await submit(visit, fresh(visit, { answers: {} }))).status).toBe(400)
         // Request 200 passes and request 201 is refused
         const last = fresh(visit, { proof: await proofOf(visit) })
         expect((await submit(visit, last)).status).toBe(200)
-        const over = await submit(visit, fresh(visit))
+        const over = await submit(visit, fresh(visit, { proof: await proofOf(visit) }))
         expect(over.status).toBe(429)
         expect(over.headers.get('retry-after')).toBe('3600')
         expect(await answerOf(await submit(visit, body))).toEqual(OK)
@@ -383,9 +383,14 @@ describe('a submit', () => {
             const bodies = await bodiesOf(visit)
             const hold = forms.hold(ms)
             await new Promise(resolve => setTimeout(resolve, 200))
-            const sent = await Promise.all(bodies.map(body => submit(visit, body)))
+            const address = '203.0.113.9'
+            const from = { 'X-Forwarded-For': address }
+            const sent = await Promise.all(bodies.map(body => submit(visit, body, from)))
             await hold
-            if (!(await forms.fits('submits', visit.form, 199))) {
+            // Each request that passed the look-up counted one try of its network
+            const { publication } = visit.form
+            const network = { ...visit.form, publication: `${publication} ${address}/32` }
+            if (!(await forms.fits('network-tries', network, 29))) {
                 return { statuses: sent.map(r => r.status).sort(), rows: stored(visit).length }
             }
         }

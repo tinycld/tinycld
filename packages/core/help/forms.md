@@ -21,7 +21,7 @@ You cannot delete or archive the default form. You also cannot delete a form tha
 
 The editor shows the form as users see it.
 
-1. To add a field, select **Add field** (a) at the end of a page. Type its label and select its kind.
+1. To add a field, select **Add field** (a) at the end of a page. Select its kind, then type its label.
 2. Select a field to change it in the panel: its label, width (Full, Half, Third, Quarter or Fit), width **On narrow screens**, requirement and default.
 3. To move a field, drag it by its handle, also to another page. On a phone or a tablet, hold the handle for a moment first. You can also use **Page**, **Move up** and **Move down** in its panel.
 4. Select **Add page** to add a page. You can delete a page only when it is empty.
@@ -43,7 +43,9 @@ In the phone app, **More**, then **Settings** also asks nothing, because it keep
 
 A form has the **built-in fields** of its record and the **custom fields** that you add. You can rename, move, hide or give a default to a built-in field, but you cannot delete it. You cannot hide a field that the record requires or locks.
 
-A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a file, a **table** or a **calculated value**. The feature of a record can offer more kinds or fewer.
+A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a file, a **table** or a **calculated value**. The feature of a record can offer fewer kinds. It offers **File** only when it can keep files.
+
+A file that you add to a record that exists, or remove from it, is saved at once, also when you do not select **Save**. A file that you choose for a new record is saved with the record. You cannot remove the last file of a required field: add the new one first, or for a field with one file, choose a new one.
 
 On a narrow screen a quarter becomes a half, halves and thirds become full width, and a fit field keeps the width of its content. A field can have its own width for narrow screens.
 
@@ -58,7 +60,7 @@ To add a table or a calculated value, select **Add field**, then **Table** or **
 Select a table to see **Columns** in its panel:
 
 - To add a column, select **Add column**, its kind (Text, Number, Toggle, Date, Choice list or Calculated), then type its name. Formulas use this name, and you cannot change the kind later.
-- To change a column, select its name.
+- To change a column, select its name. You can set **Label**, **Required** and **Hidden**. A number column also has **Minimum** and **Maximum**, a text column **Maximum length**, and a choice list its **Options**.
 - To move or remove a column, use the arrow buttons or the remove button. A table always keeps one column.
 
 ## Formulas
@@ -71,69 +73,35 @@ A calculated value and a Calculated column have a **Formula**. You do not type a
 
 The line below **Formula** shows the formula as text, for example "= Qty × Price". **Decimal places** sets how the result is rounded. A formula can read numbers, toggles (on is 1) and other calculated values. The formula of a column can read only the other columns of the same row. Only a calculated value can add up a column or count rows.
 
-If two formulas read each other, or a formula reads a field or column that you removed, you cannot save until you change the formula.
+If two formulas read each other, you cannot save until you change a formula. A formula that reads a field or column that you removed shows it as "(missing)", and you cannot save until you change it.
 
 ## Pages and rules
 
-When a record is made, the pages show one at a time, with Next and Back.
+The feature of a record shows the pages one at a time, with Next and Back, or all at once as sections. With one page at a time, Enter in a single-line field goes to the next page.
 
 The **Rules** tab lists the rules of the form. A rule has conditions ("when all of" or "when any of") and actions. It can show or hide a field or a page, make a field required, change the options of a choice list, or set a value. Rules run in order. A rule sets a value only when you change the record in the form yourself, not when you open it and not when another person changes it. The value that it sets can start another rule, and each rule sets its value one time for each change. A hidden field is never required. Write a date as YYYY-MM-DD.
 
+**Set options** is only for choice lists. **Hide** is not offered for a field that the record requires or locks, or for the page that holds one.
+
 A field can start with a fixed value. A date can also start at today or a number of days from today.
+
+## To change the form of a record
+
+Where the feature offers it, open the actions of the record and select **Change type**. Values of fields that the new form does not have are kept and hidden.
 
 ## Preview
 
 **Preview** shows the draft with its rules at work. For a web form, it shows what a visitor gets. Select Phone to see how the columns stack on a small screen.
 
-## To publish a web form
+## Web forms
 
-A **web form** is a form that people fill on a website, without an account. A web form can use text, long text, number, date, toggle, choice list, checklist, file, table and calculated fields. For a file field, you can set **Largest file (MB)**.
-
-1. Open the form in **Settings**, **Forms**, **Web form**. Save it.
-2. Open the **Publish** tab.
-3. Turn on **Accept submissions**.
-4. In **Websites that may show this form**, type the address of each website with its scheme, for example `https://example.com`. Other sites only. Separate them with spaces. When the list is empty, any website can show the form.
-5. Write the **Message after sending**. It can use Markdown, for a heading, bold text or a link. Only a link with an `http`, `https` or `mailto` address works there, and it opens in a new tab. A picture from another website shows as its text.
-6. Select **Save**, then **Copy embed code**.
-7. Paste the code into the HTML of the website, where the form must show.
-
-The code loads the form from `https://{{server-host}}`. The form sizes itself to its content.
-
-A web developer can listen for the `tinycld:form-submitted` event of the iframe, for example to show a thank-you page:
-
-    iframe.addEventListener('tinycld:form-submitted', event => { /* event.detail.form */ })
-
-**Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. The server deletes them each night. If some are still there some hours after that delete started, or the server cannot check them, the owner and the admins get one notification with a link to the form. The server tries again each night. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
-
-## To read the submissions of a web form
-
-The owner and the admins can read what visitors sent.
-
-1. Open the form in **Settings**, **Forms**, **Web form**.
-2. Open the **Submissions** tab. The newest submission is first. A new one shows with no reload, and **Show more** loads older ones.
-3. Select a submission to read its answers. An answer to a field that you removed shows below **Removed fields**.
-4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
-5. To remove a submission and its files, select **Delete**, then confirm. Records that a rule already made from it stay.
-
-A submission stays for the number of days in **Keep submissions for (days)** on the **Publish** tab. Then the server deletes it with its files.
-
-## Spam protection of a web form
-
-Each web form has a hidden trap field and a minimum time to fill it. It also has limits:
-
-- One network can send 5 times in 10 minutes to one form, and upload 200 files or 200 MB in an hour. People behind one network address, such as an office, share these limits.
-- One form takes 200 submissions, 400 files or 2 GB of files in an hour, from all visitors together.
-
-A visitor over a limit reads when to try again, and the answers stay in the form. For more protection, turn on **Ask the browser to prove it is not a bot**. The browser of the visitor then does about one second of work before it sends. The visitor sees no puzzle. This needs the server on https.
-
-## To turn a web form off or change its link
-
-- Turn off **Accept submissions** to stop new submissions. The website then shows "This form is not available."
-- **Regenerate link** makes a new embed code. The old code stops working, so paste the new code on each website.
+To put a form on a website and to read what visitors send, see [Web forms](help://core:web-forms).
 
 ## To fill a table
 
-Select **Add row** below a table. Each row has a menu (⋮) with **Insert line above**, **Insert line below**, **Move up**, **Move down**, **Duplicate** and **Remove**. A star after a column name shows a required column. A calculated cell changes while you type. On a phone, each row shows as a card.
+Select **Add row** below a table. Some tables have more than one kind of row: each kind then has its own name on the button, or in the **Add…** menu beside it. A key shown there adds that kind below the row that has the focus, or at the end. In some tables, Enter in some cells of the last row adds a row.
+
+Each row has a menu (⋮) with **Insert line above**, **Insert line below**, **Move up**, **Move down**, **Duplicate** and **Remove**. Some rows cannot be duplicated or removed. A star after a column name shows a required column. If a required cell is empty when you save, an error shows below the cell. A calculated cell changes while you type. While the rows of a record load, the table shows "Loading rows…". On a phone, each row shows as a card.
 
 Some tables have keys that act on the row that has the focus:
 
@@ -154,7 +122,5 @@ The changes of the other person come into your form while you type. Your own cha
 - If you both changed the same field or cell, a message under it names the other value. A save writes your value. To keep the other value, type it.
 - If the other person removed a line that you changed, the line stays with a message. A save adds it again. To accept the removal, remove the line.
 - If you removed a line that the other person changed, it stays removed, and a message below the table says so.
-
-The **Publish** tab of a web form does the same: a message under a setting names the value that the other person saved.
 
 A rule can hide a table while a cell in it has a wrong value. The changes of the table are then not saved, and a message says so. To correct the cell, change the record so that the table shows again.
