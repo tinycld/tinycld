@@ -469,7 +469,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -2426,6 +2426,46 @@ provideTerms('widgets', terms)
 - **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
 - **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
+
+**Form hosts.** A form host is a kind of record that a person fills with a form that an owner or an admin can change. The old `formHosts` of the manifest is now two calls with the same data. The example is `tests/fixtures/packages/formsstub`.
+
+1. Put the hosts in `packages/widgets/shared/hosts.ts`, as plain data of the type `FormHostDefInput` of `@tinycld/core/shared/lib/forms/host`. Both sides import this file. **In server code, import it by the npm name** (`@tinycld/widgets/shared/hosts`): a relative import makes it server code, and the build of the app then stops with `server_code_imported`.
+2. In the server code, call `provideFormHost` at the top level of a module, and bind `formHostHooks` to the collection of each host.
+3. In the client, give one entry to the slot `core.formHosts`. Its default export is a `FormHostContribution`: the hosts, and `ui`, which loads the components of the custom built-ins only when a form shows.
+
+```ts
+// packages/widgets/server/index.ts
+import { hooks, log, reject } from 'ferrobase:server'
+import { formHostHooks, provideFormHost } from '@tinycld/core/server/forms'
+import { orderHost } from '@tinycld/widgets/shared/hosts'
+
+const order = formHostHooks({ reject, log }, provideFormHost(orderHost))
+hooks.before('widgets/orders', 'create', order.create)
+hooks.before('widgets/orders', 'update', order.update)
+```
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
+client: { slots: { 'core.formHosts': 'client/form-slot' } },
+```
+
+```ts
+// packages/widgets/client/form-slot.ts
+import type { FormHostContribution } from '@tinycld/core/client/lib/forms/host-ui'
+import { orderHost } from '../shared/hosts'
+
+const contribution: FormHostContribution = { hosts: [orderHost], ui: () => import('./form-ui') }
+
+export default contribution
+```
+
+- **The hooks of core write nothing.** The record and the rows of its tables are written by your screen, in one `atomic`. See "Edit form of a form host".
+- **The collection of a table is yours, so its checks are yours.** In a `before` hook of the line collection, check each row with `hostRowProblem(host, table, row)` and compute the computed cells: a client can send anything. In a `beforeCommit` hook, compute a computed column over rows.
+- **Such a column needs a field rule,** and a test that a client write with a value that is not the default gets `rule_denied`. See "Computed field".
+- **A bad host.** The server refuses it first: `provideFormHost` throws at its load, so the server does not start. The client leaves such a host out and reports one `log.error` of `core.formHosts`; you see that only when the two sides do not have the same data. Of two hosts with one key, the client keeps the first one.
+- **`useFormHosts()`** of `@tinycld/core/client/lib/forms/use-form-hosts` gives `{ hosts, isReady }`. The hosts of core are there at once, those of packages with `isReady`. `useFormHost(key)` gives `undefined` until then.
+- A new record with rows: `saveNewRecord` of `@tinycld/core/client/lib/new-record`, with an `atomic` in `insert`. After a lost answer, its `change` writes the record only: it does not write rows that the user changed since.
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
