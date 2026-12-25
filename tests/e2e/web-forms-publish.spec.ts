@@ -184,6 +184,19 @@ test('an error says no name of the code, and the tab says what is not there yet'
     await expect(page.getByText('To publish a web form')).toBeVisible()
 })
 
+test('Copy embed code puts the code that shows on the clipboard', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await openPublishTab(page)
+    await savePublication(page)
+    const code = page.getByTestId('web-form-embed-code')
+    await expect(code).toContainText('/p/forms/')
+
+    await page.getByRole('button', { name: 'Copy embed code', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied).toBe(await code.textContent())
+})
+
 test('a member sees no control of a form', async ({ page, newMember }) => {
     const member = await newMember('member')
     // An address of the builder that somebody sent them

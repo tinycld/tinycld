@@ -330,6 +330,9 @@ test('rules and pages hold what the visitor does', async ({ page, browser, serve
 
     // Next stays on a page with an error: under the field, after its description, and in the summary
     await expect(visitor.getByTestId('form-wizard-steps')).toBeVisible()
+    // The steps show the title of the page, so its heading is for a screen reader only: the title shows one time
+    const heading = await visitor.getByTestId('form-wizard-page-title').boundingBox()
+    expect(heading?.width).toBeLessThanOrEqual(1)
     await expect(field('comment')).toHaveCount(0)
     await next.click()
     await expect(visitor.getByText('Please fix the following errors:')).toBeVisible()

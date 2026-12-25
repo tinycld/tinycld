@@ -22,6 +22,7 @@ export {
     type FormPage,
     type FormRule,
     type HostTableColumn,
+    hostAllowsKind,
     hostColumnSchema,
     KIND_NAMES,
     keySchema,
