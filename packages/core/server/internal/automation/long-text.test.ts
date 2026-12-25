@@ -28,6 +28,10 @@ export default defineSchema({
         fieldRules: { secret: { read: row => eq(row.is_open, true) } },
     }),
     entries: collection({ fields: { title: text(), answer: text() } }),
+    copies: collection({
+        fields: { a: text(), b: text(), c: text() },
+        rules: { read: () => and(), create: () => and() },
+    }),
 })
 `
 
@@ -50,6 +54,8 @@ const changes = {
     nothing: () => {},
 }
 
+const ofCopy = ['a', 'b', 'c'].map(key => ({ key, label: key, type: 'text' }))
+
 provideAutomation(
     'widgets',
     {
@@ -62,6 +68,15 @@ provideAutomation(
             { id: 'change', label: 'Change', kind: 'native', params: [{ key: 'how', type: 'text' }] },
             { id: 'keep', label: 'Keep', kind: 'native', params: [{ key: 'text', type: 'text' }] },
             { id: 'mark', label: 'Mark', kind: 'native', params: [{ key: 'text', type: 'text', markdown: true }] },
+            { id: 'copy', label: 'Copy', kind: 'native', params: ofCopy },
+            {
+                id: 'make',
+                label: 'Make',
+                kind: 'record-op',
+                collection: 'widgets/copies',
+                op: { type: 'create', set: { a: { param: 'a' }, b: { param: 'b' }, c: { param: 'c' } } },
+                params: ofCopy,
+            },
         ],
     },
     {
@@ -77,6 +92,7 @@ provideAutomation(
                 },
             },
             'widgets/entries': { fields: { title: { type: 'text' }, answer: { type: 'text' } } },
+            'widgets/copies': { fields: { a: { type: 'text' }, b: { type: 'text' }, c: { type: 'text' } } },
         },
         triggers: {
             'entry-sent': {
@@ -89,6 +105,7 @@ provideAutomation(
         },
         actions: {
             change: { run: async ({ params, record }) => void (await changes[params.how](record.id)) },
+            copy: { run: async ({ params, write }) => void (await write(tx => tx.create('widgets/copies', params))) },
             mark: { run: async ({ rule, params }) => void (await kv.set('kept:' + rule.id, shapeOf(params.text))) },
             keep: {
                 async run({ rule, params, record, cutFields, row }) {
@@ -101,8 +118,12 @@ provideAutomation(
     }
 )
 
-rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note' }, ctx) => {
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret }, ctx) => {
     if (op === 'get') return kv.get(key)
+    if (op === 'two') {
+        const textOf = ({ char, count }) => char.repeat(count)
+        return void (await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, body: textOf(body), secret: textOf(secret) }))
+    }
     if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }))
     await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, [field]: char.repeat(count) + tail + ' the end.' })
 })
@@ -180,18 +201,20 @@ const keptOf = (client: SignedInClient, rule: string) =>
     probe(client, { op: 'get', key: `kept:${rule}` })
 
 const MIB = 1024 * 1024
+/** The most characters that an action gets. */
+const MOST = MAX_STEP_TEXT / 2
 const KEPT_BYTES = 64 * 1024
 
 test.each([
-    { what: 'Latin', char: 'x', bytes: 1, most: MAX_STEP_TEXT },
-    { what: 'not Latin', char: '漢', bytes: 3, most: MAX_STEP_TEXT / 2 },
+    { what: 'Latin', char: 'x', bytes: 1 },
+    { what: 'not Latin', char: '漢', bytes: 3 },
 ])('the largest text for an action, $what, starts its rule, and the action gets all of it', async given => {
-    const { char, bytes, most } = given
+    const { char, bytes } = given
     const member = await clients.signIn('member')
     const actions = [change('nothing'), keep('body')]
     const rule = await addRule(member, { conditions: endsWith('body', 'the end'), actions })
     const other = await addRule(member, { conditions: endsWith('body', 'not there'), actions })
-    const count = most - ' the end.'.length
+    const count = MOST - ' the end.'.length
     await addNote(member, { char, count })
 
     expect(await runOf(member, rule)).toMatchObject({
@@ -221,7 +244,7 @@ test.each([
 // The conditions still see the end of the text. Before the bound, the memory of a job was too small for the last one.
 test.each([
     { what: 'Latin', char: 'x', count: 2 * MIB },
-    { what: 'mixed', char: 'x', count: MAX_STEP_TEXT / 2, tail: '漢' },
+    { what: 'mixed', char: 'x', count: MOST, tail: '漢' },
     { what: 'not Latin', char: '漢', count: 1_000_000 },
 ])('a text over the bound, $what, starts its rule, and each action gets the start', async given => {
     const { char, count, tail = '' } = given
@@ -248,13 +271,61 @@ test.each([
 })
 
 // One character that is not Latin gives two bytes to each other character of the param
-test('the largest Latin text beside a title that is not Latin does not fill the memory', async () => {
+test('a long Latin text beside a title that is not Latin does not fill the memory', async () => {
     const member = await clients.signIn('member')
     const params = { title: 'Long', body: `{{body}}${'{{title}}'.repeat(50)}` }
     const rule = await addRule(member, { actions: [{ uid: 'a', ref: 'core:notify', params }] })
-    const count = MAX_STEP_TEXT - ' the end.'.length
+    const count = 2 * MOST - ' the end.'.length
     await addNote(member, { char: 'x', count, title: '漢'.repeat(500) })
     expect(await runOf(member, rule)).toMatchObject({ error: null, results: [{ status: 'ok' }] })
+})
+
+/** An action, and a record with a long text that the action uses and one that it does not use. */
+const mixes = [
+    {
+        what: 'a notification, and an unused text',
+        action: { ref: 'core:notify', params: { title: 'Long', body: '{{body}}' } },
+        body: { char: '漢', count: 624_000 },
+        secret: { char: '字', count: 400_000 },
+    },
+    ...['widgets:copy', 'widgets:make'].flatMap(ref => {
+        // One param that is not Latin gives two bytes to each character of the JSON of all of them
+        const action = { ref, params: { a: '{{body}}', b: '漢', c: '漢' } }
+        const none = { char: 'y', count: 0 }
+        return [
+            {
+                what: `${ref} with Latin text, and another param that is not Latin`,
+                action,
+                body: { char: 'x', count: 1_249_000 },
+                secret: none,
+            },
+            {
+                what: `${ref} with an unused text too`,
+                action,
+                body: { char: 'x', count: 1_249_000 },
+                secret: { char: 'y', count: 1_000_000 },
+            },
+            {
+                what: `${ref} with a text of quotes`,
+                action,
+                body: { char: '"', count: 620_000 },
+                secret: none,
+            },
+        ]
+    }),
+]
+describe.each(['personal', 'org'])('a step does not fill the memory, %s', scope => {
+    test.each(mixes)('$what', async ({ action, body, secret }) => {
+        const boss = await clients.signIn('owner')
+        const rule = await addRule(boss, { scope, actions: [{ uid: 'a', ...action }] })
+        await probe(boss, { op: 'two', id: newId(), owner: boss.id, body, secret })
+        await settleJobs(server)
+        const run = await runOf(boss, rule)
+        const stored = (await rows(boss, 'core/rules')).find(({ id }) => id === rule)
+        await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: rule }])
+        expect(run).toMatchObject({ error: null, results: [{ status: 'ok' }] })
+        expect(stored).toMatchObject({ failed_runs: 0 })
+    })
 })
 
 describe('a rule of another person', () => {
@@ -306,13 +377,13 @@ describe('a rule of another person', () => {
     }
 
     // Each character gets an escape in a param that holds markdown
-    test('does its action with an answer of 320,000 punctuation marks', async () => {
-        const answer = { char: '*', count: 320_000 }
-        expect(await actOnAnswer('widgets:mark', '{{fields.answer}}', answer)).toEqual({
-            length: 640_000,
-            start: '\\*\\',
-            end: '*\\*\\*\\*\\*',
-        })
+    test.each([
+        // The escape of a backslash takes two characters in JSON
+        ['all of it', 200_000, { length: 400_000, start: '\\*\\', end: '*\\*\\*\\*\\*' }],
+        ['a short one', 320_000, { length: 999, start: '\\*\\', end: '\\*\\*\\*\\*…' }],
+    ])('does its action with %s of an answer of %i punctuation marks', async (_what, count, kept) => {
+        const answer = { char: '*', count }
+        expect(await actOnAnswer('widgets:mark', '{{fields.answer}}', answer)).toEqual(kept)
     })
 
     test.each([40, 100])('does its action with %i copies of a long answer', async copies => {

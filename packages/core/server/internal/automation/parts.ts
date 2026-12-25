@@ -82,8 +82,8 @@ export interface ActionContext {
     readonly record: Row | null
     /**
      * The fields of `record` that have only the start of a long text, with `…` at the end. `row` and the params have the
-     * full text, as long as the row still has it, the rule may see it, and the texts of the step are not larger than
-     * `MAX_STEP_TEXT` together.
+     * full text, as long as the row still has it, the rule may see it, and the texts of the step and the other fields of
+     * the row are not larger than `MAX_STEP_TEXT` together.
      */
     readonly cutFields: readonly string[]
     /** It has the rules of the owner. It only reads: `write` gives the one that writes. */
@@ -94,8 +94,9 @@ export interface ActionContext {
      * Writes in one transaction, with the rules of the owner. Each record that `tx` writes tells its triggers which rule
      * wrote it. So the rule does not start itself, and rules that start each other stop.
      *
-     * Call it one time and make all the writes in `run`: a second call is an error. When the step runs again after the
-     * write, `run` does not run, and the answer is the stored one. So the answer must be JSON. A transaction has 1 s.
+     * Call it one time and make all the writes in `run`: a second call is an error, also when the first one failed and
+     * wrote nothing. So catch a `conflict` in `run`, or call `skip` after it. When the step runs again after the write,
+     * `run` does not run, and the answer is the stored one. So the answer must be JSON. A transaction has 1 s.
      *
      * Open: a record that a hook of a package writes because of this write has no such mark. Its triggers start at depth
      * 0, so a hook must not write a record that starts the same rule again.

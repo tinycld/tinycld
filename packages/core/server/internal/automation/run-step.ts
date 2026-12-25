@@ -244,6 +244,7 @@ function plannedStep(
         trigger: { ref: plan.trigger, collection },
         record: visibleRecord(run, plan),
         fields: plan.fields,
+        rowSize: plan.rowSize,
         depth: plan.depth,
         db,
         server,

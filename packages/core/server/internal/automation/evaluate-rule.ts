@@ -16,6 +16,7 @@ import {
 import type { Entry, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
+import { sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
 import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
@@ -109,6 +110,14 @@ export async function recordAtEvent(
     return stored === null && snapshot === null ? null : { ...stored, ...snapshot, id }
 }
 
+interface Visible {
+    fields: NamedField[]
+    /** The `sizeOfRow` of the row that a step of the rule can read. */
+    rowSize: number
+}
+
+const NOTHING: Visible = { fields: [], rowSize: 0 }
+
 /**
  * The declared fields that the rule may see, or null when it may not see the event. A rule of a person sees what the
  * person sees. A rule of the organization sees each declared field.
@@ -117,13 +126,16 @@ async function visibleFields(
     { trigger: { entry, trigger }, record, isDeleted, changed }: Subject,
     isPersonal: boolean,
     actor: Actor
-): Promise<NamedField[] | null> {
-    if (record === null || 'synthetic' in trigger) return []
+): Promise<Visible | null> {
+    if (record === null || 'synthetic' in trigger) return NOTHING
     const { schema, server } = entry.parts
     const declared = exposedFields(schema, trigger)
-    if (!isPersonal) return declared
+    // No step can read the row of a deleted record
+    if (!isPersonal) return { fields: declared, rowSize: isDeleted ? 0 : sizeOfRow(record) }
     // Nobody can read a deleted record, so nothing can say who may see a field with a read rule
-    if (isDeleted) return declared.filter(({ shape }) => !shape.hasReadRule)
+    if (isDeleted) {
+        return { fields: declared.filter(({ shape }) => !shape.hasReadRule), rowSize: 0 }
+    }
     const seen = await server.db.as(actor).get(trigger.collection as Address, record.id)
     if (seen === null) return null
     // The server leaves out the key of a field that the user may not read
@@ -136,7 +148,10 @@ async function visibleFields(
     // The value is of the event, and the right to read it is of now. A value from before can be one that the person could
     // never read, so a field with a read rule counts only while the value is the one that the person reads now.
     const isOfNow = (key: string) => isSame((seen as Row)[key] ?? null, record[key] ?? null)
-    return declared.filter(({ key, shape }) => isSeen(key) && (!shape.hasReadRule || isOfNow(key)))
+    const fields = declared.filter(
+        ({ key, shape }) => isSeen(key) && (!shape.hasReadRule || isOfNow(key))
+    )
+    return { fields, rowSize: sizeOfRow(seen) }
 }
 
 /** The value in the form of a record. An answer of a form is a text, also for a number and a date. */
@@ -190,7 +205,7 @@ export async function accessOf(rule: Rule, subject: Subject, db: ReadDb) {
     const isPersonal = rule.scope === 'personal'
     if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
     const actor = await ruleActor(db, rule)
-    const visible = 'refused' in actor ? [] : await visibleFields(subject, isPersonal, actor)
+    const visible = 'refused' in actor ? NOTHING : await visibleFields(subject, isPersonal, actor)
     return visible && { actor, visible }
 }
 
@@ -229,7 +244,7 @@ export async function evaluate(
 
     if ('refused' in actor) return ended({ error: actor.refused })
 
-    const fields = plannedFields(visible, record)
+    const fields = plannedFields(visible.fields, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay
     const summary = shortSummary(summaryOf(fields))
     try {
@@ -273,6 +288,7 @@ export async function evaluate(
         evenIfOff,
         actions: actions.data.map(withoutSecret),
         fields: record && fields,
+        rowSize: visible.rowSize,
     }
     const fitted = fittedPlan(plan, subject.cuts ?? new Map())
     if (fitted === null) {

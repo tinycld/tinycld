@@ -85,7 +85,8 @@ function endSome(
  * A job with more to do than fits in its time starts the next one, which goes on after `afterRule`.
  *
  * An error does not stop the job: each day it would stop at the same place, and the runs after it would stay open. After
- * an error it takes smaller parts, down to one run, and leaves only the run that has the fault.
+ * an error it takes smaller parts, down to one run, and leaves only the run that has the fault. Each new attempt of the job
+ * starts with smaller parts too. `attempt` is 1 for the first time that it runs.
  */
 export async function endLostRuns(
     {
@@ -95,6 +96,7 @@ export async function endLostRuns(
         left: leftBefore = [],
         size: sizeBefore = BATCH,
     }: LostRunsPayload,
+    attempt: number,
     db: Db,
     server: Pick<EngineServer, 'jobs' | 'kv' | 'log' | 'notify'>
 ) {
@@ -104,7 +106,8 @@ export async function endLostRuns(
     let hasFailed = hadFailed
     let done = afterRule
     let left = [...leftBefore]
-    let size = sizeBefore
+    // A part that fills the memory can end the attempt with no error to catch
+    let size = Math.max(1, Math.floor(sizeBefore / 4 ** (attempt - 1)))
     const goOn = () => {
         const next: LostRunsPayload = {
             afterRule: done,

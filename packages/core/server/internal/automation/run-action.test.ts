@@ -4,9 +4,16 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const COLLECTION = 'stub/cards'
 const SECRET = 'a "b" c'
+const CARD = { key: 'card', type: 'relation', relationTarget: COLLECTION } as const
 
-/** A step of the action `act`, on a server with a store for the rows and the marks. */
-async function prepare(act: (ctx: ActionContext) => Promise<void>) {
+/**
+ * A step of the action `act`, on a server with a store for the rows and the marks. With `mayUse`, the rule names the
+ * card `card`, and the package answers with it.
+ */
+async function prepare(
+    act: (ctx: ActionContext) => Promise<void>,
+    mayUse?: () => Promise<boolean>
+) {
     // The list of the entries is of the module, and it closes at the first read
     vi.resetModules()
     const registry = await import('@tinycld/core/server/automation/registry')
@@ -59,18 +66,23 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
                     id: 'act',
                     label: 'Act',
                     kind: 'native',
-                    params: [{ key: 'token', type: 'text', secret: true }],
+                    params: [
+                        { key: 'token', type: 'text', secret: true },
+                        ...(mayUse ? [CARD] : []),
+                    ],
                 },
             ],
         },
         {
             server: { hooks, db, rpc: {} } as never,
-            schema: {},
-            actions: { act: { run: act } },
+            schema: { [COLLECTION]: { fields: {} } },
+            actions: { act: { run: act, ...(mayUse && { mayUseRecord: { card: mayUse } }) } },
         }
     )
+    if (mayUse) rows.set('card', { id: 'card', _version: 1 })
     const log = { error: vi.fn(), warn: vi.fn() }
-    const action = { uid: 'a', ref: 'stub:act', params: { token: '__saved__' } }
+    const params = { token: '__saved__', ...(mayUse && { card: 'card' }) }
+    const action = { uid: 'a', ref: 'stub:act', params }
     const step = {
         action,
         rule: { id: 'r', name: 'rule', scope: 'personal' },
@@ -162,6 +174,28 @@ test('an action that throws `null` is in the log', async () => {
         action: 'stub:act',
         error: 'null',
     })
+})
+
+// The end of the memory shows as one of the two, and the text for the user does not say it
+test.each([null, undefined])('a check of a record that throws `%s` is in the log', async thrown => {
+    const act = vi.fn()
+    const { run, log } = await prepare(act, () => Promise.reject(thrown))
+    expect(await run()).toMatchObject({
+        status: 'error',
+        message: 'This action cannot use the record that the rule names.',
+    })
+    expect(act).not.toHaveBeenCalled()
+    expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.action', expect.any(String), {
+        ruleId: 'r',
+        action: 'stub:act',
+        error: String(thrown),
+    })
+})
+
+test('a check of a record that says no is not in the log', async () => {
+    const { run, log } = await prepare(vi.fn(), async () => false)
+    expect(await run()).toMatchObject({ status: 'error' })
+    expect(log.error).not.toHaveBeenCalled()
 })
 
 test('an action gets no object with full authority', async () => {

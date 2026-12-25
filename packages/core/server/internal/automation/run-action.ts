@@ -52,6 +52,8 @@ export interface PlannedStep {
     record: Row | null
     /** The values for the placeholders. Null for a run with no record. */
     fields: readonly PlannedField[] | null
+    /** As in the plan: how much memory the row of now takes, before the step reads it. */
+    rowSize: number
     depth: number
     /** The database of core with full authority, for the secret of the action. No action gets it. */
     db: Db
@@ -131,6 +133,22 @@ export async function currentRecord(
         : await storedRow(entry, collection, record.id)
 }
 
+/** Whether `currentRecord` gives a record. It does not read the record, whose texts can fill the memory of the step. */
+export async function hasCurrentRecord(
+    { trigger: { collection }, record, rule, owner }: PlannedStep,
+    { parts }: Entry
+): Promise<boolean> {
+    if (record === null || collection === null) return false
+    const { db } = parts.server
+    const reader = rule.scope === 'personal' ? db.as(owner) : db
+    const found = await reader.aggregate(collection as Address, {
+        where: { id: { _eq: record.id } },
+        groupBy: ['id'],
+        measures: [{ fn: 'count', as: 'records' }],
+    })
+    return found.length > 0
+}
+
 /** The files of the record, for a rule that may see the record now. */
 async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
     const { trigger, rule, owner } = step
@@ -147,7 +165,7 @@ async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
 }
 
 const SECOND_WRITE =
-    'This action called `write` more than one time. Only the first call can write, so other records can be unchanged.'
+    'This action called `write` more than one time. Only the first call can write, so records can be unchanged.'
 
 /** What an action gets, for one attempt of its step. Nothing in it has full authority. */
 export function makeActionContext(
@@ -259,10 +277,10 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
         return { ref, status: 'ok' }
     } catch (error) {
         const message = messageOf(error, secret)
-        const cause = error instanceof RecordRefused ? error.cause : undefined
-        const defect = message === undefined ? error : cause
-        // Not the value of the error alone: the engine throws `null` when it has no memory for an error
-        if (message === undefined || cause !== undefined) {
+        // Not by the value: the engine throws `null` or `undefined` when it has no memory for an error
+        const hasCause = error instanceof RecordRefused && 'cause' in error
+        const defect = hasCause ? error.cause : error
+        if (message === undefined || hasCause) {
             step.server.log.error('automation.action', 'an action failed', {
                 ruleId: step.rule.id,
                 action: ref,

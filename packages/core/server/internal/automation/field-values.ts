@@ -9,6 +9,7 @@ import {
     packageOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { BYTES_OF_CHARACTER, sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
 import { shortText } from '@tinycld/core/server/internal/automation/run-bounds'
@@ -21,14 +22,13 @@ import {
 /**
  * The bytes in memory of the texts that one step gets, as JSON: each text that takes the place of a placeholder, and each
  * long text that it reads from the row. An action makes copies of them, such as the body of a webhook, and a job has
- * 16 MiB. The step ended with `out_of_memory` with these texts, at `6fcd7676`:
- * - Latin: 3.4 million characters in a webhook, and 2.6 million in a notification;
- * - not Latin, or Latin with one other character: 1 million, and 840,000 to 890,000;
- * - Latin, when another field of the webhook is not Latin: 1.5 million. This is the smallest distance from the bound.
+ * 16 MiB. With texts that are not Latin, a step ended with `out_of_memory` at 840,000 to 1 million characters, at
+ * `6fcd7676`.
  *
- * A param is one text, so one character that is not Latin gives two bytes to each other one in it. A notification with
- * 1.25 million Latin characters and 50 copies of a title that is not Latin filled the memory. So a value beside other
- * text counts with two bytes: the other values are not known yet.
+ * Each character counts two bytes, also a Latin one: all params of an action go into one JSON text, and one character
+ * that is not Latin gives two bytes to each other one in it. So the bound is 625,000 characters.
+ *
+ * A step that reads a full text holds the full row, so the fields that the action does not use count too.
  *
  * It can rise when Ferrobase has G118 and G123.
  */
@@ -40,19 +40,16 @@ const ROOM_OF_SHORT = 50_000
 const SLICE = 64 * 1024
 
 /**
- * The engine keeps a text with one byte for each character only while all of them are Latin-1. A control character has six
- * characters in JSON. It counts in slices, because the JSON of the full text could fill the memory.
+ * A control character has six characters in JSON. It counts in slices, because the JSON of the full text could fill the
+ * memory.
  */
-function bytesAsJson(text: string, isWide = hasWide(text)) {
+function bytesAsJson(text: string) {
     let characters = 0
     for (let from = 0; from < text.length; from += SLICE) {
         characters += JSON.stringify(text.slice(from, from + SLICE)).length - 2
     }
-    return (isWide ? 2 : 1) * characters
+    return BYTES_OF_CHARACTER * characters
 }
-
-/** Whether each character of the text takes two bytes in memory. */
-export const hasWide = (text: string) => /[\u0100-\uffff]/.test(text)
 
 type Cell = Awaited<ReturnType<ActionContext['row']>>[number]['value']
 
@@ -70,8 +67,6 @@ async function nameOf(address: string, record: Row, owner: Actor): Promise<strin
 interface TextUse {
     /** The number of placeholders. */
     copies?: number
-    /** The param has other text, which can be not Latin. Then the copies in it take two bytes for each character. */
-    isMixed?: boolean
     /** The escapes that the value needs in its param. */
     makeSafe?: (value: string) => string
     /** False for a param that gets only the start of a long text. */
@@ -82,14 +77,17 @@ interface FieldsOfStep {
     trigger: { ref: string }
     owner: Actor
     fields: readonly PlannedField[] | null
+    /** The `sizeOfRow` of what `readRecord` gives, at the event. */
+    rowSize: number
 }
 
 /**
  * Reads the values of the fields, each related record one time. `readRecord` gives the record as it is now, as the rule
- * may see it now. It runs one time at most, and only when an action uses a text that is cut in the plan.
+ * may see it now. It runs one time at most, and only when an action uses a text that is cut in the plan, and this text
+ * and the row have room.
  */
 export function fieldValues(
-    { trigger, owner, fields }: FieldsOfStep,
+    { trigger, owner, fields, rowSize }: FieldsOfStep,
     readRecord: () => Promise<Row | null>
 ) {
     const found = findTrigger(trigger.ref)
@@ -106,13 +104,41 @@ export function fieldValues(
     }
     /** The long texts that the step has in full. */
     const given = new Set<string>()
+    /** The bytes of the row, without the texts in `given`. They take room only when the step has read the row. */
+    let unused = rowSize
+    let isRead = false
 
-    /** All of a cut text. Null when the row does not have the text of the event any more. */
-    async function fullText({ key, value, length }: CutField): Promise<string | null> {
-        current ??= readRecord()
+    /** The part of `unused` that is this text: a text of the row counts by its use, and not a second time. */
+    const ownPart = ({ key, length }: CutField) =>
+        given.has(key) ? 0 : Math.min(unused, BYTES_OF_CHARACTER * length)
+    const roomOfFull = (field: CutField) => room - (isRead ? 0 : unused) + ownPart(field)
+
+    async function readRow() {
+        const row = await readRecord()
+        // The row of now: another write can have made it larger
+        unused = row === null ? 0 : sizeOfRow(row)
+        room -= unused
+        isRead = true
+        return row
+    }
+
+    /** All of a cut text. Null when it has no room, or when the row does not have the text of the event any more. */
+    async function fullText(field: CutField, copies: number): Promise<string | null> {
+        const { key, value, length } = field
+        // Before the read: a text that is too large in any case needs no memory
+        if (copies * BYTES_OF_CHARACTER * length > roomOfFull(field)) return null
+        current ??= readRow()
         const now = (await current)?.[key]
         const isOfEvent = typeof now === 'string' && now.length === length && now.startsWith(value)
         return isOfEvent ? now : null
+    }
+    function hasTakenFull(field: CutField, cost: number) {
+        if (cost > roomOfFull(field)) return false
+        const own = ownPart(field)
+        unused -= own
+        room += own - cost
+        given.add(field.key)
+        return true
     }
 
     /**
@@ -121,13 +147,10 @@ export function fieldValues(
      */
     async function sharedValue(field: PlannedField): Promise<unknown> {
         if (!field.cut) return field.value
-        const { key, length } = field
-        // Before the read: a text that is too large in any case needs no memory
-        if (!given.has(key) && length > room) return startOf(field)
-        const text = await fullText(field)
-        if (text === null || !(given.has(key) || hasTaken(bytesAsJson(text)))) return startOf(field)
-        given.add(key)
-        return text
+        const isGiven = given.has(field.key)
+        const text = await fullText(field, isGiven ? 0 : 1)
+        const hasRoom = text !== null && (isGiven || hasTakenFull(field, bytesAsJson(text)))
+        return hasRoom ? text : startOf(field)
     }
 
     /**
@@ -136,21 +159,22 @@ export function fieldValues(
      */
     async function fittedText(
         field: PlannedField,
-        { copies = 1, isMixed = false, makeSafe = text => text, hasFull = true }: TextUse
+        { copies = 1, makeSafe = text => text, hasFull = true }: TextUse
     ): Promise<string> {
-        const costOf = (text: string) => copies * bytesAsJson(text, isMixed || hasWide(text))
-        const isRead = field.cut && hasFull && copies * field.length <= room
-        const full = isRead ? await fullText(field) : null
+        const costOf = (text: string) => copies * bytesAsJson(text)
+        const full = field.cut && hasFull ? await fullText(field, copies) : null
+        // First without the escapes, which make a text longer
+        if (field.cut && full !== null && costOf(full) <= roomOfFull(field)) {
+            const escaped = makeSafe(full)
+            if (hasTakenFull(field, costOf(escaped))) return escaped
+        }
         const known = field.cut ? startOf(field) : await plainText(field)
         const short = shortText(known)
-        for (const text of [full, known, short]) {
+        for (const text of [known, short]) {
             const isShort = text === short
-            // First without the escapes, which make a text longer
-            if (text === null || (!isShort && costOf(text) > room)) continue
+            if (!isShort && costOf(text) > room) continue
             const escaped = makeSafe(text)
-            if (!hasTaken(costOf(escaped), isShort)) continue
-            if (text === full) given.add(field.key)
-            return escaped
+            if (hasTaken(costOf(escaped), isShort)) return escaped
         }
         return makeSafe('…')
     }

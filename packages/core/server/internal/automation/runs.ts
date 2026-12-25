@@ -42,6 +42,8 @@ export interface RunPlan {
     actions: RuleActionItem[]
     /** Null for a run with no record. */
     fields: PlannedField[] | null
+    /** The `sizeOfRow` of the row that a step reads for a cut text, with the fields that the plan does not have. */
+    rowSize: number
 }
 
 export interface StepPayload {

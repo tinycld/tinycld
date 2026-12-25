@@ -1310,9 +1310,12 @@ describe('core:notify', () => {
         const pin = 'only-for-admins'
         await addPart(member, { pin })
         const runs = await runsOf(member, id)
-        expect(runs).toMatchObject([{ results: [DONE, { status: 'error' }, { status: 'error' }] }])
+        expect(runs).toMatchObject([{ results: [DONE, DONE, { status: 'error' }] }])
         const seen = await notificationsOf(member)
-        expect(seen).toMatchObject([{ title: 'bolt[]', body: null, path: '/a/parts?q=' }])
+        expect(seen).toMatchObject([
+            { title: 'bolt[]', body: null, path: '/a/parts?q=' },
+            { title: '(no title)', body: null, path: null },
+        ])
         expect(JSON.stringify([seen, runs])).not.toContain(pin)
 
         // A rule of the organization sees each declared field
@@ -1327,10 +1330,22 @@ describe('core:notify', () => {
         await remove(boss, 'core/rules', org)
     })
 
-    const NO_TITLE = 'The title of this notification is empty.'
+    // Another person can choose the title of the record, and must not turn off the rule
+    test.each([
+        ['spaces', ' \n '],
+        ['line ends', '\n'.repeat(1000)],
+        ['a hidden character', '\u202e'],
+    ])('gets a text for a title of %s', async (_what, title) => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, onPart({ title: '{{title}}', body: 'It is new.' }))
+        await addPart(member, { title })
+        expect(await runsOf(member, id)).toMatchObject([{ results: [DONE] }])
+        expect((await ruleOf(member, id))?.failed_runs).toBe(0)
+        const [seen] = await notificationsOf(member)
+        expect(seen).toMatchObject({ title: '(no title)', body: 'It is new.' })
+    })
+
     test.each<[string, Record<string, string>, string, string]>([
-        ['a title of spaces', { title: '{{title}}' }, ' \n ', NO_TITLE],
-        ['a hidden character as the title', { title: '{{title}}' }, '\u202e', NO_TITLE],
         ...['..', '.', 'a/b', ''].map((value): [string, Record<string, string>, string, string] => [
             `the link value '${value}'`,
             { title: 'x', url: '/p/{{title}}' },

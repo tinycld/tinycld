@@ -87,7 +87,9 @@ jobs.define<DeletedOwnerPayload>(DELETED_OWNER_JOB, ({ payload, db }) =>
 )
 jobs.define<SchedulesPayload>(SCHEDULES_JOB, ({ payload, db }) => runDueRules(payload, db, server))
 jobs.define<PrunePayload>(PRUNE_JOB, ({ payload, db }) => prune(payload, db, server))
-jobs.define<LostRunsPayload>(LOST_RUNS_JOB, ({ payload, db }) => endLostRuns(payload, db, server))
+jobs.define<LostRunsPayload>(LOST_RUNS_JOB, ({ payload, job, db }) =>
+    endLostRuns(payload, job.attempt, db, server)
+)
 // In UTC. A time that a stop of the server missed runs one time
 cron.schedule(SCHEDULES_JOB, '* * * * *', SCHEDULES_JOB, { payload: {} })
 cron.schedule(PRUNE_JOB, '17 3 * * *', PRUNE_JOB, { payload: { isDaily: true } })

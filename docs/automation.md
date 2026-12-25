@@ -190,6 +190,9 @@ the load of the server code, so you see it at the first start.
 
 - **An action calls `write` one time.** Make all the writes of the action in its
   callback. A second call is an error, also in a `Promise.all`.
+- **A call of `write` that failed counts too.** Do not catch its error and call
+  `write` again. When a record can exist already, catch the `conflict` in the
+  callback, or call `skip` after the error.
 - **`write` happens one time,** also when the step runs again after a stop of the
   server. The callback does not run again then, and `write` gives its stored
   answer. So the answer must be JSON.
@@ -221,6 +224,7 @@ the load of the server code, so you see it at the first start.
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s, so keep `write` short |
+| The long texts of one action together, with the fields of the record that it does not use | 625,000 characters. Above that, it gets the start of a text |
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | The runs in the history of a rule | 200 |
 | Failures in a row before a rule goes off | 20 |

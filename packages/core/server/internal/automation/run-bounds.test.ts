@@ -74,6 +74,7 @@ describe('the plan of a run', () => {
         evenIfOff: false,
         actions: [],
         fields: [{ key: 'body', label: 'Body', type: 'text', value: text }],
+        rowSize: 0,
     })
 
     test.each(['x', '漢'])('is too large by its text of %s', char => {
@@ -181,6 +182,8 @@ describe('the plan of a run', () => {
             { key: 'title', label: 'Title', type: 'text', value: 'short' },
             { key: 'body', label: 'Body', type: 'text', value, cut: true, length: body.length },
         ])
+        const size = 2 * body.length
+        expect(run?.plan?.rowSize).toBe(size - (size % 10_000))
     })
 
     test('has less of each long text until it fits', async () => {

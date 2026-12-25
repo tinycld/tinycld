@@ -43,10 +43,13 @@ function fakeDb() {
             async delete(name: string, id: string) {
                 tableOf(given, name).delete(id)
             },
-            /** The one query of a step: the end of one run, and its rule. */
-            async aggregate(name: string, { where }: { where: { id: { _eq: string } } }) {
+            /** A step asks only for some fields of one row. */
+            async aggregate(
+                name: string,
+                { where, groupBy }: { where: { id: { _eq: string } }; groupBy: string[] }
+            ) {
                 const row = tableOf(given, name).get(where.id._eq)
-                return row === undefined ? [] : [{ group: [row.finished_at ?? null, row.rule] }]
+                return row === undefined ? [] : [{ group: groupBy.map(key => row[key] ?? null) }]
             },
             as: () => access,
         }
@@ -77,6 +80,8 @@ function fakeDb() {
     const now = {
         get: (name: string, id: string) => accessTo(tables).get(name, id),
         find: (name: string) => accessTo(tables).find(name),
+        aggregate: (...args: Parameters<ReturnType<typeof accessTo>['aggregate']>) =>
+            accessTo(tables).aggregate(...args),
     }
     const kv = {
         get: async (key: string) => stored.get(key) ?? null,

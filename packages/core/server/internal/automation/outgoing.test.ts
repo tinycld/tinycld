@@ -465,8 +465,8 @@ describe('on a server that reaches the test servers', () => {
         })
 
         // Another person can choose the size, and an error would count as a failure of the rule
+        // No Latin text is too long: an action gets 625,000 characters at most, and the rule has about 300,000
         test.each([
-            ['Latin', 'x', 120, 1_048_573],
             ['not Latin', '漢', 40, 349_524],
             // The limit is inside a pair of surrogates
             ['of pairs', '😀', 30, 262_143],

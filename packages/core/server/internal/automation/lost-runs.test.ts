@@ -154,7 +154,7 @@ describe('the time of the job', () => {
             },
         }
         const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
-        await endLostRuns({ afterRule: 'q000' }, ...([db, server] as unknown as [never, never]))
+        await endLostRuns({ afterRule: 'q000' }, 1, ...([db, server] as unknown as [never, never]))
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
         })
@@ -202,7 +202,7 @@ describe('a job that runs again', () => {
             log: { error: vi.fn() },
         }
         const run = () =>
-            endLostRuns({ afterRule: idOf(0) }, ...([db, server] as unknown as [never, never]))
+            endLostRuns({ afterRule: idOf(0) }, 1, ...([db, server] as unknown as [never, never]))
         void run()
         await stop.promise
         expect(asked).not.toContain(idOf(101))
@@ -274,10 +274,26 @@ describe('an error of the job of each day', () => {
         const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
         const kv = { delete: vi.fn() }
         const server = { jobs: { enqueue }, log, kv }
-        const run = (payload: object = {}) =>
-            endLostRuns(payload, ...([db, server] as unknown as [never, never]))
+        const run = (payload: object = {}, attempt = 1) =>
+            endLostRuns(payload, attempt, ...([db, server] as unknown as [never, never]))
         return { run, ended, enqueued, log, open, kv }
     }
+
+    // A job whose memory is full can end with no error that code can catch
+    test.each([
+        { attempt: 1, payload: {}, runs: 50 },
+        { attempt: 2, payload: {}, runs: 12 },
+        { attempt: 3, payload: {}, runs: 3 },
+        { attempt: 5, payload: {}, runs: 1 },
+        // The job before it had smaller parts already
+        { attempt: 1, payload: { size: 12 }, runs: 12 },
+        { attempt: 2, payload: { size: 12 }, runs: 3 },
+    ])('attempt $attempt with $payload starts with a part of $runs runs', async given => {
+        const { run, ended, log, open } = fake({ total: 60 })
+        await run(given.payload, given.attempt)
+        expect(log.warn.mock.calls[0]?.[2]).toEqual({ runs: given.runs })
+        expect(ended.sort()).toEqual([...open.keys()].sort())
+    })
 
     test('says that the work of the day has its end only when no run is left', async () => {
         const good = fake({ total: 3 })

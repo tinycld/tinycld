@@ -5,7 +5,6 @@ import { ownValue, targetOf } from '@tinycld/core/server/internal/automation/che
 import type { findAction } from '@tinycld/core/server/internal/automation/entries'
 import {
     type fieldValues,
-    hasWide,
     markdownFields,
 } from '@tinycld/core/server/internal/automation/field-values'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
@@ -34,18 +33,17 @@ async function rendered(
 ) {
     // A name is a read of the database, and `renderTemplate` cannot wait
     const uses = new Map<string, number>()
-    const ownText = renderTemplate(text, key => {
+    renderTemplate(text, key => {
         uses.set(key, (uses.get(key) ?? 0) + 1)
         return ''
     })
-    const isMixed = uses.size > 1 || hasWide(ownText)
     const isMarkdown = 'markdown' in param && param.markdown === true
     const texts = new Map<string, string>()
     for (const [key, copies] of uses) {
         const makeSafe =
             escapeValue ?? (isMarkdown ? escapeForMarkdown(key, isMarkdownField) : undefined)
         // No server takes an address with a long text
-        const use = { copies, isMixed, makeSafe, hasFull: !escapeValue }
+        const use = { copies, makeSafe, hasFull: !escapeValue }
         texts.set(key, await values.text(key, use))
     }
     return renderTemplate(text, key => texts.get(key) ?? '')

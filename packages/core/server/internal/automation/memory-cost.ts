@@ -11,7 +11,8 @@
 
 /** An object, a list, a text, a number and so on. */
 const COST_OF_VALUE = 100
-const COST_OF_CHARACTER = 2
+/** The engine keeps a text with one byte for each character only while all of them are Latin-1. */
+export const BYTES_OF_CHARACTER = 2
 
 /**
  * The most that a plan costs. The smallest plan that filled the memory cost three times as much: a step also has the full
@@ -25,7 +26,7 @@ const lengthInJson = (text: string) =>
 
 /** The cost of a JSON value, about in bytes. */
 export function memoryCost(value: unknown): number {
-    if (typeof value === 'string') return COST_OF_VALUE + COST_OF_CHARACTER * lengthInJson(value)
+    if (typeof value === 'string') return COST_OF_VALUE + BYTES_OF_CHARACTER * lengthInJson(value)
     if (typeof value !== 'object' || value === null) return COST_OF_VALUE
     let cost = COST_OF_VALUE
     if (Array.isArray(value)) {
@@ -33,7 +34,22 @@ export function memoryCost(value: unknown): number {
         return cost
     }
     for (const [key, item] of Object.entries(value)) {
-        cost += COST_OF_CHARACTER * key.length + memoryCost(item)
+        cost += BYTES_OF_CHARACTER * key.length + memoryCost(item)
     }
     return cost
+}
+
+const STEP_OF_SIZE = 10_000
+
+/**
+ * About the bytes of a row in the memory of a step. A text counts with no escapes: it is no JSON there. The owner of the
+ * rule reads this number in the plan, and it has the fields that no action shows. So it is a round one, which does not
+ * say how long a short secret is.
+ */
+export function sizeOfRow(row: Readonly<Record<string, unknown>>): number {
+    let size = 0
+    for (const value of Object.values(row)) {
+        size += typeof value === 'string' ? BYTES_OF_CHARACTER * value.length : memoryCost(value)
+    }
+    return size - (size % STEP_OF_SIZE)
 }
