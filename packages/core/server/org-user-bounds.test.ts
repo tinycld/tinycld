@@ -256,11 +256,20 @@ test('a list of more than one page, of persons with the longest texts, has each 
     expect(names).toEqual([...names].sort())
 })
 
-// The audit log reads their names, 100 rows at one time
-test('one write adds 100 persons with the longest texts to a group', async () => {
+// The audit log reads their names in a hook of the write
+test.each([
+    { count: 100, texts: 'the longest texts', stored: null },
+    // Rows that a version with no bound stored: a read of the whole rows takes more memory than the hook has
+    { count: 10, texts: 'very large texts that are stored already', stored: LARGE },
+])('one write adds $count persons with $texts to a group', async ({ count, stored }) => {
     const group = { id: newId(), name: 'Crew', description: '' }
     await insert(owner, 'user_groups', group)
-    const seats = addLargestPersons(100).map(user => ({ id: newId(), group_id: group.id, user }))
+    const users = addLargestPersons(count)
+    if (stored !== null) {
+        const store = openDatabase().prepare(STORE)
+        for (const id of users) store.run({ id, crop: stored, color: stored, emoji: stored })
+    }
+    const seats = users.map(user => ({ id: newId(), group_id: group.id, user }))
     await owner.connection.write(
         seats.map(row => ({ op: 'insert' as const, collection: 'group_members', row }))
     )
