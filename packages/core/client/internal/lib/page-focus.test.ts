@@ -500,6 +500,8 @@ describe('a layer that closes, and its opener', () => {
             await nextFrame()
             await nextFrame()
             expect(focused()).toBe(byId('region'))
+            // Without it, a browser gives the region no focus. The DOM of this test does.
+            expect(byId('region').hasAttribute('tabindex')).toBe(true)
         })
     })
 
