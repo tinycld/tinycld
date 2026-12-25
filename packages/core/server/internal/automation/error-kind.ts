@@ -8,6 +8,8 @@ export const isPassing = (error: unknown) => PASSING_CODES.has(kindOfError(error
  * as they want.
  */
 export function kindOfError(error: unknown): { error: string; code?: string } {
+    // `rethrowIfMemoryEnded` in `memory-ended.ts` says why: the memory of the call ended
+    if (error === null || error === undefined) return { error: 'NoValue' }
     if (!(error instanceof Error)) return { error: typeof error }
     const { name } = error
     return 'code' in error && typeof error.code === 'string'

@@ -11,6 +11,7 @@ import { endRequests } from '@tinycld/core/server/internal/classifier/end'
 import { findSource } from '@tinycld/core/server/internal/classifier/entries'
 import { LONGEST_WAIT_MS } from '@tinycld/core/server/internal/classifier/limits'
 import type { ClassifyResult } from '@tinycld/core/server/internal/classifier/steps'
+import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 export const LOST_JOB = 'classifier-lost-requests'
 /** The requests of one job, which has 10 s. Each record has a transaction of its own, and one of them can take 1 s. */
@@ -46,9 +47,13 @@ async function endSome(tx: Tx, { app, collection, record_id: recordId }: Request
     return rows.length
 }
 
-/** Ends each request of the page. An error for one record stays in the log, and the next day tries it again. */
+/**
+ * Ends each request of the page. An error for one record stays in the log, and the next day tries it again. It gives the
+ * errors too, so that the job can fail after all its work.
+ */
 async function endPage(db: Db, rows: readonly Request[]) {
     let count = 0
+    const errors: unknown[] = []
     const byRecord = Map.groupBy(rows, ({ app, collection, record_id }) =>
         JSON.stringify([app, collection, record_id])
     )
@@ -61,14 +66,16 @@ async function endPage(db: Db, rows: readonly Request[]) {
                 const key = `classifier-lost-${row.id}`
                 count += await db.transaction(tx => endSome(tx, row, ids), { key })
             } catch (error) {
-                log.error('classifier.lost', 'old classifications could not be ended', {
-                    app: row.app,
-                    ...kindOfError(error),
-                })
+                errors.push(error)
+                const isMemoryEnd = error === null || error === undefined
+                const text = isMemoryEnd
+                    ? 'the memory of the job ended, so old classifications have no end yet'
+                    : 'old classifications could not be ended'
+                log.error('classifier.lost', text, { app: row.app, ...kindOfError(error) })
             }
         }
     }
-    return count
+    return { count, errors }
 }
 
 /** Ends one page. After a full one it starts the next job, which goes on after `after`. */
@@ -82,9 +89,13 @@ export async function endLostRequests({ payload, db }: JobContext<LostPayload>):
         orderBy: [{ field: 'id', direction: 'asc' }],
         limit: PAGE,
     })
-    const count = await endPage(db, rows)
+    const { count, errors } = await endPage(db, rows)
     if (count > 0) log.warn('classifier.lost', 'classifications had no end', { requests: count })
-    if (rows.length < PAGE) return
-    const next = { after: rows.at(-1)?.id } satisfies LostPayload
-    await db.transaction(() => jobs.enqueue(LOST_JOB, next), { key: 'classifier-lost-next-job' })
+    if (rows.length === PAGE) {
+        const next = { after: rows.at(-1)?.id } satisfies LostPayload
+        const key = 'classifier-lost-next-job'
+        await db.transaction(() => jobs.enqueue(LOST_JOB, next), { key })
+    }
+    // Last, so that one record holds back no other one. The next run finds only the requests that are left
+    for (const error of errors) rethrowIfMemoryEnded(error)
 }
