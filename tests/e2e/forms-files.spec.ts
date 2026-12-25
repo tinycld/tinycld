@@ -326,6 +326,32 @@ test('another file after a lost answer takes the place of the one that was store
     await expectFiles(page, ['second.txt'])
 })
 
+test('a file added after a lost answer is stored once, also when the next answer is lost too', async ({
+    page,
+}) => {
+    const writes = await holdWrites(page)
+    await login(page)
+    const form = await buildForm(page, { isMultiple: true })
+    const name = uniqueRecord('Widget')
+    await startWidget(page, form, name)
+    const createLost = async () => {
+        writes.start()
+        await page.getByTestId('formsstub-widget-create').click()
+        await writes.loseAnswer()
+        writes.stop()
+        await expect(page.getByTestId('formsstub-widget-create')).toBeEnabled()
+    }
+    await createLost()
+    await choose(page, textFile('later.txt'))
+    await createLost()
+    // The server has the row of the file, which no rule lets a user update
+    await create(page)
+    await openWidget(page, name)
+    await expectFiles(page, ['later.txt'])
+    await reopen(page, name)
+    await expectFiles(page, ['later.txt'])
+})
+
 test('a field that a rule hides keeps its files', async ({ page }) => {
     await login(page)
     const form = await buildHidingForm(page)
