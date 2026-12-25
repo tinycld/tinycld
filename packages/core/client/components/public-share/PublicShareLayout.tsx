@@ -193,7 +193,7 @@ function Refused({ status }: { status: number }) {
             title={isGone ? 'Link not available' : 'Link not found'}
             text={
                 isGone
-                    ? 'This link is not open now. Open it again later, or ask the person who sent it.'
+                    ? 'This link is not open now. Ask the person who sent it.'
                     : 'This link does not exist, or the file was removed.'
             }
         />

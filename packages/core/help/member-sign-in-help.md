@@ -62,7 +62,7 @@ person do not work while the account is disabled.
 
 To give the access back, choose **Enable the account**. The person signs in with
 the same password, and makes new app passwords. The share links of the person work
-again, but not those of a guest.
+again, but the links of a guest do not.
 
 For a person who did not accept the invite yet, a disable stops the invite link.
 After the enable, make a new link and send it.

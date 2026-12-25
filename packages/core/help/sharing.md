@@ -21,13 +21,13 @@ Open the sharing dialog of the record in its app, and close the link there. You 
 - A person who has the page open loses the file from the screen when the page asks the server again. It asks when the person comes back to the page, and at least each 10 minutes while the page is in front.
 - When you delete the record, the page shows **Link not found**.
 
-A link also does not open while the account of its owner is disabled, or while its owner is a guest. It opens again when an admin enables the account, or makes the person a member again. A visitor who has the page open then loads it again.
+A link also does not open while the account of its owner is disabled, or while its owner is a guest. It opens again when an admin enables the account of a member, or makes a guest a member again. A visitor who still has the page on the screen must load it again.
 
 **A file that a person downloaded stays with that person.** A closed link does not take it back. A download that runs when you close the link can also come to its end.
 
 ## If a link does not open
 
-- **Link not available**: the link has ended, or it is closed now. Open it again later, or ask the person who sent it.
+- **Link not available**: the link has ended, or it is not open now. Ask the person who sent it.
 - **Link not found**: ask the person who sent the link for a new one.
 - **Could not open this link**: the server did not answer. Press **Try again**.
 - **This link has reached its download limit**: the operator of the server can limit the downloads of one link. Ask the person who sent the link.

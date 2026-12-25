@@ -2912,7 +2912,7 @@ routes.get(
   - The link is closed (410 `link_gone`) when the row has no owner, and when the owner is not there, is deleted, is disabled, is a guest or has an unknown role.
   - A read of the owner that fails is not a closed link. `shareOwnerCanHold` writes the warning `share_owner_unreadable`, with the area that you give, and throws the error on. The visitor gets a server error with no data, which the page shows with "Try again".
   - This is so for each request: the first opening, each request of an open session, each new address of a file, and each GET of an address that was signed before. A link that is closed or ended already costs no read of its owner.
-  - Nothing writes to the link. It opens again when the person is enabled, or is a member again.
+  - Nothing writes to the link. It opens again when a disabled member is enabled, or when a guest is a member again. For a guest, an enable is not enough.
   - A route of a link is public, and has no signed-in user. So the read of `users` runs with full authority (`ctx.admin.db`), and the visitor gets nothing of the row: only the answer of a closed link.
   - It is a read, and not a hook on `users`: the sign-in system writes a role or a disable with no `before` and no `beforeCommit` hook of `users`, and an `after` hook can be lost.
   - To prove it in your package, give `suspendOwner` to `proveShareContract` (below). Also test that the first opening of the link is refused after a disable, and after a change to guest.
