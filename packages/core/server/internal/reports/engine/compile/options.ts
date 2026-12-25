@@ -56,8 +56,8 @@ export class OptionRows {
         this.#source = new SourceRows(checker, tables, facts, plan.source.key)
     }
 
-    get #place() {
-        return new RowPlace(this.#source, this.#source.rows, this.plan.source)
+    #place(isFilter: boolean) {
+        return new RowPlace(this.#source, this.#source.rows, this.plan.source, isFilter)
     }
 
     #code({ code }: SqlValue): Expression {
@@ -88,7 +88,7 @@ export class OptionRows {
         const { from, label, at } = this.plan
         if (label) return this.#shown(label)
         if (!from.labelFormula) throw new Error('options have a label')
-        const value = evaluate(this.#place, from.labelFormula, `${at}.labelFormula`)
+        const value = evaluate(this.#place(false), from.labelFormula, `${at}.labelFormula`)
         return { text: value.isUnset ? sql`NULL` : value.fragment, code: sql`NULL` }
     }
 
@@ -149,7 +149,7 @@ export class OptionRows {
         const optionValue = order ? this.#read(order).fragment : none
         let where = sql`1`
         if (from.where) {
-            const condition = evaluate(this.#place, from.where, `${at}.where`)
+            const condition = evaluate(this.#place(true), from.where, `${at}.where`)
             if (!condition.isUnset) where = sql`coalesce(${condition.fragment}, 0)`
             for (const bound of condition.bounds ?? []) this.#source.rows.bound(bound)
         }

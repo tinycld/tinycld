@@ -120,7 +120,7 @@ export class Fills {
         const records = rows.addRows(target.key)
         records.id([])
         const nodes = isFirst ? this.#parentNodes(group, index) : undefined
-        const place = new RowPlace(rows, records, target)
+        const place = new RowPlace(rows, records, target, false)
         const parents = nodes?.map((node, i) => {
             const above = plan.groups[i]
             const { fragment: key } = evaluate<SqlValue>(place, node, `${above?.at}.col`)
@@ -189,7 +189,7 @@ class FillPlace extends RowPlace {
         readonly index: number,
         readonly parents: readonly Expression[] | undefined
     ) {
-        super(all.rows, rows, source)
+        super(all.rows, rows, source, true)
     }
 
     override column(id: string, at: string): SqlValue {

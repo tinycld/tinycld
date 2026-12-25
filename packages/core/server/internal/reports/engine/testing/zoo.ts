@@ -220,17 +220,26 @@ const collectionAt = (file: RecordedFile, fixture: string, topic: string) => {
     return file.collections[names.find(name => address(name) === topic) ?? '']
 }
 
-export const isView = (file: RecordedFile, fixture: string, topic: string) =>
-    collectionAt(file, fixture, topic)?.view !== undefined
+/** The tables that a view reads, or nothing for a collection that is no view. */
+export function tablesOfView(file: RecordedFile, fixture: string, topic: string): string[] {
+    const { view = '' } = collectionAt(file, fixture, topic) ?? {}
+    return [...view.matchAll(/\bzoo_[a-z_]+/g)].map(([name]) => address(name))
+}
 
-/** The collections, and those that their rules name. */
+/** The collections, and those that their rules read. */
 export function withRules(file: RecordedFile, fixture: string, topics: readonly string[]) {
     const named = topics.flatMap(topic => {
-        const rule = collectionAt(file, fixture, topic)?.listRule ?? ''
-        // `@collection.zoo_keepers.user` and `zoo_keepers_via_animal.user`
-        return [...rule.matchAll(/\b(zoo_[a-z_]+?)(?:_via_[a-z_]+)?\./g)].map(([, name = '']) =>
-            address(name)
+        const { listRule, fields = {} } = collectionAt(file, fixture, topic) ?? {}
+        const rule = listRule ?? ''
+        // `@collection.zoo_keepers.user`, `@collection.zoo_keepers:me.user` and `zoo_keepers_via_animal.user`
+        const names = rule.matchAll(/\b(zoo_[a-z_]+?)(?:_via_[a-z_]+|:[a-z]+)?\./g)
+        // `pet.owner` of a relation
+        const relations = [...rule.matchAll(/(?<![\w.@:])([a-z_]+)\./g)].flatMap(
+            ([, field = '']) => /^relation (.+)$/.exec(fields[field] ?? '')?.[1] ?? []
         )
+        // What a rule asks of the reader, other than the id, is a field of a record
+        const reader = /@request\.auth\.(?!id\b)/.test(rule) ? ['users'] : []
+        return [...[...names].map(([, name = '']) => name), ...relations, ...reader].map(address)
     })
     return [...new Set([...topics, ...named])].sort()
 }

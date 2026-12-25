@@ -49,13 +49,22 @@ import { rawForms, reports } from '@tinycld/core/server/barrier-probe'
 const LINES = ['all_one', 'plain_one', 'covering_one', 'all_both', 'plain_both', 'covering_both']
 
 routes.post('/rows', async (request, ctx) => {
-    const { company, id, value } = await request.json()
-    const entry = await ctx.db.create('widgets/entries', { company, size: value })
+    const { company, id, value, hasEntry } = await request.json()
+    const entry = hasEntry && await ctx.db.create('widgets/entries', { company, size: value })
+    const lines = []
     for (const name of LINES) {
-        await ctx.db.create('widgets/' + name, {
-            company, branch: 'b1', account: 'a1', date: '2026-03-0' + id, debit: value, entry: entry.id,
+        const line = await ctx.db.create('widgets/' + name, {
+            company, branch: 'b1', account: 'a1', date: '2026-03-0' + id, debit: value, ...(entry && { entry: entry.id }),
         })
+        lines.push([name, line.id])
     }
+    return Response.json(lines)
+})
+routes.post('/hidden-entry', async (request, ctx) => {
+    const { size, lines } = await request.json()
+    const entry = await ctx.db.create('widgets/entries', { company: 'c2', size })
+    // The reader cannot see the entry, so the rules do not let them choose it
+    for (const [name, id] of lines) await ctx.admin.db.update('widgets/' + name, id, { entry: entry.id })
     return new Response(null, { status: 204 })
 })
 routes.post('/grant', async (request, ctx) => {
@@ -130,6 +139,7 @@ const square = path => ({ op: 'mul', args: [{ path }, { path }] })
 const debit = [{ field: 'debit' }]
 const size = [{ link: 'entry' }, { field: 'size' }]
 const day = { id: 'day', path: [{ field: 'day' }] }
+const account = { id: 'account', path: [{ field: 'account' }] }
 const isPositive = node => ({ op: 'gt', args: [node, { value: 0 }] })
 const onAccount = { op: 'eq', args: [{ path: [{ field: 'account' }] }, { value: 'a1' }] }
 
@@ -151,7 +161,10 @@ export async function reports(ctx, name) {
     const report = rest => ({ version: 4, source: lines, columns: [day], noTotal: true, ...rest })
     const specs = {
         'a column': report({ columns: [day, { id: 'square', formula: square(debit) }] }),
-        'a column of a link': report({ columns: [day, { id: 'square', formula: square(size) }] }),
+        'a column of a link': report({
+            columns: [day, { id: 'entry', path: [{ link: 'entry' }] }, { id: 'square', formula: square(size) }],
+        }),
+        'a sort on a link': report({ sort: [{ formula: square(size) }] }),
         'a filter': report({ filter: isPositive(square(debit)) }),
         'a filter with an indexed field': report({ filter: { op: 'and', args: [onAccount, isPositive(square(debit))] } }),
         'a filter on a link': report({ filter: { op: 'and', args: [onAccount, isPositive(square(size))] } }),
@@ -161,6 +174,29 @@ export async function reports(ctx, name) {
             sort: [{ col: 'size' }],
             filter: { op: 'exists', link: [{ link: 'lines' }], where: isPositive(square(debit)) },
         },
+    }
+    const byAccount = (columns, group = {}, rest = {}) =>
+        report({ columns: [account, ...columns], groups: [{ id: 'g', col: 'account', ...group }], ...rest })
+    const bySquare = path => report({
+        columns: [{ id: 'square', formula: square(path) }], groups: [{ id: 'g', col: 'square' }],
+    })
+    const sum = { op: 'sum', args: [square(debit)] }
+    Object.assign(specs, {
+        'a group': bySquare(debit),
+        'a group on a link': bySquare(size),
+        'a having': byAccount([], { having: isPositive(sum) }),
+        'an order by a group': byAccount([], {}, { sort: [{ formula: sum }] }),
+        'an opening row': byAccount([{ id: 'debit', path: debit }], {
+            open: true, opening: { label: 'Start', cells: { debit: sum } },
+        }),
+        'a fill on a link': report({
+            columns: [{ id: 'entry', path: [{ link: 'entry' }] }],
+            groups: [{ id: 'g', col: 'entry', fill: { where: isPositive(square([{ field: 'size' }])) } }],
+        }),
+    })
+    for (const op of ['sum', 'avg', 'min', 'max', 'count', 'countDistinct']) {
+        const formula = { op, args: [square(debit)], ...(op === 'avg' && { scale: 0 }) }
+        specs['a total: ' + op] = byAccount([{ id: 'total', formula }], {}, { noTotal: false })
     }
     const answers = {}
     for (const [title, spec] of Object.entries(specs)) {
@@ -184,10 +220,11 @@ let bob: SignedIn
 
 const post = async (who: SignedIn, path: string, body: string) => {
     const answer = await who.fetch(`/api/widgets/${path}`, { method: 'POST', body })
-    expect(answer.status).toBe(204)
+    expect(answer.ok).toBe(true)
+    return answer
 }
-const addRow = (id: number, company: string, value: number) =>
-    post(ann, 'rows', JSON.stringify({ id, company, value }))
+const addRow = (id: number, company: string, value: number, hasEntry = true) =>
+    post(ann, 'rows', JSON.stringify({ id, company, value, hasEntry }))
 
 async function answersOf(who: SignedIn): Promise<Record<string, string>> {
     const answer = await who.fetch('/api/widgets/forms')
@@ -219,12 +256,22 @@ describe('a formula that fails for a hidden row only', () => {
     let before: Record<string, string>
     let after: Record<string, string>
     let whoSees: Record<string, string>
+    /** The visible lines have a link to a hidden entry, and there is no hidden line yet. */
+    let linked: Record<string, string>
+    let linkedWhoSees: Record<string, string>
 
     beforeAll(async () => {
-        before = await answersOf(ann)
         // The raw forms fail for the first one, and the reports for the second one
-        await addRow(4, 'c2', 424_242)
-        await addRow(5, 'c2', 4_000_000_000)
+        const amounts = [424_242, 4_000_000_000]
+        const alone = [await addRow(6, 'c1', 6, false), await addRow(7, 'c1', 7, false)]
+        const lines = await Promise.all(alone.map(answer => answer.json()))
+        before = await answersOf(ann)
+        for (const [i, size] of amounts.entries()) {
+            await post(ann, 'hidden-entry', JSON.stringify({ size, lines: lines[i] }))
+        }
+        linked = await answersOf(ann)
+        linkedWhoSees = await answersOf(bob)
+        for (const [i, amount] of amounts.entries()) await addRow(4 + i, 'c2', amount)
         after = await answersOf(ann)
         whoSees = await answersOf(bob)
     })
@@ -235,9 +282,18 @@ describe('a formula that fails for a hidden row only', () => {
 
     test('gives the same answer as before the row was there', () => {
         const answers = named(after, true)
-        expect(Object.keys(answers)).toHaveLength(6 * 18)
+        expect(Object.keys(answers)).toHaveLength(6 * 31)
         expect(Object.values(answers).filter(answer => answer.startsWith('FAILS'))).toEqual([])
         expect(answers).toEqual(named(before, true))
+    })
+
+    test('a link from a visible row to a hidden record is the same as no link', () => {
+        expect(linked).toEqual(before)
+        // Each form that reads a link finds the record for a reader who sees it
+        const readsLink = /: (link|lookup|.* (on|of) a link)$/
+        const answers = Object.entries(linkedWhoSees).filter(([name]) => readsLink.test(name))
+        expect(answers).toHaveLength(6 * 7)
+        expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
 
     test('fails for a reader who sees the row', () => {

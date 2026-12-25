@@ -109,7 +109,7 @@ export class ReportRows extends SourceRows {
     #compileFilter() {
         const { filter } = this.plan.spec
         if (!filter) return
-        const condition = evaluate(new ReportPlace(this, 'read'), filter, 'filter')
+        const condition = evaluate(new ReportPlace(this, 'read', true), filter, 'filter')
         this.#filterLevel = this.#level
         if (condition.isUnset) return
         this.#filter = condition.fragment
@@ -328,9 +328,10 @@ export const averageOf = (sum: Expression, count: Expression, scale: number) =>
 class ReportPlace extends RowPlace {
     constructor(
         readonly report: ReportRows,
-        readonly use: CurrencyUse
+        readonly use: CurrencyUse,
+        isFilter = false
     ) {
-        super(report, report.rows, report.plan.base)
+        super(report, report.rows, report.plan.base, isFilter)
     }
 
     override column(id: string, at: string): SqlValue {

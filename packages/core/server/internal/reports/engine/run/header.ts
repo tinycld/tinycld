@@ -32,6 +32,8 @@ export interface RunValue {
     readonly value: CellValue
     readonly type: ResultType
     readonly currency: string
+    /** It is only a param with no value. */
+    readonly isUnset: boolean
 }
 
 /** These formulas read no row, so the rows behind the barrier are one row of nothing. */
@@ -61,9 +63,10 @@ export async function readRunValues(
         return { values: compiled, text: runValues(compiled, facts) }
     })
     const [row = {}] = await facts.all<Record<string, CellValue>>(text)
-    return values.map(({ type }, i) => ({
+    return values.map(({ type, isUnset = false }, i) => ({
         value: row[`d${i}`] ?? null,
         type,
+        isUnset,
         currency: String(row[`k${i}`] ?? ''),
     }))
 }

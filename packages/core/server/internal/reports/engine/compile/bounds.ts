@@ -63,7 +63,11 @@ export function textBound(
     return [boundOf(stored, test, value => texts.some(text => text === value))]
 }
 
-const dayAfter = (day: string) => new Date(dayBounds(day)[1]).toISOString().slice(0, 10)
+const LAST_DAY = '9999-12-31'
+
+/** The first text after those of a day. The day after the last one has a sign before its year, so it is no bound. */
+const dayAfter = (day: string) =>
+    day === LAST_DAY ? undefined : new Date(dayBounds(day)[1]).toISOString().slice(0, 10)
 
 /** The field has a day from `from` to `to`. A side with no day is open. */
 export function dayBound(
@@ -79,6 +83,7 @@ export function dayBound(
     const start = from && (textDay ? from : dayBounds(from, clock)[0])
     // A text can have a time after its day
     const end = to && (textDay ? dayAfter(to) : dayBounds(to, clock)[1])
+    if (!from && end === undefined) return []
     const test = (column: Stored) =>
         storedSql.join(
             [

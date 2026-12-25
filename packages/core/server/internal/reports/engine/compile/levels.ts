@@ -362,8 +362,8 @@ export class GroupLevel {
         return this.#computed.once(id, () => this.evaluate(node, at))
     }
 
-    evaluate(node: SpecNode, at: string): SqlValue {
-        return evaluate<SqlValue>(new LevelPlace(this), node, at)
+    evaluate(node: SpecNode, at: string, isFilter = false): SqlValue {
+        return evaluate<SqlValue>(new LevelPlace(this, isFilter), node, at)
     }
 
     /** The cell from the rows of the group, not from the cells below it. */
@@ -474,7 +474,7 @@ export class GroupLevel {
 
     #condition(node: SpecNode | undefined, at: string): Expression | undefined {
         if (!node) return
-        const { fragment, isUnset } = this.evaluate(node, at)
+        const { fragment, isUnset } = this.evaluate(node, at, true)
         return isUnset ? ALWAYS : sql`coalesce(${fragment}, 0)`
     }
 
@@ -693,7 +693,10 @@ export class GroupLevel {
 class LevelPlace extends SqlPlace {
     override readonly isGrouped = true
 
-    constructor(readonly level: GroupLevel) {
+    constructor(
+        readonly level: GroupLevel,
+        override readonly isFilter: boolean
+    ) {
         super(level.all.rows.checker, level.all.rows.facts)
     }
 

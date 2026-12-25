@@ -221,6 +221,31 @@ describe('the rows', () => {
         ])
     })
 
+    test('a param with no value is blank in a cell, and keeps each group in a condition', async () => {
+        const isOver = call('gt', call('sum', field('grams')), { param: 'min' })
+        const isFor = call('eq', field('name'), { param: 'who' })
+        const { rows } = await setUp({
+            params: [
+                { id: 'min', type: 'number' },
+                { id: 'who', type: 'text' },
+            ],
+            columns: [
+                animal,
+                { id: 'over', formula: isOver },
+                { ...grams, tone: { tone: 'danger', when: isOver } },
+            ],
+            groups: [{ id: 'g', col: 'animal', having: isOver, fill: { where: isFor } }],
+        }).run()
+        expect(rows.map(({ label, cells }) => [label, cells.over, cells.grams])).toEqual([
+            ['Eli', null, 0],
+            ['Leo', null, 1300],
+            ['Odd', null, 0],
+            ['Zed', null, 400],
+            ['Total', null, 1700],
+        ])
+        expect(rows.some(({ cells }) => 'grams@tone' in cells)).toBe(false)
+    })
+
     // A key of each stored kind finds its rows: a number, a month, a text of a link, no value
     test.each([
         ['a number', grams, {}],
