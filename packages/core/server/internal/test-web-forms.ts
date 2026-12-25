@@ -236,7 +236,14 @@ routes.post('/probe/tickets', async request => {
 }, { public: true })
 `
 
-type Limit = 'submits' | 'uploads' | 'bytes' | 'network-uploads' | 'network-bytes' | 'network-tries' | 'tries'
+type Limit =
+    | 'submits'
+    | 'uploads'
+    | 'bytes'
+    | 'network-uploads'
+    | 'network-bytes'
+    | 'network-tries'
+    | 'tries'
 
 export interface FormsServer {
     server: TestServer
