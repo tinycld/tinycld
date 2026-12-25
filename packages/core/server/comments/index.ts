@@ -107,7 +107,10 @@ type AnyComment = BaseCommentRow & Readonly<Record<string, unknown>>
 /** A client reads all comments of a record, and Ferrobase refuses a read of more than 10,000 rows: then nobody has any. */
 const MOST_COMMENTS = 5000
 
-/** Nobody writes so fast, and the hooks of one request with so many texts end in their time. */
+/**
+ * Nobody writes so fast. All hooks of one request have 5 s together, and so many texts end in that time only when `canRead`
+ * of the kind is fast: it runs in the hook, for each mentioned person.
+ */
 const MOST_TEXTS = 50
 const TEXTS_WINDOW_MS = 10_000
 
