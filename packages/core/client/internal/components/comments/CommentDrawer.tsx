@@ -8,6 +8,7 @@ import {
     ThreadFooter,
 } from '@tinycld/core/client/internal/components/comments/CommentThread'
 import { LostReplies } from '@tinycld/core/client/internal/components/comments/LostReplies'
+import { useListReveal } from '@tinycld/core/client/internal/components/comments/use-list-reveal'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
@@ -19,6 +20,7 @@ import {
     filterOfThread,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
 import { useLostThreads } from '@tinycld/core/client/internal/lib/comments/use-lost-threads'
+import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
@@ -251,6 +253,9 @@ function CommentList(allProps: CommentListProps) {
     const { isLoading, isError, onRetry, groups, filter, focusedThreadId, ...props } = allProps
     const rows = drawerRows(groups, filter)
     const { list, onLoad } = useScrollToThread(rows, focusedThreadId)
+    const reveal = useListReveal(
+        offset => void list.current?.scrollToOffset({ offset, animated: true })
+    )
     if (isLoading || isError)
         return (
             <LoadingOrFailure
@@ -262,25 +267,34 @@ function CommentList(allProps: CommentListProps) {
         )
     if (rows.length === 0) return <EmptyState message={emptyText(groups, filter)} />
     return (
-        <View className="min-h-0 flex-1">
-            <FlashList<DrawerRow>
-                // A list that stays keeps the place of the other chip
-                key={filter}
-                ref={list}
-                data={rows}
-                keyExtractor={({ key }) => key}
-                getItemType={({ kind }) => kind}
-                // The key: a row that comes into view takes the place of another one, and must not take its state
-                renderItem={({ item }) => (
-                    <Row key={item.key} row={item} focusedThreadId={focusedThreadId} {...props} />
-                )}
-                onLoad={onLoad}
-                // At the right, the list would cut the focus ring of a field
-                contentContainerStyle={{ paddingBottom: 24, paddingRight: 4 }}
-                // Else the list scrolls when a comment of another person comes in
-                maintainVisibleContentPosition={{ disabled: true }}
-                keyboardShouldPersistTaps="handled"
-            />
+        <View ref={reveal.hostRef} onLayout={reveal.onHostLayout} className="min-h-0 flex-1">
+            <CaretScrollContext.Provider value={reveal.scroll}>
+                <FlashList<DrawerRow>
+                    // A list that stays keeps the place of the other chip
+                    key={filter}
+                    ref={list}
+                    data={rows}
+                    keyExtractor={({ key }) => key}
+                    getItemType={({ kind }) => kind}
+                    // The key: a row that comes into view takes the place of another one, and must not take its state
+                    renderItem={({ item }) => (
+                        <Row
+                            key={item.key}
+                            row={item}
+                            focusedThreadId={focusedThreadId}
+                            {...props}
+                        />
+                    )}
+                    onLoad={onLoad}
+                    // At the right, the list would cut the focus ring of a field
+                    contentContainerStyle={{ paddingBottom: 24, paddingRight: 4 }}
+                    // Else the list scrolls when a comment of another person comes in
+                    maintainVisibleContentPosition={{ disabled: true }}
+                    keyboardShouldPersistTaps="handled"
+                    onScroll={reveal.onScroll}
+                    scrollEventThrottle={16}
+                />
+            </CaretScrollContext.Provider>
         </View>
     )
 }

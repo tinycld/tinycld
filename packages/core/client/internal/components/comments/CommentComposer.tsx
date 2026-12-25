@@ -1,4 +1,5 @@
 import { MentionInput } from '@tinycld/core/client/internal/components/comments/MentionInput'
+import { useKeepInView } from '@tinycld/core/client/internal/components/comments/use-keep-in-view'
 import {
     sendDraft,
     useCommentDraftStore,
@@ -103,8 +104,9 @@ function Composer(props: CommentComposerProps) {
     } = props
     const { body, change, send, cancel, error, isPending } = useComposer(props)
     const errorId = useId()
+    const inView = useKeepInView()
     return (
-        <View className="gap-2">
+        <View {...inView} className="gap-2">
             <MentionInput
                 value={body}
                 onChange={change}
