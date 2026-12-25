@@ -154,7 +154,10 @@ export function movePage(href: Href, action: MoveAction): void {
 /** The Back of One. The browser tells it only later, so it ends the older move here. */
 export function goBack(): void {
     newest = null
-    router.back()
+    // On web only the history of the browser holds the pages inside a part of the app that the user left: the navigator
+    // of that part is gone, so its own Back opens the first page of the part
+    if (Platform.OS === 'web') globalThis.history.back()
+    else router.back()
 }
 
 // Native has none of these events. In the capture phase, because a guard of unsaved work can stop the event.
