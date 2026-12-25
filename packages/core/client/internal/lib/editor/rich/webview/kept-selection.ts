@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
-import { NodeSelection, type Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 
 /**
  * The web view ends the selection and takes the focus from the page in one call, so the two come together. A person who
@@ -30,6 +30,16 @@ function afterChange(selection: Selection, { mapping }: Transaction, doc: Node):
     if (!(selection instanceof TextSelection)) return null
     const isForward = selection.anchor < selection.head
     return TextSelection.create(doc, isForward ? from : to, isForward ? to : from)
+}
+
+/**
+ * If Chromium can have put this caret there, when it ended the selection. A caret at another place is one that the user
+ * chose: the browser puts the caret of a touch after the `pointerdown`, so no listener of the touch can tell them apart.
+ */
+function isCaretOfLoss(last: Selection, caret: Selection): boolean {
+    if (last instanceof TextSelection) return caret.from === last.to
+    // An image, or all of the text, can end where no caret can be: it goes into the block on one side
+    return [1, -1].some(side => Selection.findFrom(last.$to, side, true)?.from === caret.from)
 }
 
 /**
@@ -68,7 +78,7 @@ export function createKeptSelection(editor: Editor) {
         // The web view did it, and `kept` has the selection of before
         if (isWindowLost && current.empty) return
         kept = null
-        setEnded(current.empty && !last.empty ? last : null)
+        setEnded(current.empty && !last.empty && isCaretOfLoss(last, current) ? last : null)
     }
 
     const noteBlur = () => {

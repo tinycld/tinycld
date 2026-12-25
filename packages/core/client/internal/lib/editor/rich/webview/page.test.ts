@@ -7,7 +7,7 @@ import {
 import { type EditorMessage, makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { decodeUpdate, encodeUpdate } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
-import { NodeSelection, Selection, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { filesLeftSchema, type PageConfig, type PageContent, type ReadRequest } from './messages'
@@ -655,6 +655,59 @@ describe('a selection that the web view ends when it loses the focus', () => {
         bold()
         expect(editorNow().state.selection.empty).toBe(true)
         expect(editorNow().getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
+    })
+
+    // The browser moves the caret after the touch, so no listener of the touch can tell this caret from a lost selection
+    test('it is gone when the caret of a touch comes just before the blur', () => {
+        const editor = select(1, 4)
+        press('pointerdown')
+        editor.commands.setTextSelection(6)
+        vi.advanceTimersByTime(20)
+        blur()
+        bold()
+        expect(editor.state.selection).toMatchObject({ from: 6, to: 6 })
+        expect(editor.getHTML()).not.toContain('<strong>')
+    })
+
+    test.each(Object.keys(LOSSES))('a selection made backwards, with the caret %s', order => {
+        // With no focus in the text: else happy-dom, which has no backwards selection, turns it forwards at once
+        start(1, markdown('one two'))
+        const editor = editorNow()
+        editor.view.dispatch(
+            editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 4, 1))
+        )
+        expect(editor.state.selection).toMatchObject({ anchor: 4, head: 1 })
+        LOSSES[order]()
+        bold()
+        expect(editor.getHTML()).toContain('<strong>one</strong> two')
+        expect(editor.state.selection).toMatchObject({ from: 1, to: 4 })
+    })
+
+    test.each(Object.keys(LOSSES))('all of the text stays selected, with the caret %s', order => {
+        const editor = select(1, 4)
+        editor.commands.selectAll()
+        vi.advanceTimersByTime(1000)
+        LOSSES[order]()
+        bold()
+        expect(editor.getHTML()).toContain('<strong>one two</strong>')
+    })
+
+    const READ_ONLY: Record<string, () => void> = {
+        'by a new config': () => configure(1, { editable: false }),
+        'by a command': () => send(makeMessage('format', 'set-editable', false)),
+    }
+    test.each(Object.keys(READ_ONLY))('a command changes no text that is locked %s', how => {
+        const editor = select(1, 4)
+        LOSSES['after the blur']()
+        READ_ONLY[how]()
+        bold()
+        expect(editor.getHTML()).toBe('<p>one two</p>')
+        // The same for a selection that is still there
+        editor.commands.setTextSelection({ from: 5, to: 8 })
+        bold()
+        expect(editor.getHTML()).toBe('<p>one two</p>')
+        expect(onError).not.toHaveBeenCalled()
     })
 
     test('a caret that the user puts at the end of the selection is no lost selection', () => {
@@ -694,10 +747,11 @@ describe('a selection that the web view ends when it loses the focus', () => {
         change(run)
         bold()
         expect(editor.getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
     })
 
-    test.each(Object.keys(LOSSES))('a selected image stays selected, with the caret %s', order => {
-        // With no focus in the text: happy-dom has no selection around an image, and the editor would read a caret at once
+    // With no focus in the text: happy-dom has no selection around an image, and the editor would read a caret at once
+    const selectImage = () => {
         start(1, markdown('one\n\n![a](https://example.com/a.png)\n\ntwo'))
         const editor = editorNow()
         let at = -1
@@ -705,6 +759,32 @@ describe('a selection that the web view ends when it loses the focus', () => {
             if (node.type.name === 'image') at = pos
         })
         editor.commands.setNodeSelection(at)
+        return { editor, at }
+    }
+
+    test('a selected image stays selected, with the caret in the block after it', () => {
+        const { editor, at } = selectImage()
+        const after = Selection.findFrom(editor.state.selection.$to, 1, true)
+        if (!after) throw new Error('no text after the image')
+        editor.view.dispatch(editor.state.tr.setSelection(after))
+        blur()
+        bold()
+        expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+        expect(editor.state.selection.from).toBe(at)
+    })
+
+    test('an image is left when the caret of a touch comes just before the blur', () => {
+        const { editor } = selectImage()
+        press('pointerdown')
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+        vi.advanceTimersByTime(20)
+        blur()
+        bold()
+        expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
+    })
+
+    test.each(Object.keys(LOSSES))('a selected image stays selected, with the caret %s', order => {
+        const { editor, at } = selectImage()
         LOSSES[order]()
         expect(editor.state.selection).not.toBeInstanceOf(NodeSelection)
         // The command does nothing with an image, and the selection is back
@@ -799,6 +879,7 @@ describe('a shared document', () => {
         send(makeMessage('format', 'toggle-bold', null))
         expect(editor.getText()).toBe('oh hello')
         expect(editor.getHTML()).not.toContain('<strong>')
+        expect(onError).not.toHaveBeenCalled()
     })
 
     test('takes no text of the host, and the page sends no copy of it', () => {

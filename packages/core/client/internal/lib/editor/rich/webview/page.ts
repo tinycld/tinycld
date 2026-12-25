@@ -557,6 +557,8 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             if (typeof payload === 'boolean') editor.setEditable(payload, false)
             return
         }
+        // The commands of the editor change a locked text too, and a menu can stay open while the edit becomes read-only
+        if (!editor.isEditable) return
         kept.putBack()
         runFormat(editor, type, payload)
     }
