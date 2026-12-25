@@ -160,6 +160,9 @@ export function useReportBuilder(input: BuilderInput) {
     const [leave, setLeave] = useState<{ go: () => void } | null>(null)
     useEffect(() => leave?.go(), [leave])
     const values = useWatch({ control: form.control })
+    // Read in each render, not where it is used: the compiler keeps a part of the result by what the part names, and a
+    // read of `form.formState` inside the part is not one. The leave guard then never sees the change.
+    const { isDirty } = form.formState
     const parsed = draftSchema.safeParse({ ...values, title: 'Preview' })
     const specText = parsed.success ? JSON.stringify(specFromDraft(parsed.data, catalog)) : ''
     const debounced = useDebouncedValue(useLastValidSpecText(specText), PREVIEW_DELAY_MS)
@@ -285,7 +288,7 @@ export function useReportBuilder(input: BuilderInput) {
         base,
         previewSpec,
         title: values.title ?? '',
-        isDirty: form.formState.isDirty,
+        isDirty,
         isSaving: save.isPending,
         isSaved: leave !== null,
         saveProblems: problems.filter(problem => !(isCopyRefused && problem.path === 'title')),
@@ -312,7 +315,7 @@ export function useReportBuilder(input: BuilderInput) {
         // An edit closes by a param change, which no leave guard sees, so it asks here.
         // A new report closes by leaving its route, where the panel's leave guard asks.
         onClose: () => {
-            if (mode === 'edit' && form.formState.isDirty) setConfirmingDiscard(true)
+            if (mode === 'edit' && isDirty) setConfirmingDiscard(true)
             else exit()
         },
         isConfirmingDiscard,
