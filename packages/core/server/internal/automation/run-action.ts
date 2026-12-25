@@ -2,10 +2,12 @@
 
 import type { Address, Db, Tx } from 'ferrobase:server'
 import {
+    AnswerToValue,
     checkRecords,
     type Escapes,
     type FoundAction,
     filledParams,
+    LimitReached,
     RecordRefused,
     SkippedAction,
 } from '@tinycld/core/server/internal/automation/action-params'
@@ -302,6 +304,8 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
             ref,
             status: error instanceof SkippedAction ? 'skipped' : 'error',
             message: message ?? 'The action failed.',
+            ...(error instanceof LimitReached && { limitReached: true as const }),
+            ...(error instanceof AnswerToValue && { ofValue: true as const }),
         }
     } finally {
         clearTimeout(timer)

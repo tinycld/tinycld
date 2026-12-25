@@ -103,13 +103,20 @@ test('a long name keeps the text that says what to do', async () => {
     expect(body).toMatch(/^“n+…” failed 20 times .* go to Settings, Rules\.$/)
 })
 
-test.each<ActionResult['status']>([
-    'ok',
-    'skipped',
-])('one action with %s sets the count to 0', async status => {
-    const results = [result('error'), result(status)]
+test('one action that succeeded sets the count to 0', async () => {
+    const results = [result('error'), result('ok')]
     const { changes } = await count(LAST, results)
     expect(changes).toEqual([{ failed_runs: 0 }])
     // A rule that works makes no write of its row at each run
     expect((await count({ enabled: true, failed_runs: 0 }, results)).changes).toEqual([])
+})
+
+// Else a visitor could keep a dead rule on with values that make the engine skip a run
+test.each<[string, ActionResult[]]>([
+    ['a skipped action', [result('error'), result('skipped')]],
+    ['only skipped actions', [result('skipped')]],
+    ['an error of a value', [{ ...result('error'), ofValue: true }]],
+    ['one of two errors of a value', [result('error'), { ...result('error'), ofValue: true }]],
+])('a run with %s leaves the count as it is', async (_what, results) => {
+    expect(await count(LAST, results)).toEqual(none)
 })

@@ -62,6 +62,8 @@ provideAutomation(
     {
         triggers: [
             { id: 'note-added', label: 'Added', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
+            // With no function for the end of a run, so 100 runs do not make 100 more jobs
+            { id: 'note-listed', label: 'Listed', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
             // As a form: the answers are no fields of the row, and the function of the trigger gives them
             { id: 'entry-sent', label: 'Sent', collection: 'widgets/entries', on: 'create', fields: ['title'] },
         ],
@@ -401,7 +403,8 @@ describe('a rule of another person', () => {
 
 test('each of 100 rules starts for a text of 2 MiB', async () => {
     const member = await clients.signIn('member')
-    const id = await addRule(member, { actions: [change('nothing')] })
+    const actions = [change('nothing')]
+    const id = await addRule(member, { trigger_ref: 'widgets:note-listed', actions })
     const ids = [id, ...copyRule(server, id, Array(99).fill(member.id))]
     await addNote(member, { char: '漢', count: Math.floor((2 * MIB) / 3) })
     const runs = (await rows(member, 'core/rule_runs')) as Run[]

@@ -65,15 +65,20 @@ export async function tellRuleStopped(
 }
 
 /**
- * Counts the failures in a row. With actions, only a run in which each action failed is one, and a skip is no failure.
- * `rule` is of now, from `tx`.
+ * Counts the failures in a row. With actions, only a run in which each action failed is one, and an error that a value of
+ * the record can cause is none. Only an action that succeeded sets the count to 0: else a visitor of a public form could
+ * keep a dead rule on with runs that are skipped. `rule` is of now, from `tx`.
  */
-export const countFailure = (
+export async function countFailure(
     tx: Tx,
     rule: Rule,
     results: readonly ActionResult[],
     server: FailureServer
-) => countEnd(tx, rule, results.every(isFailed), server)
+) {
+    const isWorking = results.some(({ status }) => status === 'ok')
+    const isFailure = results.every(result => isFailed(result) && !result.ofValue)
+    if (isWorking || isFailure) await countEnd(tx, rule, isFailure, server)
+}
 
 /** As `countFailure`, for a run that ended before its actions. */
 export async function countEnd(tx: Tx, rule: Rule, isFailure: boolean, server: FailureServer) {
