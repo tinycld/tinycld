@@ -132,8 +132,9 @@ describe('old submissions', () => {
                 'JOIN core_form_submissions s ON s.id = f.submission WHERE s.publication = ?',
             short.publication
         )
-        const admin = await server.signIn({ role: 'admin' })
-        const download = () => admin.fetch(`/api/files/${row.file}`)
+        // A new session for each request: the clock moves past the end of an access token
+        const download = async () =>
+            (await server.signIn({ role: 'admin' })).fetch(`/api/files/${row.file}`)
         expect((await download()).status).toBe(200)
 
         const blobs = () => globSync(`${forms.directory}/*/*/files/sha256/*/*/*`)
@@ -459,7 +460,11 @@ describe('a run that is cut', () => {
 
     beforeAll(async () => {
         // Less than the time after which a run stops by itself
-        app = await start({ FERROBASE_SERVER_CODE_CALL_LIMIT_MS: '3000' })
+        // The wall limit too: the call limit counts only the CPU time of the job, and the slow hook of a delete is none of it
+        app = await start({
+            FERROBASE_SERVER_CODE_CALL_LIMIT_MS: '3000',
+            FERROBASE_SERVER_CODE_CALL_WALL_LIMIT_MS: '3000',
+        })
     })
 
     afterAll(async () => {

@@ -759,8 +759,9 @@ describe('withdraw', () => {
 
     test('the row of a later job stays', async () => {
         const note = await makeNote('Back again', reader)
-        const until = Date.now()
-        await vi.waitUntil(() => Date.now() > until)
+        // The clock of the server, which stamps the row: it can be some milliseconds behind the one of Node
+        const until = await server.clock.now()
+        await vi.waitUntil(async () => (await server.clock.now()) > until)
         await send([reader.id], about(note))
         await jobsDone()
         const record = { collection: 'widgets/notes', id: note.id }

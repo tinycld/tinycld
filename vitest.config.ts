@@ -16,7 +16,11 @@ const inApp = (path: string) => resolve(import.meta.dirname, path)
 
 // Core imports its own internal files by name, and `exports` of the package refuses them. Also, the paths that
 // `ferrobase types` writes for a feature name a file with no platform, and never the one of `extensions` below.
-const CORE_ALIAS = { '@tinycld/core': inApp('packages/core') }
+const CORE_ALIAS = {
+    '@tinycld/core': inApp('packages/core'),
+    // INTERIM: see `tests/real-time-server.ts`
+    '@ferrobase/client/testing': inApp('tests/ferrobase-testing.ts'),
+}
 
 // The web build does the same. The native package has Flow source, which Vitest cannot read.
 const WEB_ALIAS = {

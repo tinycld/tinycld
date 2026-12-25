@@ -196,7 +196,7 @@ function firstMatch(stream: NodeJS.ReadableStream, pattern: RegExp): Promise<str
 
 // The setup is open while there is no superuser, so other users can have each seat already
 test('the setup makes the first owner while a member has the only seat', async () => {
-    // Not `startCoreServer`: only the stderr of the server has the setup token
+    // Not `startCoreServer`: the server needs the setting of the seats in its environment
     const binary = coreBinary()
     const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
     const args = ['test-server', '--app', app, '--prebuilt', prebuilt, '--env', 'firstrun']
@@ -206,14 +206,16 @@ test('the setup makes the first owner while a member has the only seat', async (
     })
     const ended = new Promise(resolve => child.once('close', resolve))
     try {
-        const [url, token] = await Promise.all([
-            firstMatch(child.stdout, /"url":"([^"]+)"/),
-            firstMatch(child.stderr, /\/api\/auth\/open\/setup#token=(\S+)/),
-        ])
+        // The ready line has both
+        const ready = JSON.parse(await firstMatch(child.stdout, /^(\{"event":"ready".*)$/))
+        const { url, setupToken: token, controlToken } = ready
         // As `signIn` of `startServer`
         const made = await fetch(new URL('/_test/user', url), {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: {
+                'content-type': 'application/json',
+                'x-ferrobase-control': controlToken,
+            },
             body: JSON.stringify({ role: 'member' }),
         })
         expect(made.ok, await made.text()).toBe(true)

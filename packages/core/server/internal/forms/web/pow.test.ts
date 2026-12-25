@@ -238,20 +238,22 @@ function post(
     })
 }
 
-// The public URL of a test server has no port, while the server listens on one: a second address of the same server
-const PUBLIC = 'http://127.0.0.1'
-
+// The public URL of a test server is the address that it listens on
 describe('the origin of a request', () => {
     test('a route gets the Host header with its port, and request.url has the public URL', async () => {
         const { host, url } = await post({})
         expect(host).toBe(new URL(server.url).host)
-        expect(url).toBe(`${PUBLIC}/api/core/probe/origin`)
+        expect(url).toBe(`${server.url}/api/core/probe/origin`)
     })
 
     test('the public URL and the address of the request are this server', async () => {
-        for (const own of [PUBLIC, server.url, server.url.toUpperCase()]) {
+        for (const own of [server.url, server.url.toUpperCase()]) {
             expect(await post({ Origin: own }), own).toMatchObject({ same: true })
         }
+        // The public URL alone, for a request that names another host
+        expect(await post({ Host: 'forms.example', Origin: server.url })).toMatchObject({
+            same: true,
+        })
         const named = { Host: 'Forms.Example:81', Origin: 'HTTP://FORMS.EXAMPLE:81' }
         expect(await post(named)).toMatchObject({ same: true })
     })
@@ -270,8 +272,9 @@ describe('the origin of a request', () => {
             `http://127.0.0.1.evil.example:${port}`,
             `http://evil-127.0.0.1:${port}`,
             `ftp://127.0.0.1:${port}`,
+            'http://127.0.0.1',
             'https://127.0.0.1',
-            `${PUBLIC}.other.example`,
+            'http://127.0.0.1.other.example',
         ]) {
             expect(await post({ Origin: other }), other).toMatchObject({ same: false })
         }

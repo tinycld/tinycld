@@ -590,9 +590,11 @@ describe('a rule that is too large to run', () => {
         const id = await makeTooLarge(member, {}, { value: 25_000, text: '' })
         for (let event = 1; event <= 2; event++) {
             await addLabel()
-            await settleJobs(server)
+            // The write that turns the rule off has not enough memory, at each try but the last one, which only says it
+            await settleJobs(server, { expected: 'out_of_memory' })
             expect(await runsOf(mine)).toHaveLength(event)
         }
+        expect(await isOn(member, id)).toBe(true)
         expect(await runsOf(id)).toHaveLength(1)
         expect(await noticesOf(member)).toHaveLength(1)
         await update(member, 'core/rules', id, { actions: actions(1) })
@@ -716,6 +718,8 @@ test('an action at work reads nothing more after the delete of its owner', async
     await addLabel()
     await untilPasses(async () => expect(await probe({ op: 'get', key: 'held' })).toBe(true))
     member.connection.close()
+    // A test before can have moved the clock of the server past the end of the session
+    boss = await clients.signInAgain(boss)
     const answer = await boss.fetch(`/api/auth/admin/users/${member.id}`, {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },

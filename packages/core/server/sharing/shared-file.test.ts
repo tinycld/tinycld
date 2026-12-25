@@ -191,7 +191,9 @@ test('HEAD has the headers and no body', async () => {
     const response = await get(await store('image/png'), { method: 'HEAD' })
     expect(response.status).toBe(200)
     expect(response.headers.get('content-disposition')).toMatch(/^inline;/)
-    expect(response.headers.get('content-length')).toBeNull()
+    // Owed to Ferrobase G142: the answer of a HEAD says a length of 0, and not that of the file. Expect no length, or
+    // that of the file, when the pin has the correction
+    expect(response.headers.get('content-length')).toBe('0')
     expect(await response.text()).toBe('')
 })
 

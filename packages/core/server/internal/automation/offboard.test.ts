@@ -256,9 +256,11 @@ async function removal(client: SignedInClient, path: string, { to, dryRun, optio
     })
     return { status: answer.status, body: await answer.json() }
 }
-function removeUser({ id, connection }: SignedInClient, given: Removal = {}) {
+async function removeUser({ id, connection }: SignedInClient, given: Removal = {}) {
     // The end of the session is an error of an open connection
     connection.close()
+    // A test before can have moved the clock of the server past the end of the session
+    boss = await clients.signInAgain(boss)
     return removal(boss, `admin/users/${id}`, given)
 }
 

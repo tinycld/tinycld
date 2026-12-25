@@ -410,15 +410,15 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 `
 
 /**
- * Gives the check of the owner a switch, `refuse owner` in `kv`, that makes it ask for a group by `role`. The server
- * refuses that, because `role` has a read rule.
+ * Gives the check of the owner a switch, `refuse owner` in `kv`, that makes it ask for a group by a field that `users`
+ * does not have. The server refuses that.
  */
 function letOwnerFail(file: string) {
     const text = readFileSync(file, 'utf8')
     const group = "groupBy: ['id'],"
     if (!text.includes(group)) throw new Error(`${file} has no ${group}`)
     const withSwitch =
-        "groupBy: ((await kv.get('refuse owner')) ? ['id', 'role'] : ['id']) as never,"
+        "groupBy: ((await kv.get('refuse owner')) ? ['id', 'no_such_field'] : ['id']) as never,"
     writeFileSync(file, `import { kv } from 'ferrobase:server'\n${text.replace(group, withSwitch)}`)
 }
 
@@ -464,7 +464,14 @@ const stored = async (key: string) => ((await probe({ op: 'get', key })) ?? []) 
 
 // The stub actions add to this list, and one value of `kv` holds at most 64 KiB: over the whole file the list comes
 // near that size, and then an action fails
+/** A new session of the owner: a test can move the clock of the server past the end of the old one. */
+const freshBoss = async () => {
+    boss = await clients.signInAgain(boss)
+    return boss
+}
+
 beforeEach(async () => {
+    await freshBoss()
     await probe({ op: 'delete', key: 'seen' })
 })
 
@@ -561,7 +568,7 @@ const addLabels = (client: SignedInClient, names: string[]) =>
     )
 
 async function changeUser(id: string, set: object) {
-    const answer = await boss.fetch(`/api/auth/admin/users/${id}`, {
+    const answer = await (await freshBoss()).fetch(`/api/auth/admin/users/${id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(set),
@@ -890,7 +897,7 @@ async function whileHeld(
 describe('when the server refuses the question about the owner', () => {
     const refuse = (isRefused: boolean) =>
         probe({ op: 'set', key: 'refuse owner', value: isRefused })
-    const REFUSED = 'has a read rule'
+    const REFUSED = 'unknown field "no_such_field"'
     const labelsOf = async ({ id }: SignedInClient) =>
         (await find('core/labels', { user: { _eq: id } })).map(({ name }) => name)
 

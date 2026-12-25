@@ -31,7 +31,11 @@ let forms: Awaited<ReturnType<typeof startFormsServer>>
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
-    forms = await startFormsServer({ FERROBASE_SERVER_CODE_CALL_LIMIT_MS: '1000' })
+    // The wall limit too: the call limit counts only the CPU time of the job, and the slow hook of a delete is none of it
+    forms = await startFormsServer({
+        FERROBASE_SERVER_CODE_CALL_LIMIT_MS: '1000',
+        FERROBASE_SERVER_CODE_CALL_WALL_LIMIT_MS: '1000',
+    })
     clients = testClients(forms.server)
 })
 

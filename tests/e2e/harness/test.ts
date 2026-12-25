@@ -2,6 +2,7 @@
 // data of a spec in another worker. Specs in one worker share the database of its server.
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { type Browser, type BrowserContext, test as base } from '@playwright/test'
+import { startAtRealTime } from '../../real-time-server'
 import { type NewMember, type NewMemberRole, newMemberOf, nextAddress } from './accounts'
 import { giveIdleTime } from './clock'
 import { prepareTraces } from './frame-trace'
@@ -53,7 +54,7 @@ interface WorkerFixtures {
 // `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
 // `accounts.ts` and for `giveAddress`
 const start = (env: string) =>
-    startServer({
+    startAtRealTime(startServer, {
         app: '.',
         // Relative too: `global-setup.ts`
         prebuilt: process.env.TINYCLD_E2E_BUILD,
