@@ -92,6 +92,105 @@ test.describe('forms table', () => {
         await expect(page.getByTestId('form-input-subtotal')).toHaveText('15.00')
     })
 
+    test('the row keys move, duplicate and remove a row and open its menu', async ({ page }) => {
+        await openRecords(page)
+        await startOrder(page, uniqueRecord('Order'))
+        const first = await addLine(page)
+        const second = await addLine(page)
+        await cell(page, second, 'qty').click()
+        await expect(cell(page, second, 'qty')).toBeFocused()
+
+        await page.keyboard.press('ControlOrMeta+Alt+ArrowUp')
+        await expect.poll(() => rowIds(page)).toEqual([second, first])
+        await expect(cell(page, second, 'qty')).toBeFocused()
+        await page.keyboard.press('ControlOrMeta+Alt+ArrowDown')
+        await expect.poll(() => rowIds(page)).toEqual([first, second])
+        await expect(cell(page, second, 'qty')).toBeFocused()
+
+        await page.keyboard.press('ControlOrMeta+Alt+d')
+        await expect.poll(async () => (await rowIds(page)).length).toBe(3)
+        const [, , copy = ''] = await rowIds(page)
+        await expect(page.getByTestId(`form-table-lines-${copy}-qty`)).toBeFocused()
+        await page.keyboard.press('ControlOrMeta+Alt+Backspace')
+        await expect.poll(() => rowIds(page)).toEqual([first, second])
+
+        // The ends of the table: the first row cannot move up, and the last one cannot move down
+        await cell(page, first, 'qty').click()
+        await page.keyboard.press('Alt+m')
+        const up = page.getByTestId('form-table-lines-menu-up')
+        const down = page.getByTestId('form-table-lines-menu-down')
+        await expect(up).toHaveAttribute('aria-disabled', 'true')
+        await expect(down).not.toHaveAttribute('aria-disabled', 'true')
+        await page.keyboard.press('Escape')
+        await expect(up).toHaveCount(0)
+        await page.getByTestId(`form-table-lines-menu-${second}`).click()
+        await expect(down).toHaveAttribute('aria-disabled', 'true')
+        await expect(up).not.toHaveAttribute('aria-disabled', 'true')
+    })
+
+    test('Enter in the last row of a column that adds rows makes the next row', async ({
+        page,
+    }) => {
+        await openRecords(page)
+        await startOrder(page, uniqueRecord('Order'))
+        const first = await addLine(page)
+        const second = await addLine(page)
+
+        // Not the last row: nothing is added
+        await cell(page, first, 'qty').press('Enter')
+        await cell(page, second, 'qty').press('Enter')
+        await expect.poll(async () => (await rowIds(page)).length).toBe(3)
+        await expect.poll(async () => (await rowIds(page)).slice(0, 2)).toEqual([first, second])
+    })
+
+    test('adds a row of each kind, by menu and by key, and keeps each after a reload', async ({
+        page,
+    }) => {
+        const name = uniqueRecord('Order')
+        await openRecords(page)
+        await startOrder(page, name)
+        const item = await addLine(page)
+        await pickItem(page, item, 'widget')
+        await cell(page, item, 'qty').fill('2')
+
+        await page.getByTestId('form-table-lines-add-more').click()
+        const menuItem = page.getByTestId('form-table-lines-add-text')
+        await expect(menuItem).toContainText('Text line')
+        await expect(menuItem).toContainText(/(⌥|Alt\+)T/)
+        await menuItem.click()
+        await expect.poll(async () => (await rowIds(page)).length).toBe(2)
+        const [, last = ''] = await rowIds(page)
+        // A text row has its one cell, and no cell of an item row
+        await expect(cell(page, last, 'note')).toBeFocused()
+        for (const column of ['qty', 'rate', 'amount'])
+            await expect(cell(page, last, column)).toHaveCount(0)
+        await expect(page.getByTestId(`formsstub-item-${last}-widget`)).toHaveCount(0)
+        await expect(cell(page, item, 'note')).toHaveCount(0)
+
+        // Its note is required
+        await page.getByTestId('formsstub-order-create').click()
+        await expect(page.getByText('Note is required').first()).toBeVisible()
+        await cell(page, last, 'note').fill('Delivery in May')
+
+        // The key adds a row of the kind below the row that has the focus
+        await cell(page, item, 'qty').click()
+        await page.keyboard.press('Alt+t')
+        await expect.poll(async () => (await rowIds(page)).length).toBe(3)
+        const [, middle = ''] = await rowIds(page)
+        await expect.poll(() => rowIds(page)).toEqual([item, middle, last])
+        await cell(page, middle, 'note').fill('Spare parts')
+
+        await createOrder(page)
+        await openOrder(page, name)
+        await reloadOrder(page, name)
+        await expect.poll(() => rowIds(page)).toEqual([item, middle, last])
+        await expect(cell(page, item, 'amount')).toHaveText('10.00')
+        await expect(cell(page, middle, 'note')).toHaveValue('Spare parts')
+        await expect(cell(page, last, 'note')).toHaveValue('Delivery in May')
+        await expect(cell(page, last, 'qty')).toHaveCount(0)
+        await expect(page.getByTestId('form-input-subtotal')).toHaveText('10.00')
+    })
+
     test('a required cell left empty blocks Create and names the column', async ({ page }) => {
         await openRecords(page)
         await startOrder(page, uniqueRecord('Order'))
