@@ -57,7 +57,7 @@ export const canActOn = (me: ActingUser, member: ActingUser) =>
  * It only keeps a control that the server always refuses off the screen. The server is the guard, and `org-roles.test.ts`
  * compares its answers with this function. Some answers are "no" where the server says "yes": the sign-in help for a user
  * who cannot sign in, a superuser who signs out or removes the own account here, and each action on an account that only
- * an app signs in (state `package`): no person holds it.
+ * an app signs in (state `package`).
  */
 export function memberActions(
     me: ActingUser,

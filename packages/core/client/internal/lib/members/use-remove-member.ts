@@ -28,7 +28,7 @@ const REFUSALS = {
     },
     server_busy: { text: 'The server is busy, and nothing changed. Try again.' },
     write_too_large: {
-        text: 'This person has too much data to remove in one step. Nothing changed. Disable the account instead.',
+        text: 'This person has too much data to remove in one step. Nothing changed. A disabled account keeps its data and cannot sign in.',
     },
 }
 
