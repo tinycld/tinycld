@@ -11,5 +11,6 @@ export type ViewState =
     | 'invalid'
     | 'missing'
     | 'no-access'
+    | 'refused'
     | 'empty'
     | 'ready'

@@ -1,6 +1,7 @@
 import { usePackage } from '@ferrobase/client/react'
 import { eq, isNull, not, or } from '@tanstack/db'
 import { useClosedPackages } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { logFailure } from '@tinycld/core/client/lib/errors'
@@ -11,11 +12,12 @@ import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
 import schema from '@tinycld/core/schema'
-import { router, useParams } from 'one'
+import { useParams } from 'one'
 import { type ReportAccess, reportAccess, rolesByReport } from '../lib/access'
-import { hubRows } from '../lib/hub-rows'
+import { hubRows, slugOfSource } from '../lib/hub-rows'
 import { useReportUIStore } from '../stores/report-ui-store'
 import { type HubFilter, type HubReport, useHubList } from './useHubList'
+import { useReportHosts } from './useReportHosts'
 
 export type { HubReport }
 
@@ -77,6 +79,7 @@ function ofView(view: HubView, reports: HubReport[], myShares: readonly { report
 
 export function useReportsHub() {
     const search = useParams<{ tab?: string; package?: string }>()
+    const setParams = useSetPageParams()
     const tab = tabOf(search.tab)
     const packageName =
         typeof search.package === 'string' && PACKAGE_NAME.test(search.package)
@@ -98,7 +101,9 @@ export function useReportsHub() {
     )
     const order = view === 'published' || view === 'package' ? 'title' : 'updated'
     const listed = ofView(view, list.reports, myShares.shares)
-    const rows: HubRow[] = hubRows(listed, order, closed).map(report => ({
+    // A package whose entry is not there stops nothing: its reports show, and each one waits for it when it opens
+    const hosts = useReportHosts()
+    const rows: HubRow[] = hubRows(listed, order, closed, hosts.isHosted).map(report => ({
         report,
         access: reportAccess({
             owner: report.owner,
@@ -111,6 +116,13 @@ export function useReportsHub() {
         }),
     }))
 
+    // What New report offers: in a package view its sources only, and never one that the hub does not list
+    const sources = catalog.sources.filter(source => {
+        const from = slugOfSource(source)
+        if (packageName !== null && from !== packageName) return false
+        return !closed.has(from) && !hosts.isHosted(source.key)
+    })
+
     const isError = list.isError || myShares.isError || role.isError
     const isReady = list.isReady && myShares.isReady && role.isReady
     const loadState = isReady ? 'ready' : 'loading'
@@ -118,7 +130,7 @@ export function useReportsHub() {
     return {
         view,
         tab,
-        setTab: (next: HubTab) => router.setParams({ tab: next === 'mine' ? undefined : next }),
+        setTab: (next: HubTab) => setParams({ tab: next === 'mine' ? undefined : next }),
         rows: isError ? [] : rows,
         state: isError ? ('error' as const) : (loadState as 'ready' | 'loading'),
         retry: () => {
@@ -127,9 +139,14 @@ export function useReportsHub() {
             )
         },
         sourceLabel: (key: string) => catalog.byKey.get(key)?.label ?? key,
+        sources,
+        isCatalogReady: catalog.isReady,
+        isCatalogError: catalog.isError,
+        retryCatalog: catalog.retry,
+        onNew: (source: string) => openPage(orgHref('reports/new', { source })),
         packageName,
         packageLabel: apps.find(app => app.package === packageName)?.label ?? packageName ?? '',
-        onShowAll: () => router.setParams({ package: undefined }),
+        onShowAll: () => setParams({ package: undefined }),
         onOpen: (report: HubReport) => {
             startVisit()
             openPage(orgHref('reports/[id]', { id: report.id }))

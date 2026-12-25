@@ -1,8 +1,11 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { type ScopeOwner, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import type { ReactNode } from 'react'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
+import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useHubActions } from '../../hooks/useHubActions'
 import {
@@ -17,16 +20,17 @@ import { MessageBody } from '../MessageBody'
 import { ReportShareDialog } from '../share/ReportShareDialog'
 import { HubList } from './HubList'
 import { HubRowMenu } from './HubRowMenu'
+import { NewReportDialog } from './NewReportDialog'
 
 const EMPTY: Record<HubTab, string> = {
-    mine: 'You have no reports yet.',
+    mine: 'You have no reports yet. Use New report to make one.',
     shared: 'No one has shared a report with you.',
     published: 'No reports are published.',
 }
 
 function emptyMessage(hub: ReportsHubModel): string {
     if (hub.view !== 'package') return EMPTY[hub.view]
-    return `There are no reports from ${hub.packageLabel} that you can open.`
+    return `There are no reports from ${hub.packageLabel} that you can open. Use New report to make one.`
 }
 
 function TabPill({
@@ -90,6 +94,43 @@ function Loading({ isVisible }: { isVisible: boolean }) {
     )
 }
 
+// The title and New report, with the dialog that asks what to report on
+function HubHeader({ hub, scopeOwner }: { hub: ReportsHubModel; scopeOwner: ScopeOwner }) {
+    // The New report dialog is a modal toggle: local UI state.
+    const [isChoosing, setChoosing] = useState(false)
+    const onPick = (source: string) => {
+        setChoosing(false)
+        hub.onNew(source)
+    }
+    return (
+        <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center gap-1">
+                <Text
+                    testID="reports-hub-heading"
+                    className="text-2xl font-semibold text-foreground"
+                >
+                    Reports
+                </Text>
+                <HelpIcon topic="core:reports" />
+            </View>
+            <ShortcutButton
+                testID="reports-hub-new"
+                label="New report"
+                shortcut={{ keys: 'n', scope: 'list' }}
+                scopeOwner={scopeOwner}
+                onPress={() => setChoosing(true)}
+                isDisabled={!hub.isCatalogReady}
+            />
+            <NewReportDialog
+                isOpen={isChoosing}
+                sources={hub.sources}
+                onClose={() => setChoosing(false)}
+                onPick={onPick}
+            />
+        </View>
+    )
+}
+
 interface ReportsHubViewProps {
     hub: ReportsHubModel
     menuFor(row: HubRow): ReactNode
@@ -98,6 +139,12 @@ interface ReportsHubViewProps {
 
 function ReportsHubView({ hub, menuFor, banner }: ReportsHubViewProps) {
     const breakpoint = useBreakpoint()
+    const scopeOwner = useShortcutScope('list')
+    const retryCatalog = {
+        label: 'Retry',
+        testID: 'reports-hub-catalog-retry',
+        onPress: hub.retryCatalog,
+    }
     const isEmpty = hub.state === 'ready' && hub.rows.length === 0
     const retry = { label: 'Retry', testID: 'reports-hub-retry', onPress: hub.retry }
     return (
@@ -106,10 +153,14 @@ function ReportsHubView({ hub, menuFor, banner }: ReportsHubViewProps) {
             className="flex-1 bg-background"
             contentContainerClassName="w-full gap-4 p-4"
         >
-            <Text testID="reports-hub-heading" className="text-2xl font-semibold text-foreground">
-                Reports
-            </Text>
+            <HubHeader hub={hub} scopeOwner={scopeOwner} />
             {banner}
+            <MessageBody
+                isVisible={hub.isCatalogError}
+                testID="reports-hub-catalog-error"
+                message="Could not load the kinds of report, so New report is not available"
+                action={retryCatalog}
+            />
             <Tabs isVisible={hub.view !== 'package'} tab={hub.tab} onChange={hub.setTab} />
             <Loading isVisible={hub.state === 'loading'} />
             <MessageBody

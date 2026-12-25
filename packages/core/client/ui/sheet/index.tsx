@@ -26,7 +26,15 @@ import { useCloseOnNavigate } from '@tinycld/core/client/ui/overlay/use-close-on
 import { shouldDismissSwipe } from '@tinycld/core/client/ui/swipe-dismiss/should-dismiss'
 import { X } from 'lucide-react-native'
 import type { ReactNode, RefObject } from 'react'
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useDeferredValue,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -186,11 +194,14 @@ function SheetRoot({
     const close = useCallback(() => onClose(), [onClose])
 
     // A swipe only asks to close: the owner may refuse and keep `isOpen` true
-    // (a write on the way). The sheet stays where the finger left it until the
+    // (a write on the way). The sheet stays where the finger left it until a
     // commit after the request shows the answer, so a close slides on from
     // there and a refusal springs back with no exit animation to undo. The
     // count is state so that commit happens even when the owner changes nothing.
-    const [swipeDismissRequest, setSwipeDismissRequest] = useState(0)
+    // It is deferred, because an owner that closes by a change of the address
+    // closes in a transition: React commits a deferred value after those.
+    const [requestedSwipeDismiss, setSwipeDismissRequest] = useState(0)
+    const swipeDismissRequest = useDeferredValue(requestedSwipeDismiss)
     const answeredSwipeDismiss = useRef(0)
     const requestSwipeDismiss = useCallback(() => {
         onClose()

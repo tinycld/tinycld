@@ -95,7 +95,7 @@ export async function valueLines(facts: RunFacts): Promise<string[]> {
         const value = values[i]
         const shown = value && shownValue(value)
         if (!shown) return ''
-        const words = labelText(shown.value, shown.type, value.currency)
+        const words = labelText(shown.value, shown.type, value.currency, facts.zone)
         return text.replace(LABEL_VALUE_TOKEN, () => words)
     })
 }
@@ -112,9 +112,9 @@ interface PickRow {
     readonly code: string | null
 }
 
-const textOf = ({ label, code }: PickRow, type: ResultType) =>
+const textOf = ({ label, code }: PickRow, type: ResultType, { zone }: RunFacts) =>
     // The statement gives Yes and No already
-    labelText(label, type === 'bool' ? 'text' : type, code ?? '')
+    labelText(label, type === 'bool' ? 'text' : type, code ?? '', zone)
 
 async function pickedLabels(def: ParamDef, param: RunParam | undefined, facts: RunFacts) {
     if (!param || 'unset' in param) return []
@@ -127,14 +127,14 @@ async function pickedLabels(def: ParamDef, param: RunParam | undefined, facts: R
     if (values.length > 0) {
         const type = plan.label ? shownType(plan.label) : 'text'
         const rows = await facts.options<PickRow>(plan, options => options.options(values))
-        labels.push(...rows.map(row => textOf(row, type)))
+        labels.push(...rows.map(row => textOf(row, type, facts)))
     }
     if (groups.length > 0 && plan.group) {
         const type = shownType(plan.group)
         const rows = await facts.options<PickRow>(plan, options =>
             options.groups(groups, MAX_OPTION_GROUPS)
         )
-        labels.push(...rows.map(row => groupPickText(def, textOf(row, type))))
+        labels.push(...rows.map(row => groupPickText(def, textOf(row, type, facts))))
     }
     return labels
 }

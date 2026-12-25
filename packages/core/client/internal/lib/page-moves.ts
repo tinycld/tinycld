@@ -157,10 +157,25 @@ export function movePage(href: Href, action: MoveAction): void {
         })
 }
 
+// The guards of unsaved work that are on. One answers true when it holds the Back to ask the user
+const backGuards = new Set<() => boolean>()
+
+export function guardBack(holds: () => boolean): () => void {
+    backGuards.add(holds)
+    return () => {
+        backGuards.delete(holds)
+    }
+}
+
 /** The Back of One. The browser tells it only later, so it ends the older move here. */
 export function goBack(): void {
     newest = null
-    router.back()
+    if (Platform.OS !== 'web') router.back()
+    // Asked before the history moves: a browser with no Navigation API cannot take a step back
+    else if (![...backGuards].some(holds => holds()))
+        // Only the history of the browser holds the pages inside a part of the app that the user left: the navigator of
+        // that part is gone, so its own Back opens the first page of the part
+        globalThis.history.back()
 }
 
 // Native has none of these events. In the capture phase, because a guard of unsaved work can stop the event.

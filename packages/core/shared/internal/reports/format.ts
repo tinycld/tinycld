@@ -236,12 +236,14 @@ export function cellDisplay(
     if (typeof value === 'number' && (type === 'percent' || column.format === 'percent')) {
         return plainDisplay(formatReportPercent(value, column.scale), 'right')
     }
+    // A date-time is an instant: its day and time in the reader's zone. A date is a day.
+    // The data keeps an instant as milliseconds, and a result can hold it so.
+    if (type === 'datetime' && typeof value !== 'boolean') {
+        const instant = typeof value === 'number' ? new Date(value).toISOString() : value
+        return plainDisplay((format.dateTime ?? dateTimeText)(instant), align)
+    }
     if (typeof value === 'number') return plainDisplay(formatNumber(value), align)
     if (typeof value === 'boolean') return plainDisplay(value ? 'Yes' : 'No', align)
-    // A date-time is an instant: its day and time in the reader's zone. A date is a day.
-    if (type === 'datetime' && typeof value === 'string') {
-        return plainDisplay((format.dateTime ?? dateTimeText)(value), align)
-    }
     if (type === 'date' && typeof value === 'string') {
         return plainDisplay(dayText(value), align)
     }

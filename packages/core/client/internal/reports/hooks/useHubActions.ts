@@ -3,11 +3,10 @@ import { usePackage } from '@ferrobase/client/react'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { isGone, saved } from '@tinycld/core/client/internal/lib/refusals'
 import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
-import { useReportBase } from '@tinycld/core/client/internal/reports/lib/report-base'
+import { reportHref, useReportBase } from '@tinycld/core/client/internal/reports/lib/report-base'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { openPage } from '@tinycld/core/client/lib/open-page'
-import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
 import { copyTitle } from '../lib/hub-rows'
@@ -55,19 +54,18 @@ export function useRenameReport() {
 
 export function useHubActions() {
     const { user } = useAuth()
-    const orgHref = useOrgHref()
     // The hub mounts no provider, so its Duplicate stays on core's route.
     const reportBase = useReportBase()
     const { reports, withRow } = useReportRow()
     const copy = useMutation({
-        mutationFn: (id: string) =>
+        mutationFn: ({ id, title }: { id: string; title?: string }) =>
             withRow(id, async report => {
                 const copyId = newId()
                 await saved(
                     reports.insert({
                         id: copyId,
                         owner: user.id,
-                        title: copyTitle(report.title ?? ''),
+                        title: title ?? copyTitle(report.title ?? ''),
                         description: report.description,
                         spec: report.spec,
                         published: false,
@@ -77,7 +75,7 @@ export function useHubActions() {
                 return copyId
             }),
         // A push, so Back returns to where the copy was made.
-        onSuccess: id => openPage(orgHref(`${reportBase}/[id]`, { id })),
+        onSuccess: id => openPage(reportHref(`${reportBase}/${id}`)),
         onError: showReportError('reports.duplicate', 'Could not copy the report'),
     })
     const remove = useMutation({
@@ -97,7 +95,8 @@ export function useHubActions() {
         onError: showReportError('reports.publish', 'Could not change who sees the report'),
     })
     return {
-        duplicate: (id: string) => copy.mutate(id),
+        /** With no `title`, the copy is "Copy of …". */
+        duplicate: (id: string, title?: string) => copy.mutate({ id, title }),
         remove: (id: string) => remove.mutate(id),
         setPublished: (id: string, published: boolean) => publish.mutate({ id, published }),
         isPending: copy.isPending || remove.isPending || publish.isPending,

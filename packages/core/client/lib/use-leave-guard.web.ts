@@ -3,6 +3,7 @@
 // `proceed` changes the address without the move.
 import { type NavigationAction, useNavigation, usePreventRemove } from '@react-navigation/native'
 import { forgetBack } from '@tinycld/core/client/internal/lib/page-focus'
+import { guardBack } from '@tinycld/core/client/internal/lib/page-moves'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { type Href, useBlocker, useFocusEffect } from 'one'
 import { useCallback, useEffect, useState } from 'react'
@@ -28,7 +29,8 @@ export function useLeaveGuard(isDirty: boolean) {
     const guarding = isDirty && leaving === null
 
     // A link and `openPage` keep the editor in the history but unmount it, so no removal is seen
-    const blocker = useBlocker(() => guarding && !isBrowserMove())
+    const blocker = useBlocker(() => guarding && !isBrowserMove() && !isParamWrite())
+    useEffect(trackAddressWrites, [])
     const link =
         blocker.state === 'blocked' && isElsewhere(blocker.location) ? blocker.location : null
     const move: Move | null = held ?? (link === null ? null : { kind: 'link', href: link })
@@ -74,11 +76,39 @@ function isBrowserMove() {
     return window.event?.type === 'popstate'
 }
 
+// The address that a `replaceState` is writing now
+let replacing: string | URL | null = null
+let isTracking = false
+
+// Put around the `replaceState` of `useBlocker`, which asks about each write and gives no way to know the one that it
+// asks about. It stays: a later wrapper can be around it
+function trackAddressWrites() {
+    if (isTracking) return
+    isTracking = true
+    const replace = window.history.replaceState.bind(window.history)
+    window.history.replaceState = (state, unused, url) => {
+        replacing = url ?? null
+        try {
+            replace(state, unused, url)
+        } finally {
+            replacing = null
+        }
+    }
+}
+
+// A screen writes its view in the parameters of its own address: the editor stays. A link asks `useBlocker` before it
+// writes an address, so it is held also when only its parameters differ
+function isParamWrite() {
+    if (replacing === null) return false
+    return new URL(replacing, window.location.href).pathname === window.location.pathname
+}
+
 function isElsewhere(href: string) {
     return new URL(href, window.location.href).href !== window.location.href
 }
 
-// A browser with no Navigation API cannot say where a move went: there Back and Forward ask nothing
+// A browser with no Navigation API cannot say where a move went: there the browser's own Back and Forward ask nothing.
+// The Back of the app asks in each browser, before it moves
 function useBrowserGuard(
     isArmed: boolean,
     navigation: { isFocused: () => boolean },
@@ -123,9 +153,16 @@ function useBrowserGuard(
         }
         const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
 
+        const unguardBack = guardBack(() => {
+            if (!navigation.isFocused()) return false
+            hold({ kind: 'browser', delta: -1 })
+            return true
+        })
+
         window.addEventListener('popstate', onPopState, { capture: true })
         window.addEventListener('beforeunload', onUnload)
         return () => {
+            unguardBack()
             window.removeEventListener('popstate', onPopState, { capture: true })
             window.removeEventListener('beforeunload', onUnload)
         }

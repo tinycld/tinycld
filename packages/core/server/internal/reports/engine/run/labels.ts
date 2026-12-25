@@ -1,4 +1,5 @@
 import { NO_NAME } from '@tinycld/core/server/internal/reports/engine/compile/shown'
+import { formatDateTimeAt, type Zone } from '@tinycld/core/shared/internal/reports/date-time'
 import type { ResultType } from '@tinycld/core/shared/internal/reports/definition/plan'
 import { DEFAULT_DISPLAY, typedLabelText } from '@tinycld/core/shared/internal/reports/format'
 import { plainNumber } from '@tinycld/core/shared/internal/reports/money'
@@ -61,11 +62,19 @@ export function firstLabel(
 
 const FIGURES: readonly ResultType[] = ['number', 'money', 'percent']
 
-/** A label in a text of the engine, as a client shows it. */
-export function labelText(value: CellValue, type: ResultType, currency: string): string {
+/** A label in a text of the engine, as a client shows it. A date-time is in the zone of the reader. */
+export function labelText(
+    value: CellValue,
+    type: ResultType,
+    currency: string,
+    zone: Zone
+): string {
     if (value === null || value === '') return ''
-    // The text of an instant needs Intl, which the server does not have
-    if (type === '' || type === 'datetime') return String(value)
+    if (type === 'datetime') {
+        const text = typeof value === 'number' ? new Date(value).toISOString() : String(value)
+        return formatDateTimeAt(text, zone, true)
+    }
+    if (type === '') return String(value)
     // SQLite gives a truth as 0 or 1, and the label of an option as a text
     if (type === 'bool') return typedLabelText(type, Boolean(value), currency, DEFAULT_DISPLAY)
     const isFigure = FIGURES.includes(type) && Number.isFinite(Number(value))

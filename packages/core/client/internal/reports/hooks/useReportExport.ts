@@ -146,7 +146,8 @@ export function useReportExport(input: ReportExportInput): ReportExportModel | n
         queryFn: () => fetchEmailStatus(serverFetch),
         staleTime: EMAIL_STATUS_STALE_MS,
         retry: false,
-        enabled: isOffered,
+        // Task 15 brings the email entry and its route: until then nothing reads the answer, and the route gives a 404
+        enabled: false,
     })
     const emailReportId = useReportUIStore(s => s.emailReportId)
     const openEmail = useReportUIStore(s => s.openEmail)

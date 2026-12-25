@@ -20,6 +20,38 @@ export function inStatement(page: Page, testId: string): Locator {
         .locator(`[data-testid="${testId}"]:not([data-testid="report-drill-panel"] *)`)
 }
 
+/**
+ * Waits until the layout of the report table is fitted to the width that its rows have now (the `data-fit-width` of the
+ * table is the width of its probe), and returns the rule that laid it out: 'one-line', 'desktop', 'tablet', 'mobile' or
+ * 'auto'. Call it after each `setViewportSize`, before a read of the geometry of the table. With no scope it reads the
+ * table of the report, not that of the drill panel.
+ */
+export async function waitForTableFit(page: Page, scope?: Locator): Promise<string> {
+    const table = scope ? scope.getByTestId('report-table') : inStatement(page, 'report-table')
+    let layout = ''
+    await expect
+        .poll(
+            async () => {
+                // `evaluateAll` does not wait for the table: a poll reads what is drawn now
+                layout = await table.evaluateAll(tables => {
+                    const [element] = tables
+                    if (!(element instanceof HTMLElement)) return ''
+                    const probe = element.querySelector<HTMLElement>(
+                        '[data-testid="report-width-probe"]'
+                    )
+                    if (!probe || element.dataset.fitWidth === undefined) return ''
+                    const drawn = probe.getBoundingClientRect().width
+                    const isSettled = Math.abs(drawn - Number(element.dataset.fitWidth)) < 1
+                    return isSettled ? (element.dataset.layout ?? '') : ''
+                })
+                return layout
+            },
+            { message: 'the report table fits its layout to the width its rows have' }
+        )
+        .not.toBe('')
+    return layout
+}
+
 // True for a control in a fitted toolbar row: the `data-fit-width` of the row is its drawn width (a row still fitted to
 // an earlier width has the old one), the row is drawn (to measure, it has an opacity of 0), and the control is inside the
 // window with each item of its row inside the row.
