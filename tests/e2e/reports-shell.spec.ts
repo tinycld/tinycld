@@ -497,6 +497,27 @@ test('the sales stub saves teams, sales and returns, and links to the hub', asyn
     await expect(tab(page, 'mine')).toHaveAttribute('aria-selected', 'true')
 })
 
+test('the hub shows when this device last ran a report, also on a card of a phone', async ({
+    page,
+}) => {
+    await login(page)
+    await openReportsHub(page)
+    await tab(page, 'published').click()
+    await expect(hubRow(page, SHIPPED_TITLE)).toContainText('Never')
+
+    await hubRow(page, SHIPPED_TITLE).click()
+    // Export works once the report has run
+    await expect(page.getByTestId('report-export-open')).toBeEnabled()
+    await page.getByTestId('report-back').click()
+    await expect(hubRow(page, SHIPPED_TITLE)).toContainText('just now')
+    await expect(hubRow(page, SHIPPED_TITLE)).not.toContainText('Never')
+
+    // The card of a phone is another component than the row
+    await page.setViewportSize(PHONE)
+    await expect(page.getByTestId('reports-hub-heading-row')).toHaveCount(0)
+    await expect(hubRow(page, SHIPPED_TITLE)).toContainText('just now')
+})
+
 // The phone draws cards in place of rows, and the menu and the dialog are sheets
 test('on a phone a report is a card, with a sheet for its menu and for sharing', async ({
     page,

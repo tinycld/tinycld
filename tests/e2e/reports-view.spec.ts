@@ -199,6 +199,53 @@ test.describe('the report view', () => {
         }
     })
 
+    test('a report that does not update by itself says so, and Refresh runs it again', async ({
+        freshMember,
+        browser,
+    }) => {
+        const { page: p, user } = freshMember
+        // A run is manual only over a source too large to follow, which no test can fill. So the answer of the server
+        // gets the mark, and nothing else of it changes.
+        await p.route('**/api/salesstub/reports/run', async route => {
+            const response = await route.fetch()
+            await route.fulfill({
+                response,
+                json: { ...(await response.json()), manual: true, topics: [] },
+            })
+        })
+        await seedSales(p)
+        await makeReport(p, false)
+        await expect(p.getByTestId('report-manual-note')).toHaveText(
+            'This report does not update by itself. Press Refresh to see new changes.'
+        )
+        const table = p.getByTestId('report-table')
+        await expect(table.getByText('Beta', { exact: true })).toBeVisible()
+
+        const other = await browser.newContext()
+        try {
+            const q = await other.newPage()
+            await loginAs(q, user.email, user.password)
+            const team = uniqueName('Late team')
+            await seedStub(q, {
+                teams: [{ name: team }],
+                sales: [
+                    {
+                        team,
+                        customer: 'Delta',
+                        amount: 100,
+                        cost: 100,
+                        day: `${YEAR}-04-10`,
+                    },
+                ],
+            })
+        } finally {
+            await other.close()
+        }
+        await expect(table.getByText('Delta', { exact: true })).toHaveCount(0)
+        await p.getByTestId('report-refresh').click()
+        await expect(table.getByText('Delta', { exact: true })).toBeVisible()
+    })
+
     test('Customize changes the number format and hides a column', async ({ p }) => {
         await makeReport(p, false)
         await expect(await cellOf(p, 'amount', 'Alpha')).toHaveText('1,500.00')
