@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
-import { errorToString } from '@tinycld/core/client/lib/errors'
+import { errorToString, isSessionEnd } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { saveFile } from '@tinycld/core/client/lib/save-file'
@@ -96,6 +96,8 @@ function logFailure(error: unknown) {
 }
 
 function showFailure(error: unknown) {
+    // Another user can be on the screen by then
+    if (isSessionEnd(error)) return
     logFailure(error)
     useToastStore.getState().addToast({
         title: FAILURE_TITLE,

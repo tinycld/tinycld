@@ -88,8 +88,8 @@ export function sharedReports<R extends HubRecord>(
 
 /**
  * Every report of one package the reader can open (their own, shared with them,
- * published), once each, by title. `prefix` is the package's source prefix
- * (`books.`): a report belongs to the package whose source it reads.
+ * published), once each, by title. `prefix` is the package's source prefix, its name
+ * and a dot: a report belongs to the package whose source it reads.
  */
 export function packageReports<R extends HubRecord>(input: {
     prefix: string

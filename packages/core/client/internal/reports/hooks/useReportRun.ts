@@ -210,7 +210,8 @@ export function useReportRun({
         while (isRunFetching()) await query.refetch({ cancelRefetch: false })
         await start()
     }
-    useLiveTopics(topics, () => whenIdle(() => query.refetch()))
+    // `refetch` also runs a disabled query, so with no body it must not be called
+    useLiveTopics(topics, () => (body ? whenIdle(() => query.refetch()) : Promise.resolve()))
     const startNextPage = () => {
         if (!query.hasNextPage || query.isFetchingNextPage || waitingForMore.current) return
         waitingForMore.current = true

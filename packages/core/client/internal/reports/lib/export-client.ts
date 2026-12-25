@@ -4,6 +4,7 @@ import {
     type ServerFetch,
     refusalOf as serverRefusalOf,
 } from '@tinycld/core/client/lib/server-fetch'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import type { ReportQuery } from '@tinycld/core/client/reports/lib/report-hosts'
 import {
     readerHour12,
@@ -61,8 +62,11 @@ export function exportRequestOf(body: SavedRunBody, display: DisplayOptions): Ex
     }
 }
 
-/** The server refused the export, or failed; the message is the server's when it gave one. */
-export class ExportRefusal extends Error {
+/**
+ * The server refused the export, or failed; the message is the server's when it gave one. It is a `UserError`, so
+ * `errorToString` shows that message.
+ */
+export class ExportRefusal extends UserError {
     readonly status: number
 
     constructor(status: number, message: string | undefined) {

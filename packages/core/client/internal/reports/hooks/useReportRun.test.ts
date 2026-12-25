@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { focusManager, QueryClient } from '@tanstack/react-query'
+import { focusManager, QueryCache, QueryClient } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
@@ -294,6 +294,40 @@ describe('useReportRun', () => {
         await waitFor(() => expect(rowIds(run.current)).toEqual(['g:A', 'd:1', 'd:2', 'total']))
         expect(run.current.isLoadingMore).toBe(false)
         expect(nextPages).toBe(1)
+    })
+})
+
+// Longer than the wait of a live rerun (RERUN_DELAY_MS), so a rerun that was to start did
+const pastRerun = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 600)))
+
+describe('useReportRun at the return of the app', () => {
+    // A broken report has no body, and so has one whose record still loads
+    it('runs nothing with no body', async () => {
+        const errors: unknown[] = []
+        const queryCache = new QueryCache({ onError: error => errors.push(error) })
+        const asked = server.requests.length
+        renderHook(() => useReportRun({ body: null, userId: 'u1' }), {
+            wrapper: wrapperOf(new QueryClient({ queryCache })),
+        })
+        signal()
+        await pastRerun()
+        expect(errors).toEqual([])
+        expect(server.requests.length).toBe(asked)
+    })
+
+    it('asks one time again for a refused run', async () => {
+        let asked = 0
+        answer = () => {
+            asked++
+            return Promise.resolve(refusal(400, 'The report is not valid.'))
+        }
+        const { result: run } = renderRun()
+        await waitFor(() => expect(run.current.state).toBe('invalid'))
+        signal()
+        await waitFor(() => expect(asked).toBe(2))
+        await pastRerun()
+        expect(asked).toBe(2)
+        expect(run.current.state).toBe('invalid')
     })
 })
 
