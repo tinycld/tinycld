@@ -28,7 +28,7 @@ rpc.define('core.probeReports', async ({ op, collection, record, writes, args, e
     if (op === 'batch') return db.transaction(tx => tx.batch(writes))
     if (op === 'find') return db.find(collection)
     return db.transaction(async tx => {
-        const deadline = offboardDeadline(args)
+        const deadline = offboardDeadline({ remover: null, to: args.to })
         let isWriting = false
         if (!endsAtMove) return (await offboardReports({ ...args, db: tx, deadline }))()
         let written = 0
@@ -333,12 +333,15 @@ describe('the reports of a user who is deleted', () => {
                 expect(await org.shareIds(id)).toHaveLength(1)
             }
             // What the dialog tells the manager
+            const denied = { code: 'rule_denied' }
             await update(guest, REPORTS, published, { title: 'of a guest' })
             const share = { id: newId(), report: published, user: youngAdmin.id, role: 'viewer' }
             await insert(guest, SHARES, share)
-            await expect(update(guest, REPORTS, draft, { published: true })).rejects.toMatchObject({
-                code: 'rule_denied',
-            })
+            await expect(update(guest, REPORTS, draft, { published: true })).rejects.toMatchObject(
+                denied
+            )
+            await remove(guest, REPORTS, draft)
+            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(denied)
             // A manager still has a way to take a published report away
             await remove(boss, REPORTS, published)
         })
