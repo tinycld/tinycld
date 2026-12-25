@@ -24,10 +24,16 @@ export interface LatestWrites {
     open: () => StoreHandle
 }
 
-/** Resolves when the read ends, also with a failure, and at the latest at its time limit. */
+/**
+ * The longest wait of a write for a read. The time limit of Ferrobase for the write runs from before this wait, so the
+ * write needs the other half of it to land.
+ */
+export const READ_WAIT_MS = STORAGE_TIMEOUT_MS / 2
+
+/** Resolves when the read ends, also with a failure, and at the latest after `READ_WAIT_MS`. */
 function endOf(read: Promise<unknown>): Promise<void> {
     return new Promise(resolve => {
-        const timer = setTimeout(resolve, STORAGE_TIMEOUT_MS)
+        const timer = setTimeout(resolve, READ_WAIT_MS)
         const ended = () => {
             clearTimeout(timer)
             resolve()
@@ -43,7 +49,7 @@ function endOf(read: Promise<unknown>): Promise<void> {
  *
  * A write of a key starts after the reads of it that run (G141). The key store of Android removes the key of an item
  * with the item, so a read that still decrypts it fails: at a sign-out, the server then gets no token and keeps the
- * session. A read that passed the time limit of Ferrobase holds no write back: nothing waits for its answer.
+ * session. A read that hangs holds a write back for `READ_WAIT_MS` only.
  *
  * The app has one for the whole process: two would not know the writes of each other.
  */
@@ -70,6 +76,8 @@ export function latestWrites(store: TokenStorage): LatestWrites {
         try {
             const reads = reading.get(key)
             if (reads) await Promise.all(reads)
+            // A newer write came during the wait and does the work: this value must not reach the store any more
+            if (value !== entry.value) return
             await store.set(key, value)
             // An older value landed after a newer write began, so the order in the store is not known
             if (value !== entry.value) rewrite(key, entry)

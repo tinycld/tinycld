@@ -1,5 +1,10 @@
-import { STORAGE_TIMEOUT_MS, type TokenStorage } from '@ferrobase/client/auth'
-import { latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
+import {
+    createAuth,
+    memoryStorage,
+    STORAGE_TIMEOUT_MS,
+    type TokenStorage,
+} from '@ferrobase/client/auth'
+import { latestWrites, READ_WAIT_MS } from '@tinycld/core/client/internal/lib/latest-writes'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 /** A store whose writes land only when the test says so. */
@@ -168,21 +173,47 @@ test('a read that fails holds no write back', async () => {
     expect(store.values.has('token')).toBe(false)
 })
 
-test('a read that never ends holds a write back only for the time limit of a read', async () => {
+test('a value that a newer write replaced during the wait does not reach the store', async () => {
+    const store = keyStore()
+    const { storage } = latestWrites(store).open()
+    const read = storage.get('token')
+    const old = storage.set('token', 'T2')
+    const removal = storage.set('token', null)
+    store.reads[0]?.end()
+    await read
+    await Promise.all([old, removal])
+    expect(store.written).toEqual([null])
+    // The store has the last value, so the next read is one of the store again
+    void storage.get('token')
+    expect(store.reads).toHaveLength(2)
+})
+
+test('a sign-out with a hung read ends its writes before Ferrobase gives them up', async () => {
     vi.useFakeTimers()
     onTestFinished(() => {
         vi.useRealTimers()
     })
-    const store = keyStore()
-    const { storage } = latestWrites(store).open()
-    void storage.get('token')
-    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS / 2)
-    const removal = storage.set('token', null)
-    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS / 2 - 1)
-    expect(store.written).toEqual([])
+    const written: (string | null)[] = []
+    const { storage } = latestWrites({
+        get: () => new Promise<never>(() => {}),
+        set: async (_key, value) => {
+            written.push(value)
+        },
+    }).open()
+    const auth = createAuth({
+        url: 'https://a.example.com',
+        storage,
+        plainStorage: memoryStorage(),
+        fetch: async () => new Response('{}'),
+    })
+
+    const result = await auth.signOut()
+    await vi.advanceTimersByTimeAsync(READ_WAIT_MS - 1)
+    expect(written).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
-    await removal
-    expect(store.written).toEqual([null])
+    await expect(result.storage).resolves.toMatchObject({ stored: true, error: null })
+    expect(written).toEqual([null])
+    expect(READ_WAIT_MS).toBeLessThanOrEqual(STORAGE_TIMEOUT_MS / 2)
 })
 
 test('the keys do not know each other', async () => {
