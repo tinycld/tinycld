@@ -1605,10 +1605,12 @@ export default types
 - When one device has it, it is not sent again.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
+**The sound.** Core asks for the default sound of the phone, as the old server did.
+
 **A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `collapseKey`.
 
-- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. Core sets no sound. The documents of Apple do not say if the device alerts again.
-- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel of the app decides about the sound.
+- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. The documents of Apple do not say if the device alerts again.
+- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel decides about the sound.
 
 **The state of the push.** Only the server writes `push_state`.
 
@@ -1664,8 +1666,41 @@ export default types
 | `notifications.events` of the manifest | The slot `core.notifyEvents` |
 | `notificationTypes` of the manifest | The slot `core.notificationTypes`. It has no `settings`: put them on a settings screen of the package |
 | `url` of `notify.emit` | `path` |
-| The channel `os` | Nothing yet |
+| The channel `os` | `showOsNotification`: see "Notification on the phone" |
 | `import.*`, `account.*`, `settings.*` and `files.pick_rejected` of core | An event of the package that emits it, when it needs one |
+
+## Notification on the phone
+
+A push of `notifyUsers` needs no code in your package. For a reminder that the app plans itself, use `@tinycld/core/client/lib/notify/local`. It has the names of the old `@tinycld/core/lib/notifications`. Test: `packages/core/client/internal/lib/notify/device-notifications.test.ts`.
+
+```tsx
+import {
+    cancelNotification,
+    requestNotificationPermission,
+    scheduleNotification,
+} from '@tinycld/core/client/lib/notify/local'
+
+// In the press on "Remind me"
+const isAllowed = await requestNotificationPermission()
+
+// Anywhere
+await scheduleNotification({
+    title: event.title,
+    path: `/a/widgets/${event.id}`,
+    triggerAt: event.start,
+    identifier: `widgets-${event.id}`,
+})
+await cancelNotification(`widgets-${event.id}`)
+```
+
+- **Call `requestNotificationPermission` only from a press,** beside a text that says what the notifications are for. The system asks one time, and a refusal is final until the user changes it in the settings of the phone. The old `calendar` called it when it mounted: that must go. The other functions never ask, and with no permission they do nothing.
+- A notification belongs to the signed-in user on the server of the screen. A sign-out takes the planned ones away, and those that show. A press opens `path` only for that user.
+- `path` takes the place of the old `data`. The old `calendar` gave only the id of the event, so a press opened no page.
+- Do not cancel the planned ones when your component unmounts: they must come while the app is closed.
+- The same `identifier` replaces the notification that is planned. Put the name of your package in it: `cancelAllNotifications` cancels those of all packages.
+- iOS keeps the 64 next notifications of the app. Plan only the next days, and plan again when the app opens.
+- Android can show one some minutes late. The web shows one only while the page is open, and Chrome on Android shows none.
+- The time is a moment, not a time on the clock: it does not move with the time zone.
 
 ## Comments
 
@@ -5006,7 +5041,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. **At `6fcd7676` no filter runs:** the type has `headers`, but nothing in Ferrobase calls the registry. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane, at a pin that has G14 and calls `mailproto.filters`. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. With G14, a new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation, at the pin that has G14 |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
-| Clean-up of the push registration at a sign-out | Lane 1e |
+| Push on a real phone, on iOS and on Android. The steps are in "Notifications of the phone" in `docs/v1/native-trial.md`. They need the credentials of Apple and Google | Before the switch, with the owner |
+| On Android, a press on a push opens the app and not the page, and an open app shows no push (G128). Old pushes can stay on the lock screen after a sign-out. The phone can stay registered after a sign-out with no network, a password change and other ends of a session (G129) | The pins that have G128 and G129: see "Next pin raise" in `FERROBASE-GAPS.md` |
 | A demo user gets the notification in the app, but no push. Today a demo user gets the push too, because core has no function that knows a demo user. The place is `sendOne` in `packages/core/server/internal/notify/push.ts` | Lane 1e, after `isDemoUser` of lane 1a |
 | An invite of a demo user sends no mail. Today it does. The places are the two calls with `sendMail: true`, in `packages/core/client/lib/members/use-invite-member.ts` and `packages/core/client/internal/components/members/use-invite-link.ts` | Lane 1a, after `isDemoUser` |
 | The release build must refuse a linked fixture package, as the builds of `scripts/` do (`linksProblem` of `scripts/fixture-links.mjs`). A run that was killed leaves the links, and a release built then has the stubs in it. There is no production build script for v1 yet; the old `Dockerfile` builds the old stack | The switch |
