@@ -61,7 +61,8 @@ const CASES = Object.keys(LOWER).flatMap(lower =>
 
 describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionName, place) => {
     /** Opens the two layers, and closes both, by default in one commit. */
-    async function closeBoth({ isOpenerGone = false, onRestoreFocus, order }: CloseOptions) {
+    async function closeBoth(options: CloseOptions) {
+        const { isOpenerGone = false, isFocusLost = false, onRestoreFocus, order } = options
         const root = (
             isLowerOpen: boolean,
             isQuestionOpen: boolean,
@@ -96,6 +97,7 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
         await settle()
         focus('discard')
         expect(focused()).toBe('discard')
+        if (isFocusLost) document.getElementById('discard')?.blur()
         if (order) rerender(root(false, true, !isOpenerGone))
         if (order === 'some frames later') await settle()
         rerender(root(false, false, !isOpenerGone, order === undefined))
@@ -103,6 +105,8 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
     }
     interface CloseOptions {
         isOpenerGone?: boolean
+        /** The browser takes the focus from a button that goes off while its action works. */
+        isFocusLost?: boolean
         onRestoreFocus?: () => void
         /** The lower one closes first, and its content goes with the question this much later. */
         order?: 'one commit later' | 'some frames later'
@@ -123,6 +127,17 @@ describe.each(CASES)('a %s below a question as a %s %s', (lowerName, questionNam
             await closeBoth({ order, onRestoreFocus })
             expect(onRestoreFocus).toHaveBeenCalledOnce()
             expect(focused()).toBe('other')
+        })
+
+        // Until the question goes, the page is inert, and an inert element takes no focus
+        it('asks the owner only when the page can take the focus', async () => {
+            const wasInert: boolean[] = []
+            const onRestoreFocus = () => {
+                const isInert = document.getElementById('other')?.closest('[inert]') != null
+                wasInert.push(isInert)
+            }
+            await closeBoth({ order, onRestoreFocus, isFocusLost: true })
+            expect(wasInert).toEqual([false])
         })
     })
 

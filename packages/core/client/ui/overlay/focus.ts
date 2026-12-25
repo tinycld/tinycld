@@ -198,6 +198,7 @@ export function useLayerFocus({
             containerRef,
             opener,
             below,
+            restoreRef,
             onRestoreFocusRef,
             moveInRef,
             holdsFocus: !leavesFocusRef.current,
@@ -262,6 +263,7 @@ interface Layer {
      * a lower layer that closed first can be gone, or in the copy that plays its exit.
      */
     below: Layer | undefined
+    restoreRef: RefObject<boolean>
     onRestoreFocusRef: RefObject<(() => void) | undefined>
     /** Gives the focus to the element that takes it when the layer opens. */
     moveInRef: RefObject<() => void>
@@ -437,6 +439,8 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
     // inside it, so the re-check counts that as unclaimed too.
     nextFrame(() => {
         if (!isUnclaimed(container)) return
+        // The question above can stay longer than this layer, and it holds the page `inert`. It restores for both
+        if (hasOpenQuestion(layer)) return
         if (askOwner(layer)) return
         const { opener, outermost } = origin()
         if (outermost && askOwner(outermost)) return
@@ -447,6 +451,16 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
         else focusTopLayer()
     })
 }
+
+/**
+ * True when a layer that was opened from this one is still open, and gives the focus back at its own close. A layer that
+ * closed and opened again below this one has this one as its `below`, but also the opener of this one.
+ */
+const hasOpenQuestion = (layer: Layer) =>
+    open.some(({ below, holdsFocus, restoreRef, containerRef }) => {
+        if (below !== layer || !holdsFocus || !restoreRef.current) return false
+        return containerRef.current?.contains(layer.opener) === false
+    })
 
 /** For a layer that closed above it, and whose opener is gone. */
 function focusTopLayer() {
