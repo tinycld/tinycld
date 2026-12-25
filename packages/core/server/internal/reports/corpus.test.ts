@@ -76,7 +76,7 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     // The text of the limit also tells the length of a chain
     TestRunRefusesAFormulaChainThatDoubles: withText(
         'with the formula columns it reads, a formula has at most 32 levels and 1000 nodes',
-        'with the columns that it reads, a formula has at most 32 levels and 1000 nodes, and a chain of at most 32 columns'
+        'with the columns that it reads, a formula has at most 32 levels and 1000 nodes, and it reads a chain of at most 32 columns'
     ),
     // Go told of the totals only, and nothing told why a cell is blank
     ...Object.fromEntries(
