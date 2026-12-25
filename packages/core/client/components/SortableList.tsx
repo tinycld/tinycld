@@ -100,8 +100,9 @@ export function SortableList<T>({
     return (
         <SortableContainer sortable={sortable} scrollRef={scrollRef}>
             {/* Not a `ScrollView` with no scroll: Android then gives no hover to its rows, and TalkBack does not find
-                them by touch. Drax only measures and scrolls this view, and this list never scrolls */}
-            <View ref={scrollRef}>
+                them by touch. Drax only measures and scrolls this view, and this list never scrolls. The classes are the
+                styles of a `ScrollView`: its size in a flex parent, and on web no page scroll from a finger on a row */}
+            <View ref={scrollRef} className="grow shrink web:overflow-hidden web:touch-none">
                 {sortable.data.map((item, index) => (
                     <SortableItem
                         // Not drax's stableKeyExtractor (`__drax_${index}`): an index key
