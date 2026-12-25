@@ -90,7 +90,8 @@ export interface ViewSort {
 
 /** The rows of these open groups, in the order of the groups. */
 export interface LeafRows {
-    readonly leaves: readonly GroupKey[]
+    /** The JSON of them for a long list: as values it takes many times the memory. */
+    readonly leaves: readonly GroupKey[] | string
     /** The sort values of the last row that a page before had, by the place of its group in `leaves`. */
     readonly after: ReadonlyMap<number, readonly KeyValue[]>
 }
@@ -102,6 +103,14 @@ export interface PageInput {
     readonly rows?: { readonly cursor: string } | LeafRows | { readonly ids: readonly string[] }
     /** For the percents of the whole report, by the text of their formula. */
     readonly wholes?: Window['wholes']
+    /** All rows go into a file: it has no next page, and its rows open nothing. */
+    readonly isFile?: boolean
+}
+
+/** The least and the greatest currency of the amounts whose totals do not tell them, in one row. */
+export interface CodesPlan {
+    readonly statement: Statement
+    readonly columns: readonly { readonly id: string; readonly names: readonly string[] }[]
 }
 
 export interface PagePlan {
@@ -111,6 +120,8 @@ export interface PagePlan {
     readonly label?: LabelPlan
     readonly isLabelRunning: boolean
     readonly probes: readonly ProbePlan[]
+    /** Only for a file, and only when there is such an amount. */
+    readonly codes?: CodesPlan
 }
 
 const LABEL = 'lab'
@@ -244,11 +255,13 @@ function compileRunning(
 }
 
 /** Adds the keys of the groups to each row, and reads only the rows that can be in an open one. */
-function addGroupKeys(rows: ReportRows, select: Select, leaves: readonly GroupKey[]) {
+function addGroupKeys(rows: ReportRows, select: Select, leaves: LeafRows['leaves']) {
     const { groups, currencies } = keysOf(rows)
     for (const [i, { fragment: key, stored }] of groups.entries()) {
         select.add(keyName(i), key)
-        if (rows.plan.groups[i]?.group.bucket || leaves.length === 0) continue
+        // A long list has most of the rows, so an index does not help
+        const isLong = typeof leaves === 'string'
+        if (rows.plan.groups[i]?.group.bucket || isLong || leaves.length === 0) continue
         const values = new Set(leaves.map(leaf => leaf[i]))
         for (const bound of textBound(stored, [...values])) rows.rows.bound(bound)
     }
@@ -257,9 +270,9 @@ function addGroupKeys(rows: ReportRows, select: Select, leaves: readonly GroupKe
 }
 
 /** The open groups with their places. SQLite reads the list one time. */
-function leafStep(rows: ReportRows, leaves: readonly GroupKey[], names: readonly string[]): Step {
+function leafStep(rows: ReportRows, leaves: LeafRows['leaves'], names: readonly string[]): Step {
     const keys = names.map((name, i) => sql`value ->> ${i} AS ${alias(`of${name}`)}`)
-    const list = JSON.stringify(leaves)
+    const list = typeof leaves === 'string' ? leaves : JSON.stringify(leaves)
     return {
         name: rows.names.next('s'),
         select: sql`SELECT key AS ${alias(LEAF)}, ${sql.join(keys, ', ')} FROM json_each(${list})`,
@@ -274,9 +287,27 @@ function leavesAfter(keys: readonly SortKey[], { after }: LeafRows): Expression 
     return tests.length > 0 ? sql.join(tests, ' AND ') : sql`1`
 }
 
+/** The amounts with a currency of their own that the totals are not apart for. */
+function codeRanges(rows: ReportRows, cells: readonly CellPlan[]) {
+    const ranges = new Select()
+    const columns = cells.flatMap(({ plan: { column }, code, codeName, mixed }, i) => {
+        const isTold = !code || !('id' in code) || rows.currencyKeys.has(code.id)
+        if (isTold || !codeName || column.hidden || column.detail === 'blank') return []
+        // A cell that is blank for its currencies has none
+        const isBlank = mixed ? sql`${alias(mixed)}` : sql`0`
+        const own = sql`(CASE WHEN NOT coalesce(${isBlank}, 0) THEN nullif(${alias(codeName)}, '') END)`
+        const names = [
+            ranges.add(`lo${i}`, sql`min(${own})`),
+            ranges.add(`hi${i}`, sql`max(${own})`),
+        ]
+        return [{ id: column.id, names }]
+    })
+    return columns.length > 0 ? { list: ranges.list, columns } : undefined
+}
+
 /** One page of the detail rows, and one row more when there is a next page. */
 export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
-    const { viewSort, limit, rows: read } = input
+    const { viewSort, limit, rows: read, isFile = false } = input
     const { columns, spec, groups } = rows.plan
     const select = new Select()
     select.add(ROW_ID, sql`${rows.rows.id([])}`)
@@ -307,8 +338,13 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
     })
 
     const shown = new Select()
+    // Only a cursor reads the sort values, and the place of its group tells the group of a row
+    const unread = new Set(
+        isFile ? [...keys.map(({ name }) => name), ...groups.map((_, i) => keyName(i))] : []
+    )
+    unread.delete(ROW_ID)
     for (const name of [...select.names, ...(leaves ? [LEAF] : [])]) {
-        shown.add(name, sql`${alias(name)}`)
+        if (!unread.has(name)) shown.add(name, sql`${alias(name)}`)
     }
     const cells = columns.flatMap((plan, index) =>
         plan.nest > 0 || plan.toneOf ? [] : [cellOf(rows, shown, plan, index)]
@@ -316,12 +352,22 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
     const { label, open } = spec.detail ?? {}
     const labelValue = label && rows.formula(label, 'detail.label')
     const labelPlan = labelValue && labelPlanOf(shown, labelValue, LABEL)
-    if (open) shown.add(OPEN, rows.formula(open, 'detail.open', true).fragment)
+    if (open && !isFile) shown.add(OPEN, rows.formula(open, 'detail.open', true).fragment)
     const [nest] = rows.plan.nest
     if (nest) shown.add(NEXT, sql`${rows.rows.id(nest.hops.slice(0, -1))}`)
     const probes = addProbes(shown, [...rows.sealed, ...rows.takeMarks()])
+    const ranges = isFile ? codeRanges(rows, cells) : undefined
     const { sources, steps, from, where } = rows.finish()
+    const all = [...(leaves ? [leaves] : []), ...steps]
     return {
+        codes: ranges && {
+            columns: ranges.columns,
+            statement: statement(
+                sources,
+                sql`SELECT ${ranges.list} FROM (SELECT ${shown.list} FROM ${from} WHERE ${where})`,
+                all
+            ),
+        },
         keys,
         cells,
         probes,
@@ -330,7 +376,7 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
         statement: statement(
             sources,
             sql`SELECT ${shown.list} FROM ${from} WHERE ${where} ORDER BY ${order}`,
-            [...(leaves ? [leaves] : []), ...steps]
+            all
         ),
     }
 }

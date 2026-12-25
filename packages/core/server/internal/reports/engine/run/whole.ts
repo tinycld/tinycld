@@ -125,7 +125,7 @@ class Whole {
         const wholes = wholesOf(groups.wholes, groups.currencies.length, totals)
         const keys = open.map(entry => this.#keyOf(entry, groups))
         const { leaves, details, isLast } = await this.#readDetails(keys, place, plan, wholes)
-        const children = await readChildren(facts, details, rowCap)
+        const children = await readChildren(facts, details, { cap: rowCap })
         const entries =
             details.length > 0
                 ? await withFacts(() => assemble(shape, { ...levels, details, leaves, children }))

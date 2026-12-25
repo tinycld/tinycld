@@ -7,6 +7,9 @@ import { MAX_CHOICE_VALUES } from '@tinycld/core/shared/internal/reports/params'
 import { zoneProblem } from '@tinycld/core/shared/internal/reports/zone'
 
 const MOST_SEARCH = 200
+const MOST_ZONE_WORDS = 100
+/** That of a route with no `stream`. */
+const MOST_BODY_BYTES = 1024 * 1024
 
 const day = z.string().refine(isIsoDay, 'a day is YYYY-MM-DD')
 const zone = z
@@ -24,23 +27,52 @@ const definition = {
     query: z.record(z.string(), z.string()).optional(),
 }
 
+const view = {
+    expand: groupKeys.optional(),
+    expandAll: z.boolean().optional(),
+    collapse: groupKeys.optional(),
+    sort: z.array(z.strictObject({ col: z.string(), dir: z.string().optional() })).optional(),
+    zone: zone.optional(),
+}
+
 export const runBodySchema = z.strictObject({
     ...definition,
     options: z
         .strictObject({
-            expand: groupKeys.optional(),
-            expandAll: z.boolean().optional(),
-            collapse: groupKeys.optional(),
+            ...view,
             cursor: z.string().optional(),
             limit: z.int().min(1, 'limit is 1 or more').optional(),
-            sort: z
-                .array(z.strictObject({ col: z.string(), dir: z.string().optional() }))
-                .optional(),
             today: day.optional(),
-            zone: zone.optional(),
         })
         .optional(),
 })
+
+// No `spec`: a file is of a saved report, whose name the log has
+export const exportBodySchema = z.strictObject({
+    reportId: z.string(),
+    params: definition.params,
+    query: definition.query,
+    format: z.enum(['pdf', 'xlsx', 'csv'], 'The format is not pdf, xlsx or csv.'),
+    options: z.strictObject({
+        ...view,
+        today: day,
+        display: z
+            .strictObject({
+                divideBy1000: z.boolean(),
+                withoutCents: z.boolean(),
+                negative: z.enum(['minus', 'parens']),
+                negativeRed: z.boolean(),
+                hidden: z.array(z.string()),
+            })
+            .optional(),
+    }),
+    hour12: z.boolean(),
+    zoneWords: z
+        .string()
+        .max(MOST_ZONE_WORDS, `zoneWords has at most ${MOST_ZONE_WORDS} characters`)
+        .optional(),
+})
+export type ExportBody = z.infer<typeof exportBodySchema>
 
 export const optionsBodySchema = z
     .strictObject({
@@ -98,7 +130,26 @@ function parsed(text: string): unknown {
 
 /** The body of the request, or a refusal with the path of the first wrong part. */
 export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
-    const body = parsed(await request.text())
+    return bodyOf(await request.text(), schema)
+}
+
+/** `readBody` for a route with `stream`, where the server does not limit the body to 1 MiB. */
+export async function readStreamedBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let size = 0
+    // The throw also ends the stream of the body
+    for await (const chunk of request.body ?? []) {
+        size += chunk.length
+        if (size > MOST_BODY_BYTES) {
+            throw new RouteRefused(413, 'body_too_large', 'The request is too large.')
+        }
+        chunks.push(chunk)
+    }
+    return bodyOf(await new Blob(chunks).text(), schema)
+}
+
+function bodyOf<T>(text: string, schema: z.ZodType<T>): T {
+    const body = parsed(text)
     if (typeof body !== 'object' || body === null || Array.isArray(body)) throw noObject()
     const read = schema.safeParse(body)
     if (read.success) return read.data

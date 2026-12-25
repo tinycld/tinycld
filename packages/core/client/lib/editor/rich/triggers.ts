@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core'
-import { PluginKey } from '@tiptap/pm/state'
-import Suggestion, { type SuggestionOptions } from '@tiptap/suggestion'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import Suggestion, { exitSuggestion, type SuggestionOptions } from '@tiptap/suggestion'
 
 // Character-triggered autocomplete for the shared rich editor.
 //
@@ -340,6 +340,16 @@ export function createTriggerExtension(config: TriggerConfig): Extension {
                                 publish(false)
                             },
                         })),
+                }),
+                // After the list, so it has seen the change of the right to write. The list looks at that only at a
+                // change of the text or of the caret, and a lock is none
+                new Plugin({
+                    view: () => ({
+                        update: view => {
+                            const isOpen = pluginKey.getState(view.state)?.active
+                            if (!view.editable && isOpen) exitSuggestion(view, pluginKey)
+                        },
+                    }),
                 }),
             ]
         },

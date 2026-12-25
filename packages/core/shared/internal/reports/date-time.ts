@@ -214,6 +214,46 @@ function offsetChanges(timeZone: string): Zone['changes'] {
     return changes
 }
 
+// The offset of the last change at or before the instant; an instant before 1970 has the first offset.
+function offsetOf({ changes }: Zone, instant: number): number {
+    let low = 0
+    let high = changes.length - 1
+    while (low < high) {
+        const middle = Math.ceil((low + high) / 2)
+        if ((changes[middle]?.[0] ?? 0) <= instant) low = middle
+        else high = middle - 1
+    }
+    return changes[low]?.[1] ?? 0
+}
+
+/**
+ * The wall clock of an instant with the offsets of the request, for the server, which has no Intl. Null for a text that
+ * is no instant.
+ */
+export function wallTimeAt(
+    value: string,
+    zone: Zone
+): { day: string; hour: number; clock: string } | null {
+    const instant = instantOf(value)
+    if (!instant) return null
+    const wall = new Date(instant.getTime() + offsetOf(zone, instant.getTime()) * MINUTE_MS)
+    const day = isoDay({
+        year: wall.getUTCFullYear(),
+        month: wall.getUTCMonth() + 1,
+        day: wall.getUTCDate(),
+    })
+    const hour = wall.getUTCHours()
+    return { day, hour, clock: `${pad(hour)}:${pad(wall.getUTCMinutes())}` }
+}
+
+/** `formatDateTime` with the offsets of the request. */
+export function formatDateTimeAt(value: string, zone: Zone, hour12: boolean): string {
+    if (isIsoDay(value)) return shortDay(value)
+    const wall = wallTimeAt(value, zone)
+    if (!wall) return value
+    return `${shortDay(wall.day)}, ${clockText(wall.hour, wall.clock.slice(3), hour12)}`
+}
+
 /** A date-time as a report cell shows it: in the reader's zone and hour cycle. */
 export function dateTimeText(value: string, timeZone?: string): string {
     const clock = readDeviceClock()

@@ -34,6 +34,7 @@ import {
     parsed,
     unknownTrigger,
 } from '@tinycld/core/server/internal/automation/rule-checks'
+import { newTurn } from '@tinycld/core/server/internal/new-turn'
 import type { DryRunMatch, DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import {
     evaluateConditions,
@@ -151,11 +152,8 @@ export const dryRun: TestConditions = async (pkg, args, context): Promise<DryRun
     if (!test.isPersonal) refuseNoManager(context.user)
     if ('synthetic' in test.trigger.trigger) throw noRecord()
     const records = await recordsFor(test, context)
-    // The records can be large, and their JSON took a part of the second that Ferrobase gives to JS with no wait. The
-    // answer of a timer starts it again.
-    await new Promise<void>(resolve => {
-        setTimeout(resolve, 0)
-    })
+    // The records can be large, and their JSON took a part of the time of this turn
+    await newTurn()
     const inTime = conditionTime(DRY_RUN_TIME)
     return ofPackage(test, async () => {
         const matches: DryRunMatch[] = []

@@ -9,6 +9,7 @@ import type { ReportQuery } from '@tinycld/core/client/reports/lib/report-hosts'
 import {
     readerHour12,
     readerTimeZone,
+    timeZoneWords,
     zoneOf,
 } from '@tinycld/core/shared/internal/reports/date-time'
 import type { ExportFormat } from '@tinycld/core/shared/internal/reports/export-format'
@@ -34,6 +35,8 @@ export interface ExportRequest {
     options: ExportOptions
     /** The reader's clock, for the file's date-time cells and its "made at" line. */
     hour12: boolean
+    /** The reader's zone in words ("Central Time"), for a file with date-times. The server has no names of zones. */
+    zoneWords: string
     /** A package's params for the source (report-hosts). */
     query?: ReportQuery
 }
@@ -47,17 +50,15 @@ type SavedRunBody = Extract<RunBody, { reportId: string }>
  */
 export function exportRequestOf(body: SavedRunBody, display: DisplayOptions): ExportRequest {
     const { cursor: _cursor, limit: _limit, display: _display, ...options } = body.options
+    // The view's run body leaves the zone to runReport, which adds it when it sends.
+    const zone = options.zone ?? zoneOf(readerTimeZone())
     return {
         reportId: body.reportId,
         source: body.source,
         params: body.params,
-        options: {
-            ...options,
-            // The view's run body leaves the zone to runReport, which adds it when it sends.
-            zone: options.zone ?? zoneOf(readerTimeZone()),
-            display,
-        },
+        options: { ...options, zone, display },
         hour12: readerHour12(),
+        zoneWords: timeZoneWords(zone.name),
         ...(body.query ? { query: body.query } : {}),
     }
 }

@@ -26,7 +26,8 @@ interface TapOptions {
     /** Calls the listener when the server on the screen or a user changes. */
     onChange: (listener: () => void) => void
     open: (href: string) => void
-    switchTo: (url: string) => void
+    /** False when the app does not go to that server. The tap then opens nothing. */
+    switchTo: (url: string) => boolean
     now?: () => number
 }
 
@@ -79,7 +80,7 @@ export function createTaps(options: TapOptions) {
         waiting = null
         if (step === 'open') open(tap.href)
         if (typeof step !== 'object') return
-        switchTo(step.switchTo)
+        if (!switchTo(step.switchTo)) return
         waiting ??= { ...tap, hasSwitched: true }
         follow()
     }

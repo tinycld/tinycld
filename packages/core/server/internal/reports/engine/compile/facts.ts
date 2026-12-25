@@ -23,10 +23,10 @@ export class Needed {
     constructor(readonly load: () => Promise<void>) {}
 }
 
-export async function withFacts<T>(compile: () => T): Promise<T> {
+export async function withFacts<T>(compile: () => T | Promise<T>): Promise<T> {
     for (;;) {
         try {
-            return compile()
+            return await compile()
         } catch (error) {
             if (!(error instanceof Needed)) throw error
             await error.load()
