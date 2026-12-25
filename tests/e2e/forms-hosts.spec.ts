@@ -12,7 +12,11 @@ import {
     formRow,
     openFormsSettings,
     pageKeys,
+    pick,
+    propControl,
+    properties,
     saveForm,
+    select,
 } from './web-forms-helpers'
 
 const WIDGET = 'formsstub:widget'
@@ -42,14 +46,58 @@ async function buildWidgetForm(page: Page, name: string) {
     await expect(formRow(page, name)).toBeVisible()
 }
 
+/** Puts a text field on a second page of the form, which the list shows. */
+async function addSecondPage(page: Page, form: string, label: string) {
+    await openFormsSettings(page, WIDGET)
+    await page.getByTestId(`forms-open-${await formIdOf(page, form)}`).click()
+    await page.getByTestId('form-add-page').click()
+    await expect.poll(async () => (await pageKeys(page)).length).toBe(2)
+    const [, secondPage = ''] = await pageKeys(page)
+    await addField(page, secondPage, 'text', label)
+    await saveForm(page)
+    await page.getByTestId('form-back').click()
+}
+
 test('builds a form for a host of a package, and a record uses it', async ({ page }) => {
     const form = uniqueRecord('Painted')
     await login(page)
     await buildWidgetForm(page, form)
+    await addSecondPage(page, form, 'Finish')
 
     await newWidget(page, form)
     await page.getByTestId('form-input-colour').fill('Green')
+    // The `sections` layout of this screen shows each page at once, with no steps
+    await expect(page.getByTestId('form-input-finish')).toBeVisible()
+    await expect(page.getByTestId('form-wizard-next')).toHaveCount(0)
     await createWidget(page, uniqueRecord('Widget'))
+})
+
+test('a built-in that the record requires cannot be hidden, by its switch or by a rule', async ({
+    page,
+}) => {
+    await login(page)
+    await openFormsSettings(page, WIDGET)
+    await createForm(page, uniqueRecord('Locked'))
+
+    await select(page, 'name', 'Name')
+    await expect(propControl(page, 'hidden')).toBeDisabled()
+    await expect(properties(page)).toContainText('Required by the record')
+    await select(page, 'notes', 'Notes')
+    await expect(propControl(page, 'hidden')).toBeEnabled()
+
+    await page.getByTestId('form-tab-rules').click()
+    await page.getByTestId('form-rule-add').click()
+    await page.getByTestId('form-action-add-0').click()
+    const hide = page.getByTestId('form-action-kind-0-0-hide')
+    await pick(page, 'form-action-target-0-0', 'name')
+    await page.getByTestId('form-action-kind-0-0').click()
+    await expect(page.getByTestId('form-action-kind-0-0-show')).toBeVisible()
+    await expect(hide).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await pick(page, 'form-action-target-0-0', 'notes')
+    await page.getByTestId('form-action-kind-0-0').click()
+    await expect(hide).toBeVisible()
 })
 
 test('a form that a record uses cannot be deleted', async ({ page }) => {

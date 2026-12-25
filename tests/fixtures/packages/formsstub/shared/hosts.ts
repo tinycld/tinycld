@@ -49,7 +49,14 @@ export const orderHost: FormHostDefInput = {
                     component: 'ItemPicker',
                     flex: 3,
                 },
-                { key: 'qty', label: 'Qty', kind: 'number', minWidth: 170, flex: 0.5 },
+                {
+                    key: 'qty',
+                    label: 'Qty',
+                    kind: 'number',
+                    minWidth: 170,
+                    flex: 0.5,
+                    addOnSubmit: true,
+                },
                 { key: 'rate', label: 'Rate', kind: 'number', minWidth: 170, flex: 0.5 },
                 {
                     key: 'amount',
