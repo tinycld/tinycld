@@ -1,11 +1,12 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
+import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { ScreenHeader } from '@tinycld/core/client/components/ScreenHeader'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
 import { ChevronLeft } from 'lucide-react-native'
 import type { Href } from 'one'
 import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
 interface BackProps {
     testID: string
@@ -33,13 +34,12 @@ export function AreaPage({ area, title, back, action, children }: AreaPageProps)
             <ScreenHeader>
                 <View className="h-14 flex-row items-center gap-1 px-4">
                     <BackButton isVisible={title !== undefined} {...back} />
-                    <Text
-                        accessibilityRole="header"
+                    <PageHeading
                         numberOfLines={1}
                         className="shrink text-lg font-semibold text-foreground"
                     >
                         {title ?? area}
-                    </Text>
+                    </PageHeading>
                     {action}
                 </View>
             </ScreenHeader>

@@ -311,6 +311,31 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 | `<Stack>` or `<Slot>` in a layout | `PageStack` of `@tinycld/core/client/components/PageStack`: a stack on native, so that the back swipe works, and one page at a time on web |
 | `sidebar` of the manifest | `PackageSidebar` in `routes/_layout.tsx`, as below |
 | A back control | `useNavigateBack(() => packageHref('<name>'))`. It also works when a link opened the page |
+| The title of a page in a `Text` | `PageHeading` of `@tinycld/core/client/components/PageHeading`, one for each page, and a `DocumentTitle`: see "The focus of a new page" |
+
+**The focus of a new page.** After a change of the path, the shell moves the focus to the main heading of the new page. A user of the keyboard then goes on in the page, and a screen reader says the heading. So each page needs these:
+
+- One `PageHeading` with the name of the page. The other titles are a `Text` with `accessibilityRole="header"`. A page that loads its data later can show its heading later: the focus goes to it when it comes, if the user did not move the focus. A page with no `PageHeading` gets the focus on its main region, with the title of the document as its name, and on native the cursor of the screen reader does not move. The frame of the app gives the region. A public page (`/p/...`) has no frame: it has a region only when it uses `PreAuthScreen`, and without one it needs a `PageHeading`.
+- `DocumentTitle`. Without it, the document has the name of the package as its title.
+- A page with a field to type in at once gives this field `autoFocus`. It keeps the focus.
+- No code of its own that moves the focus after a change of page.
+- A `testID` on each row that opens a page. After a way back, the focus goes to the row that the user pressed, which the shell finds by its address or its `testID`.
+
+A list with its detail beside it keeps one `PageHeading` while the detail changes. The focus then stays on the row. When the detail has a `PageHeading` of its own, the focus goes to it. A change of only the query (a filter, a tab, a detail) moves no focus, also when the detail has a `PageHeading`. One case is different: when the element that the user pressed goes away with the change, its focus is lost, and a new `PageHeading` gets it.
+
+**New content on the same page.** The next step of a form, or the text that takes the place of a form after "Send", changes no address, so the shell moves no focus. Give this content a `ContentHeading` of `@tinycld/core/client/components/ContentHeading`. It takes the focus when it mounts, and with each other `step`. It also works on a public page, with no frame and no sign-in.
+
+```tsx
+<ContentHeading step={index} takesFocusOnMount={false} aria-level={2}>
+    {titles[index]}
+</ContentHeading>
+```
+
+- `takesFocusOnMount={false}` is for the first content of a page that must not take the focus at its load, such as a public form in a frame of another site. A change of `step` still moves the focus.
+- On web, a field with `autoFocus` that mounts with the content keeps the focus. On native this is not proved: see `docs/v1/native-trial.md`.
+- Below an open layer, the heading waits for the end of the layer. In the open layer, such as a form in a `Dialog`, it takes the focus at once. The first focus in a layer that opens is the one of the layer, so give the first content there `takesFocusOnMount={false}`.
+- The heading gets the focus and the screen reader says it, so add no live region for it.
+- On native only the cursor of the screen reader moves. Scroll the page yourself. In a `Drawer` on native the heading also waits for the end of the drawer, so do not use it there. In a dialog with a question above it, the heading asks for the cursor at once and does not wait, so it can miss it.
 
 ```tsx
 import { PageStack } from '@tinycld/core/client/components/PageStack'
@@ -605,7 +630,7 @@ The frame gives the list of the steps, the Skip button and the place of the butt
 
 - **A part of the Team step.** The slot `core.setupTeam` takes a component with no props, for example a way to bring in people from another service. Core draws it above the invite form: `client: { slots: { 'core.setupTeam': 'setup/ImportPeople' } }`. The type is `SetupTeamPart` of `@tinycld/core/client/lib/setup/types`. The step is done when the organization has a second person who is not deleted, also when your part made that person.
 - **The buttons** draw nothing where they stand: they show in the footer. Continue is disabled with no server; a step that saves nothing gives `requiresServer={false}`.
-- **The heading** is the one heading of the page. It takes the focus when the step opens, so a step gives no field an `autoFocus`.
+- **The heading** (`StepHeading`) is the one heading of the page, so a step has no `PageHeading`. It takes the focus when the step opens, also at the load and after a Back of the browser, so a step gives no field an `autoFocus`.
 - **`id`** has lower-case letters, digits and `-`. Core puts the name of the package before it: `widgets:address`.
 - **`order`** is a key of `fractional-indexing`. The steps of core have `a0` (`core:workspace`), `a1` (`core:apps`), `a2` (`core:email`) and `a3` (`core:team`), so `a0V` is between the first two. A step with no key comes last. The `order` of the manifest entry has no effect here.
 - **Undefined means "not known yet"** in both hooks. The setup then waits up to 10 seconds, and goes on without the step after that. So give an answer also when a read fails. The open step keeps the last answer that it had.
@@ -4464,7 +4489,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. The keys are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). TalkBack does not go past "Link" in an open edit, also with the old code (Task 4j). Not run yet: a press in an open edit, a kept draft that shows, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, a fast typist with a hardware keyboard can also lose keys in the first edit after a start of the app, for 0.8 to 2.1 s after the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
-| Move the focus at a change of page. After a press on a settings row, or after `Agree` in the terms of an app, the focus is on `body`, so a user of the keyboard or of a screen reader starts at the top of the page again | The lane of the shell |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
