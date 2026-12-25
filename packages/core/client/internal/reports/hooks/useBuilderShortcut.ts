@@ -3,10 +3,15 @@ import type { ButtonShortcut } from '@tinycld/core/client/ui/shortcut-button'
 import { panelSurface } from '../lib/panel-surface'
 
 /**
- * The shortcut of a button of the builder. Beside the report the panel is part of the screen; over it, the drawer or the
- * sheet puts its own `modal` scope on top, and a key of another scope is dead there.
+ * The key of a button of the builder. On a phone the panel is a sheet, which has the `modal` scope. Beside or over the
+ * report it is a drawer, which pushes no scope of its own, so the builder's `compose` scope holds its keys. A single
+ * letter is text in an input; a key with `$mod` works there too.
  */
 export function useBuilderShortcut(keys: string): ButtonShortcut {
     const surface = panelSurface(useBreakpoint())
-    return { keys, scope: surface === 'inline' ? 'compose' : 'modal', allowInInputs: true }
+    return {
+        keys,
+        scope: surface === 'sheet' ? 'modal' : 'compose',
+        allowInInputs: keys.startsWith('$mod'),
+    }
 }

@@ -181,7 +181,7 @@ function AddRelated({ ctx, path, baseKey }: AdderProps) {
 
 // A condition on a field of the rows, or of a link's record itself.
 export function RowAdders({ ctx, path, baseKey }: AdderProps) {
-    const shortcut = useBuilderShortcut('$mod+Shift+l')
+    const shortcut = useBuilderShortcut('w')
     // The key opens the picker of the report's own filter only, the first list of the tree
     const isFilterRoot = ctx.testID === 'report-builder-filter' && path.length === 0
     if (ctx.level) return null

@@ -1,6 +1,7 @@
 import { TextAreaInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
-import { Text } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { Text, type TextInputInstance } from 'react-native'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { BuilderSection } from './BuilderSection'
 
@@ -24,13 +25,27 @@ export function DetailsSection({
 }) {
     const { control } = builder.form
     const detailOpen = useWatch({ control, name: 'detailOpen' })
+    // The input takes no ref of the form, so the focus of a refused submit is set here. The text area takes none at
+    // all: the header of its section has the focus then.
+    const titleRef = useRef<TextInputInstance>(null)
+    const { reveal } = builder
+    useEffect(() => {
+        if (reveal?.field === 'title') titleRef.current?.focus()
+    }, [reveal])
     return (
-        <BuilderSection title="Details" section="details" problems={problems} isOpenAtStart>
+        <BuilderSection
+            title="Details"
+            section="details"
+            problems={problems}
+            reveal={builder.reveal}
+            isOpenAtStart
+        >
             <TextInput
                 name="title"
                 control={control}
                 label="Title"
                 testID="report-builder-title"
+                inputRef={titleRef}
                 maxLength={200}
                 autoFocus
             />

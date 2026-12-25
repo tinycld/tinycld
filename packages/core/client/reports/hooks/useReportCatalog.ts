@@ -29,8 +29,9 @@ export function useReportCatalog() {
     return {
         sources,
         byKey,
-        isReady: query.isSuccess,
-        isError: query.isError,
+        // A refetch that fails keeps the catalog that was loaded before
+        isReady: query.data !== undefined,
+        isError: query.isError && query.data === undefined,
         retry: () => void query.refetch(),
     }
 }

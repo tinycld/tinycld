@@ -1,8 +1,9 @@
-import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { SelectInput, Toggle, useWatch } from '@tinycld/core/client/ui/form'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { MAX_GROUP_LEVELS, nextColumnId } from '../../lib/builder/columns'
 import { type BuilderDraft, type GroupLevelDraft, groupTarget } from '../../lib/builder/draft'
@@ -43,17 +44,18 @@ function AddButton({
     testID: string
     onPress: () => void
 }) {
+    const shortcut = useBuilderShortcut('l')
     if (!isVisible) return null
     return (
-        <Button
+        <ShortcutButton
             testID={testID}
+            label={label}
+            shortcut={shortcut}
             variant="outline"
             size="sm"
             onPress={onPress}
             className="self-start"
-        >
-            <ButtonText>{label}</ButtonText>
-        </Button>
+        />
     )
 }
 
@@ -222,7 +224,12 @@ export function GroupSortSection({
     problems: Problem[]
 }) {
     return (
-        <BuilderSection title="Group and sort" section="group" problems={problems}>
+        <BuilderSection
+            title="Group and sort"
+            section="group"
+            problems={problems}
+            reveal={builder.reveal}
+        >
             <Text className="text-xs font-semibold uppercase text-muted-foreground">Groups</Text>
             <GroupRows builder={builder} />
             <Text className="text-xs font-semibold uppercase text-muted-foreground">Sort</Text>

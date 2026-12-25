@@ -13,6 +13,38 @@ export type BuilderSection =
     | 'layout'
     | 'arrange'
 
+// The order of the sections in the builder
+const SECTION_ORDER: readonly BuilderSection[] = [
+    'details',
+    'columns',
+    'filter',
+    'group',
+    'pivot',
+    'layout',
+    'arrange',
+]
+
+/** Where a refused submit goes: the first section with an error, and its field that can take the focus. */
+export interface Refused {
+    section: BuilderSection
+    field?: 'title' | 'description'
+}
+
+/** `errors` is the form's: keyed by the names of the draft. */
+export function firstRefused(errors: object): Refused | null {
+    const paths = Object.entries(errors).flatMap(([name, error]) => {
+        // The draft names these two otherwise than the spec, or has both halves of one name
+        if (name === 'detailLabel') return ['detail']
+        if (name === 'display') return Object.keys(error).map(part => `display.${part}.`)
+        return [name]
+    })
+    const refused = new Set(paths.map(sectionOf))
+    const section = SECTION_ORDER.find(item => refused.has(item))
+    if (!section) return null
+    const field = (['title', 'description'] as const).find(name => name in errors)
+    return field ? { section, field } : { section }
+}
+
 export function sectionOf(specPath: string): BuilderSection {
     const head = specPath.split('.')[0]
     // The row label is set under the columns.

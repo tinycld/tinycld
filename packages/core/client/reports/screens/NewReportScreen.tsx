@@ -6,6 +6,7 @@ import {
 } from '@tinycld/core/client/internal/reports/components/ReportFrame'
 import { ReportView } from '@tinycld/core/client/internal/reports/components/ReportView'
 import { useBackToReports } from '@tinycld/core/client/internal/reports/hooks/useBackToReports'
+import { useLatch } from '@tinycld/core/client/internal/reports/hooks/useLatch'
 import { useReportBuilder } from '@tinycld/core/client/internal/reports/hooks/useReportBuilder'
 import { useReportTermsGate } from '@tinycld/core/client/internal/reports/hooks/useReportTermsGate'
 import { useReportView } from '@tinycld/core/client/internal/reports/hooks/useReportView'
@@ -33,13 +34,16 @@ const DRAFT_ACCESS: ReportAccess = {
     isShipped: false,
 }
 
+const LOST_SOURCE = 'This kind of report cannot be opened now. Your changes are kept here.'
+
 interface NewReportProps {
     catalog: Catalog
     base: CatalogSource
+    lost: string | null
     onBack: () => void
 }
 
-function NewReport({ catalog, base, onBack }: NewReportProps) {
+function NewReport({ catalog, base, lost, onBack }: NewReportProps) {
     const builder = useReportBuilder({ mode: 'new', catalog, base, record: null, spec: null })
     const model = useReportView({
         reportKey: NEW_REPORT_KEY,
@@ -53,7 +57,10 @@ function NewReport({ catalog, base, onBack }: NewReportProps) {
         spec: builder.previewSpec,
     })
     return (
-        <ReportView model={model} side={<ReportBuilderPanel builder={builder} preview={model} />} />
+        <ReportView
+            model={model}
+            side={<ReportBuilderPanel builder={builder} preview={model} lost={lost} />}
+        />
     )
 }
 
@@ -82,6 +89,12 @@ function NewReportBody({ source }: { source: string | undefined }) {
     const terms = useReportTermsGate(source)
     const base = catalog.byKey.get(source ?? '')
     const step = newReportStep({ isCatalogReady: catalog.isReady, hasSource: !!base, terms })
+    // An open builder stays with its draft when the catalog or the terms of the source change
+    const opened = useLatch(step === 'build' && base ? { catalog: catalog.byKey, base } : null)
+    if (opened) {
+        const lost = step === 'build' ? null : LOST_SOURCE
+        return <NewReport {...opened} lost={lost} onBack={onBack} />
+    }
     if (step === 'catalog') {
         return (
             <ReportFrame
@@ -93,8 +106,5 @@ function NewReportBody({ source }: { source: string | undefined }) {
         )
     }
     if (step === 'wait') return <ReportFrame title="New report" state="loading" onBack={onBack} />
-    if (step === 'unknown-source' || !base) {
-        return <ReportFrame title="New report" state="unknown-source" onBack={onBack} />
-    }
-    return <NewReport catalog={catalog.byKey} base={base} onBack={onBack} />
+    return <ReportFrame title="New report" state="unknown-source" onBack={onBack} />
 }

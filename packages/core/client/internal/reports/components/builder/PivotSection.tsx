@@ -174,7 +174,7 @@ export function PivotSection({
     problems: Problem[]
 }) {
     return (
-        <BuilderSection title="Pivot" section="pivot" problems={problems}>
+        <BuilderSection title="Pivot" section="pivot" problems={problems} reveal={builder.reveal}>
             <Toggle
                 name="pivot.on"
                 control={builder.form.control}

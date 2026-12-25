@@ -815,8 +815,8 @@ export function ColumnsSection({
     const rowsTotalIds = rowsTotalColumns(choices, columns)
     const detailLabel = useWatch({ control: builder.form.control, name: 'detailLabel' })
     const naturalIds = naturalColumns(choices, columns, detailLabel !== null)
-    const addColumnShortcut = useBuilderShortcut('$mod+Shift+k')
-    const addFormulaShortcut = useBuilderShortcut('$mod+Shift+f')
+    const addColumnShortcut = useBuilderShortcut('c')
+    const addFormulaShortcut = useBuilderShortcut('f')
     const onPick = (path: SpecHop[]) => {
         const info = describePath(builder.catalog, builder.base.key, path)
         if (!info) return
@@ -872,7 +872,13 @@ export function ColumnsSection({
         />
     ))
     return (
-        <BuilderSection title="Columns" section="columns" problems={problems} isOpenAtStart>
+        <BuilderSection
+            title="Columns"
+            section="columns"
+            problems={problems}
+            reveal={builder.reveal}
+            isOpenAtStart
+        >
             {rows}
             <View className="flex-row flex-wrap gap-2">
                 <ColumnPicker

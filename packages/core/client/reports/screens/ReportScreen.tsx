@@ -171,18 +171,21 @@ function ReportScreenBody({ id, back }: { id: string; back: ReportBack }) {
     if (hostedPath) {
         return <PackageReportRedirect from={`${appHref(REPORTS_BASE)}/${id}`} path={hostedPath} />
     }
-    if (record.state === 'loading' || terms === 'wait') {
-        return <ReportFrame title="" state="loading" {...frame} />
+    const shown = () => {
+        if (record.state === 'loading' || terms === 'wait') {
+            return <ReportFrame title="" state="loading" {...frame} />
+        }
+        if (record.state === 'error') {
+            return <ReportFrame title="" state="error" onRetry={record.retry} {...frame} />
+        }
+        if (record.state === 'missing' || terms === 'closed') {
+            return <ReportFrame title="" state="no-access" {...frame} />
+        }
+        return <SavedReportView record={record} back={back} />
     }
-    if (record.state === 'error') {
-        return <ReportFrame title="" state="error" onRetry={record.retry} {...frame} />
+    // Not under the gates above: an open builder stays with its draft when one of them closes
+    if (search[EDIT_KEY] === '1') {
+        return <EditReport key={id} record={record} terms={terms} back={back} fallback={shown()} />
     }
-    if (record.state === 'missing' || terms === 'closed') {
-        return <ReportFrame title="" state="no-access" {...frame} />
-    }
-    const view = <SavedReportView record={record} back={back} />
-    if (search[EDIT_KEY] === '1' && record.access.canEdit) {
-        return <EditReport record={record} back={back} fallback={view} />
-    }
-    return view
+    return shown()
 }

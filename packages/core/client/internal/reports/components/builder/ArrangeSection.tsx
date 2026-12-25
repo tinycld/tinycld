@@ -432,7 +432,12 @@ export function ArrangeSection({
     const arrange = useArrange(builder, resultColumns)
     const tabs = WIDTHS.map(item => <WidthTab key={item.value} item={item} arrange={arrange} />)
     return (
-        <BuilderSection title="Arrange" section="arrange" problems={problems}>
+        <BuilderSection
+            title="Arrange"
+            section="arrange"
+            problems={problems}
+            reveal={builder.reveal}
+        >
             <OneLineFrom arrange={arrange} />
             <View accessibilityRole="tablist" className="flex-row gap-2">
                 {tabs}

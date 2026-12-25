@@ -1,8 +1,10 @@
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { MAX_LAYOUT_ITEMS, nextColumnId } from '../../lib/builder/columns'
 import {
@@ -430,25 +432,27 @@ function AddButtons({
     onAddSection: () => void
     onAddRow: () => void
 }) {
+    const sectionShortcut = useBuilderShortcut('s')
+    const rowShortcut = useBuilderShortcut('m')
     if (!isVisible) return null
     return (
         <View className="flex-row flex-wrap gap-2">
-            <Button
+            <ShortcutButton
                 testID="report-builder-layout-add-section"
+                label="Add section"
+                shortcut={sectionShortcut}
                 variant="outline"
                 size="sm"
                 onPress={onAddSection}
-            >
-                <ButtonText>Add section</ButtonText>
-            </Button>
-            <Button
+            />
+            <ShortcutButton
                 testID="report-builder-layout-add-row"
+                label="Add computed row"
+                shortcut={rowShortcut}
                 variant="outline"
                 size="sm"
                 onPress={onAddRow}
-            >
-                <ButtonText>Add computed row</ButtonText>
-            </Button>
+            />
         </View>
     )
 }
@@ -474,7 +478,7 @@ export function LayoutSection({
         />
     ))
     return (
-        <BuilderSection title="Layout" section="layout" problems={problems}>
+        <BuilderSection title="Layout" section="layout" problems={problems} reveal={builder.reveal}>
             <NeedsGroup isVisible={!layout.hasGroup} />
             {rows}
             <AddButtons

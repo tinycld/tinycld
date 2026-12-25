@@ -16,7 +16,7 @@ export function FilterSection({
     const root = useWatch({ control: builder.form.control, name: 'filter' })
     const error = builder.form.getFieldState('filter', builder.form.formState).error?.message
     return (
-        <BuilderSection title="Filter" section="filter" problems={problems}>
+        <BuilderSection title="Filter" section="filter" problems={problems} reveal={builder.reveal}>
             <ConditionTree
                 builder={builder}
                 root={root}

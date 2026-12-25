@@ -1,6 +1,20 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { describe, expect, it } from 'vitest'
-import { problemsFor, problemsFromError, sectionOf } from './errors'
+import { firstRefused, problemsFor, problemsFromError, sectionOf } from './errors'
+
+describe('the first refused part of a draft', () => {
+    it('is in the first section of the builder, with the field that can take the focus', () => {
+        expect(firstRefused({ groups: {}, title: {} })).toEqual({
+            section: 'details',
+            field: 'title',
+        })
+        expect(firstRefused({ groups: {}, detailLabel: {} })).toEqual({ section: 'columns' })
+        expect(firstRefused({ display: { columns: {} } })).toEqual({ section: 'columns' })
+        expect(firstRefused({ display: { oneLine: {} } })).toEqual({ section: 'arrange' })
+        expect(firstRefused({ sort: {} })).toEqual({ section: 'group' })
+        expect(firstRefused({})).toBeNull()
+    })
+})
 
 describe('builder errors', () => {
     it('puts each spec path in its builder section', () => {

@@ -1,9 +1,11 @@
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
+import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
+import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
 import type { ReportBuilder } from '../../hooks/useReportBuilder'
 import { sourceAtLinks } from '../../lib/builder/columns'
 import {
@@ -257,6 +259,36 @@ function ItemEditor({ ctx, item, path, baseKey }: RowProps<FilterItem>) {
     return <NestedGroup ctx={ctx} item={item} path={path} baseKey={baseKey} />
 }
 
+// The key adds a group to the report's own filter only, the first list of the tree
+function AddGroup({
+    testID,
+    hasKey,
+    onPress,
+}: {
+    testID: string
+    hasKey: boolean
+    onPress: () => void
+}) {
+    const shortcut = useBuilderShortcut('p')
+    if (!hasKey) {
+        return (
+            <Button testID={testID} variant="outline" size="sm" onPress={onPress}>
+                <ButtonText>Add group</ButtonText>
+            </Button>
+        )
+    }
+    return (
+        <ShortcutButton
+            testID={testID}
+            label="Add group"
+            shortcut={shortcut}
+            variant="outline"
+            size="sm"
+            onPress={onPress}
+        />
+    )
+}
+
 function GroupBody({
     ctx,
     group,
@@ -294,9 +326,11 @@ function GroupBody({
             <View className="flex-row flex-wrap gap-1.5">
                 <RowAdders ctx={ctx} path={path} baseKey={baseKey} />
                 <LevelAdders ctx={ctx} path={path} baseKey={baseKey} />
-                <Button testID={`${id}-add-group`} variant="outline" size="sm" onPress={onGroup}>
-                    <ButtonText>Add group</ButtonText>
-                </Button>
+                <AddGroup
+                    testID={`${id}-add-group`}
+                    hasKey={ctx.testID === 'report-builder-filter' && path.length === 0}
+                    onPress={onGroup}
+                />
             </View>
         </View>
     )
