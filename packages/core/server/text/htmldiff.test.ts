@@ -1,6 +1,29 @@
-import { diffHtml, MAX_HTML_LENGTH } from '@tinycld/core/server/text/htmldiff'
+import { diffSteps } from '@tinycld/core/server/internal/text/diff'
+import { parseHtml } from '@tinycld/core/server/internal/text/parse'
+import { atOnce } from '@tinycld/core/server/internal/text/turns'
+import { diffHtml as diffInTurns, MAX_HTML_LENGTH } from '@tinycld/core/server/text/htmldiff'
 import { defaultTreeAdapter, html, parseFragment, serialize } from 'parse5'
 import { describe, expect, test } from 'vitest'
+
+// The result of `diffHtml` with no waits. Its turns are tested in the server: `text-runtime.test.ts`
+const diffHtml = (from: string, to: string) => atOnce(diffSteps(from, to))
+
+test('diffHtml gives the result of its steps', async () => {
+    const from = '<p>the quick fox</p><ul><li>a</li></ul>'
+    const to = '<p>the slow fox</p><ul><li>b</li></ul>'
+    expect(await diffInTurns(from, to)).toBe(diffHtml(from, to))
+})
+
+// The tokenizer takes a text in large parts. A part ends where the text is of another kind
+test('a text with each kind of character between words is read as parse5 reads it', () => {
+    const marks = [' ', '  ', '\n', '\r\n', '\t', '\f', '&amp;', '&', '<b>x</b>', '\0', '😀', '<']
+    const inner = marks.map((mark, i) => `word ${i} and more${mark}`).join('')
+    // Over one part of the parser, so that words are cut between two of them
+    const table = '<table> \n x y <tr><td>c d</td> e f</tr></table><ul> g h <li>i</ul>'
+    const source = `<p>${inner.repeat(40)}</p><pre>\n${inner}</pre>${table}<textarea> j k</textarea>`
+    const expected = serialize(treeOf(source))
+    expect(serialize({ ...treeOf(''), childNodes: parseHtml(source) })).toBe(expected)
+})
 
 const mustDiff = (from: string, to: string) =>
     diffHtml(from, to)

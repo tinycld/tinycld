@@ -1,3 +1,5 @@
+import type { Steps } from './turns'
+
 // The longest common subsequence of two lists of numbers. A number stands for one block or one word.
 
 /** The same number for the same text, in both lists of a compare. */
@@ -26,11 +28,14 @@ export function lcsCells(a: Int32Array, b: Int32Array): number {
     return (a.length - start) * (b.length - start)
 }
 
+/** The cells that `lcsPairs` computes between two stops. */
+const CELLS_OF_STEP = 20_000
+
 /**
  * The index pairs of a longest common subsequence, in order. It keeps one bit for each cell, not the lengths: whether a
- * step in `a` loses nothing.
+ * step in `a` loses nothing. A large table takes long, so it stops between rows, see `turns`.
  */
-export function lcsPairs(a: Int32Array, b: Int32Array): [number, number][] {
+export function* lcsPairs(a: Int32Array, b: Int32Array): Steps<[number, number][]> {
     const start = equalStart(a, b)
     const pairs: [number, number][] = []
     for (let i = 0; i < start; i += 1) pairs.push([i, i])
@@ -39,7 +44,13 @@ export function lcsPairs(a: Int32Array, b: Int32Array): [number, number][] {
     const skips = new Uint8Array(Math.ceil((n * m) / 8))
     let prev = new Int32Array(m + 1)
     let cur = new Int32Array(m + 1)
+    let cells = 0
     for (let i = n - 1; i >= 0; i -= 1) {
+        cells += m
+        if (cells >= CELLS_OF_STEP) {
+            cells = 0
+            yield
+        }
         const word = a[start + i]
         for (let j = m - 1; j >= 0; j -= 1) {
             if (word === b[start + j]) cur[j] = prev[j + 1] + 1

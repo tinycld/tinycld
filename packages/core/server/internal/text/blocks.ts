@@ -1,5 +1,6 @@
 import { collectText, FORMATTING, isInline, oneSpaced } from './nodes'
-import { type HtmlElement, type HtmlNode, isElement, isText, parseHtml } from './parse'
+import { type HtmlElement, type HtmlNode, isElement, isText, parseSteps } from './parse'
+import type { Steps } from './turns'
 import { escapeHtml, isDropped, isVoid, isWritten, type Tags, tagsOf, writeContent } from './write'
 
 // A block holds only strings. Each part of a tree is free as soon as its block is made, so the memory of a call never
@@ -54,8 +55,8 @@ const WORD = /[^\t\n\f\r ]+/g
 const isBlank = (node: HtmlNode) => isText(node) && /^[\t\n\f\r ]*$/.test(node.value)
 
 /** `kindOf` gives the `kind` of a list, the same one for both texts of a compare. */
-export function fragmentOf(source: string, kindOf: (tag: string) => number): Fragment {
-    const { wrapper, nodes } = unwrap(parseHtml(source))
+export function* fragmentOf(source: string, kindOf: (tag: string) => number): Steps<Fragment> {
+    const { wrapper, nodes } = unwrap(yield* parseSteps(source))
     const share = sharedTags()
     const blocks: Block[] = []
     let lists = 0
@@ -77,7 +78,7 @@ export function fragmentOf(source: string, kindOf: (tag: string) => number): Fra
                 own,
                 rest: restOf(node),
             }
-            addItems(node, list, share, blocks)
+            yield* addItems(node, list, share, blocks)
             isAfterInline = false
         } else {
             const block = takeBlock(node, share)
@@ -86,6 +87,7 @@ export function fragmentOf(source: string, kindOf: (tag: string) => number): Fra
             isAfterInline = isInline(node)
         }
         space = null
+        yield
     }
     return { wrapper, blocks }
 }
@@ -132,7 +134,7 @@ function numberOf(element: HtmlElement, attribute: string): number | undefined {
 const isListItem = (node: HtmlNode): node is HtmlElement => isElement(node) && node.tagName === 'li'
 
 /** Adds the blocks of a list, with the number that a browser gives each item of an `ol`. */
-function addItems(element: HtmlElement, list: List, share: Share, blocks: Block[]): void {
+function* addItems(element: HtmlElement, list: List, share: Share, blocks: Block[]): Steps<void> {
     const items = element.childNodes.filter(item => isWritten(item) && !isBlank(item))
     element.childNodes = []
     const isOrdered = element.tagName === 'ol'
@@ -150,6 +152,7 @@ function addItems(element: HtmlElement, list: List, share: Share, blocks: Block[
         block.start = isOrdered && (index > 0 || isReversed) ? number : undefined
         blocks.push(block)
         index += 1
+        yield
     }
 }
 

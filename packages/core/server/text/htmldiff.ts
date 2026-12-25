@@ -1,13 +1,6 @@
-import {
-    type Block,
-    type Fragment,
-    fragmentOf,
-    markupOf,
-} from '@tinycld/core/server/internal/text/blocks'
-import { compareBlocks, writeOp } from '@tinycld/core/server/internal/text/compare'
-import { interner } from '@tinycld/core/server/internal/text/lcs'
-import { type Item, MAX_OUTPUT_LENGTH, writeItems } from '@tinycld/core/server/internal/text/output'
+import { diffSteps } from '@tinycld/core/server/internal/text/diff'
 import { checkLength, HtmlLimitError } from '@tinycld/core/server/internal/text/parse'
+import { inTurns } from '@tinycld/core/server/internal/text/turns'
 
 // No other file of core imports this: only the package that calls it pays the memory of the HTML parser
 
@@ -18,9 +11,6 @@ export {
     MAX_NODES,
 } from '@tinycld/core/server/internal/text/parse'
 export { HtmlLimitError }
-
-const TOO_LARGE =
-    '<p data-changed="too-large">This document is too large to compare. It is shown without changes marked.</p>'
 
 /**
  * `to` with the changes from `from` marked, for the compare of two versions of a document. It works on blocks (paragraphs,
@@ -38,34 +28,12 @@ const TOO_LARGE =
  *
  * It throws `HtmlLimitError` for a text over `MAX_HTML_LENGTH`, `MAX_NODES` or `MAX_DEPTH`. An output over
  * `MAX_OUTPUT_LENGTH` of `internal/text/output` shows the second text with a note and no marks, as too many blocks do.
+ *
+ * **Call it in a route, an rpc function or a job, not in a hook or a transaction: timers do not work there.** A compare of
+ * large texts takes longer than one turn of a call, so it ends the turn at short intervals with a timer.
  */
-export function diffHtml(from: string, to: string): string {
-    // Both, before the work on the first one
+export async function diffHtml(from: string, to: string): Promise<string> {
     checkLength(from)
     checkLength(to)
-    const kindOf = interner()
-    const before = fragmentOf(from, kindOf)
-    const after = fragmentOf(to, kindOf)
-    const wrapper = after.wrapper ?? before.wrapper
-
-    const marked = markedOutput(before.blocks, after.blocks, wrapper)
-    if (marked !== null) return marked
-
-    const items = after.blocks.map(block => ({ block, markup: markupOf(block), isRemoved: false }))
-    // The output escapes text and attribute values, so it can be longer than `to`, and also over the limit
-    const plain = writeItems(items, wrapper)
-    if (plain === null) throw new HtmlLimitError('html_too_large', MAX_OUTPUT_LENGTH)
-    return TOO_LARGE + plain
-}
-
-/** Null when the blocks are too many to compare, or the result would be too long. */
-function markedOutput(from: Block[], to: Block[], wrapper: Fragment['wrapper']): string | null {
-    const ops = compareBlocks(from, to)
-    if (!ops) return null
-    const items: Item[] = ops.map(op => ({
-        block: op.kind === 'delete' ? op.from : op.to,
-        markup: writeOp(op),
-        isRemoved: op.kind === 'delete',
-    }))
-    return writeItems(items, wrapper)
+    return inTurns(diffSteps(from, to))
 }

@@ -35,6 +35,30 @@ routes.post(
     { public: true }
 )
 
+// A timer that sets itself again runs once between two turns, so the longest time between two runs is the longest turn
+routes.post(
+    '/turns',
+    async request => {
+        const { from, to } = await request.json()
+        let last = Date.now()
+        let longest = 0
+        let count = 0
+        let isDone = false
+        const tick = () => {
+            longest = Math.max(longest, Date.now() - last)
+            last = Date.now()
+            count += 1
+            if (!isDone) setTimeout(tick, 0)
+        }
+        setTimeout(tick, 0)
+        await diffHtml(from, to)
+        isDone = true
+        tick()
+        return Response.json({ longest, count })
+    },
+    { public: true }
+)
+
 routes.post(
     '/diff',
     async request => {
@@ -75,9 +99,12 @@ interface Answer {
     out: string
     ms: number
     code?: string
+    /** Of the `turns` route: the longest turn in ms, and how many turns there were. */
+    longest: number
+    count: number
 }
 
-async function call(path: 'plain' | 'diff', from: string, to = ''): Promise<Answer> {
+async function call(path: 'plain' | 'diff' | 'turns', from: string, to = ''): Promise<Answer> {
     let answer: Answer | undefined
     // With the log of the call: only it says that a call had no memory
     await withLog(server, async () => {
@@ -206,8 +233,12 @@ describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
         expect(diff.code).toBeUndefined()
         const plain = await call('plain', to)
         expect(plain.code).toBeUndefined()
+        // A call has one second of JavaScript in a turn, and a slow server takes a few times as long as this Mac. The
+        // longest turn on this Mac is about 50 ms; a compare with no waits takes more than this limit
+        const turns = await call('turns', from, to)
+        expect(turns.longest).toBeLessThanOrEqual(200)
         process.stdout.write(
-            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms\n`
+            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms, longest turn ${turns.longest} ms of ${turns.count}\n`
         )
     })
 })

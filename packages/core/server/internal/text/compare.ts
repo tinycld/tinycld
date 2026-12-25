@@ -1,5 +1,6 @@
 import { type Block, markupOf } from './blocks'
 import { interner, lcsCells, lcsPairs } from './lcs'
+import type { Steps } from './turns'
 import { escapeHtml } from './write'
 
 /**
@@ -19,7 +20,7 @@ export type BlockOp =
     | { kind: 'delete'; from: Block }
 
 /** Null when the two documents have too many blocks to compare. */
-export function compareBlocks(from: Block[], to: Block[]): BlockOp[] | null {
+export function* compareBlocks(from: Block[], to: Block[]): Steps<BlockOp[] | null> {
     const blockId = interner()
     const keys = (blocks: Block[]) => Int32Array.from(blocks, block => blockId(block.key))
     const fromKeys = keys(from)
@@ -29,7 +30,7 @@ export function compareBlocks(from: Block[], to: Block[]): BlockOp[] | null {
     let cellsLeft = MAX_LCS_CELLS - blockCells
 
     /** The content with word marks, or null when the two blocks must show as one removed and one added. */
-    const wordDiff = (a: Block, b: Block): string | null => {
+    function* wordDiff(a: Block, b: Block): Steps<string | null> {
         if (!a.plain || !b.plain || a.tag !== b.tag) return null
         // A block with no text has nothing to mark
         if (!a.hasText || !b.hasText) return null
@@ -41,16 +42,17 @@ export function compareBlocks(from: Block[], to: Block[]): BlockOp[] | null {
         const x = Int32Array.from(wordsA, id)
         const y = Int32Array.from(wordsB, id)
         cellsLeft -= lcsCells(x, y)
-        const pairs = lcsPairs(x, y)
+        const pairs = yield* lcsPairs(x, y)
+        yield
         if ((2 * pairs.length) / (x.length + y.length) < SIMILAR_ENOUGH) return null
         return markWords(wordsA, wordsB, pairs)
     }
 
-    const gapOps = (deleted: Block[], inserted: Block[]) => {
+    function* gapOps(deleted: Block[], inserted: Block[]): Steps<BlockOp[]> {
         const ops: BlockOp[] = []
         let k = 0
         for (; k < deleted.length && k < inserted.length; k += 1) {
-            const content = wordDiff(deleted[k], inserted[k])
+            const content = yield* wordDiff(deleted[k], inserted[k])
             if (content === null) break
             ops.push({ kind: 'changed', to: inserted[k], content })
         }
@@ -59,12 +61,12 @@ export function compareBlocks(from: Block[], to: Block[]): BlockOp[] | null {
         return ops
     }
 
-    const pairs = lcsPairs(fromKeys, toKeys)
+    const pairs = yield* lcsPairs(fromKeys, toKeys)
     const ops: BlockOp[] = []
     let i = 0
     let j = 0
     for (const [a, b] of [...pairs, [from.length, to.length] as const]) {
-        for (const op of gapOps(from.slice(i, a), to.slice(j, b))) ops.push(op)
+        for (const op of yield* gapOps(from.slice(i, a), to.slice(j, b))) ops.push(op)
         if (a < from.length && b < to.length) ops.push({ kind: 'equal', from: from[a], to: to[b] })
         i = a + 1
         j = b + 1

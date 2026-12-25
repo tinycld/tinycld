@@ -1,4 +1,5 @@
-import { type DefaultTreeAdapterTypes, defaultTreeAdapter, html, parseFragment } from 'parse5'
+import { type DefaultTreeAdapterTypes, defaultTreeAdapter, html, Parser } from 'parse5'
+import { atOnce, type Steps } from './turns'
 
 export type HtmlNode = DefaultTreeAdapterTypes.ChildNode
 export type HtmlElement = DefaultTreeAdapterTypes.Element
@@ -33,8 +34,44 @@ export const isElement = (node: HtmlNode): node is HtmlElement => 'tagName' in n
 export const isText = (node: HtmlNode): node is DefaultTreeAdapterTypes.TextNode =>
     node.nodeName === '#text'
 
-/** The nodes of a fragment, as a browser reads it in a `body`. It throws `HtmlLimitError`. */
-export function parseHtml(source: string): HtmlNode[] {
+/** In UTF-16 code units: what the parser reads in one step. */
+const CHUNK = 4096
+
+/** What `takeTextAtOnce` uses of the tokenizer. parse5 has these as internal: the version is fixed in `package.json`. */
+interface TextState {
+    _stateData(cp: number): void
+    preprocessor: { pos: number; html: string }
+    runEnd: number
+}
+
+// What can follow in a text with no other work: no tag, no reference, no line break, no character of two units
+const PLAIN_TEXT = /[^<&\0\n\r\t\f\uD800-\uDFFF]+/y
+// Code points that are a text of their own kind, or no text
+const NOT_A_WORD = new Set([0, 9, 10, 12, 13, 32, 38, 60])
+
+/**
+ * The tokenizer of parse5 takes each character of a text in a step of its own, which is most of the time of a parse. After
+ * the first character of a word, this takes the rest of the text in one step, spaces too: the tree is the same.
+ */
+function takeTextAtOnce(tokenizer: TextState): void {
+    const stateData = tokenizer._stateData.bind(tokenizer)
+    tokenizer._stateData = cp => {
+        stateData(cp)
+        // A negative code point is the end of the input
+        if (cp < 0 || NOT_A_WORD.has(cp)) return
+        const { preprocessor } = tokenizer
+        PLAIN_TEXT.lastIndex = preprocessor.pos + 1
+        if (!PLAIN_TEXT.test(preprocessor.html)) return
+        preprocessor.pos = PLAIN_TEXT.lastIndex - 1
+        tokenizer.runEnd = PLAIN_TEXT.lastIndex
+    }
+}
+
+/**
+ * The nodes of a fragment, as a browser reads it in a `body`. It stops after each part of the text, see `turns`. It
+ * throws `HtmlLimitError`.
+ */
+export function* parseSteps(source: string): Steps<HtmlNode[]> {
     checkLength(source)
     // The parser first makes two elements of its own, which are not in the result
     let nodes = -2
@@ -71,11 +108,19 @@ export function parseHtml(source: string): HtmlNode[] {
         },
     }
     const body = defaultTreeAdapter.createElement('body', html.NS.HTML, [])
-    const { childNodes } = parseFragment(body, source, { treeAdapter })
+    const parser = Parser.getFragmentParser(body, { treeAdapter })
+    takeTextAtOnce(parser.tokenizer as unknown as TextState)
+    for (let at = 0; at === 0 || at < source.length; at += CHUNK) {
+        parser.tokenizer.write(source.slice(at, at + CHUNK), at + CHUNK >= source.length)
+        yield
+    }
+    const { childNodes } = parser.getFragment()
     checkDepth(childNodes)
     release(childNodes)
     return childNodes
 }
+
+export const parseHtml = (source: string): HtmlNode[] => atOnce(parseSteps(source))
 
 /**
  * Lets the engine free each node when its last user ends. A node and its parent hold each other, and the engine does not
