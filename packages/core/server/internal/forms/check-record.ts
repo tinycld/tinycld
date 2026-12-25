@@ -70,7 +70,7 @@ export interface Checked {
 
 const UNREADABLE = 'The form of this record cannot be read.'
 
-// The person check is one query, and the hooks of a record have 100 ms
+// Of the whole record, for all its person fields together. The person check is one query, whose `_in` takes 100 values
 const MAX_NEW_PEOPLE = 100
 
 const isObject = (value: unknown): value is Row =>

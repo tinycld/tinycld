@@ -145,6 +145,13 @@ rpc.define('core.probeRow', async ({ id }, ctx) => {
     const [row] = await ctx.admin.db.sql\`SELECT form, fields FROM core_formsstub_widgets WHERE id = \${id}\`
     return row
 })
+// Users that cannot sign in. A call to make each one costs the hash of a password
+rpc.define('core.probeUsers', async ({ ids, metadata }, ctx) => {
+    for (const id of ids) {
+        await ctx.admin.db.sql\`INSERT INTO users (id, role, name, disabled, deleted, metadata)
+            VALUES (\${id}, 'member', 'Person', 0, 0, \${metadata})\`
+    }
+})
 rpc.define('core.probeRead',async ({ form, record }, ctx) => ({
     form: await publicFormDefinition(ctx.admin.db, form),
     files: await hostRecordFiles(ctx.admin.db, host, record),
@@ -341,6 +348,20 @@ describe('a person field', () => {
         // The old record keeps its person
         await change(id, { name: 'renamed', fields: { who: leaving.id, size: 1 } })
         expect((await widgetOf(id))?.fields).toMatchObject({ who: leaving.id, size: 1 })
+    })
+
+    // More than the bound of a row, so that a read of the whole rows cannot pass on a fast machine
+    test('takes 100 new persons at one time, also when their accounts are large', async () => {
+        const keys = Array.from({ length: 10_000 }, (_, i) => [`key${i}`, i])
+        const ids = Array.from({ length: 100 }, () => newId())
+        await call('core.probeUsers', {
+            ids,
+            metadata: JSON.stringify(Object.fromEntries(keys)),
+        })
+        const fields = [...builtins, field('helpers', 'user', { label: 'Helpers', multiple: true })]
+        const team = await createForm({ definition: { ...definition, fields } })
+        const id = await create({ form: team, fields: { helpers: ids } })
+        expect((await widgetOf(id))?.fields).toEqual({ helpers: ids })
     })
 })
 

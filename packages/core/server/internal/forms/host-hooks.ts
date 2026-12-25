@@ -112,9 +112,14 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
     async function checkPeople(db: Tx, people: Checked['people']) {
         const ids = [...new Set(people.flatMap(person => person.ids))]
         if (ids.length === 0) return
-        // The `db` of a `before` hook has full authority, so a user that it does not give does not exist
-        const found = await db.find('users', { where: { id: { _in: ids } } })
-        const users = new Set(found.filter(user => !user.deleted).map(user => user.id))
+        // The `db` of a `before` hook has full authority, so a user that it does not give does not exist. The groups have
+        // only the ids: 100 whole rows with a large `metadata` take much of the time and of the memory of the hook
+        const found = await db.aggregate('users', {
+            where: { id: { _in: ids }, deleted: { _eq: false } },
+            groupBy: ['id'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        const users = new Set(found.map(({ group }) => String(group[0])))
         for (const { key, label, ids: named } of people) {
             const unknown = named.find(id => !users.has(id))
             if (unknown === undefined) continue
