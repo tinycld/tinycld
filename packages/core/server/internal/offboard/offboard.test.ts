@@ -12,7 +12,11 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
-import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
+import {
+    finishReportCheck,
+    settleJobs,
+    startWithJobs,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // The `hooks.offboard` of core with all its parts, and what Ferrobase takes away beside it. `automation/offboard.test.ts`
@@ -446,6 +450,12 @@ const TEXT_OF: Record<string, string> = {
     spec: '{}',
 }
 
+/**
+ * Columns with a default that needs another value. Each write of the server clears `published_by` of a report that is
+ * not published, and the one-time check of the saved reports can write during the test.
+ */
+const ALSO_OF: Record<string, Record<string, number>> = { core_reports: { published: 1 } }
+
 const text = (value: unknown) => String(value)
 
 /** The columns that hold the id of a user: each relation to `users`, and `user` of the private tables of Ferrobase. */
@@ -503,9 +513,13 @@ function placesWith(database: DatabaseSync, user: string): string[] {
 const addressOf = ({ table, field }: UserColumn) => `${table}.${field}`
 const sorted = (places: readonly string[]) => places.toSorted((a, b) => a.localeCompare(b))
 
+/** A column of a time: with an old time, a clean-up of Ferrobase can remove the row during the test. */
+const isTime = (name: string) => /^(at|created)$|_at$/.test(name)
+const HOUR_MS = 3_600_000
+
 const makeValue: Record<string, (name: string) => string | number | Buffer> = {
     TEXT: name => TEXT_OF[name] ?? newId(),
-    INTEGER: () => 1,
+    INTEGER: name => (isTime(name) ? Date.now() + HOUR_MS : 1),
     BLOB: () => Buffer.from(newId()),
 }
 
@@ -518,11 +532,20 @@ function addRow(database: DatabaseSync, { table, field }: UserColumn, user: stri
         .all(table)
         .map(({ name, type }) => ({ name: text(name), type: text(type) }))
         .filter(({ name }) => name !== field)
-    const names = [field, ...needed.map(({ name }) => name)]
-    const values = needed.map(({ name, type }) => makeValue[type](name))
-    const columns = names.map(name => `"${name}"`).join()
-    const places = names.map(() => '?').join()
-    database.prepare(`INSERT INTO "${table}" (${columns}) VALUES (${places})`).run(user, ...values)
+    const row = {
+        ...Object.fromEntries(needed.map(({ name, type }) => [name, makeValue[type](name)])),
+        ...ALSO_OF[table],
+        [field]: user,
+    }
+    const columns = Object.keys(row)
+        .map(name => `"${name}"`)
+        .join()
+    const places = Object.keys(row)
+        .map(() => '?')
+        .join()
+    database
+        .prepare(`INSERT INTO "${table}" (${columns}) VALUES (${places})`)
+        .run(...Object.values(row))
 }
 
 function withDatabase<Result>(run: (database: DatabaseSync) => Result): Result {
@@ -552,6 +575,8 @@ test('each place that names a user is in the list of what goes, moves or stays',
         const places = sorted(placesWith(database, leaver.id))
         expect(places, WHAT_TO_DO).toEqual(sorted([...GOES, ...MOVES, ...STAYS]))
     })
+    // A job that writes these rows must not change the answer
+    await finishReportCheck(server, boss)
     const { status, body } = await removeUser(leaver, { to: heir })
     expect(status, JSON.stringify(body)).toBe(200)
     withDatabase(database => {
