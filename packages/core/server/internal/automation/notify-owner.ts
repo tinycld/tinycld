@@ -7,20 +7,17 @@ import {
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import {
     type CoreSend,
-    currentRecord,
+    hasCurrentRecord,
     type PlannedStep,
 } from '@tinycld/core/server/internal/automation/run-action'
 import { fitTitle } from '@tinycld/core/server/internal/notify/request'
 import { pageLink } from '@tinycld/core/shared/internal/lib/automation/outgoing'
 import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
-// The delivery throws for these mistakes too, with a text for a developer
-function titleOf(filled: string) {
-    const title = fitTitle(filled.trim())
-    if (title.trim() === '') throw new Error('The title of this notification is empty.')
-    return title
-}
+/** No error for a title with no text: another person can choose it, and an error counts as a failure of the rule. */
+const titleOf = (filled: string) => fitTitle(filled.trim()).trim() || '(no title)'
 
+// The delivery throws for these mistakes too, with a text for a developer
 function pathOf(filled: string) {
     const path = filled.trim()
     if (path === '') return undefined
@@ -42,7 +39,7 @@ async function subjectOf(step: PlannedStep) {
     const found = findTrigger(trigger.ref)
     if (found === undefined || trigger.collection === null || record === null) return undefined
     if ('on' in found.trigger && found.trigger.on === 'delete') return undefined
-    if ((await currentRecord(step, found.entry)) === null) {
+    if (!(await hasCurrentRecord(step, found.entry))) {
         throw new SkippedAction(
             rule.scope === 'personal'
                 ? 'The record of this notification is gone, or the author of this rule may not see it now.'

@@ -30,6 +30,9 @@ const WINDOW_BYTES = 17
  * True when the request of `key` fits in the present window of the rule, and then it counts. A refused request does
  * not count. It throws on a wrong rule: that is an error of the code of the caller. Call it outside `db.transaction`: a
  * transaction that fails takes the count back.
+ *
+ * Do not use a rule with a `cost` in a job. Its transaction has no key of its own, so a second attempt of the job gets
+ * the answer of the first one, and the request does not count (G130). With no `cost`, a rule is safe in a job.
  */
 export async function allowRequest(
     server: { db: Db; kv: typeof kv },

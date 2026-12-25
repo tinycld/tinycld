@@ -8,7 +8,10 @@ import {
     markdownFields,
 } from '@tinycld/core/server/internal/automation/field-values'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
-import { renderTemplate } from '@tinycld/core/shared/internal/lib/automation/template'
+import {
+    escapeForMarkdown,
+    renderTemplate,
+} from '@tinycld/core/shared/internal/lib/automation/template'
 import type { ParamDef } from '@tinycld/core/shared/lib/automation/types'
 
 export type FoundAction = NonNullable<ReturnType<typeof findAction>>
@@ -26,18 +29,24 @@ async function rendered(
     param: ParamDef,
     values: FieldValues,
     isMarkdownField: (key: string) => boolean,
-    escapeValue: (value: string) => string = value => value
+    escapeValue?: (value: string) => string
 ) {
     // A name is a read of the database, and `renderTemplate` cannot wait
-    const keys = new Set<string>()
+    const uses = new Map<string, number>()
     renderTemplate(text, key => {
-        keys.add(key)
+        uses.set(key, (uses.get(key) ?? 0) + 1)
         return ''
     })
+    const isMarkdown = 'markdown' in param && param.markdown === true
     const texts = new Map<string, string>()
-    for (const key of keys) texts.set(key, escapeValue(await values.text(key)))
-    const markdown = 'markdown' in param && param.markdown === true
-    return renderTemplate(text, key => texts.get(key) ?? '', { markdown, isMarkdownField })
+    for (const [key, copies] of uses) {
+        const makeSafe =
+            escapeValue ?? (isMarkdown ? escapeForMarkdown(key, isMarkdownField) : undefined)
+        // No server takes an address with a long text
+        const use = { copies, makeSafe, hasFull: !escapeValue }
+        texts.set(key, await values.text(key, use))
+    }
+    return renderTemplate(text, key => texts.get(key) ?? '')
 }
 
 /** The declared params that the rule gives. `secret` is the value of the secret param. */

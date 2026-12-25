@@ -23,12 +23,37 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
 // row. It also calls the function for a delete that the harness cannot make: no actor and no seed, with a live leaver
 const PROBE = `
-import { reject, rpc } from 'ferrobase:server'
+import { jobs, log, reject, rpc } from 'ferrobase:server'
 import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
+import { removeDrafts } from '@tinycld/core/server/internal/reports/drafts'
 import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
-rpc.define('core.probeReports', async ({ op, collection, record, writes, args, endsAtMove }, ctx) => {
+// The job of the drafts with a time of its own. A job, because only there a transaction has a key
+jobs.define('probe-drafts', ({ payload: { user, time }, db }) =>
+    removeDrafts({ user }, db, { jobs, log }, time)
+)
+
+// The same job, with a change of another person between its read of the drafts and its first write
+jobs.define('probe-drafts-late', ({ payload: { user, changes }, db }) => {
+    let isChanged = false
+    const late = {
+        aggregate: (...given) => db.aggregate(...given),
+        find: (...given) => db.find(...given),
+        transaction: async (run, options) => {
+            if (!isChanged) {
+                isChanged = true
+                await db.transaction(tx => tx.batch(changes), { key: 'probe-change-of-the-drafts' })
+            }
+            return db.transaction(run, options)
+        },
+    }
+    return removeDrafts({ user }, late, { jobs, log })
+})
+
+rpc.define('core.probeReports', async ({ op, collection, record, writes, args, endsAtMove, user, time, changes }, ctx) => {
     const db = ctx.admin.db
+    if (op === 'removeDraftsLate') return jobs.enqueue('probe-drafts-late', { user, changes })
+    if (op === 'removeDrafts') return jobs.enqueue('probe-drafts', { user, ...(time !== undefined && { time }) })
     if (op === 'create') return db.create(collection, record)
     if (op === 'batch') return db.transaction(tx => tx.batch(writes))
     if (op === 'find') return db.find(collection)
@@ -177,7 +202,10 @@ async function start(directory?: string, memoryMb?: number) {
             headers: { 'content-type': 'application/json' },
             body: '{}',
         })
-        return { status: answer.status, body: await answer.json() }
+        const result = { status: answer.status, body: await answer.json() }
+        // The job that deletes the drafts must not write in the middle of the next step
+        await server.jobs.idle()
+        return result
     }
 
     async function stop() {
@@ -244,9 +272,14 @@ function copyReport(directory: string, count: number, report: string) {
     })
 }
 
-const counted = (reportsMoved: number, reportSharesRemoved: number, draftsKept: number) => ({
+const counted = (
+    reportsMoved: number,
+    reportSharesRemoved: number,
+    draftsKept: number,
+    draftsRemoved = 0
+) => ({
     status: 200,
-    body: { packages: { core: { reportsMoved, reportSharesRemoved, draftsKept } } },
+    body: { packages: { core: { reportsMoved, reportSharesRemoved, draftsKept, draftsRemoved } } },
 })
 
 describe('the reports of a user who is deleted', () => {
@@ -290,6 +323,12 @@ describe('the reports of a user who is deleted', () => {
         for (const id of [draft, published, shipped]) await org.share(id, { user: other.id })
         return { leaver, draft, published, shipped }
     }
+
+    /** The entries of the audit log that say that the report was deleted. */
+    const deletions = async (report: string) =>
+        (await org.all('core/audit_logs')).filter(
+            entry => entry.resource_id === report && entry.verb === 'deleted'
+        )
 
     /** A report of `other` with a share of `person`. */
     async function sharedTo(person: SignedInClient) {
@@ -370,6 +409,7 @@ describe('the reports of a user who is deleted', () => {
         test('a draft stays with its shares, and the others go to the actor', async () => {
             const { leaver, draft, published, shipped } = await leaverWithReports()
             await org.share(published, { user: youngAdmin.id })
+            // With this share the draft stays
             await org.share(draft, { user: youngAdmin.id })
             const ofOther = await sharedTo(leaver)
             const draftShares = await org.shareIds(draft)
@@ -436,6 +476,54 @@ describe('the reports of a user who is deleted', () => {
             expect(await org.remove(leaver, boss)).toMatchObject(counted(1, 0, 1))
             expect(await org.shareIds(published)).toEqual([shares[0]])
             expect(await org.shareIds(draft)).toEqual([shares[1]])
+        })
+
+        test('a draft with no share is deleted, and a dry run only counts it', async () => {
+            const leaver = await org.signIn('member')
+            const group = newId()
+            await org.create('user_groups', { id: group, name: `Group ${group}` })
+            const alone = [await org.report(leaver), await org.report(leaver)]
+            const shared = await org.report(leaver)
+            await org.share(shared, { user: other.id })
+            const ofGroup = await org.report(leaver)
+            await org.share(ofGroup, { group_id: group })
+            // A shipped report would come back, also when it is not published
+            const shipped = await org.report(leaver, { shipped_key: `widgets.${newId()}` })
+            const before = await org.everything()
+
+            const dryRun = await org.remove(leaver, youngAdmin, undefined, true)
+
+            expect(dryRun).toMatchObject(counted(1, 0, 2, 2))
+            expect(await org.everything()).toEqual(before)
+
+            expect(await org.remove(leaver, youngAdmin)).toMatchObject(counted(1, 0, 2, 2))
+            const left = (await org.all(REPORTS)).map(row => row.id)
+            for (const id of alone) expect(left).not.toContain(id)
+            for (const id of [shared, ofGroup, shipped]) expect(left).toContain(id)
+            expect(await org.ownerOf(shared)).toBe(leaver.id)
+
+            for (const id of alone) {
+                expect(await deletions(id)).toMatchObject([
+                    { resource_type: REPORTS, actor: youngAdmin.id, resource_label: null },
+                ])
+            }
+            expect(await deletions(shared)).toEqual([])
+        })
+
+        test('the delete of the own account deletes the drafts in the name of that person', async () => {
+            const leaver = await org.signIn('member')
+            const draft = await org.report(leaver)
+            expect(await org.remove(leaver)).toMatchObject(counted(0, 0, 0, 1))
+            expect((await org.all(REPORTS)).map(row => row.id)).not.toContain(draft)
+            expect(await deletions(draft)).toMatchObject([{ actor: leaver.id }])
+        })
+
+        test('with a new owner no draft is deleted', async () => {
+            const leaver = await org.signIn('member')
+            const draft = await org.report(leaver)
+            const heir = await org.signIn('member')
+            expect(await org.remove(leaver, boss, heir)).toMatchObject(counted(0, 0, 0, 0))
+            expect(await org.ownerOf(draft)).toBe(heir.id)
         })
 
         test('more reports and shares than one query takes go in one delete', async () => {
@@ -512,6 +600,12 @@ function seededApp(body: string) {
 
 const HANDED_ON = { title: 'published', deleted: 0, email: 'user@tinycld.org' }
 const KEPT = { title: 'draft', deleted: 1, email: null }
+/** A share of the draft `draft` with the user of the organization. Without one, the delete of its owner deletes it. */
+const SHARE = `
+    const [other] = await ctx.db.find('users', { where: { email: { _eq: 'user@tinycld.org' } } })
+    await ctx.db.create('core/report_shares', {
+        id: ctx.id('share'), report: ctx.id('draft'), user: other.id, role: 'viewer',
+    })`
 
 // The clean-up of a seed deletes the user as above, and then removes the row. A report with that owner keeps the row
 describe('a seed user who is taken out of the seed', () => {
@@ -519,7 +613,7 @@ describe('a seed user who is taken out of the seed', () => {
     for (const [name, published] of [['draft', false], ['published', true]]) {
         const user = await person(name + '@example.test')
         await report(name, user.id, published)
-    }`
+    }${SHARE}`
     let seeded: ReturnType<typeof seededApp>
 
     beforeAll(() => {
@@ -530,7 +624,7 @@ describe('a seed user who is taken out of the seed', () => {
         seeded?.remove()
     })
 
-    test('the run passes, the draft keeps its row, and the published report has an heir', () => {
+    test('the run passes, the shared draft keeps its row, and the published report has an heir', () => {
         expect(seeded.run()).not.toContain('seed_clean_kept')
         seeded.change('')
 
@@ -543,11 +637,11 @@ describe('a seed user who is taken out of the seed', () => {
     })
 })
 
-describe('a seed that deletes a user with a draft report', () => {
+describe('a seed that deletes a user with a shared draft report', () => {
     const MAKE = `
     const user = await person('leaver@example.test')
     await report('draft', user.id, false)
-    await report('published', user.id, true)`
+    await report('published', user.id, true)${SHARE}`
     const DELETE = `await ctx.users.delete('leaver@example.test')`
     const DRAFTS_FIRST = `
     const user = await ctx.users.get('leaver@example.test')
@@ -586,8 +680,18 @@ describe('a seed that deletes a user with a draft report', () => {
         }
     })
 
+    test('it passes with a draft that has no share', () => {
+        seeded.change(`
+    const user = await ctx.users.get('leaver@example.test')
+    if (user !== null) await ctx.db.delete('core/report_shares', ctx.id('share'))
+    ${DELETE}`)
+        seeded.run()
+        expect(seeded.reports()).toEqual([HANDED_ON])
+        expect(seeded.people()).toEqual([])
+    })
+
     // The delete commits before the removal of the row, so the failed run leaves the user marked deleted
-    test('it fails with a draft, at each run, until a seed deletes the draft', () => {
+    test('it fails with a shared draft, at each run, until a seed deletes the draft', () => {
         const restrict = /seed_failed[\s\S]*onDelete restrict/
         seeded.change(DELETE)
         for (const _ of ['first', 'second']) {
@@ -667,14 +771,13 @@ describe('with no owner and no other admin', () => {
             reason: 'too_much_work',
         })
         expect(await org.everything()).toEqual(before)
-        expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(2, 1, 1))
+        expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(2, 1, 0, 1))
     })
 
     test('a leaver with only drafts is not refused', async () => {
         const leaver = await org.signIn('member')
-        const draft = await org.report(leaver)
-        expect(await org.remove(leaver)).toMatchObject(counted(0, 0, 1))
-        expect(await org.ownerOf(draft)).toBe(leaver.id)
+        await org.report(leaver)
+        expect(await org.remove(leaver)).toMatchObject(counted(0, 0, 0, 1))
     })
 })
 
@@ -732,6 +835,68 @@ describe('more rows than one query gives', () => {
 
 // The hooks of a delete have little memory and time, and the spec of a report can be large. The memory here is 32 MiB, a
 // quarter of the real one: so fewer reports prove the same, and a slow machine stays below the time limits
+describe('the number of drafts that a removal deletes', () => {
+    let org: Awaited<ReturnType<typeof start>>
+    let owner: SignedInClient
+    let admin: SignedInClient
+    let otherAdmin: SignedInClient
+    let member: SignedInClient
+    let otherMember: SignedInClient
+    let guest: SignedInClient
+
+    const countOf = (by: SignedInClient, userId: string) =>
+        by.connection.call('core.removalDrafts', { userId }) as Promise<{ drafts: number }>
+    const refused = (reason: string) => ({ code: 'rejected', reason })
+
+    beforeAll(async () => {
+        org = await start()
+        owner = await org.signIn('owner')
+        admin = await org.signIn('admin')
+        otherAdmin = await org.signIn('admin')
+        member = await org.signIn('member')
+        otherMember = await org.signIn('member')
+        guest = await org.signIn('guest')
+        org.probeAs(owner)
+        // Two of the four are deleted: not the published report, and not the draft with a share
+        await org.report(member)
+        await org.report(member)
+        await org.report(member, { published: true })
+        await org.share(await org.report(member), { user: otherMember.id })
+    })
+
+    afterAll(async () => {
+        await org?.stop()
+    })
+
+    test('an owner, an admin and the person get it', async () => {
+        for (const by of [owner, admin, member]) {
+            expect(await countOf(by, member.id)).toEqual({ drafts: 2 })
+        }
+        expect(await countOf(owner, admin.id)).toEqual({ drafts: 0 })
+    })
+
+    test('a member and a guest get it of nobody else', async () => {
+        await expect(countOf(otherMember, member.id)).rejects.toMatchObject(refused('not_allowed'))
+        await expect(countOf(guest, member.id)).rejects.toMatchObject(refused('not_allowed'))
+        // Who cannot remove also learns not if the person is there
+        await expect(countOf(member, newId())).rejects.toMatchObject(refused('not_allowed'))
+        expect(await countOf(guest, guest.id)).toEqual({ drafts: 0 })
+    })
+
+    test('an admin does not get it of a person that an admin cannot remove', async () => {
+        for (const id of [owner.id, otherAdmin.id]) {
+            await expect(countOf(admin, id)).rejects.toMatchObject(refused('not_allowed'))
+        }
+    })
+
+    test('a person who is not there is not found', async () => {
+        await expect(countOf(owner, newId())).rejects.toMatchObject(refused('not_found'))
+        const leaver = await org.signIn('member')
+        expect((await org.remove(leaver, owner)).status).toBe(200)
+        await expect(countOf(owner, leaver.id)).rejects.toMatchObject(refused('not_found'))
+    })
+})
+
 describe('a user with large reports', () => {
     const TEXT = { source: 'widgets.orders', text: 'x'.repeat(120_000) }
     // Nearly as many small objects as one report can have. They need much more memory and time for each byte than a text
@@ -752,12 +917,98 @@ describe('a user with large reports', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
-    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 254,000 objects
-    test('the delete keeps 150 drafts and moves 32 published reports', async () => {
+    const draftsOf = async (leaver: SignedInClient) =>
+        databaseIn(directory, database =>
+            database
+                .prepare('SELECT count(*) AS n FROM core_reports WHERE owner = ? AND published = 0')
+                .get(leaver.id)
+        )?.n
+
+    // A read of the rows of all reports fails from 125 drafts, and a move of all in one batch from 254,000 objects.
+    // The delete takes only the first drafts itself, and a job the rest
+    test('150 large drafts are deleted, and 32 published reports move', async () => {
         const leaver = await org.signIn('member')
         copyReport(directory, 150, await org.report(leaver, { spec: TEXT }))
         copyReport(directory, 32, await org.report(leaver, { spec: OBJECTS, published: true }))
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(32, 0, 150))
+        // The count of the dialog reads no definition, so it passes in this memory too
+        const count = await boss.connection.call('core.removalDrafts', { userId: leaver.id })
+        expect(count).toEqual({ drafts: 150 })
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(32, 0, 0, 150))
+        // `remove` waits for the job
+        expect(await draftsOf(leaver)).toBe(0)
+        // Each entry, also of the job, names the person who removed
+        const named = databaseIn(directory, database =>
+            database
+                .prepare(
+                    `SELECT count(*) AS n FROM core_audit_logs
+                    WHERE verb = 'deleted' AND resource_type = 'core/reports' AND actor = ?`
+                )
+                .get(boss.id)
+        )
+        expect(named?.n).toBe(150)
+    })
+
+    // A job that stops, because its time ended or the server stopped, is made again by the next one
+    test('the job for the drafts goes on where it was cut, and can run again', async () => {
+        const leaver = await org.signIn('member')
+        const heir = await org.signIn('member')
+        expect((await org.remove(leaver, boss)).status).toBe(200)
+        for (let made = 0; made < 3; made += 1) await org.report(leaver)
+        const shared = await org.report(leaver)
+        await org.share(shared, { user: heir.id })
+        const run = (time?: number) => org.probe({ op: 'removeDrafts', user: leaver.id, time })
+        expect(await draftsOf(leaver)).toBe(4)
+
+        // With no time, a run deletes one draft and makes the job for the rest
+        await run(0)
+
+        await expect.poll(() => draftsOf(leaver), { timeout: 4_000 }).toBe(1)
+        await run()
+        // Not `ownerOf`: it reads each row, and these reports are larger than this memory
+        const left = databaseIn(directory, database =>
+            database.prepare('SELECT owner FROM core_reports WHERE id = ?').get(shared)
+        )
+        expect(left?.owner).toBe(leaver.id)
+    })
+
+    test('the job keeps a draft that got a share or was published after its read', async () => {
+        const leaver = await org.signIn('member')
+        const reader = await org.signIn('member')
+        expect((await org.remove(leaver, boss)).status).toBe(200)
+        const [shared, published, left] = [
+            await org.report(leaver),
+            await org.report(leaver),
+            await org.report(leaver),
+        ]
+        const changes = [
+            {
+                create: SHARES,
+                record: { id: newId(), report: shared, user: reader.id, role: 'viewer' },
+            },
+            { update: REPORTS, id: published, set: { published: true } },
+        ]
+        await org.probe({ op: 'removeDraftsLate', user: leaver.id, changes })
+
+        const idsLeft = () =>
+            databaseIn(directory, database =>
+                database
+                    .prepare('SELECT id FROM core_reports WHERE owner = ?')
+                    .all(leaver.id)
+                    .map(row => String(row.id))
+                    .sort()
+            )
+        // The draft that nobody changed goes, so the job did its work
+        await expect.poll(idsLeft, { timeout: 4_000 }).not.toContain(left)
+        expect(idsLeft()).toEqual([shared, published].sort())
+    })
+
+    test('the job deletes nothing of a user who is not deleted', async () => {
+        const person = await org.signIn('member')
+        await org.report(person)
+        await org.probe({ op: 'removeDrafts', user: person.id })
+        // A wrong delete would come within this time: the test above waits for one
+        await new Promise(resolve => setTimeout(resolve, 1_000))
+        expect(await draftsOf(person)).toBe(1)
     })
 
     // A read of the rows of the shared reports fails from 254,000 objects
@@ -830,7 +1081,7 @@ describe('a user whose reports are too many or too large in all', () => {
     const OWN = 'Your published reports are too many or too large to move at once. '
     const TAKES = `${OTHER}Choose a person who takes them.`
     const DELETES = `${ALL}Delete published reports of this user, then remove the user with no new owner.`
-    const KEEPS = `${ALL}Remove the user with no new owner. The drafts then stay with the removed user.`
+    const KEEPS = `${ALL}Remove the user with no new owner. The drafts that are not shared are then deleted.`
 
     const refused = (message: string) => ({
         status: 409,
@@ -924,12 +1175,12 @@ describe('a user whose reports are too many or too large in all', () => {
         const leaver = await org.signIn('admin')
         await reportsOf(leaver, WITH_NO_OWNER, { published: true })
         await reportsOf(leaver, MIB)
-        expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(24, 0, 8))
+        expect(await org.remove(leaver, boss, undefined, true)).toMatchObject(counted(24, 0, 0, 8))
         await org.report(leaver, { shipped_key: `widgets.${newId()}` })
         await isRefused(TAKES, leaver)
     })
 
-    test('20 MiB of drafts go to a new owner, and with 100 bytes more they stay', async () => {
+    test('20 MiB of drafts go to a new owner, and with 100 bytes more they do not', async () => {
         const leaver = await org.signIn('member')
         await reportsOf(leaver, WITH_OWNER)
         expect(await org.remove(leaver, boss, heir, true)).toMatchObject({
@@ -940,7 +1191,7 @@ describe('a user whose reports are too many or too large in all', () => {
         await isRefused(KEEPS, leaver, heir)
         // The bound is the same for a guest
         await isRefused(KEEPS, leaver, await org.signIn('guest'))
-        expect(await org.remove(leaver, boss)).toMatchObject(counted(0, 0, 161))
+        expect(await org.remove(leaver, boss)).toMatchObject(counted(0, 0, 0, 161))
     })
 
     // Nobody can delete a shipped report, and on a slow server its move can take too long. So a new owner must always work
@@ -1028,7 +1279,7 @@ describe('a user whose reports are too many or too large in all', () => {
         for (const id of published.slice(0, 17)) await remove(by(), REPORTS, id)
         // Still over the bound for a new owner, and the text now names the way that is open
         await isRefused(KEEPS, leaver, heir)
-        expect(await org.remove(leaver, by())).toMatchObject(counted(23, 0, 160))
+        expect(await org.remove(leaver, by())).toMatchObject(counted(23, 0, 0, 160))
         const moved = owners().filter(({ id }) => published.includes(String(id)))
         expect(new Set(moved.map(({ owner }) => owner))).toEqual(new Set([by().id]))
     })

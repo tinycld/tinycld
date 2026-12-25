@@ -110,7 +110,7 @@ export async function runRecordAction(
     const { db } = found.entry.parts.server
     const mark = { ruleId: rule.id, depth }
     signal.throwIfAborted()
-    const write = { db, owner, scope: rule.scope, mark, server }
+    const write = { db, owner, scope: rule.scope, mark, key: 'record-write-of-step', server }
     await markedTransaction(write, async (marked, tx) => {
         // Another job of this step can be before this one
         if (!(await step.isOpen(tx))) return

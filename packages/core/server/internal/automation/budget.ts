@@ -11,7 +11,7 @@ type Kv = EngineServer['kv']
 const HOUR_MS = 60 * 60 * 1000
 // The longest that `kv` keeps a value. A claim must be there at the next attempt of the job, also when the server was
 // off for days between the two. The result of the step deletes it.
-const CLAIM_TTL_MS = 30 * 24 * HOUR_MS
+export const CLAIM_TTL_MS = 30 * 24 * HOUR_MS
 
 export interface Limit {
     count: number
