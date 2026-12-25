@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { NumberInput, TextInput, Toggle } from '@tinycld/core/client/ui/form'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
+import { DestinationsSection } from './DestinationsSection'
 import { PublishErrors } from './PublishErrors'
 
 type Publication = ReturnType<typeof usePublication>
@@ -66,17 +67,19 @@ function useRegenerate(p: Publication) {
 }
 
 interface PublishTabProps {
+    formId: string
+    formName: string
     publication: Publication
     isVisible: boolean
 }
 
 // The editor holds the publication, so that what is typed here stays when another tab shows
-export function PublishTab({ publication, isVisible }: PublishTabProps) {
+export function PublishTab({ isVisible, ...props }: PublishTabProps) {
     if (!isVisible) return null
-    return <PublishPanel publication={publication} />
+    return <PublishPanel {...props} />
 }
 
-function PublishPanel({ publication: p }: Omit<PublishTabProps, 'isVisible'>) {
+function PublishPanel({ formId, formName, publication: p }: Omit<PublishTabProps, 'isVisible'>) {
     const regenerate = useRegenerate(p)
     const target = useFingerTarget()
     const { control } = p.form
@@ -149,6 +152,7 @@ function PublishPanel({ publication: p }: Omit<PublishTabProps, 'isVisible'>) {
                 onCopy={p.copy}
                 onRegenerate={regenerate.ask}
             />
+            <DestinationsSection formId={formId} formName={formName} />
             <ConfirmDialog
                 isOpen={regenerate.isConfirming}
                 title="Regenerate the link?"

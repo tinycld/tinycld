@@ -288,7 +288,12 @@ function LoadedEditor({ row, host }: { row: FormRow; host: FormHost }) {
                             isVisible={s.tab === 'fields'}
                         />
                         <RulesTab editor={editor} isVisible={s.tab === 'rules'} />
-                        <PublishTab publication={s.publication} isVisible={s.tab === 'publish'} />
+                        <PublishTab
+                            formId={row.id}
+                            formName={row.name}
+                            publication={s.publication}
+                            isVisible={s.tab === 'publish'}
+                        />
                         <SubmissionsTab
                             formId={row.id}
                             definition={row.definition}

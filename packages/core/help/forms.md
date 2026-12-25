@@ -101,6 +101,21 @@ A web developer can listen for the `tinycld:form-submitted` event of the iframe,
 
 **Keep submissions for (days)** sets when old submissions and their files are deleted. The default is 90 days. The server deletes them each night. If some are still there some hours after that delete started, or the server cannot check them, the owner and the admins get one notification with a link to the form. The server tries again each night. **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
 
+## Destinations of a web form
+
+A **destination** says what happens with each submission of one form, for example a notification or an email. It is a rule of the organization that starts with **A web form is sent**. The owner and the admins make destinations.
+
+1. Open the **Publish** tab of the form.
+2. Below **Destinations**, select **Add destination**. The rule builder opens with this form.
+3. If it is necessary, add conditions on the answers. Add one or more actions. Write `{{fields.name}}` to put an answer into a text. The name after `fields.` is the key of the field.
+4. Select **Save**.
+
+The switch beside a destination turns it off. The menu changes it, shows its run history or deletes it. A destination shows also in **Settings**, **Rules**, **Organization**.
+
+At present, at most 20 destinations of one form can be on. To turn on one more, turn one off.
+
+An email to an address that a visitor typed needs **Ask the browser to prove it is not a bot**. This check reads only the rules of the form. It does not see a chain: when a destination writes a record, and another rule sends email to a value of that record, turn the proof on yourself. When a destination fails, the owner and the admins get at most one notification each day for that destination.
+
 ## To read the submissions of a web form
 
 The owner and the admins can read what visitors sent.
@@ -110,6 +125,8 @@ The owner and the admins can read what visitors sent.
 3. Select a submission to read its answers. An answer to a field that you removed shows below **Removed fields**.
 4. To get a file, select **Download** beside it. The browser saves the file. The phone app opens the share sheet.
 5. To remove a submission and its files, select **Delete**, then confirm. Records that a rule already made from it stay.
+
+When the form has destinations, the list shows how many got each submission, for example **1 of 2 delivered**. A destination whose conditions did not match does not count. Select the submission to see what each destination did. **Retry** runs a destination that did not get it again. A destination that is off shows **Off** and has no **Retry**.
 
 A submission stays for the number of days in **Keep submissions for (days)** on the **Publish** tab. Then the server deletes it with its files.
 
