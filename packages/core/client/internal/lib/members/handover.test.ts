@@ -57,14 +57,17 @@ test('the counts of the reports have their own labels, and only a moved report i
     expect(workTitle(ofCore({ reportSharesRemoved: 1, draftsKept: 1 }))).toContain('No records go')
 })
 
-test('the manager reads how many reports went to another person', () => {
+test('the manager reads how many reports went to another person, and how many drafts stayed', () => {
     expect(removalNews('Ada', ofCore({ reportsMoved: 1, draftsKept: 4 }), null)).toBe(
-        '1 report of Ada went to an owner or an admin.'
+        '1 report of Ada went to an owner or an admin. 4 report drafts of Ada stayed. Only people with a share can open a draft.'
     )
     expect(removalNews('Ada', ofCore({ reportsMoved: 2, personalRulesStopped: 1 }), null)).toBe(
         '1 rule of Ada stopped. 2 reports of Ada went to an owner or an admin.'
     )
-    expect(removalNews('Ada', ofCore({ draftsKept: 4 }), null)).toBeNull()
+    expect(removalNews('Ada', ofCore({ draftsKept: 1 }), null)).toBe(
+        '1 report draft of Ada stayed. Only people with a share can open a draft.'
+    )
+    expect(removalNews('Ada', ofCore({ reportsMoved: 0, draftsKept: 0 }), null)).toBeNull()
 })
 
 test('the rules that the new owner cannot have are not in the counts', () => {

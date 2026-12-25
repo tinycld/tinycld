@@ -329,12 +329,17 @@ test('with no new owner, a published report goes to the owner who removes the pe
     await login(page)
     await openRemoval(page, email)
     await expect(page.getByTestId('work-keep')).toBeChecked()
-    await expect(question(page)).toContainText('Published reports go to an owner or an admin')
+    await expect(question(page)).toContainText(
+        'Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them.'
+    )
     await nameField(page).fill(NAME)
     await confirmButton(page).click()
     await expectRemoved(page, email)
     await expect(
-        page.getByText(`1 report of ${NAME} went to an owner or an admin.`, { exact: true })
+        page.getByText(
+            `1 report of ${NAME} went to an owner or an admin. 1 report draft of ${NAME} stayed. Only people with a share can open a draft.`,
+            { exact: true }
+        )
     ).toBeVisible()
 
     const owner = await server.signInAs(TEST_USER_EMAIL)

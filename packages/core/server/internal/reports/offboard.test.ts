@@ -30,20 +30,17 @@ rpc.define('core.probeReports', async ({ op, collection, record, writes, args, e
     return db.transaction(async tx => {
         const deadline = offboardDeadline(args)
         if (!endsAtMove) return offboardReports({ ...args, db: tx, deadline })
-        // The time ends after the first write, on each machine
-        const now = Date.now
+        // The first write takes all the time that is left. The runtime lets nobody change \`tx\`
         const slow = {
-            ...tx,
+            get: (...given) => tx.get(...given),
+            find: (...given) => tx.find(...given),
+            aggregate: (...given) => tx.aggregate(...given),
             batch: async writes => {
                 await tx.batch(writes)
-                Date.now = () => now() + 60_000
+                while (deadline.left() > 0);
             },
         }
-        try {
-            return await offboardReports({ ...args, db: slow, deadline })
-        } finally {
-            Date.now = now
-        }
+        return offboardReports({ ...args, db: slow, deadline })
     })
 })
 `

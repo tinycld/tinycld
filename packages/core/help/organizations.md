@@ -86,8 +86,9 @@ for a time, choose **Disable the account** instead.
 2. Choose **Remove from the organization**.
 3. Choose what happens to the work:
    - **Keep their work**: the records stay, with the name of the person. Published
-     reports go to an owner or an admin, and report drafts stay. The shared links of the
-     person close, and the rules that the person owns stop.
+     reports go to an owner or an admin. Report drafts stay too, and only people with a
+     share can open them, not each owner or admin. The shared links of the person close,
+     and the rules that the person owns stop.
    - **Give their work to another person**: choose the new owner, who also gets the
      report drafts. The list marks each guest. The app then shows what the removal does
      in each app, with the number of records.

@@ -49,7 +49,7 @@ const workOptions = (name: string) => [
     {
         value: 'keep',
         label: 'Keep their work',
-        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin, and report drafts stay. The shared links close, and the rules that ${name} owns stop.`,
+        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. The shared links close, and the rules that ${name} owns stop.`,
     },
     {
         value: 'give',
