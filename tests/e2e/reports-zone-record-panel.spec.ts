@@ -14,6 +14,7 @@ import { openDrilled, recordPanel, seedStub, uniqueName, ZONE_TITLE } from './re
  */
 
 const WIDE = { width: 1440, height: 900 }
+const NARROW = { width: 1280, height: 900 }
 const ZONE = 'America/Chicago'
 // The report filters on `created`, not `day`: a day no other spec uses keeps these
 // sales out of the reports on a day.
@@ -100,6 +101,27 @@ test.describe('reports: zone times and record panel', () => {
         }
         await expect(page.getByTestId('report-document-zone')).toHaveCount(1)
         await expect(inStatement(page, 'report-document-zone')).toHaveText('Times in Central Time')
+    })
+
+    test('below 1360 px a row opens its record as a screen', async ({ freshMember, server }) => {
+        const { page, user } = freshMember
+        const [sale] = await seedSales(page, server, user.email, 1)
+        if (!sale) throw new Error('the sale is not there')
+        await page.setViewportSize(NARROW)
+        await openDrilled(page, ZONE_TITLE)
+        await rowLabel(page, sale).click()
+        const screen = page.getByTestId('stub-panel-screen')
+        await expect(screen).toBeVisible()
+        await expect
+            .poll(() => new URL(page.url()).pathname)
+            .toMatch(new RegExp(`/salesstub/panel/${sale.id}$`))
+        // The push leaves the report route, so its URL is the screen's. Going back shows
+        // the report again: it must hold no `dr` and no record panel, so the press opened
+        // a screen only and never also set the panel's key.
+        await page.goBack()
+        await expect(rowLabel(page, sale)).toBeVisible()
+        await expect.poll(() => param(page, 'dr')).toBeNull()
+        await expect(recordPanel(page)).toHaveCount(0)
     })
 
     test('on a wide window a row opens its record beside the report', async ({
