@@ -1,3 +1,4 @@
+import { CHANGED_MEANWHILE } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { fillMissing } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import {
@@ -105,9 +106,24 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
             showError(new UserError(isLoaded() ? GONE : LOADING))
             return null
         }
+        const reading = live.readLost()
+        if (reading) {
+            let isChanged = false
+            try {
+                isChanged = await reading
+            } catch (error) {
+                if (!live.hasLeft()) showError(error)
+                return null
+            }
+            if (live.hasLeft()) return null
+            if (isChanged) {
+                showError(new UserError(CHANGED_MEANWHILE))
+                return null
+            }
+        }
         // Both before the check, which waits: a value that comes during it is no change of the user
         const typed = { ...live.typed() } as T
-        const known = live.expected()
+        const startOf = live.expected()
         let checked: T | undefined
         let unseen: string[] = []
         await form.handleSubmit(
@@ -125,6 +141,8 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         }
         if (unseen.length > 0) showError(new UserError(unseen.join('\n')))
         if (!checked) return null
+        // Of the checked values: after a lost save, it depends on what goes out
+        const known = startOf({ ...typed, ...checked })
         const changes: Partial<T> = {}
         for (const key of Object.keys(known) as Path<T>[]) {
             if (sameValue(typed[key], known[key])) continue
@@ -147,6 +165,8 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
          * of `useLeaveGuard` and the Save button read it.
          */
         isDirty,
+        /** True while `changes()` asks the server what became of a save with no answer. It counts as a save. */
+        isReading: live.isReading,
         /**
          * Checks the form, and gives the fields that the user changed: `{}` for none. Null when the save cannot go on,
          * and then the user sees why. A second call at the same time waits for the first.
@@ -162,14 +182,15 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
             if (!written) throw new Error('markSaved needs the same object that changes() gave')
             live.noteSaved(written)
             if (live.hasLeft() || live.isOfLeftRecord(written)) return { isClean: false }
-            const typed = live.typed()
-            const saved = Object.entries(live.draft().state.base)
-            return { isClean: saved.every(([key, value]) => sameValue(typed[key], value)) }
+            return { isClean: live.isClean() }
         },
-        /** The server refused the save: its values are changes again. The user sees the error. */
+        /**
+         * The server refused the save, or did not answer: its values are changes again. After a lost answer, a field is a
+         * change with any value, also the old one, until a save of it succeeds or the row comes. The user sees the error.
+         */
         onError: (error: unknown, changes?: unknown) => {
             const written = writtenOf(changes)
-            live.noteFailed(written)
+            live.noteFailed(written, error)
             if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
             else showError(error)
         },

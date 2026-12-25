@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
@@ -71,7 +71,8 @@ export function buildLedgerApp(sources: readonly object[]) {
     renameSync(join(app.dir, 'packages/widgets'), join(app.dir, 'packages/zoo'))
     addPage(app)
     app.run(['migrate', 'generate', '--package', 'zoo', '--name', 'init'])
-    const build = join(app.dir, '../build')
+    // Beside the copy of the app, which a test has for itself
+    const build = join(dirname(app.dir), 'build')
     app.run(['build', '--out', build])
     return { ...app, build }
 }

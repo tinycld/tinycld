@@ -1,3 +1,4 @@
+import { DraftsNote } from '@tinycld/core/client/internal/components/settings/DraftsNote'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     HeirField,
@@ -12,6 +13,7 @@ import {
     workTitle,
 } from '@tinycld/core/client/internal/lib/members/handover'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
+import { useRemovalDrafts } from '@tinycld/core/client/internal/lib/members/use-removal-drafts'
 import {
     useRemovalPreview,
     useRemoveMember,
@@ -49,7 +51,7 @@ const workOptions = (name: string) => [
     {
         value: 'keep',
         label: 'Keep their work',
-        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. Nobody can open or delete a draft with no share. The shared links close, and the rules that ${name} owns stop.`,
+        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin. Shared report drafts stay. Report drafts that are not shared are deleted. The shared links close, and the rules that ${name} owns stop.`,
     },
     {
         value: 'give',
@@ -67,7 +69,7 @@ function showNews(name: string, body: string | null) {
     useToastStore.getState().addToast({ title, body, variant: 'info', duration: NEWS_MS })
 }
 
-function useRemoval(member: Member, onRemoved: () => void) {
+function useRemoval(member: Member, isOpen: boolean, onRemoved: () => void) {
     const name = memberName(member)
     const nameInput = useRef<TextInputInstance>(null)
     const focusName = () => {
@@ -76,6 +78,7 @@ function useRemoval(member: Member, onRemoved: () => void) {
     const { withProof, dialog: proofDialog } = useReauth({ onRestoreFocus: focusName })
     const remove = useRemoveMember(withProof)
     const preview = useRemovalPreview(member.id, withProof)
+    const drafts = useRemovalDrafts(member.id, isOpen)
     const { available: canSend } = useWritesAvailable()
     const form = useAuthForm({
         schema: removalSchema(name),
@@ -128,6 +131,7 @@ function useRemoval(member: Member, onRemoved: () => void) {
         nameInput,
         proofDialog,
         preview,
+        drafts,
         heirList,
         heir,
         chooseHeir,
@@ -151,7 +155,7 @@ interface RemoveMemberDialogProps {
 /** Removes a member for ever, after the manager typed the name. Give it a new `key` for each open. */
 export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
     const { member, isOpen, onClose, onRemoved, onRestoreFocus } = props
-    const form = useRemoval(member, onRemoved)
+    const form = useRemoval(member, isOpen, onRemoved)
     const { control, name, isBusy, send, preview, heir } = form
     // A refusal shows in the form, so the form stays until the answer
     const close = () => {
@@ -181,6 +185,11 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
                         label="Work"
                         options={workOptions(name)}
                         disabled={isBusy}
+                    />
+                    <DraftsNote
+                        isVisible={!form.isGiving}
+                        count={form.drafts}
+                        testID="member-remove-drafts"
                     />
                     <Heir isVisible={form.isGiving}>
                         <HeirField

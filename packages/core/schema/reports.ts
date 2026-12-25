@@ -9,7 +9,6 @@ import {
     enumOf,
     eq,
     exists,
-    ferrobaseTables,
     int,
     isNull,
     json,
@@ -23,8 +22,7 @@ import {
     user,
 } from '@ferrobase/client/schema'
 import { isOwnerOrAdmin, notGuest } from './roles'
-
-const { group_members } = ferrobaseTables
+import { throughGroup } from './through-group'
 
 const reportFields = {
     // Not `cascade`: the delete of a user keeps its row, and only the offboard code removes a report. `restrict` also
@@ -64,13 +62,9 @@ const hasEditorShare = (reportId: ReportId): RuleExpr =>
         exists(report_shares, share =>
             and(eq(share.report, reportId), eq(share.user, user.id), eq(share.role, 'editor'))
         ),
-        exists(report_shares, share => and(eq(share.report, reportId), eq(share.role, 'editor')), {
-            through: [
-                group_members,
-                (member, share) =>
-                    and(eq(member.group_id, share.group_id), eq(member.user, user.id)),
-            ],
-        })
+        throughGroup(report_shares, share =>
+            and(eq(share.report, reportId), eq(share.role, 'editor'))
+        )
     )
 
 // The rules of the two collections name each other, so TypeScript needs one type. No field has a read rule: without the
@@ -97,17 +91,22 @@ const reports: CollectionDefinition<typeof reportFields, never, never, never> = 
                 exists(report_shares, share =>
                     and(eq(share.report, row.id), eq(share.user, user.id))
                 ),
-                exists(report_shares, share => eq(share.report, row.id), {
-                    through: [
-                        group_members,
-                        (member, share) =>
-                            and(eq(member.group_id, share.group_id), eq(member.user, user.id)),
-                    ],
-                }),
+                throughGroup(report_shares, share => eq(share.report, row.id)),
                 and(eq(row.published, true), notGuest())
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
-        update: row => and(or(eq(row.owner, user.id), hasEditorShare(row.id)), hasTitle(row)),
+        // Also an owner or an admin of the organization, on a published report. An update rule must pass on the stored row
+        // and on the new one, and an unpublish makes the new row a draft. `published_by` is set exactly on a published
+        // report (`saved.ts`), and the new row of a client still has it, so it says that the stored row is published
+        update: row =>
+            and(
+                or(
+                    eq(row.owner, user.id),
+                    hasEditorShare(row.id),
+                    and(not(isNull(row.published_by)), isOwnerOrAdmin())
+                ),
+                hasTitle(row)
+            ),
         // A hook keeps a shipped report that can run (`saved.ts`): a rule cannot read the json field `broken`
         delete: row => or(eq(row.owner, user.id), and(eq(row.published, true), isOwnerOrAdmin())),
     },
@@ -140,14 +139,7 @@ const report_shares: CollectionDefinition<typeof shareFields, never, never, neve
         { fields: ['group_id'] },
     ],
     rules: {
-        read: row =>
-            or(
-                eq(row.user, user.id),
-                exists(group_members, member =>
-                    and(eq(member.group_id, row.group_id), eq(member.user, user.id))
-                ),
-                managesShares(row)
-            ),
+        read: row => or(eq(row.user, user.id), throughGroup(row.group_id), managesShares(row)),
         create: row => and(managesShares(row), hasOneTarget(row), not(isForOwner(row))),
         update: row => and(managesShares(row), hasOneTarget(row)),
         delete: managesShares,

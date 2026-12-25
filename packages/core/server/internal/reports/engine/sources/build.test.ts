@@ -122,6 +122,74 @@ test('a source with a missing column is left out, with the sources that link to 
     })
 })
 
+describe('a name that is not in the schema leaves the source out', () => {
+    // The server did not see the name of a table after some of these characters
+    const oddNames = (name: string) => [
+        ...['\u{feff}', '\u{a0}', '\u{2028}', '\u{3000}', '\t', ' ', '/* */'].flatMap(space => [
+            `${space}${name}`,
+            `${name}${space}`,
+        ]),
+        `${name}" --`,
+        // Each object of JavaScript has these
+        'constructor',
+        'toString',
+    ]
+    const union = (more: Partial<SourcePart>) =>
+        sales('total', {
+            reads: {
+                parts: [
+                    {
+                        collection: 'zoo/gifts',
+                        columns: { name: 'label', team: 'squad' },
+                        ...more,
+                    },
+                    { collection: 'zoo/sales', columns: { name: 'note' } },
+                ],
+            },
+            fields: [field('name', 'text')],
+            links: [],
+        })
+
+    test.each<[string, string, (name: string) => ReportSource]>([
+        ['a collection', 'zoo/sales', name => sales('total', { reads: { collection: name } })],
+        ['a column', 'total', name => sales(name)],
+        [
+            'the field of a link',
+            'team',
+            name => sales('total', { links: [toOne('team', 'zoo.teams', name)] }),
+        ],
+        ['a collection to watch', 'zoo/teams', name => sales('total', { watch: [name] })],
+        ['the collection of a part', 'zoo/gifts', name => union({ collection: name })],
+        ['a column of a part', 'label', name => union({ columns: { name } })],
+        [
+            'a column of a part for a link',
+            'squad',
+            name => union({ columns: { name: 'label', team: name } }),
+        ],
+    ])('%s', (_, name, entryOf) => {
+        expect(problemsOf(entryOf(name))).toBeUndefined()
+        for (const odd of oddNames(name))
+            expect(problemsOf(entryOf(odd)), JSON.stringify(odd)).toBeDefined()
+    })
+
+    test.each([
+        ['one collection', sales()],
+        ['parts', union({})],
+    ])('the back field of a link to a source with %s', (_, target) => {
+        const problems = (name: string) =>
+            buildSources([target, teams({ links: [toMany('sales', 'zoo.sales', name)] })], schema)
+                .problems['zoo.teams']
+        expect(problems('team')).toBeUndefined()
+        for (const odd of oddNames('team')) expect(problems(odd), JSON.stringify(odd)).toBeDefined()
+    })
+
+    test('a key of a source with the name of a part of each object is a sound key', () => {
+        const entry = union({ columns: { constructor: 'label' } })
+        const parts = { ...entry, fields: [field('name', 'text'), field('constructor', 'text')] }
+        expect(problemsOf(parts)).toBeUndefined()
+    })
+})
+
 test('the id of a record and each type of a field have a column', () => {
     const { problems } = buildSources(
         [

@@ -163,12 +163,96 @@ describe('update the definition', () => {
         }
     })
 
-    test('a user with no share does not change a published report', async () => {
+    test('a member and a guest with no share do not change a published report', async () => {
         const { id } = await makeReport({ published: true })
-        for (const client of [boss, admin, member]) {
-            await expect(rename(client, id)).rejects.toMatchObject(denied)
-        }
+        await expect(rename(member, id)).rejects.toMatchObject(denied)
         await expect(rename(guest, id)).rejects.toMatchObject(unseen)
+    })
+})
+
+describe('a manager and the report of another person', () => {
+    type Kind = 'guest' | 'member' | 'removed person'
+    const KINDS: Kind[] = ['guest', 'member', 'removed person']
+    const managers = () => [boss, admin]
+
+    const publish = (client: Client, id: string, published: boolean) =>
+        update(client, REPORTS, id, { published })
+
+    /** A published report of a person of `kind`, with no share. */
+    async function publishedOf(kind: Kind) {
+        const owner = await clients.signIn(kind === 'guest' ? 'guest' : 'member')
+        await server.hooks.settled()
+        const { id } = await insert(owner, REPORTS, report(owner))
+        const { id: shareId } = await share(owner, id, { user: adminEditor.id }, 'editor')
+        if (kind === 'removed person') {
+            // The share keeps the draft. An admin with that share can publish it later
+            const answer = await boss.fetch(`/api/auth/admin/users/${owner.id}`, {
+                method: 'DELETE',
+                headers: { 'content-type': 'application/json' },
+                body: '{}',
+            })
+            expect(answer.status).toBe(200)
+        }
+        await publish(adminEditor, id, true)
+        await remove(adminEditor, SHARES, shareId)
+        return { id, ownerId: owner.id }
+    }
+
+    test.each(KINDS)('an owner or an admin changes and unpublishes one of a %s', async kind => {
+        for (const manager of managers()) {
+            const { id } = await publishedOf(kind)
+            await rename(manager, id)
+            expect(await titleOf(manager, id)).toBe('Changed')
+            await publish(manager, id, false)
+            // It is a draft now, and the manager has no right on it
+            expect(await reads(manager, id)).toBe(false)
+            await expect(rename(manager, id)).rejects.toMatchObject(unseen)
+            await expect(publish(manager, id, true)).rejects.toMatchObject(unseen)
+            await expect(remove(manager, REPORTS, id)).rejects.toMatchObject(unseen)
+        }
+    })
+
+    test.each(KINDS)('an owner or an admin deletes one of a %s', async kind => {
+        for (const manager of managers()) {
+            const { id } = await publishedOf(kind)
+            await remove(manager, REPORTS, id)
+            expect(await reads(manager, id)).toBe(false)
+        }
+    })
+
+    test.each(KINDS)('a member and a guest do nothing with one of a %s', async kind => {
+        const { id } = await publishedOf(kind)
+        for (const [client, refusal] of [
+            [member, denied],
+            [guest, unseen],
+        ] as const) {
+            await expect(rename(client, id)).rejects.toMatchObject(refusal)
+            await expect(publish(client, id, false)).rejects.toMatchObject(refusal)
+            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(refusal)
+        }
+        expect(await titleOf(boss, id)).toBe('Sales')
+    })
+
+    test('a manager does not get the owner or the shares of a published report', async () => {
+        const { id, viewerShare } = await makeReport({ published: true })
+        for (const manager of managers()) {
+            await expect(update(manager, REPORTS, id, { owner: manager.id })).rejects.toMatchObject(
+                denied
+            )
+            expect(await sharesOf(manager, id)).toEqual([])
+            await expect(share(manager, id, { user: member.id }, 'viewer')).rejects.toMatchObject(
+                denied
+            )
+            await expect(remove(manager, SHARES, viewerShare.id)).rejects.toMatchObject(unseen)
+        }
+    })
+
+    test('a manager with a viewer share gets no right on a draft', async () => {
+        const { id } = await makeReport()
+        await share(author, id, { user: admin.id }, 'viewer')
+        await expect(rename(admin, id)).rejects.toMatchObject(denied)
+        await expect(publish(admin, id, true)).rejects.toMatchObject(denied)
+        await expect(remove(admin, REPORTS, id)).rejects.toMatchObject(denied)
     })
 })
 
@@ -188,12 +272,10 @@ describe('publish', () => {
         expect(await reads(member, id)).toBe(true)
     })
 
-    test('another owner or admin with no share does not publish or unpublish', async () => {
+    test('another owner or admin with no share does not publish a draft', async () => {
         const draft = await makeReport()
-        const open = await makeReport({ published: true })
         for (const client of [boss, admin]) {
             await expect(publish(client, draft.id, true)).rejects.toMatchObject(unseen)
-            await expect(publish(client, open.id, false)).rejects.toMatchObject(denied)
         }
     })
 
@@ -357,7 +439,8 @@ describe('change shares', () => {
         const draft = await makeReport()
         const open = await makeReport({ published: true })
         for (const client of [boss, admin, member, guest]) {
-            const group = await makeGroup(client)
+            // No group takes a guest (`org-guest-groups.test.ts`)
+            const group = await makeGroup(...(client === guest ? [] : [client]))
             for (const { id } of [draft, open]) {
                 await expect(
                     share(client, id, { user: client.id }, 'editor')
@@ -481,23 +564,21 @@ describe('read shares', () => {
 
 describe('a share of a group', () => {
     test('a viewer group reads the report and its own share, and changes nothing', async () => {
-        const [inGroup, inGuest] = [await clients.signIn('member'), await clients.signIn('guest')]
+        const inGroup = await clients.signIn('member')
         await server.hooks.settled()
-        const group = await makeGroup(inGroup, inGuest)
+        const group = await makeGroup(inGroup)
         const { id } = await makeReport()
         const added = await share(author, id, { group_id: group.id }, 'viewer')
-        for (const client of [inGroup, inGuest]) {
-            expect(await reads(client, id)).toBe(true)
-            expect(await sharesOf(client, id)).toEqual([added.id])
-            await expect(rename(client, id)).rejects.toMatchObject(denied)
-            await expect(remove(client, REPORTS, id)).rejects.toMatchObject(denied)
-            await expect(share(client, id, { user: member.id }, 'viewer')).rejects.toMatchObject(
-                denied
-            )
-            await expect(
-                update(client, SHARES, added.id, { role: 'editor' })
-            ).rejects.toMatchObject(denied)
-        }
+        expect(await reads(inGroup, id)).toBe(true)
+        expect(await sharesOf(inGroup, id)).toEqual([added.id])
+        await expect(rename(inGroup, id)).rejects.toMatchObject(denied)
+        await expect(remove(inGroup, REPORTS, id)).rejects.toMatchObject(denied)
+        await expect(share(inGroup, id, { user: member.id }, 'viewer')).rejects.toMatchObject(
+            denied
+        )
+        await expect(update(inGroup, SHARES, added.id, { role: 'editor' })).rejects.toMatchObject(
+            denied
+        )
         expect(await reads(member, id)).toBe(false)
     })
 

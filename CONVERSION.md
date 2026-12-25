@@ -139,7 +139,7 @@ rules: { read: row => eq(row.user, user.id) }
 **Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
 
 ```ts
-const { group_members } = ferrobaseTables
+import { throughGroup } from './schema/through-group'
 
 const accessFields = {
     part: relation('parts', { required: true, onDelete: 'cascade' }),
@@ -153,22 +153,26 @@ read: row =>
     or(
         eq(row.owner, user.id),
         exists(part_access, access => and(eq(access.part, row.id), eq(access.user, user.id))),
-        exists(part_access, access => eq(access.part, row.id), {
-            through: [
-                group_members,
-                (member, access) =>
-                    and(eq(member.group_id, access.group_id), eq(member.user, user.id)),
-            ],
-        })
+        throughGroup(part_access, access => eq(access.part, row.id))
     ),
+
+// The read rule of `part_access`, for a member of the group of the grant
+read: row => or(eq(row.user, user.id), throughGroup(row.group_id)),
 ```
 
-- A rule can have 8 `exists`. One with `through` counts as 2.
+**The duty of each package with group shares: a guest gets nothing from a group.** Core refuses a guest as a new member, and deletes the memberships of a person who becomes a guest. But it deletes them after the change of the role, not in it (G135). Until then only your rules protect your data. So:
+
+- Copy `packages/core/schema/through-group.ts` to `schema/through-group.ts` of your package, with no change. A schema cannot import a file of another package.
+- Use `throughGroup` for each right that comes from a group. Never read `ferrobaseTables.group_members` yourself, in a schema or in a helper of one: `pnpm run check` refuses it, and a copy that is not the same as the one of core.
+- Server code that gives a right through a group must also check the role of the user.
+- Test it in a server test: a member is in a group that has an editor share of a row. A raw SQL write of a fixture app gives the person the role `guest`, so that no hook removes the membership. Then the person cannot read and cannot change the row, and a direct share still works. `packages/core/server/org-guest-groups.test.ts` shows the fixture.
+
+- A rule can have 8 `exists`. One with `through`, also `throughGroup` with a table of grants, counts as 2.
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
 - For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`, and `queryKey` has each value that it uses: `[partId]`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
-- A guest can read a grant, but not the name or the members of a group.
+- A guest can read a grant of their own or of a row that they manage, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter
 
@@ -775,15 +779,15 @@ export function useCreateOrder(close: () => void) {
     const create = useMutation({
         mutationFn: ({ title, due }: OrderValues) =>
             saveNewRecord(orders, record, {
+                values: { title, due },
                 insert: id =>
                     atomic(() => {
                         orders.insert({ id, title, due, status: 'open', author: user.id })
                         lines.insert({ id: newId(), order_id: id })
                     }),
-                change: id =>
+                change: (id, changed) =>
                     orders.update(id, draft => {
-                        draft.title = title
-                        draft.due = due
+                        Object.assign(draft, changed)
                     }),
             }),
         onSuccess: close,
@@ -805,9 +809,9 @@ export function useCreateOrder(close: () => void) {
 - "File field" has a full form with its inputs.
 - Import `useForm` from `@tinycld/core/client/ui/form`, and give `handleMutationErrorsWithForm` its own `setError`, not a wrapper of it. Then a refusal that comes after the form left the screen shows as a message. On native a form also counts as left while its page is below another page. Put this handler in the options of `useMutation`: an `onError` of `mutate(values, { onError })` does not run after the form is gone.
 - **A create form uses one id for its record at each try.** The answer of a save can get lost (`unknown_outcome`): the server can have the record, and the form stays open. With a new id for each try, the second save makes a second record.
-    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, so the newest text wins. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
+    - `useNewRecordId()` gives the record of the form, and `saveNewRecord(collection, record, { values, insert, change })` does the save. After a lost answer, the next save first looks if the server has the record. If the record is there, it runs `change`, and with no change of the user it writes nothing. If not, it runs `insert`. With no lost answer before it, a save shows a clash of a unique index at once. Both are in `@tinycld/core/client/lib/new-record`. `packages/core/client/internal/components/labels/LabelFormDialog.tsx` with `createLabel` of `client/lib/labels/use-label-mutations.ts` is a full example.
     - **The collection needs a `read` rule and an `update` rule for the person who creates.** Without `read`, the look never finds the record, and the save ends with a `conflict`. Without `update`, the server refuses each save after a lost answer that stored the record.
-    - `change` writes each field that the form can change. It replaces a change that another person made after the lost save. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
+    - `values` has each field that the form can change, as the record has it. `change` gets those that the user changed since the lost save, and writes only these: another person can have changed the others. When `record.isMaybeSaved` is true, show a field that the server does not let change as a text, as the form of a label does with "For everybody". No text of the form may then say that the record is not saved.
     - After a save that succeeds, the record gets a new id. So a form that stays open makes a second record with the next save. Give a form that the user can cancel a new `key` at each open: after a lost answer and a cancel, the next draft would else change the first record.
     - Put the rows that belong together in one `atomic` in `insert`. With one `yield` for each row, a lost answer can leave the first row with no second one, and the next save then only changes the first row.
     - The form shows its own text for `unknown_outcome` through `handleMutationErrorsWithForm`. Do not write one.
@@ -841,6 +845,7 @@ What the hook does when another person saves:
 - A field that the user did not change follows the row. A changed field stays as typed, and its input shows a note with the other value. A typed value that is equal to that of the row is no change.
 - `changes()` gives only the fields that the user changed. A save writes only these.
 - A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
+- After a lost answer (`unknown_outcome`), the server can have the save or not. So each field of it is a change with any value, also with the old one that the row still shows, until a save of it succeeds or the row comes. The next `changes()` first reads the row from the server. When another person changed the same field since, it gives null: the input shows the note, a text tells the user to look, and the next press saves. This can take seconds, so `isReading` counts as a save: disable the button. Give `onError` the error with its code: a text of your own for `unknown_outcome` takes the code away.
 - With another `name`, the form drops all of the row before.
 
 The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.
@@ -913,7 +918,7 @@ function useWorkshopForm(id: string) {
     }
     return {
         control: live.form.control,
-        canSave: live.isDirty && !save.isPending,
+        canSave: live.isDirty && !save.isPending && !live.isReading,
         onSave: () => void onSave(),
     }
 }
@@ -996,15 +1001,16 @@ function useBinForm({ id, onClose }: Pick<BinDialogProps, 'id' | 'onClose'>) {
         },
         onError: live.onError,
     })
+    const isSaving = save.isPending || live.isReading
     const onSave = async () => {
-        if (save.isPending) return
+        if (isSaving) return
         const changes = await live.changes()
         if (changes) save.mutate(changes)
     }
     return {
         control: live.form.control,
         refusal: live.form.formState.errors.root?.message,
-        isSaving: save.isPending,
+        isSaving,
         onSave: () => void onSave(),
     }
 }
@@ -1064,7 +1070,7 @@ function ColorField({ control }: { control: Control<BinValues> }) {
 - **Give the result of `changes()` to `mutate` as it is.** `markSaved` and `onError` find the save by that object. `markSaved` throws for a copy. When the write needs more, such as an id, read it in `mutationFn`.
 - **Each save must end with `markSaved` or `onError`.** Put both in the options of `useMutation`.
 - **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
-- **Keep Save off while `save.isPending` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
+- **Keep Save off while `save.isPending` or `live.isReading` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
 - **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
 - **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
 - **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
@@ -1113,7 +1119,7 @@ resetOnUserChange(useDraftStore)
     - Core sends the user no more notifications, and deletes the unread ones.
 - **What offboard may delete.** The owner decided this (2026-12-23): the row of a deleted user stays, so that all work keeps the name and the avatar of its person. The `metadata` of that row goes: core clears it.
     - Never delete or change a row that says who did something: an author, a creator, an actor of the audit log, a mention, the creator of a label, a past membership in a history. It keeps the id, and the UI reads the name from `users`. So never give such a field to a new owner.
-    - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields.
+    - What the user owns (a mailbox, a project, a calendar) goes to a new owner, or stays as it is. Offboard does not delete it. When a row has an owner and an author, give them two fields. The one exception (owner decision, 2026-12-24): a report draft with no share and no new owner is deleted, because nobody could open it.
     - Remove access: sessions, tokens, app passwords, invites, access to a package, and a membership that gives access.
     - Remove secrets and registered devices.
     - Never put a value in the `metadata` of the row in `users` that the UI needs to show who did something.
@@ -1776,7 +1782,7 @@ export function useOrderEdit(host: FormHost, order: Order, lines: Line[] | undef
         const result = await edit.patch()
         if (result) save.mutate({ ...result, id: order.id })
     }
-    return { edit, onSave, isSaving: save.isPending }
+    return { edit, onSave, isSaving: save.isPending || edit.isReading }
 }
 
 /** A screen with no Save button: each change saves itself. */
@@ -1793,7 +1799,9 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 
 - **The id goes in the variables, not in `write`.** `useMutation` takes the `mutationFn` of the last render. When the user goes to another order while a save waits, a `write` that reads `order.id` puts the changes of the first order in the second one.
 
-- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **Tell the form how each save ended:** `markSaved(result.written)`, or `edit.onError`. Code that catches the error itself calls `edit.markFailed(result.written, error)`. `useAutoPatch` does this for you. The answer is necessary. With no answer, the form waits five minutes. In that time, the next save sends the changed cells again, but it does not insert a new row again. So when the save was refused and nobody told the form, the user loses that new row if they leave the form before the five minutes are over. A refusal after the five minutes still counts: the edits come back.
+- **After a lost answer (`unknown_outcome`),** the next `patch()` first asks the server for the rows of that save. When another person changed the same thing since, `patch()` gives null, the field shows the note, and a text asks the user to look and save again. An auto save shows only the note, and goes on with the next change. When the user left the record, such a change is not sent, and a message says so. Write the rows of one save in one `atomic`: of two parallel writes with no answer, the form knows only the rows of the first.
+- **A field that a rule hides:** its value is not sent when it is wrong. It is a change of the user only while it differs from the record, also after a lost answer.
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
 - The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
@@ -3612,11 +3620,11 @@ function usePhotoForm(onSaved: () => void) {
             running.current = new AbortController()
             const fileId = await idOf(image, running.current.signal)
             await saveNewRecord(photos, record, {
+                values: { title, image: fileId },
                 insert: id => photos.insert({ id, title, image: fileId }),
-                change: id =>
+                change: (id, changed) =>
                     photos.update(id, draft => {
-                        draft.title = title
-                        draft.image = fileId
+                        Object.assign(draft, changed)
                     }),
             })
         },
@@ -4076,6 +4084,7 @@ routes.get('/orders/report', async (request, ctx) => {
 ```
 
 - Each `${value}` that is no part of `read` is a bound value. A name of a table or a field in the text comes only from `read.table`, `read.field` and `read.alias`. Join parts with `read.join(parts, separator)`.
+- **Your duty: no text of a user or of a stored record in the text of `db.read`.** Core cannot stop this, because a package can give `read.sql` any text. At this pin, a crafted text can read rows that the rules hide. So write each template in the code, bind each value, and use a name from a request or a record only to find an entry in a fixed list of your own.
 - In a job or an `after` hook: `db.as(user).read(…)`. There is no `read` with full authority (use `db.sql`), in a `guard`, a `before` or a `beforeCommit` hook, and in a `db.transaction`.
 - One `read` is one view of the data: each statement in it sees the same state.
 - `read.all` holds all rows in memory: too many give `too_many_rows`. For a long result, `read.stream(query, { batch })` gives at most 1,000 rows at a time. One stream can be open at a time.
@@ -4174,8 +4183,10 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 - **Each part gets `deadline`, and calls `deadline.check()` after each piece of its work:** each read, each write of a large row, each batch. A part has no start and no limit of time of its own. All parts of core have 3.5 s together, from the start of this hook, and the rest of the 5 s is for the packages. Two kinds of hooks run before this start and use the same 5 s: the `hooks.offboard.before` of every package, and the `hooks.offboard` of each package with a name before `core`. A package with a name after `core` gets what is left: 1.5 s when core uses all its time and no other hook used any. `check` refuses the delete with one text for all parts (`offboard_refused`, reason `too_much_work`). When a new part of core has rows that a person can delete, name them in that text. For work that can wait for a job, `deadline.left()` gives the time that is left, in ms: use only a part of it, as `startCleanUp` does.
 - **All checks of all parts come before the first write.** A part that can refuse the delete gives a function that does its writes, and refuses before that. Two refusals can still come after a write: the end of the time, and rules that have too many characters in all, which shows only at their writes. So the rules write before the reports. The rollback of the transaction protects both. `packages/core/server/internal/offboard/order.test.ts` proves the order.
 - `offboardReports` gives the published and shipped reports to an owner or an admin when there is no new owner, and removes the direct shares of the leaver. Its tests are in `packages/core/server/internal/reports/offboard.test.ts`.
+- **The drafts with no share are deleted** when there is no new owner (not published, not shipped, no row in `core/report_shares`). `packages/core/server/internal/reports/drafts.ts` has this work. The transaction of the delete takes at most 100 of them with 2 MiB of definitions, in at most half of the time that is left, so the time of this work never refuses the removal. A delete of a draft that fails in this transaction fails the whole removal, and nothing changes. The job `reports-removed-drafts` deletes the rest, one in each write, and checks each one again. The dry run counts all of them (`draftsRemoved`). The dialogs do not use it: they call `core.removalDrafts` (`removal-drafts.ts`), which needs no fresh sign-in and holds no writer. It answers for the own account, or for a person whom the caller can remove. The audit log has one entry for each, with the person who did the removal. There is no second job that looks if the work ended: a draft that is left holds no secret, and nobody can read it.
+- **An owner or an admin of the organization changes, unpublishes and deletes each published report,** also of another person. A shipped report is not deleted. An update rule of Ferrobase must pass on the stored row and on the new row, and an unpublish makes the new row a draft. So the rule asks for `published_by`: it is set exactly on a published report, a client cannot write it, and the server code that unpublishes clears it after the rules. `saved.ts` keeps this for each write, also of server code.
 - `checkTransfer` of the same file is in the `hooks.offboard.before` of core. It refuses a new owner when the reports are too large, before the reassign moves them.
-- **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report on this branch is only a definition, with no result in it. `packages/core/schema/reports.ts` says that each reader runs it with the own rights, but the code that runs a report is not there yet, so nothing here proves that. The lane that adds it must prove it, also for a guest.
+- **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report is only a definition, with no result in it. Each reader runs it with their own rights, and the owner of the report counts for nothing, also a guest as the owner: `packages/core/server/internal/reports/routes.test.ts` proves it.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
@@ -4210,7 +4221,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 - Server code has `auth.admin.remove` and `auth.removeSelf`, in a route, a function or a listener with a signed-in user. `auth.admin.remove` asks for no proof there: your route must ask.
 - `ferrobase auth delete-user` needs a running server. `ctx.users.delete` of a seed runs the hooks with no new owner, and then removes the row.
 - **Bounds for a leaver with many or large reports** (`offboard_refused`, with the reason `too_many_reports`). The dry run refuses in the same way. The bounds of the bytes are an interim for G118: they go away or rise at the pin that has the correction. They use the sum of `spec_size`, the bytes of each definition.
-    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts stay with the removed user and do not count. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
+    - With no new owner: `reports / 3,000 + bytes / 3 MiB` is at most 1, for the published and the shipped reports. The two costs add. So 2,924 of the smallest reports can go, or 1,498 with 1.5 MiB, or 24 with 2.97 MiB. The drafts do not count: a shared one stays with the removed user, and one with no share is deleted. At a load average of 56 to 66, the hook of core took 0.6 to 2.9 s for these deletes. With 40 busy processes on 14 cores, the time limit of the next point refused two of them. All offboard hooks have 5 s together.
     - On a slower server, or for a person who also owns many rules of the organization, the 3.5 s of all parts of core can end first. Then the refusal has the reason `too_much_work`, and nothing moves. When the time ends at the moves of the reports, the log has the warning `reports.offboard` "the reports did not move in time", with `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
     - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
     - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
@@ -4218,12 +4229,12 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.
-- **The definition of a report** has at most 128 KiB and at most 16,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120: the hooks of a write have 100 ms, and the parts set the time, not the bytes. At these limits, each write of our worst definitions passed with a limit of 33 ms for each hook, on an Apple laptop with load. That does not prove a margin for a slower server: for the save of a rule, a CI runner needed at least 2.5 times the CPU time of such a laptop. The largest report of the old packages has 40 KB and 7,253 parts.
+- **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. Both limits are an interim for G120, and with it the parts go back to 16,000 or have no limit: the hooks of a write have 100 ms of CPU time, and the parts set the time, not the bytes. With 16,000 parts, a save needed about 25 ms on an M4 Pro, and it passed the 100 ms on a slow CI runner. The largest report of the old packages has 40 KB and 7,253 parts.
     - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
     - On a slow server, a client that sends far more small objects than the limit gets `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. This is G120. It harms only that client.
 - **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. With 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.
-- A seed that deletes a user deletes that user's report drafts first. A draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted.
-- The same failure comes when a person deletes a seeded user who has a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
+- A seed that deletes a user deletes that user's shared report drafts first. A shared draft keeps its owner, so the user row cannot go. The seed then fails, and the user stays marked deleted. The same is true for more drafts with no share than the delete takes itself (see above): the seed removes the row before the job runs.
+- The same failure comes when a person deletes a seeded user who has such a draft, and the seed then runs again. The seed purges the deleted user before it makes the user again.
 - To repair it, delete each draft whose owner has `deleted` true. Then run the seed again.
 
 | Code | Cause |

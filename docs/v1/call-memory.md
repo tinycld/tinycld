@@ -113,7 +113,20 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 ## The check
 
-`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,263 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 850 KiB of room above the floor, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
+`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 9,000 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 660 KiB more free than Linux, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`.
+
+The floor was 9,263 KiB, 300 below the first number of CI. The owner approved 9,000 on 2026-12-24, from what the largest calls need. **Remove or raise it when the pin has G125.** The needs, measured on a Mac. The numbers for Linux are 1.107 times as much, and nobody measured them:
+
+| Call | Mac (KiB) | Linux, expected (KiB) |
+|---|---|---|
+| The list of persons, 4,300 users with a long name and almost 16 KB of metadata | 7,805 | 8,641 |
+| Submit of a form with a table of 4,900 rows | 6,685 | 7,400 |
+| The same, and 990 KB of long texts in the definition | 8,333 | 9,225 |
+| The same, and 250 KB of small fields in the definition | 8,461 | 9,366 |
+| The same, and 250 KB of options in the definition | 9,373 | 10,376 |
+| The same, and 500 KB of small fields in the definition | more than 9,933: the submit fails | more |
+
+The floor does not cover the last four. Such a form needs a limit on its size, not a higher floor.
 
 ## Tried and parked: schemas that are made at their first use
 

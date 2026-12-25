@@ -9,10 +9,10 @@ export const MOST_DEFINITION_BYTES = 128 * 1024
 
 /**
  * The most parts: each object, list, text, number, boolean and null is one, with the definition itself, and each key of an
- * object is one. With this number, each write of our worst definitions passed with a limit of 33 ms for each hook, on an
- * Apple laptop. That does not prove a margin for a slower server.
+ * object is one. An interim: with G120 in the pin, it goes back to 16,000 or away. With 16,000, a save passed the 100 ms on
+ * a slow CI runner, and the client then sent it again for 31 s with no message. The largest old report has 7,253.
  */
-export const MOST_DEFINITION_PARTS = 16_000
+export const MOST_DEFINITION_PARTS = 10_000
 
 /** The most characters of the title and of the description. */
 export const MOST_TITLE = 200

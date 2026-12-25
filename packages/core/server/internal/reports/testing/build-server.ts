@@ -59,6 +59,8 @@ rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, count,
 `
 
 export interface BuildServerOptions {
+    /** The name of the fixture package. */
+    fixture: string
     env: 'test' | 'firstrun'
     /** More server code of the fixture package. */
     packageCode?: string
@@ -74,8 +76,8 @@ function edit(file: string, from: string, to: string) {
 const append = (file: string, text: string) =>
     writeFileSync(file, `${readFileSync(file, 'utf8')}${text}`)
 
-export async function startBuildServer({ env, packageCode }: BuildServerOptions) {
-    const app = makeFixtureApp('salesstub')
+export async function startBuildServer({ fixture, env, packageCode }: BuildServerOptions) {
+    const app = makeFixtureApp(fixture)
     addPage(app)
     const core = join(app.dir, 'packages/core/server')
     append(join(core, 'index.ts'), "import './probe'\n")
@@ -92,7 +94,7 @@ export async function startBuildServer({ env, packageCode }: BuildServerOptions)
         'async () => void (await jobs.enqueue(BUILD_JOB, next))',
         "async () => { await jobs.enqueue(BUILD_JOB, next); await kv.set('probe.parts', 1 + ((await kv.get<number>('probe.parts')) ?? 0)) }"
     )
-    if (packageCode) append(join(app.dir, 'packages/salesstub/server/index.ts'), packageCode)
+    if (packageCode) append(join(app.dir, 'packages', fixture, 'server/index.ts'), packageCode)
     const logs = join(app.dir, '../logs')
     mkdirSync(logs)
     const server = await startWithJobs(() =>

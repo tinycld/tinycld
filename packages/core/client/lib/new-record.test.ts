@@ -5,10 +5,11 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { act, cleanup, renderHook } from '@testing-library/react'
+import { LOOK_MS } from '@tinycld/core/client/internal/lib/stored-row'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { LOOK_MS, saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
+import { saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import schema from '@tinycld/core/schema'
-import { insert, rows } from '@tinycld/core/server/internal/schema-client'
+import { insert, rows, update } from '@tinycld/core/server/internal/schema-client'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -42,12 +43,13 @@ const groupsOfPage = () => db.context.collection({ collection: ferrobaseSchema.u
 function openGroupForm() {
     const groups = groupsOfPage()
     const { result } = renderHook(() => useNewRecordId())
-    const save = (name: string) =>
+    const save = (name: string, description: string | null = null) =>
         saveNewRecord(groups, result.current, {
-            insert: id => groups.insert({ id, name }),
-            change: id =>
+            values: { name, description },
+            insert: id => groups.insert({ id, name, description }),
+            change: (id, changed) =>
                 groups.update(id, draft => {
-                    draft.name = name
+                    Object.assign(draft, changed)
                 }),
         })
     return { record: result, save }
@@ -189,6 +191,30 @@ test('a refused save keeps the id, and asks the server for no record', async () 
     expect(await savedGroups(`Free ${mark}`)).toMatchObject([{ id }])
 })
 
+test('a save after a lost one writes only what the user changed since', async () => {
+    const mark = newId()
+    const { record, save } = openGroupForm()
+    const { id } = record.current
+    loseNextAnswer({ isStored: true })
+    await act(() => expect(save(`Mine ${mark}`, 'Mine')).rejects.toBe(NO_ANSWER))
+    await update(reader(), 'user_groups', id, { name: `Theirs ${mark}` })
+    await act(() => save(`Mine ${mark}`, 'Newest'))
+    expect(await savedGroups(mark)).toMatchObject([
+        { id, name: `Theirs ${mark}`, description: 'Newest' },
+    ])
+})
+
+test('a value goes back to that of the first lost save when the second one is lost too', async () => {
+    const mark = newId()
+    const { save } = openGroupForm()
+    loseNextAnswer({ isStored: true })
+    await act(() => expect(save(`First ${mark}`)).rejects.toBe(NO_ANSWER))
+    loseNextAnswer({ isStored: true })
+    await act(() => expect(save(`Second ${mark}`)).rejects.toBe(NO_ANSWER))
+    await act(() => save(`First ${mark}`))
+    expect(await savedGroups(mark)).toMatchObject([{ name: `First ${mark}` }])
+})
+
 // The refusal of an index on two fields names no field, as the one of a used id
 test('a clash of an index on two fields is told at once', async () => {
     const setting = { app: 'core', name: newId(), value: 'first' }
@@ -198,6 +224,7 @@ test('a clash of an index on two fields is told at once', async () => {
     const subscribe = vi.spyOn(db.connection, 'subscribe')
     const save = () =>
         saveNewRecord(settings, result.current, {
+            values: { value: setting.value },
             insert: id => settings.insert({ id, ...setting }),
             change: id =>
                 settings.update(id, draft => {

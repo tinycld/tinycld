@@ -42,7 +42,8 @@ class Fragment<K extends Kind> {
     constructor(key: typeof MAKE, kind: K, shape: Shape) {
         if (key !== MAKE) throw new TypeError('a fragment is made with a tag')
         this.kind = kind
-        this.shape = shape
+        // Its text is checked one time only, so it cannot change after that
+        this.shape = Object.freeze(shape)
         Object.freeze(this)
     }
 
@@ -112,12 +113,26 @@ export function isSameText(a: Value | AnyFragment, b: Value | AnyFragment): bool
     return one.separator === other.separator && areSame(one.items, other.items)
 }
 
-/** Only the engine of JavaScript makes a frozen list with the field `raw`, for a template in the code. */
+/**
+ * A template in the code gives a frozen list with the field `raw`. Code can make such a list too, and `scripts/sql-text.mjs`
+ * looks for that. JSON cannot: its lists are not frozen and have no `raw`.
+ */
 function isTemplate(strings: unknown): strings is TemplateStringsArray {
     return Array.isArray(strings) && Object.isFrozen(strings) && Object.hasOwn(strings, 'raw')
 }
 
 const STAR = /\(\s*\*\s*\)/
+/** The server looks for the names of tables in the text. With other white space or a comment, it could miss one. */
+const PLAIN = /^[\t\n\x20-\x7e]*$/
+const COMMENT = /--|\/\*/
+
+function checkText(kind: Kind, strings: TemplateStringsArray) {
+    if (strings.some(text => !PLAIN.test(text) || COMMENT.test(text)))
+        throw new TypeError('the text of a statement is printable ASCII with no comment')
+    // In a subquery of `sql/numbers` it would count the one row of the subquery
+    if (kind !== 'rows' && strings.some(text => STAR.test(text)))
+        throw new TypeError('write count(<a column>)')
+}
 
 function checkValue(value: unknown) {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return
@@ -129,11 +144,14 @@ function tagOf<K extends Kind, P extends Value | AnyFragment>(kind: K, takes: re
     const checkFragment = (part: AnyFragment) => {
         if (!takes.includes(part.kind)) throw new TypeError(`${kind} takes no ${part.kind}`)
     }
+    // A template in the code has one list of texts, which cannot change, so each needs one check
+    const checked = new WeakSet<TemplateStringsArray>()
     function tag(strings: TemplateStringsArray, ...parts: readonly P[]): Fragment<K> {
         if (!isTemplate(strings)) throw new TypeError('the text of a statement is a template')
-        // In a subquery of `sql/numbers` it would count the one row of the subquery
-        if (kind !== 'rows' && strings.some(text => STAR.test(text)))
-            throw new TypeError('write count(<a column>)')
+        if (!checked.has(strings)) {
+            checkText(kind, strings)
+            checked.add(strings)
+        }
         for (const part of parts) {
             if (isFragment(part)) checkFragment(part)
             else checkValue(part)
