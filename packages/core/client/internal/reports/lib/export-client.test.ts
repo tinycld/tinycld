@@ -77,6 +77,7 @@ describe('exportRequestOf', () => {
                 },
             },
             hour12: deviceHour12,
+            zoneWords: 'Japan Standard Time',
         })
         expect(request.options).not.toHaveProperty('cursor')
         expect(request.options).not.toHaveProperty('limit')

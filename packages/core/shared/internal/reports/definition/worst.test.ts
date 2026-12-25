@@ -10,7 +10,7 @@ import type { SpecColumn, SpecNode } from './schema'
 // definition must be refused by its size: Node goes deeper before it fails.
 
 const LIMITS =
-    'with the columns that it reads, a formula has at most 32 levels and 1000 nodes, and a chain of at most 32 columns'
+    'with the columns that it reads, a formula has at most 32 levels and 1000 nodes, and it reads a chain of at most 32 columns'
 
 const name: SpecColumn = { id: 'name', path: [{ field: 'name' }] }
 const weight: SpecColumn = { id: 'w', path: [{ field: 'weight' }], aggregate: 'sum' }
@@ -110,6 +110,18 @@ describe('rollups that read rollups', () => {
         expect(problemsOf({ ...grouped, columns: circle })).toMatchObject({
             'columns.2.rollup': { code: 'invalid', message: 'the formula of "c0" reads itself' },
         })
+    })
+})
+
+test('a formula reads a chain of 32 columns, and not of 33', () => {
+    const chain = (count: number) =>
+        many(count, i => ({
+            id: `c${i}`,
+            formula: i === 0 ? { path: [{ field: 'weight' }] } : { col: `c${i - 1}` },
+        }))
+    expect(problemsOf({ ...valid, columns: chain(33) })).toEqual({})
+    expect(problemsOf({ ...valid, columns: chain(34) })).toEqual({
+        'columns.33': { code: 'invalid', message: LIMITS },
     })
 })
 

@@ -93,7 +93,8 @@ async function run(
     spec: object,
     entries: ReportSource[],
     query: Query,
-    params: Record<string, unknown> = {}
+    params: Record<string, unknown> = {},
+    on = db
 ): Promise<ResultRow[]> {
     const sources = buildSources(entries, null)
     expect(sources.problems).toEqual({})
@@ -104,7 +105,7 @@ async function run(
         params,
         options: { today: '2026-03-15' },
         reader: { query } as ReportReader,
-        reading: nodeRead(db),
+        reading: nodeRead(on),
         sources,
     })
     return rows
@@ -140,6 +141,29 @@ describe('the source of the report', () => {
 
     test('has no row when the package gives no condition', async () => {
         expect(await gramsOf(() => [], { farm: 'f1' })).toEqual([])
+    })
+
+    test('has no row for a number that is none', async () => {
+        const ofGrams: Scope = ({ grams }) => [{ field: 'grams', equals: Number(grams) }]
+        expect(await gramsOf(ofGrams, { grams: '20' })).toEqual([20])
+        const wrong: Query[] = [{}, { grams: 'abc' }, { grams: '' }, { grams: 'Infinity' }]
+        for (const query of wrong) {
+            expect(await gramsOf(ofGrams, query), JSON.stringify(query)).toEqual([])
+        }
+    })
+
+    // `Number('')` is 0, so the engine cannot tell an empty query from a 0
+    test('a package that tests the text first has no row for an empty one', async () => {
+        const on = new DatabaseSync(':memory:')
+        on.exec(SCHEMA)
+        on.exec("INSERT INTO zoo_meals VALUES ('m0', NULL, '2026-03-05', 0, 'f1', 0)")
+        const tested: Scope = ({ grams }) =>
+            grams ? [{ field: 'grams', equals: Number(grams) }] : []
+        const found = async (query: Query) =>
+            valuesOf(await run(spec, [meals(tested), pens(), food()], query, {}, on), 'grams')
+        expect(await found({ grams: '0' })).toEqual([0])
+        expect(await found({ grams: '' })).toEqual([])
+        expect(await found({})).toEqual([])
     })
 
     test('has all the conditions', async () => {

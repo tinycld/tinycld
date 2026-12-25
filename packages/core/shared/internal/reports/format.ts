@@ -22,7 +22,10 @@ export interface DisplayOptions {
     /** Ids of columns the reader hid; the first column is never hidden. */
     hidden: string[]
 }
-export type NumberFormat = Omit<DisplayOptions, 'hidden'>
+export type NumberFormat = Omit<DisplayOptions, 'hidden'> & {
+    /** Writes a date-time; without it, on the device's clock. The server, which has no Intl, gives its own. */
+    dateTime?: (value: string) => string
+}
 
 export const DEFAULT_DISPLAY: DisplayOptions = {
     divideBy1000: false,
@@ -237,7 +240,7 @@ export function cellDisplay(
     // The data keeps an instant as milliseconds, and a result can hold it so.
     if (type === 'datetime' && typeof value !== 'boolean') {
         const instant = typeof value === 'number' ? new Date(value).toISOString() : value
-        return plainDisplay(dateTimeText(instant), align)
+        return plainDisplay((format.dateTime ?? dateTimeText)(instant), align)
     }
     if (typeof value === 'number') return plainDisplay(formatNumber(value), align)
     if (typeof value === 'boolean') return plainDisplay(value ? 'Yes' : 'No', align)
@@ -337,8 +340,9 @@ export function shownColumns(
  * are read: rows page in later, and the line must not appear late (R5).
  */
 export function zoneLine(columns: readonly ResultColumn[], timeZone?: string): string | null {
-    const hasDateTime = columns.some(
-        column => column.type === 'datetime' || column.labelType === 'datetime'
-    )
-    return hasDateTime ? `Times in ${timeZoneWords(timeZone)}` : null
+    return hasDateTimeColumn(columns) ? `Times in ${timeZoneWords(timeZone)}` : null
+}
+
+export function hasDateTimeColumn(columns: readonly ResultColumn[]): boolean {
+    return columns.some(column => column.type === 'datetime' || column.labelType === 'datetime')
 }

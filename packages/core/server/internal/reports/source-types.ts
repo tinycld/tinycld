@@ -67,8 +67,9 @@ export interface ReportSource {
     fiscalStartMonth?(reader: ReportReader): Promise<number>
     /**
      * The rows that a page with this query is about. Each read of this source has these conditions, also by a link, in a
-     * lookup and for the options of a param. No condition, or one with an undefined or empty value, gives no row: a query
-     * without its part never shows the rows of all pages.
+     * lookup and for the options of a param. No condition, or one whose value is undefined, empty or `NaN`, gives no row: a
+     * query without its part never shows the rows of all pages. `Number('')` is 0, so test for an empty text first:
+     * `year ? [{ field: 'year', equals: Number(year) }] : []`.
      */
     scope?(query: Readonly<Record<string, string>>): readonly SourceCondition[]
 }

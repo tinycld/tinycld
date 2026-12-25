@@ -24,7 +24,9 @@ function conditionsOf({ entry }: SourceTable, query: ReportReader['query']): Tab
         if (!field) throw new Error(`the scope of ${entry.key} names no field of it: ${key}`)
         // `query.company` of a query without it is undefined, and a row with an empty value is of no page
         const isEmpty = equals === undefined || equals === null || equals === ''
-        return { field, equals: isEmpty ? undefined : equals }
+        // `Number(query.year)` of a query without it, or with another text
+        const isNoNumber = typeof equals === 'number' && !Number.isFinite(equals)
+        return { field, equals: isEmpty || isNoNumber ? undefined : equals }
     })
 }
 

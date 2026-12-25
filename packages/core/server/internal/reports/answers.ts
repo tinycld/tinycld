@@ -66,7 +66,9 @@ function ofFailure({ code }: ReadFailure): RouteRefused {
         return ofRefusal({ status: 422, problems: { spec: { code, message } } })
     }
     if (code === 'too_many_rows') {
-        return new RouteRefused(400, code, 'The report reads too many rows. Filter it.')
+        const message = 'The report reads too many rows. Add a filter or choose a shorter period.'
+        // A client shows the problems of a 400
+        return new RouteRefused(400, code, message, { spec: { code, message } })
     }
     return fault()
 }

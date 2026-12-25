@@ -1,7 +1,6 @@
 // The routes that run a report, on a real server. Each run has the rights of its reader: the owner of a report counts only
 // for who can open its definition.
 import { newId } from '@ferrobase/client'
-import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { insert } from '@tinycld/core/server/internal/schema-client'
 import { linesOf } from '@tinycld/core/server/internal/server-log'
 import { settleJobs } from '@tinycld/core/server/internal/test-server'
@@ -13,6 +12,7 @@ import type { ParamOptionsPage } from '@tinycld/core/shared/internal/reports/typ
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import {
     type Answer,
+    apiTokens,
     ORDERS,
     partsParam,
     plainOrders,
@@ -228,24 +228,7 @@ describe('who can open a saved report', () => {
 
     // A run answers a POST, and the server asks the scope `write` for each POST of a token
     test('an API token that only reads gets the sources and no run', async () => {
-        const auth = createAuth({
-            url: world.server.url,
-            storage: memoryStorage(),
-            plainStorage: memoryStorage(),
-        })
-        await auth.signIn('user@tinycld.org', 'TestUser1234!')
-        await auth.reauth({ password: 'TestUser1234!' })
-        const tokenOf = async (scopes: ('read' | 'write')[]) => {
-            const { token } = await auth.createApiToken({
-                name: 'Script',
-                scopes,
-                expiresInDays: 1,
-            })
-            const authorization = `Bearer ${token}`
-            const fetchAs: typeof world.server.fetch = (path, init) =>
-                world.server.fetch(path, { ...init, headers: { ...init?.headers, authorization } })
-            return { fetch: fetchAs }
-        }
+        const tokenOf = await apiTokens(world.server)
         const reads = await tokenOf(['read'])
         expect((await reads.fetch('/api/core/reports/sources')).status).toBe(200)
         expect(await run(reads, { spec: ORDERS })).toMatchObject({
@@ -274,6 +257,8 @@ describe('the request of a run', () => {
             problem('options.page'),
         ],
         ['has a broken limit', { spec: ORDERS, options: { limit: 1.5 } }, problem('options.limit')],
+        ['has a limit of 0', { spec: ORDERS, options: { limit: 0 } }, problem('options.limit')],
+        ['has a limit below 0', { spec: ORDERS, options: { limit: -1 } }, problem('options.limit')],
         ['has a wrong sort', { spec: ORDERS, options: { sort: 'title' } }, problem('options.sort')],
         [
             'has a clock with no order',
@@ -475,6 +460,23 @@ describe('the query of the page', () => {
         for (const query of [{}, { branch: '' }]) expect(await sizes(query)).toEqual(nothing)
     })
 
+    test('gives no rows and no error for a text that is no number', async () => {
+        const spec = {
+            version: 4,
+            source: 'widgets.sized_parts',
+            noTotal: true,
+            columns: [{ id: 'name', path: [{ field: 'name' }] }],
+        }
+        const names = async (query: object) => {
+            const { body, text } = await run(world.member, { spec, query })
+            return body.rows?.map(({ cells }) => cells.name) ?? text
+        }
+        expect(await names({ size: '2' })).toEqual(['Bolt'])
+        for (const query of [{}, { size: 'abc' }, { size: '' }, { size: 'Infinity' }]) {
+            expect(await names(query), JSON.stringify(query)).toEqual([])
+        }
+    })
+
     test('counts in the options of a param', async () => {
         const spec = partsParam('widgets.branch_parts')
         const found = async (query?: object, rest: object = {}) => {
@@ -612,6 +614,7 @@ describe('the labels of a param', () => {
         ['values with a search', { values: ['a'], search: 'b' }, 'values'],
         ['a search that is too long', { search: 'x'.repeat(201) }, 'search'],
         ['a limit of nothing', { limit: 0 }, 'limit'],
+        ['a limit below 0', { limit: -1 }, 'limit'],
         ['a limit that is too large', { limit: 1001 }, 'limit'],
         ['a group of a param with no groups', { group: 'north' }, 'group'],
         ['an unknown part', { page: 1 }, 'page'],

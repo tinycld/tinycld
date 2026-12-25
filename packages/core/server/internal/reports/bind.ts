@@ -31,9 +31,14 @@ export function bindReportRoutes({ routes }: ReportServer): void {
     if (bound.has(routes)) return
     bound.add(routes)
     for (const name of ROUTES) {
-        routes.post(`/reports/${name}`, (request, ctx) => {
-            const handler = handlers.get(name) ?? notBuilt
-            return handler(request, ctx)
-        })
+        routes.post(
+            `/reports/${name}`,
+            (request, ctx) => {
+                const handler = handlers.get(name) ?? notBuilt
+                return handler(request, ctx)
+            },
+            // A large file and a slow client need more time than the 10 s of another call
+            { stream: name === 'export' }
+        )
     }
 }
