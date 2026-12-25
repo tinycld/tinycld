@@ -94,7 +94,15 @@ function randomReport(random: Random) {
     const hasSections = outer === 'species' && chance(0.3)
     const inner = outer === 'species' && chance(0.5) ? 'animal' : undefined
     const groups = [outer, ...(inner ? [inner] : [])] as (keyof typeof GROUPS)[]
-    const form = pick(['total', 'total', 'rollup', 'year before', 'pivot', 'pivot of the period'])
+    const form = pick([
+        'total',
+        'total',
+        'rollup',
+        'year before',
+        'pivot',
+        'pivot in the filter',
+        'pivot of the period',
+    ])
     // The group of a pick takes the place of the picked animals
     const byGroup = chance(0.4) ? 1 : 0
     const levels = (period?: object) =>
@@ -128,7 +136,6 @@ function randomReport(random: Random) {
     }
     const range = { range: { from: yearBefore('from'), to: yearBefore('to') } }
     const isBefore = form === 'year before'
-    // The columns of a pivot with no `range` are whole months, so the period does not cut them
     const isWhole = isBefore || form === 'pivot'
     const period = isBefore ? range : isWhole ? undefined : param('period')
     const pivot = { ...field('day'), bucket: 'month', cell: 'figure' }
@@ -154,7 +161,7 @@ function randomReport(random: Random) {
                 chance(0.4) && { having: call('gt', sumGrams, { value: below(1500) }) }),
         })),
         ...(form.startsWith('pivot') && {
-            pivot: { ...pivot, ...(form !== 'pivot' && { range: 'period' }) },
+            pivot: { ...pivot, ...(form === 'pivot of the period' && { range: 'period' }) },
         }),
         ...(hasSections && {
             layout: [
@@ -232,6 +239,35 @@ test('the rows that a figure opens add up to the figure', async () => {
     expect(opened).toBeGreaterThan(1500)
     expect(notZero).toBeGreaterThan(1000)
 }, 60_000)
+
+test('a group by an instant opens the day that the clock of the reader shows', async () => {
+    const params = [{ id: 'on', type: 'date' }] as unknown as ParamDef[]
+    const grams = { id: 'grams', ...field('grams'), aggregate: 'sum' }
+    const definition = {
+        columns: [
+            { id: 'at', ...field('at') },
+            { ...grams, drill: { report: TARGET, levels: { at: { on: { groupKey: 'at' } } } } },
+        ],
+        groups: [{ id: 'at', col: 'at' }],
+    }
+    // The meals are at 23:30 in UTC, so this clock shows the next day
+    const options = { zone: { name: 'Zoo', changes: [[0, 60]] as [number, number][] } }
+    const spec = loadFarm(definition, new Map([[TARGET, params]]))
+    const { rows } = await runFarm(reader, spec, { options, drillTargets })
+    const opened = loadFarm({
+        params,
+        filter: call('eq', field('at'), param('on')),
+        columns: [{ id: 'kind', ...field('kind') }, grams],
+    })
+    const groups = rows.filter(({ kind, cells }) => kind === 'group' && cells.at !== null)
+    expect(groups.length).toBeGreaterThan(20)
+    for (const { cells } of groups) {
+        const next = new Date(Number(cells.at) + 60 * 60_000).toISOString().slice(0, 10)
+        expect(cells['grams@drill']).toEqual({ on: next })
+        const answer = await runFarm(reader, opened, { options, params: { on: next } })
+        expect(answer.rows.at(-1)?.cells.grams).toBe(cells.grams ?? 0)
+    }
+})
 
 test('a figure whose report the reader cannot open has no link, and the run reads nothing for it', async () => {
     const { byGroup: _, ...definition } = randomReport(randomOf(5000))
