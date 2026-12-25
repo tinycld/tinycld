@@ -1,12 +1,14 @@
 // The ids of many rows, without the rows. At the pin, `db.find` has no choice of fields, and `db.aggregate` has no pages.
 //
-// THE INDEX: the collection needs an index with the fields of the filter first, and then `id`. Without one, each part reads
-// all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the filter, which comes
-// before `id` in that index, and 0.06 s with it.
+// THE INDEX: the collection needs an index with the fields that the filter compares with `_eq` first, and then `id`. Without
+// one, each part reads all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the
+// filter, which comes before `id` in that index, and 0.06 s with it. Each other field of the filter, such as a date with a
+// range, must be in the index too, after `id`. Else the count reads each row to look at that field, and SQLite reads a row
+// from its start to that column, with the large texts before it. With an index that ends with a date, use `datedPartsOf`.
 //
 // THE COST: a daily job that goes over 20,000 rules by these ids takes 0.6 to 0.7 s in all (M4 Pro, a busy machine).
 
-import type { Address, AggregateDb, Where } from 'ferrobase:server'
+import type { Address, AggregateDb, Measure, Where } from 'ferrobase:server'
 
 /** The most groups that `db.aggregate` gives. It has no `limit`, and fails above this number. */
 const MOST_GROUPS = 1_000
@@ -16,9 +18,9 @@ const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /**
  * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
- * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
- * index of the fields of `where` and then `id`, each part reads all rows that match. Give no `prefix`: it is for the
- * parts of a part.
+ * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without the
+ * index that the head of this file describes, each part reads all rows that match. Give no `prefix`: it is for the parts
+ * of a part.
  */
 export async function* idPartsOf<A extends Address>(
     db: AggregateDb,
@@ -63,6 +65,69 @@ export async function* idPartsOf<A extends Address>(
     while (first[same] === last[same]) same += 1
     for (const next of ID_CHARACTERS) {
         yield* idPartsOf(db, collection, where, first.slice(0, same) + next)
+    }
+}
+
+export interface DatedId {
+    id: string
+    at: number
+}
+
+interface DateRange {
+    from: number
+    to: number
+}
+
+/**
+ * The ids of the rows that match with their date, in parts of 1,000 at most. Each part is older than the next one, or
+ * newer with `isNewestFirst`. Inside a part, the oldest row is first. It is for an index with the fields of `where` and
+ * then the date. `field` is a required date. Give no `range`: it is for the parts of a part.
+ */
+export async function* datedPartsOf<A extends Address>(
+    db: AggregateDb,
+    collection: A,
+    where: Where<NoInfer<A>>,
+    field: NonNullable<Measure<NoInfer<A>>['field']>,
+    isNewestFirst = false,
+    range?: DateRange
+): AsyncGenerator<DatedId[], void, void> {
+    const within = (dates: object) => ({ _and: [where, { [field]: dates }] }) as Where<NoInfer<A>>
+    const inPart = range === undefined ? where : within({ _gte: range.from, _lte: range.to })
+    const [all] = await db.aggregate(collection, {
+        where: inPart,
+        measures: [
+            { fn: 'count', as: 'count' },
+            { fn: 'min', field, as: 'first' },
+            { fn: 'max', field, as: 'last' },
+        ],
+    })
+    const count = Number(all?.values.count ?? 0)
+    if (count === 0) return
+    if (count <= MOST_GROUPS) {
+        const groups = await db.aggregate(collection, {
+            where: inPart,
+            groupBy: [field, 'id'],
+            measures: [{ fn: 'count', as: 'count' }],
+        })
+        yield groups.map(({ group: [at, id] }) => ({ id: String(id), at: Number(at) }))
+        return
+    }
+    const from = Number(all?.values.first)
+    const to = Number(all?.values.last)
+    if (from === to) {
+        // No order by date can divide these. A caller that needs the newest ones reads all parts of one date
+        for await (const ids of idPartsOf(db, collection, within({ _eq: from }))) {
+            yield ids.map(id => ({ id, at: from }))
+        }
+        return
+    }
+    const middle = Math.floor((from + to) / 2)
+    const halves = [
+        { from, to: middle },
+        { from: middle + 1, to },
+    ]
+    for (const half of isNewestFirst ? halves.reverse() : halves) {
+        yield* datedPartsOf(db, collection, where, field, isNewestFirst, half)
     }
 }
 
