@@ -19,7 +19,8 @@ import { vi } from 'vitest'
 // submissions: a route that makes many of them with a date of the test, a route that deletes the old ones of a given
 // time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
 const PROBE = `
-import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
+import { files, hooks, jobs, kv, reject, routes, tokens } from 'ferrobase:server'
+import { findTrigger } from './internal/automation/entries'
 import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
 import { prune } from './internal/forms/web/retention'
 import { lookAtRows } from './internal/forms/web/retention-check'
@@ -151,6 +152,18 @@ routes.post('/probe/submissions', async (request, ctx) => {
 routes.post('/probe/prune', async (request, ctx) => {
     const { now, publication, after = null, isLate = false } = await request.json()
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
+}, { public: true })
+
+// Tells the trigger of web forms about one run two times, as a job that runs again does
+jobs.define('probe-tell', async ({ payload }) => {
+    const { entry, trigger } = findTrigger('core:form-submitted')
+    const parts = entry.triggerParts.get(trigger.id)
+    await parts.onRun(payload)
+    await parts.onRun(payload)
+})
+routes.post('/probe/tell-twice', async request => {
+    await jobs.enqueue('probe-tell', await request.json())
+    return Response.json(true)
 }, { public: true })
 
 const RULES = { submits: SUBMITS, uploads: UPLOADS }

@@ -121,7 +121,7 @@ async function autoReplyRule(tx: Tx, form: string): Promise<string | null> {
     if (found.length > MOST_RULES) {
         throw reject(
             'too_many_rules',
-            `More than ${MOST_RULES} rules of web forms are on, so the server cannot check them. Turn some off first.`,
+            `More than ${MOST_RULES} rules of web forms are on, so the server cannot check them. Turn some off first, or keep "Ask the browser to prove it is not a bot" (require_pow) on.`,
             { field: 'require_pow' }
         )
     }
@@ -132,14 +132,55 @@ async function autoReplyRule(tx: Tx, form: string): Promise<string | null> {
     return rule?.name ?? null
 }
 
-// The two checks of proof of work run in `beforeCommit`, after the write of their own row. The server has one writer,
-// which holds a transaction from its first write to its commit. So of two writes that do not fit together, the second
-// one reads the row of the first one, and it is refused.
+/** Each run of a submission holds its own copy of the answers, up to 900 KB. */
+const MOST_ON_FOR_FORM = 20
+/** A rule can be large, so the count of those of one form reads few at a time. */
+const RULES_IN_PAGE = 25
+
+const ON_FORM_RULES = { trigger_ref: { _eq: FORM_SUBMITTED_TRIGGER }, enabled: { _eq: true } }
+
+/** Refuses a rule of a form that has its most rules on, not counting the rule itself. */
+async function checkNumberOnForm(tx: Tx, id: unknown, form: string) {
+    const [all] = await tx.aggregate('core/rules', {
+        where: ON_FORM_RULES,
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    // With fewer for all forms together, no form is full
+    if (Number(all?.values.count ?? 0) < MOST_ON_FOR_FORM) return
+    let others = 0
+    let after = ''
+    while (others < MOST_ON_FOR_FORM) {
+        const page = await tx.find('core/rules', {
+            where: { ...ON_FORM_RULES, id: { _gt: after } },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            limit: RULES_IN_PAGE,
+        })
+        others += page.filter(
+            rule => rule.id !== id && formOfConfig(rule.trigger_config) === form
+        ).length
+        const last = page.at(-1)
+        if (last === undefined || page.length < RULES_IN_PAGE) break
+        after = last.id
+    }
+    if (others < MOST_ON_FOR_FORM) return
+    const found = await tx.get('core/forms', form)
+    throw reject(
+        'too_many_form_rules',
+        `"${shortName(found?.name ?? form)}" has ${MOST_ON_FOR_FORM} rules that are on. This is the present limit for one form. Turn one off first.`,
+        { field: 'enabled' }
+    )
+}
+
+// The checks run in `beforeCommit`, after the write of their own row. The server has one writer, which holds a
+// transaction from its first write to its commit. So of two writes that do not fit together, the second one reads the
+// row of the first one, and it is refused. A submission changes no rule, so no visitor meets these checks.
 
 provideRuleCheck(async (rule: Row, tx) => {
     if (rule.trigger_ref !== FORM_SUBMITTED_TRIGGER) return
     const form = formOfConfig(rule.trigger_config)
-    if (form === null || !sendsToAnswer(rule.actions)) return
+    if (form === null) return
+    await checkNumberOnForm(tx, rule.id, form)
+    if (!sendsToAnswer(rule.actions)) return
     const [open] = await tx.find('core/form_publications', {
         where: { form: { _eq: form }, require_pow: { _eq: false } },
         limit: 1,

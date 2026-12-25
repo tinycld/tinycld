@@ -326,6 +326,20 @@ describe('a failed destination', () => {
         expect(noticesOf(later)).toHaveLength(1)
     })
 
+    test('is told one time when the same run is told two times', async () => {
+        const form = await publishForm(admin)
+        const rule = await saveRule(form, { name: 'Ledger' })
+        const record = { id: newId(), form: form.id }
+        const outcome = { rule: { id: rule, name: 'Ledger' }, record, matched: true, failed: true }
+        const told = await server.fetch('/api/core/probe/tell-twice', {
+            method: 'POST',
+            body: JSON.stringify(outcome),
+        })
+        expect(told.status, await told.text()).toBe(200)
+        await settleJobs(server, { expected: 'the probe' })
+        expect(noticesOf(form)).toHaveLength(1)
+    })
+
     test('is told for no run that had no failure', async () => {
         const form = await publishForm(admin)
         await saveRule(form)
@@ -405,8 +419,11 @@ describe('an e-mail to an address of a visitor needs proof of work', () => {
         )
         // Long texts, so that the read has the size of real rules
         const actions = [email('boss@x.test', { body: 'a'.repeat(2_000) })]
+        // Each form has at most 20 rules on, so the rules are of many forms
+        let other = await publishForm(admin)
         for (let count = Number(on?.count); count < 200; count++) {
-            made.push(await saveRule(form, { actions }))
+            if (made.length % 20 === 19) other = await publishForm(admin)
+            made.push(await saveRule(other, { actions }))
         }
         await open()
         await update(admin, 'core/form_publications', form.publication, { require_pow: true })
@@ -431,6 +448,109 @@ describe('an e-mail to an address of a visitor needs proof of work', () => {
         set.run('[]', rule)
         database.close()
         await update(admin, 'core/form_publications', form.publication, { require_pow: false })
+    })
+})
+
+describe('the answers and names of a form', () => {
+    test('a run fails when the definition of the form cannot be read', async () => {
+        const form = await publishForm(admin, {}, ANSWERS)
+        const rule = await saveRule(form)
+        await send(form, { name: 'Ann' })
+        const [first] = await runsOf(rule)
+        const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
+        const database = new DatabaseSync(path ?? '')
+        database.prepare("UPDATE core_forms SET definition = '{}' WHERE id = ?").run(form.id)
+        database.close()
+        await admin.connection.call('core.automationRetry', {
+            ruleId: rule,
+            recordId: String((first as Run).record_id),
+        })
+        await settleJobs(server, { expected: 'the probe' })
+        const again = (await runsOf(rule)).find(run => run.id !== first?.id)
+        expect(again?.error).not.toBeNull()
+        expect(again?.results ?? []).toEqual([])
+    })
+
+    test('a field with the name of a member of each object has no answer', async () => {
+        const form = await publishForm(admin, {}, [text('constructor', 'Constructor')])
+        const is_empty = { field: 'fields.constructor', op: 'is_empty' }
+        const conditions = { match: 'all', groups: [{ match: 'all', conditions: [is_empty] }] }
+        const rule = await saveRule(form, { conditions })
+        await send(form, {})
+        expect((await runsOf(rule)).map(run => run.matched)).toEqual([true])
+    })
+
+    test('a notice has the start of a long name of a rule', async () => {
+        const form = await publishForm(admin)
+        const name = 'x'.repeat(150)
+        await saveRule(form, { name, actions: [webhook('/down')] })
+        await send(form, { name: 'Ann' })
+        expect(noticesOf(form)).toEqual([
+            expect.objectContaining({
+                body: `${'x'.repeat(100)} could not deliver a submission of Order.`,
+            }),
+        ])
+    })
+})
+
+describe('at most 20 rules of one form are on', () => {
+    /** A form with 20 rules that are on, and the first of them. */
+    async function fullForm() {
+        const form = await publishForm(admin)
+        const first = await saveRule(form)
+        for (let n = 1; n < 20; n++) await saveRule(form)
+        return { form, first }
+    }
+
+    const refused = () => ({
+        ...refusal('too_many_form_rules', 'enabled'),
+        message: expect.stringContaining('"Order" has 20 rules that are on'),
+    })
+
+    test('for a rule that is made on, and a copy of a rule', async () => {
+        const { form, first } = await fullForm()
+        await expect(saveRule(form)).rejects.toMatchObject(refused())
+        await expect(saveRule(form)).rejects.toMatchObject({
+            message: expect.stringContaining('present limit'),
+        })
+        const stored = (await rows(admin, 'core/rules')).find(row => row.id === first)
+        await expect(saveRule(form, { name: `${stored?.name} (copy)` })).rejects.toMatchObject(
+            refused()
+        )
+        // One of the 20 can change, and a visitor can send
+        await update(admin, 'core/rules', first, { name: 'renamed' })
+        await send(form, { name: 'Ann' })
+        expect(await runsOf(first)).toHaveLength(1)
+    })
+
+    // No call runs a rule of a form that is off: "Run now" is for rules with no record, and a retry needs a rule that is on
+    test('for a rule that is turned on', async () => {
+        const { form, first } = await fullForm()
+        const off = await saveRule(form, { enabled: false })
+        await expect(update(admin, 'core/rules', off, { enabled: true })).rejects.toMatchObject(
+            refused()
+        )
+        await update(admin, 'core/rules', first, { enabled: false })
+        await update(admin, 'core/rules', off, { enabled: true })
+    })
+
+    test('for a rule that changes to this form, or to the trigger of web forms', async () => {
+        const { form } = await fullForm()
+        const other = await publishForm(admin)
+        const moved = await saveRule(other)
+        await expect(
+            update(admin, 'core/rules', moved, { trigger_config: { form: form.id } })
+        ).rejects.toMatchObject(refused())
+        const manual = await saveRule(null, {
+            trigger_ref: 'core:manual',
+            actions: [email('a@x.test')],
+        })
+        await expect(
+            update(admin, 'core/rules', manual, {
+                trigger_ref: 'core:form-submitted',
+                trigger_config: { form: form.id },
+            })
+        ).rejects.toMatchObject(refused())
     })
 })
 
