@@ -1441,12 +1441,12 @@ describe('core:notify', () => {
             'x'.repeat(1000),
             'The link of this notification is too long.',
         ],
-    ])('ends with an error for %s', async (_what, params, title, message) => {
+    ])('skips the notification for %s', async (_what, params, title, message) => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, onPart(params))
         await addPart(member, { title })
         expect(await runsOf(member, id)).toMatchObject([
-            { results: [{ ref: 'core:notify', status: 'error', message }] },
+            { results: [{ ref: 'core:notify', status: 'skipped', message }] },
         ])
         expect(await notificationsOf(member)).toEqual([])
     })
@@ -1742,7 +1742,7 @@ describe('a rule that fails', () => {
         await remove(boss, 'core/rules', id)
     })
 
-    test('a run with only skipped actions is no failure', async () => {
+    test('a run with only skipped actions leaves the count', async () => {
         const member = await clients.signIn('member')
         const id = await makeRule(member, { actions: [stub('fail')] })
         await addLabel(member)
@@ -1751,7 +1751,7 @@ describe('a rule that fails', () => {
         await update(member, 'core/rules', id, { actions: [stub('skip')] })
         await addLabel(member)
         await settle()
-        expect((await ruleOf(member, id))?.failed_runs).toBe(0)
+        expect((await ruleOf(member, id))?.failed_runs).toBe(1)
     })
 
     test('counts each of the runs that end at the same time', async () => {
@@ -2107,15 +2107,16 @@ describe('a feature package', () => {
         const { id: source } = await addPart(member)
         const [run] = await runsOf(member, id)
         const ref = 'widgets:make-part'
-        const error = (message: string) => ({ ref, status: 'error', message })
+        // A value of the record is in the text, so the action is skipped. `{{gone}}` names no field
+        const skipped = (message: string) => ({ ref, status: 'skipped', message })
         expect(run?.results).toEqual([
             { ref, status: 'ok' },
             { ref, status: 'ok' },
-            error('The value of "Count" is no number.'),
-            error('The value of "Due" is no date.'),
-            error('The value of "Done" is neither true nor false.'),
-            error('The value of "Kind" is not in the list.'),
-            error('The record does not accept these values.'),
+            skipped('The value of "Count" is no number.'),
+            skipped('The value of "Due" is no date.'),
+            skipped('The value of "Done" is neither true nor false.'),
+            skipped('The value of "Kind" is not in the list.'),
+            { ref, status: 'error', message: 'The record does not accept these values.' },
         ])
         const made = await partsOf(member, source)
         const shared = { owner: member.id, source_of: 'widgets/parts', color: 'blue' }

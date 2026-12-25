@@ -1,5 +1,11 @@
 import type { CellDisplay } from '@tinycld/core/shared/internal/reports/format'
 import {
+    foldedSections,
+    isGroupOnlyKey,
+    type SubtotalSpec,
+    showsCell,
+} from '@tinycld/core/shared/internal/reports/row-cells'
+import {
     CELL_TONES,
     type CellTone,
     type CellValue,
@@ -8,6 +14,8 @@ import {
     type ResultRow,
     type RunResult,
 } from '@tinycld/core/shared/internal/reports/types'
+
+export { hasRows } from '@tinycld/core/shared/internal/reports/row-cells'
 
 // The rows of a run as the table draws them. Groups load lazily on the server
 // (options.expand), so a closed group's children are simply not in the result:
@@ -25,57 +33,21 @@ export type VisibleRow = {
 
 const NO_CELLS: Record<string, CellValue> = {}
 
-// The engine names the column whose cell a detail row's label repeats
-// (labelColumn): the first column, a child row's level's first column, or the
-// column a detail label of exactly {col} reads. The label already shows it, so
-// that cell is left out. A label that repeats no cell (any other detail label
-// formula) leaves every cell.
-function unlabelledCells(row: ResultRow) {
-    const { labelColumn } = row
-    if (!labelColumn) return row.cells
-    return Object.fromEntries(Object.entries(row.cells).filter(([id]) => id !== labelColumn))
-}
-
-/** What visibleRows reads of the spec: which group rows end in a subtotal row. */
-export type SubtotalSpec = {
-    groups?: readonly { subtotals?: boolean }[] | null
-    layout?: readonly unknown[] | null
-}
-
-// Whether the engine ends this group row with its own subtotal row
-// (assemble.go groupWithLabel): an open group of a level with subtotals; in a
-// layout report every group of such a level, open or closed, and every layout
-// section (level 1). A paged run may send that subtotal row on a later page.
-function endsInSubtotal(row: ResultRow, spec: SubtotalSpec): boolean {
-    const isLayout = (spec.layout?.length ?? 0) > 0
-    // With a skipped level (groups[].blank) a row's depth no longer gives its level.
-    const level = row.level ?? row.depth + 1
-    const hasSubtotals = (isLayout && level === 1) || spec.groups?.[level - 1]?.subtotals === true
-    return hasSubtotals && (row.expanded === true || isLayout)
-}
-
-const isGroupOnlyKey = (key: string, groupOnly: readonly string[]) =>
-    groupOnly.some(id => key === id || key.startsWith(`${id}@`))
-
-// A group row that ends in a subtotal keeps only the cells of the group-only
-// columns (each <id> and <id>@ key); with none of them it gets the one NO_CELLS.
-function groupOnlyCells(row: ResultRow, groupOnly: readonly string[]) {
-    if (groupOnly.length === 0) return NO_CELLS
-    const kept = Object.entries(row.cells).filter(([key]) => isGroupOnlyKey(key, groupOnly))
-    return kept.length === 0 ? NO_CELLS : Object.fromEntries(kept)
-}
-
+// The rule of the shown cells is that of an export (row-cells.ts). Here a loaded subtotal row also tells that its group ends
+// in one: visibleRows can have no spec. A row with all its cells or with none gets the same object each time.
 function rowCells(
     row: ResultRow,
-    withSubtotal: Set<string>,
-    spec: SubtotalSpec | null,
+    withSubtotal: ReadonlySet<string>,
+    spec: SubtotalSpec,
     groupOnly: readonly string[]
-) {
-    if (row.kind === 'group' && withSubtotal.has(row.id)) return groupOnlyCells(row, groupOnly)
-    if (row.kind === 'group' && spec && endsInSubtotal(row, spec))
-        return groupOnlyCells(row, groupOnly)
-    if (row.kind === 'detail') return unlabelledCells(row)
-    return row.cells
+): Record<string, CellValue> {
+    const isEnded = row.kind === 'group' && withSubtotal.has(row.id)
+    const all = Object.entries(row.cells)
+    const shown = all.filter(([key]) =>
+        isEnded ? isGroupOnlyKey(key, groupOnly) : showsCell(row, key, spec, groupOnly)
+    )
+    if (shown.length === all.length) return row.cells
+    return shown.length === 0 ? NO_CELLS : Object.fromEntries(shown)
 }
 
 // A figure is never shown twice (the report shell's rule): a group row that its own
@@ -97,15 +69,13 @@ export function visibleRows(
     )
     // The server never sends such a row under a folded section; this keeps a stale
     // page (held or merged from before a fold) from showing one.
-    const folded = new Set(
-        rows.flatMap(row => (row.kind === 'group' && row.expanded !== true ? [row.id] : []))
-    )
-    const shown = rows.filter(row => !(isSectionRow(row) && row.section && folded.has(row.section)))
+    const isFolded = foldedSections()
+    const shown = rows.filter(row => !isFolded(row))
     return shown.map(row => {
         const isGroup = row.kind === 'group'
         return {
             row,
-            cells: rowCells(row, withSubtotal, spec, groupOnly),
+            cells: rowCells(row, withSubtotal, spec ?? {}, groupOnly),
             isToggle: isGroup && row.canExpand === true,
             isOpen: isGroup && row.expanded === true,
             isPending: false,
@@ -291,11 +261,6 @@ export function figureTone(
 /** A group row its level's muted condition holds for; subtotal and total rows never are. */
 export const isMutedGroup = (row: Pick<ResultRow, 'kind' | 'muted'>) =>
     row.kind === 'group' && row.muted === true
-
-/** A result with no detail row and no group row is empty: totals alone do not count. */
-export function hasRows(rows: readonly ResultRow[]): boolean {
-    return rows.some(row => row.kind === 'detail' || row.kind === 'group')
-}
 
 const union = (a: readonly string[] = [], b: readonly string[] = []) => [...new Set([...a, ...b])]
 

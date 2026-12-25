@@ -8,6 +8,8 @@ export type MoveAction = 'push' | 'navigate' | 'replace'
 interface Move {
     address: string
     isWaiting: boolean
+    /** True from the call of One until its move ends: in it, One can load one more file, and its path stays until then. */
+    isOpening: boolean
     /** Gives true at the end of the wait when the move went on, and false when another act of the user took its place. */
     end: Promise<boolean> | null
 }
@@ -34,7 +36,8 @@ function openDocument(address: string, action: MoveAction): void {
 }
 
 /** True while the page that the user chose is on its way. A move of the app itself must then wait. */
-export const isPageOnItsWay = (): boolean => newest?.isWaiting === true || isDocumentOnItsWay()
+export const isPageOnItsWay = (): boolean =>
+    newest?.isWaiting === true || newest?.isOpening === true || isDocumentOnItsWay()
 
 /** The `end` of the move that waits for the files of its page. Null when none does. */
 export const pageOnItsWay = (): Promise<boolean> | null => (newest?.isWaiting ? newest.end : null)
@@ -127,15 +130,18 @@ function isOpen(address: string): boolean {
 
 export function movePage(href: Href, action: MoveAction): void {
     const address = addressOf(href)
-    const move: Move = { address, isWaiting: false, end: null }
+    const move: Move = { address, isWaiting: false, isOpening: false, end: null }
     const isHere = isOpen(address)
     newest = move
     const go = (hasFiles: boolean) => {
         move.isWaiting = false
         // The server can have a new version, without the files of this one. A new document gets the files of that version.
         // And a document that already loads would take the place of the page.
-        if (!hasFiles || isDocumentOnItsWay()) openDocument(address, action)
-        else void router[action](href)
+        if (!hasFiles || isDocumentOnItsWay()) return openDocument(address, action)
+        move.isOpening = true
+        void Promise.resolve(router[action](href)).finally(() => {
+            move.isOpening = false
+        })
     }
 
     // The older move is over, and the user is where they want to be

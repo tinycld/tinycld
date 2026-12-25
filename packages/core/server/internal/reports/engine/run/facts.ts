@@ -55,6 +55,11 @@ export class RunFacts implements Facts {
         return reading.all<R>(statement, limits)
     }
 
+    stream<R>(statement: Statement, batch: number): AsyncIterable<R[]> {
+        const { reading, limits } = this.#input
+        return reading.stream<R>(statement, { ...limits, batch })
+    }
+
     currencyOf({ key }: SourceDefinition): string {
         const known = this.#currencies.get(key)
         if (known !== undefined) return known

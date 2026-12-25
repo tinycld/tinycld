@@ -4,6 +4,8 @@
 import type { Address } from 'ferrobase:server'
 import {
     type FoundAction,
+    hasValue,
+    refusedParam,
     SkippedAction,
 } from '@tinycld/core/server/internal/automation/action-params'
 import { fieldOf } from '@tinycld/core/server/internal/automation/checks'
@@ -18,16 +20,20 @@ const NO_RECORD = 'This action needs a record, and this run has none.'
 const OTHER_RECORD = 'This action is not for the records of this trigger.'
 export const RECORD_EXISTS = 'There is such a record already.'
 
-type Step = Pick<PlannedStep, 'record' | 'trigger' | 'owner'>
+type Step = Pick<PlannedStep, 'record' | 'trigger' | 'owner' | 'action' | 'fields'>
 type Params = Readonly<Record<string, string>>
 type Value = string | number | boolean | null
 
 /** The text of a param in the type of the field that gets it. An empty text is no value, but in a text field. */
-function typedValue(shape: FieldShape | undefined, text: string, label: string): Value {
+function typedValue(
+    shape: FieldShape | undefined,
+    text: string,
+    { label, isOfValue }: { label: string; isOfValue: boolean }
+): Value {
     if (shape?.type === 'text') return text
     if (text === '') return null
     const checked = (value: Value, problem: string) => {
-        if (value === null) throw new Error(`The value of "${label}" ${problem}.`)
+        if (value === null) throw refusedParam(isOfValue, `The value of "${label}" ${problem}.`)
         return value
     }
     switch (shape?.type) {
@@ -53,7 +59,7 @@ function contextValue(name: 'record-id' | 'collection' | 'owner', step: Step): s
     return name === 'record-id' ? record.id : trigger.collection
 }
 
-/** The values that the action writes. */
+/** The values that the action writes, and the fields that get a value of the trigger record. */
 function valuesOf(
     { entry, action }: FoundAction,
     collection: string,
@@ -62,6 +68,7 @@ function valuesOf(
     step: Step
 ) {
     const values: Record<string, Value> = {}
+    const ofRecord = new Set<string>()
     for (const [field, given] of Object.entries(set)) {
         if (given === undefined) continue
         if (typeof given !== 'object') values[field] = given
@@ -70,10 +77,23 @@ function valuesOf(
             const param = action.params?.find(({ key }) => key === given.param)
             const label = param?.label ?? humanizeFieldKey(given.param)
             const shape = fieldOf(entry.parts.schema, collection, field)
-            values[field] = typedValue(shape, params[given.param] ?? '', label)
+            const isOfValue = hasValue(step.action.params[given.param], step.fields)
+            if (isOfValue) ofRecord.add(field)
+            values[field] = typedValue(shape, params[given.param] ?? '', { label, isOfValue })
         }
     }
-    return values
+    return { values, ofRecord }
+}
+
+/** A refusal of the write that names a field with a value of the record: the rule is not the cause. */
+function refusalOfValue(error: unknown, ofRecord: ReadonlySet<string>) {
+    if (!(error instanceof Error && 'field' in error && 'code' in error)) return error
+    if (!ofRecord.has(String(error.field))) return error
+    if (error.code === 'rejected') return new SkippedAction(error.message)
+    if (error.code === 'invalid_row') {
+        return new SkippedAction('The record does not accept these values.')
+    }
+    return error.code === 'conflict' ? new SkippedAction(RECORD_EXISTS) : error
 }
 
 /** The id of the record that an update or a delete is for. */
@@ -102,7 +122,10 @@ export async function runRecordAction(
     // The checks of the load found the collection. The types know only the collections of core.
     const collection = definition.collection as Address
     const id = op.type === 'create' ? '' : targetId(step, collection)
-    const values = op.type === 'delete' ? {} : valuesOf(found, collection, op.set, params, step)
+    const { values, ofRecord } =
+        op.type === 'delete'
+            ? { values: {}, ofRecord: new Set<string>() }
+            : valuesOf(found, collection, op.set, params, step)
     // Without a value, a new record gets the default of the field
     const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null))
 
@@ -111,13 +134,20 @@ export async function runRecordAction(
     const mark = { ruleId: rule.id, depth }
     signal.throwIfAborted()
     const write = { db, owner, scope: rule.scope, mark, key: 'record-write-of-step', server }
-    await markedTransaction(write, async (marked, tx) => {
-        // Another job of this step can be before this one
-        if (!(await step.isOpen(tx))) return
-        if (op.type === 'create') await createOnce(() => marked.create(collection, given as never))
-        else if (op.type === 'update') await marked.update(collection, id, values as never)
-        else await marked.delete(collection, id)
-        signal.throwIfAborted()
-        await step.finish(tx, { ref: step.action.ref, status: 'ok' })
-    })
+    // Around the transaction: a hook of the package can refuse the write at the commit
+    try {
+        await markedTransaction(write, async (marked, tx) => {
+            // Another job of this step can be before this one
+            if (!(await step.isOpen(tx))) return
+            if (op.type === 'create') {
+                await createOnce(() => marked.create(collection, given as never))
+            } else if (op.type === 'update') {
+                await marked.update(collection, id, values as never)
+            } else await marked.delete(collection, id)
+            signal.throwIfAborted()
+            await step.finish(tx, { ref: step.action.ref, status: 'ok' })
+        })
+    } catch (error) {
+        throw refusalOfValue(error, ofRecord)
+    }
 }

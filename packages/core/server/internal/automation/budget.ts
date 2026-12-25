@@ -1,7 +1,7 @@
 // What leaves the server cannot come back: a message goes out one time at most, and a rule and a person have a limit for
 // each hour.
 
-import { SkippedAction } from '@tinycld/core/server/internal/automation/action-params'
+import { LimitReached } from '@tinycld/core/server/internal/automation/action-params'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { runActor } from '@tinycld/core/server/internal/automation/owner'
 import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
@@ -80,8 +80,11 @@ const claimKey = ({ runId, index }: StepId) => `sent:${runId}:${index}`
 /** Deletes the claim of a step, in the transaction that writes its result. */
 export const dropClaim = (kv: Kv, step: StepId) => kv.delete(claimKey(step))
 
-/** The message certainly did not leave the server. The step is skipped, and it takes no place in an hour. */
-export class NotSent extends Error {}
+/**
+ * The server takes no more sends now, so the message certainly did not leave it. The step is skipped, and it takes no
+ * place in an hour.
+ */
+export class RateLimited extends Error {}
 
 type Outcome = { is: 'free' | 'ended' | 'claimed' } | { is: 'over'; reached: string }
 
@@ -119,16 +122,16 @@ export async function sendOnce(
     if (outcome.is === 'claimed') {
         throw new Error('The server stopped during this action. It was not repeated.')
     }
-    if (outcome.is === 'over') throw new SkippedAction(outcome.reached)
+    if (outcome.is === 'over') throw new LimitReached(outcome.reached)
     // The time limit can end the action during the transaction, and the run then has its result
     signal.throwIfAborted()
     try {
         await send()
     } catch (error) {
-        if (!(error instanceof NotSent)) throw error
+        if (!(error instanceof RateLimited)) throw error
         await db.transaction(() => giveBack(kv, hours, now), {
             key: `back-${crypto.randomUUID()}`,
         })
-        throw new SkippedAction(error.message)
+        throw new LimitReached(error.message)
     }
 }

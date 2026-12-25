@@ -134,21 +134,31 @@ test.describe('on a phone', () => {
         page,
     }) => {
         const gone = await loseLanding(page)
-        const { promise: isReleased, resolve: release } = Promise.withResolvers<void>()
-        const { promise: isAsked, resolve: ask } = Promise.withResolvers<void>()
+        // The app loads one file of the page, and then One loads the other one in its move
+        const steps = [0, 1].map(() => ({
+            asked: Promise.withResolvers<void>(),
+            released: Promise.withResolvers<void>(),
+        }))
+        let requests = 0
         await page.route(CONNECT_FILE, async route => {
-            ask()
-            await isReleased
+            const step = steps[requests]
+            requests += 1
+            step?.asked.resolve()
+            await step?.released.promise
             await route.continue()
         })
         await login(page, { startAt: '/' })
         await openUserMenu(page)
         await page.getByTestId('drawer-add-server').click()
-        await isAsked
+        await steps[0].asked.promise
         gone.answer()
         await gone.expectMoreTries()
         expect(gone.documents()).toBe(0)
-        release()
+        steps[0].released.resolve()
+        await steps[1].asked.promise
+        await gone.expectNextTry()
+        expect(gone.documents()).toBe(0)
+        steps[1].released.resolve()
         await expect(page.getByTestId('connect-back')).toBeVisible()
         await expect(page).toHaveURL(/\/a\/connect$/)
     })
@@ -192,6 +202,14 @@ async function loseLanding(page: Page) {
                     timeout: 3 * LONGER_THAN_DOCUMENT_MS,
                 })
                 .toBeGreaterThan(LONGER_THAN_DOCUMENT_MS)
+        },
+        /** Waits until the app asked two times more, so it looked in between if it can open the document. */
+        async expectNextTry() {
+            const from = Date.now()
+            // The tries are 1 second apart, and the files of one try come together
+            await expect
+                .poll(() => (requests.at(-1) ?? 0) - from, { timeout: LONGER_THAN_DOCUMENT_MS })
+                .toBeGreaterThan(1_500)
         },
     }
 }

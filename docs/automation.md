@@ -209,7 +209,12 @@ the load of the server code, so you see it at the first start.
   each" loses records with no error. The key must name exactly the ids that the
   transaction writes: `{ key: 'close-order-' + order.id }`. It has 16 to 64
   characters of `A-Z a-z 0-9 _ -`.
-- **`onRun` runs at most one time.** A stop of the server can lose it.
+- **`onRun` runs at least one time.** A job makes the call, and it runs again
+  after a stop of the server. So give each notification a key of its own, such as
+  one with `runId`. An error of the function, or a call of more than 2 s, is
+  logged, and no call follows. A run that the server ends without its normal
+  work, such as one that it refused, lost or gave up, makes no call. So a missing
+  call does not say that there was no run.
 - **An email or a webhook of core leaves at most one time.**
 - **Write all the records of one event in one transaction.** The rules start
   after its commit. With two transactions, an action can run between them, and
@@ -260,7 +265,11 @@ screen for the labels. See "The classifier" in `CONVERSION.md`, and
 address.
 
 - The recipient is one bare address after the placeholders have their values.
-  A list, a name in front of the address and a line end are errors.
+  A list, a name in front of the address and a line end are errors. When the
+  recipient has a placeholder of the record, the action is `skipped` instead.
+- A send that the mail server refuses, or that fails, is an error. It counts as a
+  failure of the rule only when `to`, `subject` and `body` have no placeholder of
+  the record.
 - In the subject, each line end and each hidden character becomes a space. An
   empty subject becomes "(no subject)".
 - A text above 1 MiB of UTF-8 loses its end, with `…` there, and the email is
@@ -311,6 +320,13 @@ address.
   Each failure of the network has the text "The address did not
   answer.", and a status outside 2xx is an error with its number. The history
   never shows the answer.
+- An address that a value makes wrong, or whose path a value changes, is
+  `skipped`.
+- For a run with a record, some statuses are an error that does not count as a
+  failure of the rule: 400, 413 and 422; 414 and 431 when the address has a
+  placeholder of the record; and 404, 409, 410 and a 3xx when the path has one.
+  A placeholder only in the query or the fragment does not excuse the last four.
+  401, 403, 5xx, no answer and a time limit count.
 - The posts have the same two limits as the emails, with their own numbers.
 
 ### Check a post of a rule
@@ -394,14 +410,14 @@ yet. Each one gets the check when G10 closes.
   A rule of the organization sees each field that the trigger declares. The
   step sends nothing when the owner is disabled now, or may not use such a rule
   any more.
-- A title that is empty after the placeholders have their values is an error of
-  the step. A title or a text that is too long loses its end.
+- A title that is empty after the placeholders have their values becomes "(no
+  title)". A title or a text that is too long loses its end.
 - The link is optional. It is a page of the app, which starts with `/a/` or
   `/p/`. A placeholder can only be after that part, and its value is escaped
   with `encodeURIComponent`. The sign `%` of the rule itself must be `%25`. The
   save refuses each other text, and a link of more than 1,000 characters without
   its placeholders. When a value makes the link unsafe, such as `..` or a value
-  with a `/` in the path, or too long, the step is an error.
+  with a `/` in the path, or too long, the step is `skipped`.
 - The notification has the record of the event as its subject, so a package that
   takes the access away can withdraw it. After a delete there is no subject.
 - The step is skipped when the record is gone since the event. For a personal

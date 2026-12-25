@@ -84,6 +84,36 @@ export class RecordRefused extends Error {}
 /** The action has nothing to do. The run shows the message, and it is no failure. */
 export class SkippedAction extends Error {}
 
+/** A limit of sends stopped the action. */
+export class LimitReached extends SkippedAction {}
+
+/**
+ * Another server refused the action, and a value of the record can be the cause. The history has the error, and it does
+ * not count as a failure of the rule.
+ */
+export class AnswerToValue extends Error {}
+
+/**
+ * Whether the run puts a value of the record in the text of the rule. A placeholder that names no field of the run gets
+ * no value, so it is a fault of the rule.
+ */
+export function hasValue(template: unknown, fields: readonly { key: string }[] | null) {
+    const keys = new Set(fields?.map(({ key }) => key))
+    let found = false
+    renderTemplate(String(template ?? ''), key => {
+        found ||= keys.has(key)
+        return ''
+    })
+    return found
+}
+
+/**
+ * The error of a check of a filled param. A public form lets a visitor choose the values, and a visitor must not turn a
+ * rule off: so with a value in the text, the action is skipped.
+ */
+export const refusedParam = (isOfValue: boolean, message: string) =>
+    isOfValue ? new SkippedAction(message) : new Error(message)
+
 /**
  * Checks each record that a param names. It gives one error for each reason: another one would tell the owner of the
  * rule that a record exists.
