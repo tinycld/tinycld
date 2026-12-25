@@ -8,6 +8,7 @@ import {
 } from '@tinycld/core/client/internal/lib/editor/height-store'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
+import { createFieldKeeper } from '@tinycld/core/client/internal/lib/editor/native-host/keep-field-focus'
 import { createPageFocus } from '@tinycld/core/client/internal/lib/editor/native-host/page-focus'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { useKeyboardInset } from '@tinycld/core/client/internal/lib/editor/native-host/use-keyboard-inset'
@@ -247,6 +248,14 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         [forgetPage, stateStore, heightStore, caretStore, pageFocus, noteFocus]
     )
 
+    const press = useOnce(() =>
+        createFieldKeeper({
+            isLocked: () => !latest.current.editable,
+            focused: () => TextInput.State.currentlyFocusedInput(),
+            focus: field => TextInput.State.focusTextInput(field),
+        })
+    )
+
     // Not in the effect of the page: another color must not start the page again
     const firstColor = useOnce(() => backgroundColor)
     useEffect(
@@ -259,8 +268,9 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
                 onMessage: receive,
                 onLost: forgetPage,
                 onLayout: pageFocus.noteLayout,
+                press,
             }),
-        [key, editorHtml, scrollEnabled, firstColor, receive, forgetPage, pageFocus]
+        [key, editorHtml, scrollEnabled, firstColor, receive, forgetPage, pageFocus, press]
     )
     useEffect(() => editorPages.restyle(key, backgroundColor), [key, backgroundColor])
     // An editor that goes away with the focus never says that it lost it
