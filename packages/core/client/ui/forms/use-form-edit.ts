@@ -1,8 +1,13 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import {
+    CHANGED_MEANWHILE,
+    NOT_SAVED_MEANWHILE,
+} from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { useForm } from '@tinycld/core/client/ui/form'
 import type { Positions } from '@tinycld/core/shared/internal/lib/forms/live-draft'
 import { settleRecord } from '@tinycld/core/shared/internal/lib/forms/rule-hidden'
@@ -61,7 +66,10 @@ import { useTableErrors } from './use-table-errors'
  * invalid. It does not mark anything saved: the host writes the result, then
  * calls `markSaved(result.written)` in the mutation's `onSuccess`, and gives
  * `onError` to the mutation, whose variables are the result. A host that catches
- * the error itself calls `markFailed(result.written)`. Each save must get one of
+ * the error itself calls `markFailed(result.written, error)`. After `unknown_outcome` the
+ * server can have the save, so the next `patch()` asks it first. When another person
+ * changed the same thing since, that `patch()` gives null: the field shows the other
+ * value, and the user saves again. Each save must get one of
  * the two: until then its changes count as edits of the user, and its new rows as
  * rows that the server has, for five minutes at most. After a failed write everything is
  * still an edit, and the next patch sends it again. `written` holds only the
@@ -251,15 +259,40 @@ export function useEditFromChoices(
         sayTablesNotSaved(tables.filter(isNew), 'update record')
     }
 
+    /** False when the look at the server after a lost save stops this one. */
+    const canGoOn = async (reading: Promise<boolean>, by: SavedBy) => {
+        const tell = (error: unknown) => {
+            if (live.hasLeft()) showErrorOfLeft(error)
+            // With no button, the note is enough, and `useAutoPatch` tries again with the next change
+            else if (by === 'user') showError(error)
+        }
+        try {
+            if (!(await reading)) return true
+            tell(new UserError(live.hasLeft() ? NOT_SAVED_MEANWHILE : CHANGED_MEANWHILE))
+        } catch (error) {
+            tell(error)
+            // `useAutoPatch` logs it
+            if (by === 'form') throw error
+        }
+        return false
+    }
+
     const plan = async (by: SavedBy): Promise<PatchResult | null> => {
         if (!definition) return null
+        const reading = live.readLost()
+        if (reading && !(await canGoOn(reading, by))) return null
         // Taken before the check, which waits: the user can type during it
         const typed = copyValues(live.typed())
         const draft = completeTables(definition, host, typed)
-        const known = live.expected()
-        const ruled = { def: definition, host, ctx: context }
-        const { state, sentOf } = settleRecord(ruled, draft, known)
-        const sent = sentOf(draft)
+        const settle = () => {
+            const known = live.expected()(draft)
+            const settled = settleRecord({ def: definition, host, ctx: context }, draft, known)
+            return { ...settled, known, sent: settled.sentOf(draft) }
+        }
+        const first = settle()
+        const unsent = definition.fields.map(f => f.key).filter(key => !(key in first.sent))
+        // No save would ever end the lost change of a field that a rule hides
+        const { known, state, sent, sentOf } = live.endLost(new Set(unsent)) ? settle() : first
         // For a field that is not sent, a total and the schema of the record read the value that the server has. The live
         // value can lack an answered save
         const recordOf = (given: FormValues) => ({ ...known, ...sentOf(given) })
@@ -333,10 +366,12 @@ export function useEditFromChoices(
         markFailed: live.noteFailed,
         onError: (error: unknown, result?: unknown) => {
             const written = writtenOf(result)
-            live.noteFailed(written)
+            live.noteFailed(written, error)
             if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
             else showError(error)
         },
+        /** True while `patch()` asks the server what became of a save with no answer. It counts as a save. */
+        isReading: live.isReading,
         isReady,
     }
 }

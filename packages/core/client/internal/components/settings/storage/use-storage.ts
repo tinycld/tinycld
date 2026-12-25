@@ -108,7 +108,7 @@ export function useLimitForm({ limit, rowId, isInvalid }: LimitRow) {
         onSuccess: (_saved, changes) => live.markSaved(changes),
         onError: (error, changes) => live.onError(explained(error, TEXTS), changes),
     })
-    const isSaving = save.isPending
+    const isSaving = save.isPending || live.isReading
     const { available } = useWritesAvailable()
     const canSave = (live.isDirty || isInvalid) && !isSaving && available
     const saveChanges = async () => {

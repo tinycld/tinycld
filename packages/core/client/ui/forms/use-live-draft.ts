@@ -1,14 +1,26 @@
 import { setFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { fillMissing, withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { draftsInSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
+import { withUnknown } from '@tinycld/core/client/internal/lib/forms/unknown-values'
+import {
+    type LostRow,
+    lostRowsOf,
+    readLostRows,
+} from '@tinycld/core/client/internal/lib/lost-writes'
+import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
 import {
     type ComputedCells,
+    endLost,
     expectedValues,
     type LiveDraft,
+    lostFields,
+    lostSaves,
     type Merged,
     nextLimit,
     noteEarlierFailed,
     noteFailed,
+    noteOutcomes,
+    noteRead,
     noteSaved,
     noteSent,
     notesOf,
@@ -95,7 +107,10 @@ function asTyped(raw: unknown, draft: unknown, merged: unknown): unknown {
     })
 }
 
-/** Gives the form the merged values, and `base` as its default values: a field that differs from them is dirty. */
+/**
+ * Gives the form the merged values, and `base` as its default values: a field that differs from them is dirty. A field
+ * of a lost save gets a default value that no value is equal to, so it is dirty also with the value that the store shows.
+ */
 function show(form: Form, before: FormValues, { state, draft }: Merged) {
     for (const field of Object.keys(draft)) moveCellErrors(form, field, before[field], draft[field])
     if (!sameValue(before, draft)) {
@@ -110,10 +125,11 @@ function show(form: Form, before: FormValues, { state, draft }: Merged) {
     const held = form.getValues()
     const missingIn = (key: string) => (held[key] === undefined ? undefined : null)
     const missing = Object.keys(held).filter(key => state.base[key] === undefined)
-    form.resetDefaultValues({
+    const base = {
         ...copyValues(state.base),
         ...Object.fromEntries(missing.map(key => [key, missingIn(key)])),
-    })
+    }
+    form.resetDefaultValues(withUnknown(base, lostFields(state)))
 }
 
 type Rules = Pick<Input, 'complete' | 'computedOf'>
@@ -126,6 +142,8 @@ export interface RecordDraft {
     place?: { form: Form; rules: () => Rules; onChange: () => void }
     /** What the form had when it left the record. A change that waited is still saved from it. */
     left?: Rules & { values: FormValues }
+    /** The rows of each save that got no answer, by its `written`. */
+    lostRows: Map<FormValues, readonly LostRow[]>
     /** The last plan of a save that is not ready. */
     turn: Promise<unknown> | null
 }
@@ -133,6 +151,7 @@ export interface RecordDraft {
 export const newRecordDraft = (recordKey: string, values: FormValues): RecordDraft => ({
     recordKey,
     state: startDraft(values),
+    lostRows: new Map(),
     turn: null,
 })
 
@@ -160,7 +179,10 @@ function change(draft: RecordDraft, step: Step, isNew = false) {
     const values = rules.complete(copyValues(raw))
     const merged = step(draft.state, values, rules.computedOf, Date.now())
     const isShown =
-        !isNew && sameValue(merged.state.base, draft.state.base) && sameValue(merged.draft, values)
+        !isNew &&
+        sameValue(merged.state.base, draft.state.base) &&
+        sameValue([...lostFields(merged.state)], [...lostFields(draft.state)]) &&
+        sameValue(merged.draft, values)
     draft.state = merged.state
     if (left) {
         draft.left = { ...left, values: merged.draft }
@@ -170,6 +192,44 @@ function change(draft: RecordDraft, step: Step, isNew = false) {
     if (!isShown) show(place.form, values, merged)
     setFieldNotes(place.form.control, notesOf(merged.state, rules.computedOf))
     place.onChange()
+}
+
+/** The rows of the saves that are still lost. */
+function openLostRows({ state, lostRows }: RecordDraft): [FormValues, readonly LostRow[]][] {
+    const open = new Set(lostSaves(state))
+    for (const written of [...lostRows.keys()]) if (!open.has(written)) lostRows.delete(written)
+    return [...lostRows].filter(([, rows]) => rows.length > 0)
+}
+
+/** Reads the rows from the server. True when another person changed something there that the user did not see yet. */
+async function readLost(draft: RecordDraft, lost: ReturnType<typeof openLostRows>) {
+    const notes = () => {
+        const rules = draft.place?.rules()
+        return rules ? notesOf(draft.state, rules.computedOf) : {}
+    }
+    const before = notes()
+    return readLostRows(
+        lost.flatMap(([, rows]) => rows),
+        async outcomes => {
+            // The rows are in the store now, and a render brings them into the form
+            await new Promise(resolve => setTimeout(resolve))
+            if (draft.left) {
+                const { values, computedOf } = draft.left
+                const ofSaves = new Map(
+                    lost.map(([written, rows]) => [
+                        written,
+                        new Map(rows.map(row => [row.id, outcomes.get(row) ?? 'changed'] as const)),
+                    ])
+                )
+                const merged = noteOutcomes(draft.state, values, ofSaves, computedOf, Date.now())
+                if (!merged) return true
+                change(draft, () => merged)
+                return false
+            }
+            change(draft, noteRead)
+            return Object.entries(notes()).some(([field, note]) => !sameValue(note, before[field]))
+        }
+    )
 }
 
 function leave(draft: RecordDraft, { complete, computedOf }: Rules) {
@@ -203,6 +263,7 @@ type Step = (state: LiveDraft, draft: FormValues, computedOf: ComputedCells, now
  */
 export function useLiveDraft(input: Input) {
     const { form, recordKey, values } = input
+    const [reading, setReading] = useState<RecordDraft | null>(null)
     const [held, hold] = useState(() => startVisit(recordKey, values))
     const visit = held.recordKey === recordKey ? held : startVisit(recordKey, values)
     if (visit !== held) hold(visit)
@@ -281,19 +342,58 @@ export function useLiveDraft(input: Input) {
         )
     })
 
+    const typed = () => {
+        const { left, place, state } = visit.draft
+        return left?.values ?? valuesIn(place?.form ?? form, state)
+    }
+
     return {
         draft: () => visit.draft,
         /** What the user has in the form now, or had when the form went to another record. */
-        typed: () => {
-            const { left, place, state } = visit.draft
-            return left?.values ?? valuesIn(place?.form ?? form, state)
+        typed,
+        /** True when a save would write nothing, and no lost save is open. */
+        isClean: () => {
+            const { state } = visit.draft
+            const now = typed()
+            if (lostFields(state).size > 0) return false
+            return Object.entries(state.base).every(([key, value]) => sameValue(now[key], value))
+        },
+        /**
+         * Reads the rows of the lost saves from the server, before each plan after one. Undefined when there is none, so
+         * that a plan reads the form in the same moment. After a lost save, the store can have an old row, and it sends
+         * no update that is equal to it. It rejects when no answer comes.
+         *
+         * True when another person changed something that the user did not see yet: nothing may go out then.
+         */
+        readLost: () => {
+            const { draft } = visit
+            const lost = openLostRows(draft)
+            if (lost.length === 0) return undefined
+            const look = readLost(draft, lost)
+            if (draft.place?.form !== form) return look
+            setReading(draft)
+            return look.finally(() => setReading(now => (now === draft ? null : now)))
+        },
+        /** True during `readLost`, which can take seconds: the Save button is off then. */
+        isReading: reading === visit.draft,
+        /** Ends the lost changes of the fields that no save sends. False when there is none. */
+        endLost: (fields: ReadonlySet<string>) => {
+            const { draft } = visit
+            if (![...lostFields(draft.state)].some(field => fields.has(field))) return false
+            change(draft, (state, values, computedOf, now) =>
+                endLost(state, values, fields, computedOf, now)
+            )
+            return true
         },
         /** `typed` for `held`, which is what the form gives to its resolver. */
         read: (held: FormValues) => readFrom(held, visit.draft.state),
         /** True when this form does not show the draft: it left the record. */
         hasLeft: () => visit.draft.place?.form !== form,
-        /** What the next save starts from. */
-        expected: () => expectedValues(visit.draft.state, input.computedOf),
+        /** What a save of the values `given` starts from. It knows the live values of this call, and none that come later. */
+        expected: () => {
+            const { state } = visit.draft
+            return (given: FormValues) => expectedValues(state, given, input.computedOf)
+        },
         possiblePositions: (field: string, live: Readonly<Record<string, number>>) =>
             possiblePositions(visit.draft.state, field, live),
         /** Runs `task` after the one before it, so that two plans never start from the same values. */
@@ -321,13 +421,22 @@ export function useLiveDraft(input: Input) {
                 noteSaved(state, draft, written, computedOf, now)
             )
         },
-        /** With no `written`, each save of this record that is on its way failed. */
-        noteFailed: (written?: FormValues) => {
+        /**
+         * With no `written`, each save of this record that is on its way failed. With `unknown_outcome` as the code of
+         * `error`, no answer came, so the server can have the save.
+         */
+        noteFailed: (written?: FormValues, error?: unknown) => {
             const sender = written ? senders.get(written) : visit.draft
             if (!sender) return
+            const isUnknown = hasCode('unknown_outcome')(error)
+            if (isUnknown) {
+                const open = sender.state.saves.filter(({ state }) => state === 'sent')
+                for (const name of written ? [written] : open.map(s => s.written))
+                    sender.lostRows.set(name, lostRowsOf(error))
+            }
             const save = sender.state.saves.find(s => s.written === written && s.state !== 'saved')
             change(sender, (state, draft, computedOf, now) =>
-                noteFailed(state, draft, written, computedOf, now)
+                noteFailed(state, draft, written, computedOf, now, isUnknown)
             )
             const current = shown.current
             if (!save || !current || current.draft === sender) return
