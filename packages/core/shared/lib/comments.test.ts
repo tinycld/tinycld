@@ -4,6 +4,7 @@ import {
     commentProblem,
     groupCommentsByKey,
     hasUnresolvedThreads,
+    mentionsAsMarkdown,
     parseMentions,
 } from '@tinycld/core/shared/lib/comments'
 import { describe, expect, test } from 'vitest'
@@ -37,6 +38,19 @@ describe('parseMentions', () => {
     })
 })
 
+test('mentionsAsMarkdown writes the name of now, and a name cannot bring Markdown', () => {
+    const names = new Map<string, string | null>([
+        ['ann', 'Ann Lee'],
+        ['eve', '[x](https://evil.test)'],
+        ['nobody', null],
+    ])
+    const shown = (body: string) => mentionsAsMarkdown(body, id => names.get(id))
+    // The escaped form is a mention too, as in the editor
+    expect(shown('**Hi** [[@ann|Ann Old]], \\[\\[@ann\\]\\]')).toBe('**Hi** @Ann Lee, @Ann Lee')
+    expect(shown('[[@eve]]')).toBe('@\\[x\\]\\(https\\://evil\\.test\\)')
+    expect(shown('[[@nobody|Bo]] [[@later|Cy]] [[@later]]')).toBe('Bo @Cy @someone')
+})
+
 describe('commentProblem', () => {
     const ID = '01JGFJJZ0000000000000000AA'
     const people = (count: number) =>
@@ -52,6 +66,8 @@ describe('commentProblem', () => {
         const mention = `[[@${ID}|Ann]]`
         expect(commentProblem('a'.repeat(4000))).toBeNull()
         expect(commentProblem('a'.repeat(4001))).toMatch(/4,000/)
+        expect(commentProblem('a'.repeat(10_000), 10_000)).toBeNull()
+        expect(commentProblem('a'.repeat(10_001), 10_000)).toMatch(/10,000/)
         expect(commentProblem('a'.repeat(3996) + mention)).toBeNull()
         expect(commentProblem('a'.repeat(3997) + mention)).toMatch(/4,000/)
     })

@@ -9,7 +9,11 @@ import {
 } from '@tinycld/core/server/internal/notify/deliver'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { mentionKey } from '@tinycld/core/server/internal/notify/mention-rows'
-import { type MentionInput, sendMentions } from '@tinycld/core/server/internal/notify/mentions'
+import {
+    type MentionInput,
+    type SendMention,
+    sendMentions,
+} from '@tinycld/core/server/internal/notify/mentions'
 import { addOwnSender } from '@tinycld/core/server/internal/notify/own-senders'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
 import {
@@ -29,8 +33,10 @@ import {
     withdrawJob,
 } from '@tinycld/core/server/internal/notify/withdraw'
 import {
-    type DeletedComments,
     enqueueWithdrawMentions,
+    type LostMentions,
+    WITHDRAW_MENTIONS_TRIES,
+    type WithdrawMentionsPayload,
     withdrawMentions,
     withdrawMentionsJob,
 } from '@tinycld/core/server/internal/notify/withdraw-mentions'
@@ -77,15 +83,16 @@ export interface Notifications {
      * and asks `commentProblem` of `shared/lib/comments` before it: with more than 40 people, this call only throws.
      *
      * Each person gets one notification for a comment, also after an edit. The author gets none, nor does a person who is
-     * deleted or disabled, or who cannot read the target.
+     * deleted or disabled, or who cannot read the target. For a text with no author, see `isOfServer`.
      */
     notifyMentions(db: Tx, input: MentionInput): Promise<void>
     /**
-     * Deletes the mentions of deleted comments, and their notifications. Call it in the transaction that deletes them, for
-     * each comment: a reply that goes with its thread too. `bindComments` does it. A job does the work, so a user can see
-     * the notification for a short time after the commit. A push that a device has stays there.
+     * Deletes the mentions of the comments of a record that are gone, and their notifications. Call it one time in the
+     * transaction that deletes comments or their record: it finds the replies of a deleted thread too. `bindComments` does
+     * it. A job does the work, so a user can see the notification for a short time after the commit. A push that a device
+     * has stays there.
      */
-    withdrawMentions(comments: DeletedComments): Promise<void>
+    withdrawMentions(comments: LostMentions): Promise<void>
 }
 
 /**
@@ -157,8 +164,10 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
         { attempts: PUSH_RUNS }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
-    jobs.define<DeletedComments>(withdrawMentionsJob(pkg), ({ payload, db }) =>
-        withdrawMentions(payload, db, pkg)
+    jobs.define<WithdrawMentionsPayload>(
+        withdrawMentionsJob(pkg),
+        ({ payload, job, db }) => withdrawMentions(payload, job.attempt, db, pkg, server),
+        { attempts: WITHDRAW_MENTIONS_TRIES }
     )
 
     addOwnSender(pkg, (userId, request) =>
@@ -175,11 +184,13 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
     }
     return {
         notifyUsers,
-        notifyMentions: (db, input) =>
-            sendMentions(db, pkg, input, (userIds, request, comment) => {
+        notifyMentions(db, input) {
+            const send: SendMention = (userIds, request, comment) => {
                 const call = checkedCall(request, { key: mentionKey(comment) })
                 return enqueueDeliveries(userIds, { ...call, comment })
-            }),
+            }
+            return sendMentions(db, pkg, input, send, log)
+        },
         withdrawMentions: comments => enqueueWithdrawMentions(comments, pkg, server),
         async notifyAdministrators(request, options) {
             await jobs.enqueue(administratorsJob(pkg), checkedCall(request, options))

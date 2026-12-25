@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import {
@@ -9,6 +11,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     settleJobs,
     startWithJobs,
@@ -72,6 +75,20 @@ routes.post('/create', async (request, { admin: { db } }) => {
     const { address, record } = await request.json()
     return Response.json(await db.create(address, record))
 }, { public: true })
+// A text that several persons write together, and that the server saves
+routes.post('/shared-text', async (request, { admin: { db } }) => {
+    const { note, body, oldBody, isOfServer } = await request.json()
+    const record = { collection: 'widgets/notes', id: note }
+    await db.transaction(tx => notifyMentions(tx, {
+        type: 'comment_mention',
+        comment: { ...record, body, author: null, authorName: null },
+        target: record,
+        path: '/a/widgets?note=' + note,
+        oldBody,
+        isOfServer,
+    }))
+    return Response.json({})
+}, { public: true })
 routes.post('/mentions', async (request, { admin: { db } }) =>
     Response.json(await db.find('core/comment_mentions', { where: await request.json() })), { public: true })
 `
@@ -103,11 +120,14 @@ async function manage({ id }: { id: string }, method: 'PATCH' | 'DELETE', change
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
-async function join(name: string) {
+async function newMember(name: string) {
     const client = await clients.signIn('member')
     await manage(client, 'PATCH', { name })
     return client
 }
+
+/** Beside the app, so `app.remove()` removes it too. */
+const logs = () => join(dirname(app.dir), 'logs')
 
 const makeNote = async (hiddenFrom: string | null = null): Promise<string> =>
     (await post('create', { address: 'widgets/notes', record: { hidden_from: hiddenFrom } })).id
@@ -116,8 +136,9 @@ beforeAll(async () => {
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
+    mkdirSync(logs())
     server = await startWithJobs(() =>
-        startServer({ app: app.dir, binary: app.binary, env: 'test' })
+        startWithLog(logs(), binary => startServer({ app: app.dir, binary, env: 'test' }))
     )
     clients = testClients(server)
     for (const role of ['owner', 'admin', 'member', 'guest'] as const) {
@@ -211,7 +232,7 @@ describe('a new comment', () => {
     })
 
     test('a person who switched mentions off is stored, and gets no notification', async () => {
-        const quiet = await join('Quin Quiet')
+        const quiet = await newMember('Quin Quiet')
         await insert(quiet, 'core/user_preferences', {
             id: newId(),
             user: quiet.id,
@@ -246,10 +267,59 @@ describe('a new comment', () => {
     })
 })
 
+describe('a text of the server with no author', () => {
+    const save = async (body: string, isOfServer = true) => {
+        await post('shared-text', { note, body, isOfServer })
+        await settleJobs(server)
+    }
+
+    test('notifies each person one time, with no name in the title', async () => {
+        await save(`Ask ${token(by.admin)}`)
+        await save(`Ask ${token(by.admin)} or ${token(by.owner)}`)
+        for (const person of [by.admin, by.owner]) {
+            expect(await noticesOf(person)).toEqual([
+                expect.objectContaining({ title: 'You were mentioned' }),
+            ])
+        }
+    })
+
+    test('mentions nobody when the package does not say that it is of the server', async () => {
+        await save(token(by.admin), false)
+        expect(await noticesOf(by.admin)).toEqual([])
+    })
+
+    test('with more than 40 people is saved, and mentions the first ones', async () => {
+        const others = Array.from({ length: 40 }, () => token({ id: newId() })).join(' ')
+        await save(`${token(by.admin)} ${others} ${token(by.owner)}`)
+        expect(await noticesOf(by.admin)).toHaveLength(1)
+        expect(await noticesOf(by.owner)).toEqual([])
+        const [line, ...more] = linesOf(logs(), 'only the first ones are notified')
+        expect(more).toEqual([])
+        expect(line).toContain(note)
+        expect(line).toMatch(/count\D+42/)
+        expect(line).not.toContain(by.admin.id)
+    })
+
+    test('writes the warning only for a save that adds a person who gets nothing', async () => {
+        const crowd = Array.from({ length: 41 }, () => token({ id: newId() })).join(' ')
+        const saveAfter = async (oldBody: string | null, body: string) => {
+            await post('shared-text', { note, body, oldBody, isOfServer: true })
+            await settleJobs(server)
+            return linesOf(logs(), 'only the first ones are notified', note).length
+        }
+        expect(await saveAfter(null, crowd)).toBe(1)
+        expect(await saveAfter(crowd, `${crowd} and more text`)).toBe(1)
+        // The new person takes a place of the first 40, and the one who loses it was there before
+        expect(await saveAfter(crowd, `${token(by.admin)} ${crowd}`)).toBe(1)
+        expect(await noticesOf(by.admin)).toHaveLength(1)
+        expect(await saveAfter(crowd, `${crowd} ${token(by.owner)}`)).toBe(2)
+    })
+})
+
 describe('the text of the notification', () => {
     let olga: SignedInClient
     beforeAll(async () => {
-        olga = await join('Olga Owner')
+        olga = await newMember('Olga Owner')
     })
 
     const bodyOf = async (body: string) => {
@@ -296,7 +366,7 @@ describe('an edit', () => {
 
 describe('a deleted person', () => {
     test('keeps the mention from before, also after an edit, and gets no new one', async () => {
-        const leaver = await join('Lee Leaver')
+        const leaver = await newMember('Lee Leaver')
         const id = await comment(by.member, `Hi ${token(leaver)}`)
         await manage(leaver, 'DELETE')
         await edit(by.member, id, `Hi ${token(leaver)} and ${token(by.owner)}`)
@@ -307,7 +377,7 @@ describe('a deleted person', () => {
     })
 
     test('stays the author of a comment, with the name', async () => {
-        const leaver = await join('Lou Leaver')
+        const leaver = await newMember('Lou Leaver')
         const id = await comment(leaver, 'Hello')
         await manage(leaver, 'DELETE')
         const found = await rows(by.member, COMMENTS)

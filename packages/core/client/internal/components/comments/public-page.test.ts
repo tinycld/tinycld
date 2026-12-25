@@ -6,7 +6,7 @@ import {
     WithPersonName,
 } from '@tinycld/core/client/internal/components/comments/PersonName'
 import { useCommentDraftStore } from '@tinycld/core/client/internal/lib/comments/draft-store'
-import { CommentComposer, CommentText } from '@tinycld/core/client/ui/comments'
+import { CommentComposer, CommentMarkdown, CommentText } from '@tinycld/core/client/ui/comments'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../tests/element'
 
@@ -30,12 +30,14 @@ test('a visitor sees the names that the comment has itself', () => {
             { 'data-testid': 'page' },
             h(CommentAuthorLine, { userId: null, storedName: 'Vic\u202e Visitor' }),
             h(CommentText, { body: 'Hi [[@01JGFJJZ0000000000000000AA|Ann Lee]], thanks' }),
+            h(CommentMarkdown, { body: '**Bye** [[@01JGFJJZ0000000000000000AA|Bo Li]]' }),
             h(ByName)
         )
     )
     const page = screen.getByTestId('page').textContent
     expect(page).toContain('Vic Visitor')
     expect(page).toContain('Hi @Ann Lee, thanks')
+    expect(page).toContain('Bye @Bo Li')
     expect(page).toContain('by Someone')
 })
 

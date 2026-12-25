@@ -1,13 +1,18 @@
 // The comments of a feature: see "Comments" in CONVERSION.md. The server code of a package can use this file too.
 
-import { partsOf } from '@tinycld/core/shared/internal/lib/comment-parts'
+import {
+    mentionText,
+    partsOf,
+    unknownPersonText,
+} from '@tinycld/core/shared/internal/lib/comment-parts'
+import { escapeMarkdown } from '@tinycld/core/shared/lib/markdown-escape'
 
 /** The fields that the comment collection of each package has. A package adds its own, such as the place of the comment. */
 export interface BaseCommentRow {
     id: string
     /** The first comment of the thread. Null for that comment itself. */
     parent_id: string | null
-    /** Plain text, with a token for each mention. */
+    /** Plain text or Markdown, as the package decides, with a token for each mention. */
     body: string
     /** Only of the first comment of a thread. */
     resolved_at: number | null
@@ -76,17 +81,38 @@ export function parseMentions(body: string): ParsedMention[] {
     return [...mentions.values()]
 }
 
+/**
+ * A Markdown body with `@Name` for each token, for a Markdown renderer. `nameOf` gives the name of now, null for an id of
+ * no user, and undefined when the caller does not know. A name shows as it is: it can have Markdown in it.
+ */
+export function mentionsAsMarkdown(
+    body: string,
+    nameOf: (userId: string) => string | null | undefined
+): string {
+    return partsOf(body)
+        .map(({ text, mention }) => {
+            if (mention === null) return text
+            const name = nameOf(mention.userId)
+            if (name === null) return escapeMarkdown(unknownPersonText(mention.name))
+            return escapeMarkdown(mentionText(name || mention.name))
+        })
+        .join('')
+}
+
 /** The most people whom one comment mentions. */
 export const MAX_MENTIONS = 40
 const MAX_CHARACTERS = 4000
+/** The most that a package can choose. */
+export const MOST_CHARACTERS = 10_000
 /** An id of a user has 26 characters. A longer one is text that somebody hides in a token. */
 const MAX_ID = 32
 
 /**
  * Why nobody can save this body, for the person who writes it. Null when it is right. The fields of the kit ask it, and
- * the server code of the package must ask it too: a text field of a schema has no maximum.
+ * the server code of the package must ask it too: a text field of a schema has no maximum. A package with
+ * `maxCharacters` in `bindComments` gives the same number here.
  */
-export function commentProblem(body: string): string | null {
+export function commentProblem(body: string, maxCharacters = MAX_CHARACTERS): string | null {
     let length = 0
     for (const { text, mention } of partsOf(body)) {
         const isHiding = mention !== null && mention.userId.length > MAX_ID
@@ -94,7 +120,11 @@ export function commentProblem(body: string): string | null {
         length += isHiding ? mention.raw.length : Math.max(text.length, mention?.name?.length ?? 0)
     }
     if (body.trim() === '') return 'Write a comment first.'
-    if (length > MAX_CHARACTERS) return 'A comment has at most 4,000 characters.'
+    if (length > maxCharacters) {
+        // Not `toLocaleString`: the server and the client have different engines, and the text must be the same
+        const limit = String(maxCharacters).replace(/\B(?=(\d{3})+$)/g, ',')
+        return `A comment has at most ${limit} characters.`
+    }
     if (parseMentions(body).length > MAX_MENTIONS) return tooManyMentions
     return null
 }
