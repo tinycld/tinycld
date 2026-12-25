@@ -933,7 +933,26 @@ The last step has three parts: one read of the lines for the four lookups, each 
 
 `FERROBASE_BIN=<release build> node scripts/reports-speed.mjs` measures the route `reports/run` in a quiet window and prints the lines for the tables of this page. A time is the whole call at the client: the session, the check of the definition, the statements with the read rule, and the JSON. It is the median of 5 calls after one warm-up call. `packages/core/server/internal/reports/speed.test.ts` has the cases and their limits. Without the script, it does not measure: it holds the list, and it runs each definition on 3,000 lines.
 
-Not measured yet. The cases of `balanceSheet` need the layout of a statement, which the engine does not have yet.
+**The runs**, measured on 2026-12-25 at 06:59 with a release build of the pin `6fcd7676a`. The load was 5.8 to 8.1, so this was not a quiet window:
+
+| Case | Limit, ms | v1, median of 5, ms | Slowest, ms |
+|---|---|---|---|
+| Trial Balance, 300 lines | 50 | **60**, above its limit | 62 |
+| Trial Balance, 3,000 lines | 70 | 62 | 64 |
+| Trial Balance, 30,000 lines | 400 | 89 | 90 |
+| Balance Sheet, 300 lines | 300 | 112 | 113 |
+| Balance Sheet, 3,000 lines | 350 | 118 | 118 |
+| Balance Sheet, 30,000 lines | 1,000 | 190 | 190 |
+| Balance Sheet, 500,000 lines | 2,000 | 1,378 | 1,388 |
+| Ledger, 60 accounts | none | 104 | 107 |
+| Ledger, 200 accounts | none | 122 | 123 |
+| Year with a running balance, 50,000 lines | 2,000 | 224 | 226 |
+| Year with a running balance, 500,000 lines | 2,000 | 1,467 | 1,626 |
+| One month of one account, 50,000 lines | 1,000 | 136 | 140 |
+| One month of one account, 500,000 lines | 1,000 | 451 | 460 |
+
+- The Trial Balance takes 60 ms with 300 lines and 62 ms with 3,000. So this is the fixed cost of a call, and not the work on the lines.
+- Not measured: the first call after a start of the server, the network, the drawing in the client, more than one user at the same time, and Linux.
 
 ### Make the data again
 
