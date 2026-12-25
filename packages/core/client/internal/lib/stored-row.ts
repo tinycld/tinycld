@@ -36,6 +36,39 @@ export async function withStoredRow<C extends CollectionHandle>(
     }
 }
 
+const columnOf = (row: object, name: string) => (row as Record<string, string>)[name]
+
+/** The most rows that `withStoredRows` reads. */
+const MOST_ROWS = 1000
+
+/**
+ * As `withStoredRow`, for the rows of the server whose `column` has `value`: `work` gets them while the store holds them,
+ * which a change or a delete of one needs.
+ */
+export async function withStoredRows<C extends CollectionHandle, T>(
+    collection: FerrobaseCollection<C>,
+    { column, value }: { column: string; value: string },
+    work: (rows: Record<string, unknown>[]) => Promise<T>
+): Promise<T> {
+    // The column is a name that a form host gives at run time
+    const rows = collection as unknown as Collection<Record<string, unknown>, string>
+    // A subscription of its own, as above
+    const found = createLiveQueryCollection({
+        query: q =>
+            q
+                .from({ row: rows })
+                .where(({ row }) => eq(columnOf(row, column), value))
+                .orderBy(({ row }) => columnOf(row, 'id'))
+                .limit(MOST_ROWS),
+    })
+    try {
+        await answerOf(found.toArrayWhenReady())
+        return await work([...found.toArray] as Record<string, unknown>[])
+    } finally {
+        await found.cleanup()
+    }
+}
+
 /** With no answer, nobody knows more than after the lost save, also when this request itself did not go out. */
 async function answerOf(load: Promise<unknown>): Promise<void> {
     const limit = {
