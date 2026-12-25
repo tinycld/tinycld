@@ -49,12 +49,12 @@ const workOptions = (name: string) => [
     {
         value: 'keep',
         label: 'Keep their work',
-        description: `All records stay as they are, with the name of ${name}. The rules that ${name} owns stop.`,
+        description: `Records stay with the name of ${name}. Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. The shared links close, and the rules that ${name} owns stop.`,
     },
     {
         value: 'give',
         label: 'Give their work to another person',
-        description: `The records that ${name} owns get a new owner. The personal rules stop.`,
+        description: `The records that ${name} owns, also the report drafts, get a new owner. The personal rules stop.`,
     },
 ]
 
@@ -102,14 +102,22 @@ function useRemoval(member: Member, onRemoved: () => void) {
     const isGiving = work === 'give'
     const heirList = useHeirs(member.id, isGiving)
     const heir = heirList.heirs.find(({ id }) => id === heirId)
-    const isCounted = heir !== undefined && preview.isSuccess && preview.variables === heir.id
+    const { mutate: count, variables: countedHeir } = preview
+    const isCountOfHeir = heir !== undefined && countedHeir?.id === heir.id
+    const isOldCount = isCountOfHeir && countedHeir.isGuest !== heir.isGuest
+    const isCounted = isCountOfHeir && !isOldCount && preview.isSuccess
     const isReady = isFormSubmittable(useFormState({ control })) && (!isGiving || isCounted)
     const chooseHeir = (id: string) => {
         setValue('heir', id, { shouldValidate: true })
-        if (id !== '') preview.mutate(id)
+        const chosen = heirList.heirs.find(person => person.id === id)
+        if (chosen) count(chosen)
     }
-    // Another manager can disable, remove or make a guest of the chosen person. When that is taken back, an old count must
-    // not come back with the person.
+    // Another manager can make a guest of the chosen person, or a member of a guest. Then other work moves
+    useEffect(() => {
+        if (isOldCount && !isBusy) count(heir)
+    }, [isOldCount, isBusy, heir, count])
+    // Another manager can disable or remove the chosen person. When that is taken back, an old count must not come back
+    // with the person.
     const isHeirGone = heirId !== '' && heir === undefined
     useEffect(() => {
         if (isHeirGone) setValue('heir', '', { shouldValidate: true })
@@ -183,6 +191,7 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
                         />
                         <Preview
                             isVisible={heir !== undefined}
+                            isGuest={heir?.isGuest === true}
                             preview={preview}
                             onRetry={() => form.chooseHeir(heir?.id ?? '')}
                         />
@@ -224,20 +233,35 @@ function Heir({ isVisible, children }: { isVisible: boolean; children: ReactNode
 
 interface PreviewProps {
     isVisible: boolean
+    /** The new owner is a guest. */
+    isGuest: boolean
     preview: ReturnType<typeof useRemovalPreview>
     onRetry: () => void
 }
 
 /** What the chosen person gets. Without it the manager does not know what the press does, so the button is off. */
-function Preview({ isVisible, preview, onRetry }: PreviewProps) {
+function Preview({ isVisible, isGuest, preview, onRetry }: PreviewProps) {
     const { data, error, isPending } = preview
     if (!isVisible) return null
     return (
         <View testID="member-remove-preview" accessibilityLiveRegion="polite" className="gap-2">
+            <GuestNote isVisible={isGuest} />
             <Counting isVisible={isPending} />
             <PreviewFailure error={error} onRetry={onRetry} />
             <Moved answer={data} />
         </View>
+    )
+}
+
+/** Also when the count has no rule and no link: each package names its own counts, so core cannot know which are links. */
+function GuestNote({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text testID="heir-guest-note" className="text-sm text-foreground">
+            A guest cannot own shared links or rules of the organization. The links close, also
+            those that the new owner has already, and the rules go off. The guest gets the reports,
+            published reports too, and can change and share them.
+        </Text>
     )
 }
 

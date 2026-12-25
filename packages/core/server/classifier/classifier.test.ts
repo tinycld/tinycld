@@ -33,6 +33,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 
 const PROBE = `
 import { hooks, jobs, kv, routes } from 'ferrobase:server'
+import { endLostRequests } from './internal/classifier/lost'
 
 const open = { public: true }
 
@@ -91,6 +92,20 @@ hooks.beforeCommit('core/classifications', async () => {
 hooks.beforeCommit('core/classifier_usage', async ({ changes }) => {
     const isCost = changes.some(({ record, old }) => record && old && record.calls === old.calls)
     if (isCost && (await kv.get('no cost'))) throw new Error('no cost now')
+})
+// The daily job for lost requests, whose memory ends one time: in the transaction of the first record
+jobs.define('probe-lost', async ({ db }) => {
+    await kv.set('lost runs', ((await kv.get('lost runs')) ?? 0) + 1)
+    const transaction = async (work, options) => {
+        const isRecord = !options.key.endsWith('next-job')
+        if (isRecord && !(await kv.get('memory ended'))) {
+            await kv.set('memory ended', true)
+            throw null
+        }
+        return db.transaction(work, options)
+    }
+    const some = { find: (...args) => db.find(...args), transaction }
+    await endLostRequests({ payload: {}, db: some })
 })
 `
 const WIDGETS_SCHEMA = `
@@ -775,9 +790,10 @@ describe('the labels', () => {
 
     test('that are too large make no request', async () => {
         const users = await newUsers(1)
-        const large = Array.from({ length: 20 }, (_, index) => ({
+        const large = Array.from({ length: 12 }, (_, index) => ({
             name: `x${index}`,
-            assignWhen: 'w'.repeat(2_000),
+            // The limit of a request is in bytes, and this character has three
+            assignWhen: '€'.repeat(2_000),
             autoAction: false,
         }))
         await makeLabels(large, users[0])
@@ -1328,6 +1344,32 @@ describe('the daily job for requests that no job ends', () => {
         expect(linesOf(logs, line).length).toBeGreaterThanOrEqual(before + 2)
         expect(asked).toEqual([])
     })
+
+    test('ends the other records when the memory ends for one, and then runs again', async () => {
+        const now = await server.clock.advance(0)
+        // One full page, so the job also starts the next one
+        const all = Array.from({ length: 20 }, () => lost(now - 2 * DAY))
+        await request('core/probe/add-request', all)
+        const records = all.map(({ record_id }) => record_id)
+        const left = (): Promise<Row[]> =>
+            request('core/probe/rows', { name: 'classifier_requests', records })
+        const line = 'the memory of the job ended'
+        const before = linesOf(logs, line).length
+
+        await request('core/probe/enqueue', { name: 'probe-lost', payload: null })
+        await settleJobs(server, { expected: () => true })
+
+        expect(await left()).toEqual([])
+        // The first run did not end well, so there was a second one
+        const runs = (await request('core/probe/kv')).find(
+            ({ key }: { key: string }) => key === 'lost runs'
+        )
+        expect(runs.value).toBeGreaterThanOrEqual(2)
+        expect(linesOf(logs, line)).toHaveLength(before + 1)
+        const told: Told[][] = await request(`widgets/results-of-many/${boss.id}`, records)
+        // One result for each: no work is done two times
+        expect(told).toMatchObject(records.map(() => [{ result: { error: 'interrupted' } }]))
+    })
 })
 
 describe('the limits of a person', () => {
@@ -1499,10 +1541,15 @@ describe('the budget', () => {
         expect(asked).toHaveLength(1)
     })
 
-    test('has the default for a wrong setting', async () => {
-        await save('monthly_budget_usd', -1)
-        await save('auto_action_threshold', 0.2)
-        await save('full_evidence_threshold', '0.1')
+    // `settings.test.ts` has the default for a wrong one that is stored
+    test('has the default when the server refused a wrong setting', async () => {
+        for (const [name, value] of [
+            ['monthly_budget_usd', -1],
+            ['auto_action_threshold', 0.2],
+            ['full_evidence_threshold', '0.1'],
+        ] as const) {
+            await expect(save(name, value)).rejects.toMatchObject({ reason: 'bad_setting' })
+        }
         expect(await request('widgets/facts')).toEqual({ available: true, threshold: 0.9 })
         const done = await classify({ subject: UNSURE, body: '[jev:Junk]' })
         expect(done).toMatchObject({ stage: 'full' })

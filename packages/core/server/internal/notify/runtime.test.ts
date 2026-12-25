@@ -6,22 +6,25 @@ import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/t
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { failedHooksOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { failedHooksOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
 // database of a server has the limits of a read.
 
-/** The page of `activeUsers` in this test. */
-const PAGE_SIZE = 2
-/** Two full pages: the read must see that nothing comes after them. */
+/** The most ids that `activeUsers` reads at one time in this test. */
+const PART_SIZE = 2
+/** More than one part. */
 const GUESTS = 4
+/** More than one answer of an aggregate can have. */
+const CROWD = 1001
 
 const PROBE = `
 import { routes } from 'ferrobase:server'
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-cases'
 import { activeUsers } from '@tinycld/core/server/internal/notify/people'
+import { decideFor } from '@tinycld/core/server/internal/notify/recipient'
 import { safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 routes.get('/probe-texts', () => Response.json(
@@ -31,13 +34,15 @@ routes.post('/probe-paths', async request => Response.json(
     (await request.json()).map(safePath)
 ), { public: true })
 routes.post('/probe-users', async (request, ctx) => Response.json(
-    await activeUsers(ctx.admin.db, await request.json(), ${PAGE_SIZE})
+    await activeUsers(ctx.admin.db, await request.json(), ${PART_SIZE})
 ), { public: true })
-routes.post('/probe-crowd', async (_request, ctx) => {
-    let reads = 0
-    const db = { find: (...query) => { reads += 1; return ctx.admin.db.find(...query) } }
-    const users = await activeUsers(db, { roles: ['guest'] })
-    return Response.json({ reads, ids: users.map(({ id }) => id) })
+routes.post('/probe-crowd', async (_request, ctx) => Response.json(
+    await activeUsers(ctx.admin.db, { roles: ['guest'] })
+), { public: true })
+routes.post('/probe-decisions', async (request, ctx) => {
+    const question = { type: 'automation', userIds: await request.json(), record: null }
+    const answer = decideFor(ctx.admin.db, 'core', question)
+    return Response.json(await answer.then(({ size }) => size, ({ message }) => message))
 }, { public: true })
 `
 
@@ -49,14 +54,15 @@ let member: SignedIn
 let disabled: SignedIn
 let deleted: SignedIn
 
-async function changeUser({ id }: SignedIn, method: string, body?: object) {
-    const answer = await owner.fetch(`/api/auth/admin/users/${id}`, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+const changeUser = ({ id }: SignedIn, method: string, body?: object) =>
+    withLog(server, async () => {
+        const answer = await owner.fetch(`/api/auth/admin/users/${id}`, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+        expect(answer.ok, await answer.text()).toBe(true)
     })
-    expect(answer.ok, await answer.text()).toBe(true)
-}
 
 /** Past the server: 500 sign-ins take more than 30 s on a busy machine. Only the rows are there, not the accounts. */
 function copyGuest(count: number) {
@@ -116,15 +122,16 @@ afterAll(async () => {
     app?.remove()
 })
 
-async function post<Result>(path: string, body: unknown): Promise<Result> {
-    const answer = await server.fetch(`/api/core/${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
+const post = <Result>(path: string, body: unknown): Promise<Result> =>
+    withLog(server, async () => {
+        const answer = await server.fetch(`/api/core/${path}`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+        })
+        const text = await answer.text()
+        expect(answer.ok, text).toBe(true)
+        return JSON.parse(text)
     })
-    const text = await answer.text()
-    expect(answer.ok, text).toBe(true)
-    return JSON.parse(text)
-}
 
 const activeUsers = (where: { roles?: string[]; ids?: string[] }) =>
     post<Reader[]>('probe-users', where)
@@ -138,6 +145,12 @@ test('fits each text as in the unit test', async () => {
 test('checks a path as in the unit test', async () => {
     const paths = ['/a/widgets/1?thread=2', '/a/%2e%2e/api', '/a/x\u0085', '/a\\x', '/abc']
     expect(await post('probe-paths', paths)).toEqual([paths[0], null, null, null, null])
+})
+
+test('decides for at most 100 users at one time', async () => {
+    const ids = Array.from({ length: 101 }, () => newId())
+    expect(await post('probe-decisions', ids.slice(1))).toBe(100)
+    expect(await post('probe-decisions', ids)).toContain('at most 100')
 })
 
 describe('activeUsers', () => {
@@ -164,15 +177,17 @@ describe('activeUsers', () => {
         expect(await activeUsers({ ids: [owner.id], roles: [] })).toEqual([])
     })
 
-    test('reads more than one page, by role and by id', async () => {
+    test('reads more than one part, by role and by id', async () => {
         const guests = idsOf(await activeUsers({ roles: ['guest'] }))
         expect(new Set(guests).size).toBe(GUESTS)
         expect(guests).toHaveLength(GUESTS)
         expect(idsOf(await activeUsers({ ids: guests }))).toEqual(guests)
-        // The last page is not full
-        const all = idsOf(await activeUsers({}))
-        expect(all).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
-        expect(all.length % PAGE_SIZE).toBe(1)
+        const all = await activeUsers({})
+        expect(idsOf(all)).toEqual(idsOf([...guests.map(id => ({ id })), owner, admin, member]))
+        const roleOf = new Map(all.map(({ id, role }) => [id, role]))
+        for (const id of guests) expect(roleOf.get(id)).toBe('guest')
+        const others = [owner, admin, member].map(({ id }) => roleOf.get(id))
+        expect(others).toEqual(['owner', 'admin', 'member'])
     })
 
     test('reads more ids than one query takes', async () => {
@@ -182,11 +197,11 @@ describe('activeUsers', () => {
     })
 
     // The last test of the file: the others count the guests
-    test('reads more users than its own page', async () => {
-        const crowd = 501
-        copyGuest(crowd - GUESTS)
-        const { reads, ids } = await post<{ reads: number; ids: string[] }>('probe-crowd', {})
-        expect(reads).toBe(2)
-        expect(new Set(ids).size).toBe(crowd)
+    test('reads more users than one answer can have', async () => {
+        copyGuest(CROWD - GUESTS)
+        const found = await post<Reader[]>('probe-crowd', {})
+        expect(found).toHaveLength(CROWD)
+        expect(new Set(idsOf(found)).size).toBe(CROWD)
+        expect(found.every(({ role }) => role === 'guest')).toBe(true)
     })
 })

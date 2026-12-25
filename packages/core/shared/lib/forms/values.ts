@@ -1,4 +1,5 @@
 import { applyComputed } from '@tinycld/core/shared/internal/lib/forms/compute'
+import { sameValue } from '@tinycld/core/shared/internal/lib/forms/same-value'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import type { ZodTypeAny } from 'zod'
 import {
@@ -104,12 +105,20 @@ function dateSchema({ custom, required, missing }: KindSchemaInput): ZodTypeAny 
     return required ? z.string(absent(missing)).min(1, missing).pipe(d) : d.nullable()
 }
 
+/** One of `values`. The text of the schema library would name the values of the code. */
+function choiceSchema(values: [string, ...string[]], missing: string) {
+    return z.enum(values, {
+        error: ({ input }) =>
+            input === undefined || input === null ? missing : 'Choose one of the options',
+    })
+}
+
 function selectSchema(input: KindSchemaInput): ZodTypeAny {
     const { custom, required, multiple, missing, label, options } = input
     const allowed = (options ?? (custom?.kind === 'select' ? custom.options : [])).map(o => o.value)
     const one =
         allowed.length > 0
-            ? z.enum(allowed as [string, ...string[]], absent(missing))
+            ? choiceSchema(allowed as [string, ...string[]], missing)
             : z.never({ message: `${label} has no options` })
     if (!multiple) return required ? one : one.nullable()
     const many = z.array(one, absent(missing))
@@ -148,7 +157,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
     switch (c.kind) {
         case 'text': {
             const text = z.string(absent(missing))
-            const t = c.maxLength ? text.max(c.maxLength) : text
+            const t = c.maxLength ? text.max(c.maxLength, `${c.label} is too long`) : text
             return needed ? t.trim().min(1, missing) : optional(t)
         }
         case 'number': {
@@ -161,7 +170,7 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
             return needed ? filledCell(missing).pipe(dateValueSchema) : optional(dateValueSchema)
         case 'select': {
             const values = c.options.map(o => o.value) as [string, ...string[]]
-            const one = z.enum(values, absent(missing))
+            const one = choiceSchema(values, missing)
             return needed ? filledCell(missing).pipe(one) : optional(one)
         }
         case 'computed':
@@ -191,7 +200,9 @@ function kindRowSchema(columns: readonly TableColumn[], rowKinds: HostRowKind[])
         }
         return z.object(shape).passthrough()
     })
-    return z.discriminatedUnion('kind', [first, ...rest])
+    return z.discriminatedUnion('kind', [first, ...rest], {
+        error: 'This table has no rows of this kind',
+    })
 }
 
 function tableSchema({ custom, builtin, required, missing }: KindSchemaInput): ZodTypeAny {
@@ -259,34 +270,19 @@ function hostValueSchema(own: ZodTypeAny, required: boolean, missing: string): Z
 }
 
 /**
- * A hidden table is sent with its rows, so a text in a number cell must not be sent: the server refuses the whole write.
- * No cell shows the error, so its text names the table and the column. The limits are for the server, which knows if
- * the number is a stored one.
- */
-function hiddenTableSchema(label: string, columns: readonly TableColumn[]): ZodTypeAny {
-    const numbers = columns.filter(c => c.kind === 'number')
-    const isText = (cell: unknown) => typeof cell === 'string' && cell !== ''
-    const rowsSchema = z.unknown().superRefine((rows, ctx) => {
-        if (!Array.isArray(rows)) return
-        const wrong = numbers.find(c => rows.some(row => isText(row[c.key])))
-        if (wrong)
-            ctx.addIssue({ code: 'custom', message: `${label}: ${wrong.label} must be a number` })
-    })
-    return rowsSchema.optional()
-}
-
-/**
- * The submit schema for the fields visible in this state, and for the number cells of a hidden
- * table. Rows, sections and collaborative text are excluded. A custom built-in whose component is
- * a key of `schemas` takes that schema. `recordSchema` is the host's whole-record check, run after
- * the field schemas.
+ * The submit schema for the fields visible in this state. Rows, sections and collaborative text are
+ * excluded. A custom built-in whose component is a key of `schemas` takes that schema.
+ * `recordSchema` is the host's whole-record check, run after the field schemas. It reads what
+ * `recordOf` makes of the values: the record as the save leaves it. A hidden value that is not
+ * sent must not stop the save.
  */
 export function buildSchema(
     def: FormDefinition,
     host: FormHostDef,
     state: FormState,
     schemas: HostSchemas = {},
-    recordSchema?: ZodTypeAny
+    recordSchema?: ZodTypeAny,
+    recordOf: (values: FormValues) => FormValues = values => values
 ) {
     const shape: Record<string, ZodTypeAny> = {}
     for (const f of def.fields) {
@@ -295,11 +291,7 @@ export function buildSchema(
         const { kind, builtin } = resolveKind(host, f)
         if (kind === 'computed') continue
         const st = state.fields[f.key]
-        if (!st?.visible) {
-            const columns = tableColumnsOf(host, f)
-            if (columns) shape[f.key] = hiddenTableSchema(f.label, columns)
-            continue
-        }
+        if (!st?.visible) continue
         // A host component knows its value's shape and its own messages; core cannot
         // read them from the definition.
         const own = kind === 'custom' && builtin?.component ? schemas[builtin.component] : undefined
@@ -315,7 +307,7 @@ export function buildSchema(
     // runs the check even after a field failed, so every error shows at once.
     return fields.superRefine(
         (values, ctx) => {
-            const result = recordSchema.safeParse(values)
+            const result = recordSchema.safeParse(recordOf(values))
             if (!result.success) for (const issue of result.error.issues) ctx.addIssue({ ...issue })
         },
         { when: () => true }
@@ -414,31 +406,60 @@ export function computedKeysOf(def: FormDefinition, host: FormHostDef): string[]
 }
 
 /**
- * The values without each hidden number field that has a text or a number outside its limits. The schema does not check
- * a hidden field, but the server does: it would refuse the whole record for a number that the user cannot see. On an
- * update, the stored value stays. The server takes a stored number that did not change, so it is not wrong, also when
- * the limits changed later. A hidden table is sent as it is: its schema refuses a wrong cell.
+ * The values without each hidden one that `isWrongHidden` finds. The schema does not check a hidden field, but the
+ * server does: it would refuse the whole record for a value that the user cannot see. On an update, the stored value
+ * stays. The server takes a stored value that did not change, so it is not wrong, also when the limits changed later. A
+ * table goes or stays with all its rows.
  */
-export function withoutHiddenWrongNumbers(
+export function withoutHiddenWrongValues(
     def: FormDefinition,
     host: FormHostDef,
     state: FormState,
     values: FormValues,
-    /** The values of the record before the edit; none for a new record. */
+    /** The values of the record before the edit. A new record has none, or `emptyTablesOf`. */
     stored: FormValues = {}
 ): FormValues {
     const out: FormValues = { ...values }
     for (const f of def.fields) {
-        if (state.fields[f.key]?.visible || resolveKind(host, f).kind !== 'number') continue
+        if (state.fields[f.key]?.visible) continue
         const value = values[f.key]
-        if (value !== stored[f.key] && !schemaFor(host, f, false).safeParse(value).success)
-            delete out[f.key]
+        const old = stored[f.key]
+        if (!sameValue(value, old) && isWrongHidden(host, f, state, value, old)) delete out[f.key]
     }
     return out
 }
 
-/** What a write sends: every table's rows completed, a cleared number as null, then the computed values. */
-export function prepareValues(
+/** True when the cell at the path of an error holds what the stored row with the same id has. */
+function isStoredCell(rows: unknown, stored: unknown, [index, column]: PropertyKey[]): boolean {
+    if (!Array.isArray(rows) || !Array.isArray(stored)) return false
+    if (typeof index !== 'number' || typeof column !== 'string') return false
+    const row = rows[index]
+    const old = stored.find(({ id }) => id === row.id)
+    return old !== undefined && sameValue(blankToNull(row[column]), blankToNull(old[column]))
+}
+
+/**
+ * True for a value of a field that is not shown, when the field refuses it: a text or a number outside the limits in a
+ * number field, in a choice list a value that the options of the moment do not have, and a table with a cell that its
+ * column refuses. Nobody can correct it. A cell as `stored` has it is not wrong, because the server takes it.
+ */
+export function isWrongHidden(
+    host: FormHostDef,
+    field: FormField,
+    state: FormState,
+    value: unknown,
+    stored?: unknown
+): boolean {
+    const { kind } = resolveKind(host, field)
+    if (kind !== 'number' && kind !== 'select' && kind !== 'table') return false
+    const options = state.fields[field.key]?.options
+    const { error } = schemaFor(host, field, false, options).safeParse(value)
+    if (!error) return false
+    return kind !== 'table' || error.issues.some(({ path }) => !isStoredCell(value, stored, path))
+}
+
+/** The values with every table's rows completed and a cleared number as null. */
+export function completeTables(
     def: FormDefinition,
     host: FormHostDef,
     values: FormValues
@@ -452,5 +473,14 @@ export function prepareValues(
         if (resolveKind(host, f).kind === 'number' && f.key in out)
             out[f.key] = blankToNull(out[f.key])
     }
-    return applyComputed(def, host, out)
+    return out
+}
+
+/** What a write sends: every table's rows completed, a cleared number as null, then the computed values. */
+export function prepareValues(
+    def: FormDefinition,
+    host: FormHostDef,
+    values: FormValues
+): FormValues {
+    return applyComputed(def, host, completeTables(def, host, values))
 }

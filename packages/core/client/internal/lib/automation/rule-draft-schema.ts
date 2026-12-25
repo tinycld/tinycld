@@ -7,8 +7,10 @@ import {
     isCompatible,
 } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import {
+    isSameDraft,
     plainConditions,
     type RuleDraft,
+    rowOfDraft,
     textOf,
 } from '@tinycld/core/client/internal/lib/automation/draft'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
@@ -19,6 +21,7 @@ import {
     type CatalogResponse,
     type CatalogTrigger,
     type RuleActionItem,
+    SECRET_MAX,
     TRIGGER_ORG_ONLY,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 import { CORE_PKG_SLUG } from '@tinycld/core/shared/internal/lib/automation/core-defs'
@@ -34,6 +37,7 @@ import {
     pageLink,
     webhookAddress,
 } from '@tinycld/core/shared/internal/lib/automation/outgoing'
+import { problemOfSize } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { conditionsAstSchema } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import { hasPlaceholder } from '@tinycld/core/shared/internal/lib/automation/template'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
@@ -144,13 +148,16 @@ function issuesOfTrigger(draft: RuleDraft, trigger: CatalogTrigger): Issue[] {
 /** What is wrong with the value of a param, or undefined. */
 function problemOfParam(
     ref: string,
-    { key, label, field, required }: CatalogParam,
+    { key, label, field, required, secret }: CatalogParam,
     value: unknown
 ) {
     if (isBlank(value)) {
         return required || field.type === 'relation' ? `${label} is required` : undefined
     }
     const text = String(value)
+    if (secret && text.length > SECRET_MAX) {
+        return `${label}: use ${SECRET_MAX} characters or fewer.`
+    }
     const address = ADDRESSES[`${ref} ${key}`]?.(text)
     if (address !== undefined) return address
     if (hasPlaceholder(text)) return
@@ -234,6 +241,12 @@ export function ruleDraftSchemaFor(
             stopProcessing: z.boolean(),
         })
         .superRefine((draft, ctx) => {
+            // First, because the issues of one action go below it. A stored rule above the limits can still be opened
+            const isStored = stored !== undefined && isSameDraft(draft, stored)
+            const problem = isStored ? null : problemOfSize(rowOfDraft(draft))
+            if (problem !== null) {
+                ctx.addIssue({ code: 'custom', message: problem, path: ['actions'] })
+            }
             for (const issue of catalogIssues(draft, catalog, stored)) {
                 ctx.addIssue({ code: 'custom', ...issue })
             }

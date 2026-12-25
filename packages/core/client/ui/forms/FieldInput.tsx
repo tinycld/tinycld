@@ -1,4 +1,5 @@
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
+import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { choiceA11y, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
     BuiltinFieldProps,
@@ -28,11 +29,12 @@ import {
 import { CheckSquare, Square } from 'lucide-react-native'
 import type { ComponentType, ReactElement } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, type PressableProps, Text, View } from 'react-native'
 import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
 import { formatComputed } from './fields/format-computed'
+import { PendingFileField } from './fields/PendingFileField'
 import { TableField } from './fields/TableField'
 
 export interface FieldInputProps {
@@ -55,7 +57,8 @@ export interface FieldInputProps {
     computed?: FormValues
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
-    /** The id of the error text of the cell, for a screen reader. Only while the cell shows an error. */
+    isInvalid?: boolean
+    /** The ids of the error and the note that the cell shows now, for a screen reader. */
     errorId?: string
 }
 
@@ -95,9 +98,14 @@ function CheckboxRow({
 }) {
     const fg = useThemeColor('foreground')
     const Icon = isChecked ? CheckSquare : Square
+    const onPress = () => onToggle(option.value)
+    const onKeyDown: PressableProps['onKeyDown'] = event => {
+        if (!disabled) pressOnSpace(event, onPress)
+    }
     return (
         <Pressable
-            onPress={() => onToggle(option.value)}
+            onPress={onPress}
+            onKeyDown={onKeyDown}
             disabled={disabled}
             {...choiceA11y('checkbox', isChecked, disabled)}
             className="flex-row items-center py-1"
@@ -115,6 +123,7 @@ function CheckboxRows({
     disabled,
     testID,
     label,
+    isInvalid,
     errorId,
 }: {
     options: SelectOption[]
@@ -123,10 +132,11 @@ function CheckboxRows({
     disabled: boolean
     testID: string
     label: string
+    isInvalid: boolean
     errorId?: string
 }) {
     return (
-        <View testID={testID} {...groupA11y(label, errorId)}>
+        <View testID={testID} {...groupA11y(label, isInvalid, errorId)}>
             {options.map(o => (
                 <CheckboxRow
                     key={o.value}
@@ -161,7 +171,7 @@ function CheckboxGroup({
         <Uncontrolled<string[] | null>
             name={name}
             control={control}
-            render={(value, onChange) => {
+            render={(value, onChange, isInvalid) => {
                 const selected = Array.isArray(value) ? value : []
                 const toggle = (v: string) =>
                     onChange(
@@ -175,6 +185,7 @@ function CheckboxGroup({
                         disabled={disabled}
                         testID={testID}
                         label={label}
+                        isInvalid={isInvalid}
                         errorId={errorId}
                     />
                 )
@@ -379,13 +390,14 @@ function ChecklistKind({ field, control, disabled, testID, label, errorId }: Kin
         <Uncontrolled<ChecklistItem[] | null>
             name={field.key}
             control={control}
-            render={(v, set) => (
+            render={(v, set, isInvalid) => (
                 <ChecklistField
                     value={v}
                     onChange={set}
                     disabled={disabled}
                     testID={testID}
                     accessibilityLabel={label}
+                    isInvalid={isInvalid}
                     errorId={errorId}
                 />
             )}
@@ -483,7 +495,13 @@ function hasHostComponent(resolved: Resolved, ui: FormHostUi | null): boolean {
     return Boolean(name && ui?.components[name])
 }
 
-/** The canvas never mounts a host component: it stands in for the package's own UI. */
+/** The kind of the control that core draws, or `custom` when a component of the host draws the field. */
+export function drawnKind(host: FormHost, field: FormField, ui: FormHostUi | null): string {
+    const resolved = resolveKind(host, field)
+    return hasHostComponent(resolved, ui) ? 'custom' : resolved.kind
+}
+
+/** The canvas never mounts a host component:it stands in for the package's own UI. */
 function DesignPlaceholder({ host }: { host: FormHost }) {
     return (
         <View className="rounded-md border border-dashed border-border px-3 py-2">
@@ -587,14 +605,37 @@ function TableKind(props: KindProps) {
             rowShortcuts={resolved.builtin?.rowShortcuts ?? false}
             insertShortcuts={resolved.builtin?.insertShortcuts}
             testID={testID}
+            isInvalid={props.isInvalid ?? false}
             errorId={props.errorId}
         />
     )
 }
 
-/** The input of a kind that `fieldKinds` gives. */
+/** A page with no session has no record to store a file in: the files wait in the page until the submit. */
+function PendingFileKind({ field, control, resolved, disabled, testID, label }: KindProps) {
+    const file = resolved.custom?.kind === 'file' ? resolved.custom : undefined
+    return (
+        <Uncontrolled<string | string[] | null>
+            name={field.key}
+            control={control}
+            render={(value, onChange) => (
+                <PendingFileField
+                    value={value}
+                    onChange={onChange}
+                    multiple={file?.multiple ?? false}
+                    accept={file?.accept ?? []}
+                    disabled={disabled}
+                    testID={testID}
+                    accessibilityLabel={label}
+                />
+            )}
+        />
+    )
+}
+
+/** The input of a kind that `fieldKinds` gives, and the file input of a public page. */
 function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
-    const Component = fieldKinds[kind]
+    const Component = kind === 'file' && props.pendingFiles ? PendingFileKind : fieldKinds[kind]
     if (Component) return <Component {...props} />
     return (
         // No `accessibilityLabel`: a native screen reader would say it in place of the text
@@ -603,6 +644,8 @@ function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
         </Text>
     )
 }
+
+const autofillOf = (key: string) => (key === 'name' || key === 'email' ? key : undefined)
 
 function KindInput(props: KindProps) {
     const { field, control, resolved, disabled, testID, label, errorId } = props
@@ -619,6 +662,10 @@ function KindInput(props: KindProps) {
                     testID={testID}
                     accessibilityLabel={label}
                     onSubmitEditing={props.onSubmitEditing}
+                    // The form moves the focus after a submit. A blur on submit can come after that, and takes it away
+                    blurOnSubmit={!props.onSubmitEditing}
+                    // A visitor types their own name and address. In a record of the app, they are another person's
+                    autoComplete={props.pendingFiles ? autofillOf(field.key) : undefined}
                 />
             )
         case 'textarea':

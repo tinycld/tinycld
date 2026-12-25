@@ -456,7 +456,7 @@ describe('a submit', () => {
         const visit = await opened()
         const wrong = await submit(visit, fresh(visit, { stamp: 'x' }))
         expect(await answerOf(wrong)).toMatchObject(refused(400, 'invalid_stamp'))
-        const { stamp } = await (await server.fetch(visit.form.path)).json()
+        const stamp = await forms.youngStamp(visit.form)
         const soon = await submit(visit, fresh(visit, { stamp }))
         expect(await answerOf(soon)).toMatchObject(refused(400, 'too_fast'))
         expect(stored(visit)).toEqual([])
@@ -482,6 +482,25 @@ describe('a submit', () => {
             )
         }
         expect((await submit(visit, { ...good, clientId: 'a'.repeat(64) })).status).toBe(200)
+    })
+
+    // JSON can hold half a surrogate pair, and the database cannot
+    test('with half a character in a text cannot be read', async () => {
+        const visit = await opened()
+        const marked = JSON.stringify(fresh(visit, { answers: { name: 'HALF' } }))
+        const bodies = [
+            marked.replace('HALF', 'a\\ud800b'),
+            marked.replace('HALF', 'a\\udc00'),
+            marked.replace('"HALF"', '[{"\\ud83d":1}]'),
+        ]
+        for (const body of bodies) {
+            expect(await answerOf(await submit(visit, body))).toMatchObject(
+                refused(400, 'unreadable_submission')
+            )
+        }
+        expect(stored(visit)).toEqual([])
+        const whole = marked.replace('HALF', '\\ud83d\\ude00')
+        expect(await answerOf(await submit(visit, whole))).toEqual(OK)
     })
 
     test('with values that are nested too deep, or too many, cannot be read', async () => {

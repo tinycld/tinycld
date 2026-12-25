@@ -16,7 +16,7 @@ import {
     startCoreServer,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 const ROLES: Role[] = ['owner', 'admin', 'member', 'guest']
 
@@ -283,14 +283,21 @@ const newLabel = async (client: Client, user: string | null) => {
     return make(client, 'core/labels', user === null ? row : { ...row, user })
 }
 
+let app = 'widgets'
+
 /** A row of `classifier_labels` with no `user`: the organization has it. */
 const option = (label: string, values: Row = {}) => {
     const id = newId()
-    return { id, app: 'widgets', name: id, label, assign_when: 'It is an order.', ...values }
+    return { id, app, name: id, label, assign_when: 'It is an order.', ...values }
 }
 
 describe('classifier_labels', () => {
     const address = 'core/classifier_labels'
+
+    // Each test has its own app: an app takes only a few labels
+    beforeEach(() => {
+        app = `app-${newId()}`
+    })
 
     // [role, org, mine, foreign]
     test.each([

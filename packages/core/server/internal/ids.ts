@@ -1,8 +1,10 @@
 // The ids of many rows, without the rows. At the pin, `db.find` has no choice of fields, and `db.aggregate` has no pages.
 //
-// THE INDEX: the collection needs an index with the fields of the filter first, and then `id`. Without one, each part reads
-// all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the filter, which comes
-// before `id` in that index, and 0.06 s with it. With an index that ends with a date, use `datedPartsOf`.
+// THE INDEX: the collection needs an index with the fields that the filter compares with `_eq` first, and then `id`. Without
+// one, each part reads all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the
+// filter, which comes before `id` in that index, and 0.06 s with it. Each other field of the filter, such as a date with a
+// range, must be in the index too, after `id`. Else the count reads each row to look at that field, and SQLite reads a row
+// from its start to that column, with the large texts before it. With an index that ends with a date, use `datedPartsOf`.
 //
 // THE COST: a daily job that goes over 20,000 rules by these ids takes 0.6 to 0.7 s in all (M4 Pro, a busy machine).
 
@@ -16,9 +18,9 @@ const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /**
  * The ids of the rows that match, in their order, in parts of 1,000 at most. For work on each row of a person:
- * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without an
- * index of the fields of `where` and then `id`, each part reads all rows that match. Give no `prefix`: it is for the
- * parts of a part.
+ * `db.find` gives the full rows, and a few rows with a large `json` field fill the memory of a hook or a job. Without the
+ * index that the head of this file describes, each part reads all rows that match. Give no `prefix`: it is for the parts
+ * of a part.
  */
 export async function* idPartsOf<A extends Address>(
     db: AggregateDb,
@@ -145,21 +147,6 @@ export async function* idPagesOf(
             yield part.slice(start, start + size)
         }
     }
-}
-
-/** The first `size` ids of `idPartsOf`. */
-export async function firstIdsOf<A extends Address>(
-    db: AggregateDb,
-    collection: A,
-    where: Where<NoInfer<A>>,
-    size: number
-): Promise<string[]> {
-    const ids: string[] = []
-    for await (const part of idPartsOf(db, collection, where)) {
-        ids.push(...part)
-        if (ids.length >= size) break
-    }
-    return ids.slice(0, size)
 }
 
 /** All the ids of `idPartsOf`. Their number has no limit here, so count first. */

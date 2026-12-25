@@ -47,6 +47,12 @@ export const CORE_KINDS: readonly NotificationKind[] = [
     { type: 'automation', package: 'core', access: 'self', isMutable: true },
     { type: 'automation_disabled', package: 'core', access: 'self', isMutable: true },
     {
+        type: 'core.web_form.retention_failed',
+        package: 'core',
+        access: 'administrators',
+        isMutable: true,
+    },
+    {
         type: 'core.web_form.delivery_failed',
         package: 'core',
         access: 'administrators',

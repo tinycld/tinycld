@@ -8,6 +8,7 @@
 // so long that the step runs again and pays for a second request.
 
 import { type Db, type JobContext, jobs, kv, log, type Tx } from 'ferrobase:server'
+import { activePersons } from '@tinycld/core/server/internal/automation/owner'
 import {
     evidenceOf,
     optionsOf,
@@ -19,7 +20,7 @@ import { askInBudget } from '@tinycld/core/server/internal/classifier/engine'
 import { findSource } from '@tinycld/core/server/internal/classifier/entries'
 import { type Group, groupsOf, type Member } from '@tinycld/core/server/internal/classifier/groups'
 import { giveTurnBack, takeTurn } from '@tinycld/core/server/internal/classifier/limits'
-import { activeUsers, readLabels } from '@tinycld/core/server/internal/classifier/members'
+import { readLabels } from '@tinycld/core/server/internal/classifier/members'
 import { readClassifierSettings } from '@tinycld/core/server/internal/classifier/settings'
 import {
     afterAnswer,
@@ -57,7 +58,7 @@ async function readMembers(db: Db, { app, requests, step, firstOptions }: StepPa
         where: { id: { _in: requests }, step: { _eq: step } },
     })
     if (rows.length === 0) return null
-    const users = await activeUsers(
+    const users = await activePersons(
         db,
         rows.map(({ user }) => user)
     )

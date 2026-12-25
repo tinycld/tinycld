@@ -2,7 +2,8 @@
 // data of a spec in another worker. Specs in one worker share the database of its server.
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { type Browser, type BrowserContext, test as base } from '@playwright/test'
-import { type NewMember, type NewMemberRole, newMemberOf } from './accounts'
+import { type NewMember, type NewMemberRole, newMemberOf, nextAddress } from './accounts'
+import { prepareTraces } from './frame-trace'
 import {
     attachFreezes,
     endWatches,
@@ -10,6 +11,7 @@ import {
     freezeRecords,
     watchFrozenPages,
 } from './frozen-page'
+import { type TakeTurn, takeThreadTurn } from './process-state'
 
 export { expect } from '@playwright/test'
 export type { TestServer }
@@ -23,6 +25,8 @@ interface TestFixtures {
     watchesFreezes: boolean
     /** Where the lines of the watch go: the log of the run. */
     freezeLog: { say: (line: string) => void }
+    /** Who may take the state of the threads: a freeze on purpose must not take the turn of a real one. */
+    threads: { takeTurn: TakeTurn }
     /** The watch of all pages of the test. `context` ends it before its pages close, for the last look at a failed test. */
     freezes: { end: () => Promise<void> }
 }
@@ -46,7 +50,7 @@ interface WorkerFixtures {
 }
 
 // `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
-// `accounts.ts`: a page sends no `X-Forwarded-For`, so it keeps its address
+// `accounts.ts` and for `giveAddress`
 const start = (env: string) =>
     startServer({
         app: '.',
@@ -56,6 +60,15 @@ const start = (env: string) =>
         binary: process.env.FERROBASE_BIN,
         trustProxy: true,
     })
+
+/**
+ * Each context is another client for the server, as persons on their own devices are. With one address for all, the specs
+ * of a worker share its limit of 30 invites and reset links in 15 minutes, and the last ones get a refusal.
+ */
+function giveAddress(context: BrowserContext): void {
+    // It goes out before the first request of a page: Playwright keeps the order. It fails only for a context that closed
+    context.setExtraHTTPHeaders({ 'X-Forwarded-For': nextAddress() }).catch(() => undefined)
+}
 
 /** The record of a freeze can need seconds after a test that passed. With its own limit, it takes no time of the test. */
 const FREEZES_MS = 60_000
@@ -82,24 +95,34 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     },
     watchesFreezes: [true, { option: true }],
     freezeLog: { say: line => console.warn(line) },
+    threads: { takeTurn: takeThreadTurn },
     workerBrowser: [{}, { scope: 'worker' }],
     browser: [
         async ({ browser, workerBrowser }, use) => {
             workerBrowser.browser = browser
-            browser.on('context', context => workerBrowser.watch?.(context))
+            browser.on('context', context => {
+                giveAddress(context)
+                workerBrowser.watch?.(context)
+            })
+            // Nothing waits for it, so it delays no test. A browser that closes before its end has no problem.
+            prepareTraces(browser).then(problem => {
+                if (problem === undefined || !browser.isConnected()) return
+                console.warn(`A freeze in this worker can have no trace. ${problem}`)
+            })
             await use(browser)
         },
         { scope: 'worker' },
     ],
     freezes: [
-        async ({ watchesFreezes, freezeLog, workerBrowser }, use, testInfo) => {
+        async ({ watchesFreezes, freezeLog, threads, workerBrowser }, use, testInfo) => {
             if (!watchesFreezes) {
                 await use({ end: async () => undefined })
                 return
             }
             const records = freezeRecords(
                 name => testInfo.outputPath(name),
-                line => freezeLog.say(`${testInfo.titlePath.join(' › ')}: ${line}`)
+                line => freezeLog.say(`${testInfo.titlePath.join(' › ')}: ${line}`),
+                threads.takeTurn
             )
             const watches: FreezeWatch[] = []
             const watch = (context: BrowserContext) => {

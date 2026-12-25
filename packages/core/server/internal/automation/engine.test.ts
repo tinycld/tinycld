@@ -20,6 +20,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { offName, SWITCHES_APP } from '@tinycld/core/shared/internal/lib/notify/switches'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // A package cannot import the engine, which is internal. So the server code of core in the copy of the app registers fictional
@@ -66,12 +67,12 @@ function makeStub(address, valuesOf) {
             case 'recolor': return void (await ctx.write(tx => tx.update(address, record.id, { color: 'c' + Date.now() })))
             case 'delete it': return void (await ctx.write(tx => tx.delete(trigger.collection, record.id)))
             case 'new name': return void (await ctx.write(tx => tx.update(address, record.id, { name: newId() })))
-            case 'new emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: newId() })))
+            case 'new emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: newId().slice(-16) })))
             case 'rename two times': return void (await ctx.write(async tx => {
                 await tx.update(address, record.id, { name: 'x' })
                 await tx.update(address, record.id, { name: 'y' })
             }))
-            case 'paint me': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_color: 'c' + Date.now() })))
+            case 'paint me': return void (await ctx.write(async tx => tx.update('users', owner.id, { avatar_color: (await tx.get('users', owner.id)).avatar_color === 'teal' ? 'pink' : 'teal' })))
             case 'my emoji': return void (await ctx.write(tx => tx.update('users', owner.id, { avatar_emoji: 'by a rule' })))
             case 'direct': return void (await ctx.db.create(address, valuesOf(ctx)))
             case 'fail': throw new Error('It failed.\\nwith a second line')
@@ -408,6 +409,19 @@ hooks.beforeCommit('widgets/parts', ({ changes }) => {
 })
 `
 
+/**
+ * Gives the check of the owner a switch, `refuse owner` in `kv`, that makes it ask for a group by `role`. The server
+ * refuses that, because `role` has a read rule.
+ */
+function letOwnerFail(file: string) {
+    const text = readFileSync(file, 'utf8')
+    const group = "groupBy: ['id'],"
+    if (!text.includes(group)) throw new Error(`${file} has no ${group}`)
+    const withSwitch =
+        "groupBy: ((await kv.get('refuse owner')) ? ['id', 'role'] : ['id']) as never,"
+    writeFileSync(file, `import { kv } from 'ferrobase:server'\n${text.replace(group, withSwitch)}`)
+}
+
 let app: ScratchApp
 let logs: string
 let server: TestServer
@@ -426,6 +440,7 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
+    letOwnerFail(join(app.dir, 'packages/core/server/internal/automation/owner.ts'))
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     // Beside the app, so `app.remove()` removes the log too
     logs = join(app.dir, '../logs')
@@ -518,6 +533,11 @@ async function runsOf(client: SignedInClient, ruleId: string) {
     const all = (await rows(client, 'core/rule_runs')) as Run[]
     return all.filter(({ rule }) => rule === ruleId).sort((a, b) => (a.id < b.id ? -1 : 1))
 }
+const find = async (collection: string, where: object) =>
+    (await probe({ op: 'find', collection, where })) as Row[]
+/** Also those that their person cannot read now. */
+const storedRunsOf = async (id: string) =>
+    (await find('core/rule_runs', { rule: { _eq: id } })) as Run[]
 const ruleOf = async (client: SignedInClient, id: string) =>
     (await rows(client, 'core/rules')).find(row => row.id === id)
 
@@ -738,6 +758,7 @@ describe('the order', () => {
 describe('the owner of a rule', () => {
     const NOT_ADMIN =
         'The author of this rule is not an admin any more. An admin must save it again.'
+    const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
 
     test.each<[string, object]>([
         ['lost the role', { role: 'member' }],
@@ -762,42 +783,39 @@ describe('the owner of a rule', () => {
         await probe({ op: 'write', names: ['a'], user: member.id })
         await settle()
         await changeUser(member.id, { role: 'member' })
-        expect(await runsOf(member, id)).toMatchObject([
-            { results: [], error: 'The author of this rule cannot use rules any more.' },
-        ])
+        expect(await runsOf(member, id)).toMatchObject([{ results: [], error: NOT_ACTIVE }])
     })
 
-    test('is checked again before each action', async () => {
+    test.each<[string, 'member' | 'admin', string, object, string]>([
+        ['is no admin any more', 'admin', 'org', { role: 'member' }, NOT_ADMIN],
+        ['is a guest', 'member', 'personal', { role: 'guest' }, NOT_ACTIVE],
+        ['is disabled', 'member', 'personal', { disabled: true }, NOT_ACTIVE],
+    ])('who %s between two actions starts no second one', async (_what, role, scope, set, error) => {
+        const person = await clients.signIn(role)
+        const id = await makeRule(person, { scope, actions: [stub('hold'), stub('add', 'b')] })
+        await whileHeld(person, () => changeAbsent(person, set))
+        expect(await storedRunsOf(id)).toMatchObject([
+            { matched: true, results: [OK], error, run_plan: null },
+        ])
+        if (scope === 'org') await remove(boss, 'core/rules', id)
+    })
+
+    test('who is no admin any more goes on with a personal rule, with the rights of now', async () => {
         const admin = await clients.signIn('admin')
-        const id = await makeRule(admin, {
-            scope: 'org',
-            actions: [stub('hold'), stub('add', 'b')],
-        })
+        const id = await makeRule(admin, { actions: [stub('hold'), stub('nothing', 'b')] })
         await whileHeld(admin, () => changeUser(admin.id, { role: 'member' }))
-        expect(await runsOf(boss, id)).toMatchObject([
-            { matched: true, results: [OK], error: NOT_ADMIN, run_plan: null },
+        expect(await storedRunsOf(id)).toMatchObject([{ results: [OK, OK], error: null }])
+        expect((await stored('seen')).map(({ owner }) => owner)).toEqual([
+            { id: admin.id, role: 'admin' },
+            { id: admin.id, role: 'member' },
         ])
-        await remove(boss, 'core/rules', id)
     })
 
-    const resultsOf = async (id: string) => {
-        const found = await probe({
-            op: 'find',
-            collection: 'core/rule_runs',
-            where: { rule: { _eq: id } },
-        })
-        return (found as Run[]).map(({ results }) => results)
-    }
+    const resultsOf = async (id: string) => (await storedRunsOf(id)).map(({ results }) => results)
 
     // `offboard.test.ts` has the same for one who is deleted
     test.each<[string, 'member' | 'admin', string, object, string]>([
-        [
-            'is disabled',
-            'member',
-            'personal',
-            { disabled: true },
-            'The author of this rule cannot use rules any more.',
-        ],
+        ['is disabled', 'member', 'personal', { disabled: true }, NOT_ACTIVE],
         ['is no admin any more', 'admin', 'org', { role: 'member' }, NOT_ADMIN],
     ])('who %s during an action writes nothing with it', async (_what, role, scope, set, message) => {
         const person = await clients.signIn(role)
@@ -856,7 +874,8 @@ describe('the owner of a rule', () => {
 async function whileHeld(
     client: SignedInClient,
     during: (added: { id: string }) => Promise<unknown>,
-    add: (client: SignedInClient) => Promise<{ id: string }> = addLabel
+    add: (client: SignedInClient) => Promise<{ id: string }> = addLabel,
+    expected?: string
 ) {
     await settle()
     await probe({ op: 'delete', key: 'held' })
@@ -865,8 +884,72 @@ async function whileHeld(
     await untilHeld()
     await during(added)
     await probe({ op: 'set', key: 'released', value: true })
-    await settle()
+    await settle(expected)
 }
+
+describe('when the server refuses the question about the owner', () => {
+    const refuse = (isRefused: boolean) =>
+        probe({ op: 'set', key: 'refuse owner', value: isRefused })
+    const REFUSED = 'has a read rule'
+    const labelsOf = async ({ id }: SignedInClient) =>
+        (await find('core/labels', { user: { _eq: id } })).map(({ name }) => name)
+
+    afterEach(() => refuse(false))
+
+    test('an event starts no action', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions: [stub('add')] })
+        await refuse(true)
+        await addLabel(member)
+        await settle(REFUSED)
+        expect(await storedRunsOf(id)).toEqual([])
+        expect(await stored('seen')).toEqual([])
+    })
+
+    const hold = stub('hold')
+    const FAILED = { ref: 'gadgets:stub', status: 'error', message: 'The action failed.' }
+
+    test.each([
+        ['the next action does not start', [hold, stub('add', 'b')], OK],
+        [
+            'an action writes nothing',
+            [{ ...hold, params: { ...hold.params, text: 'then add' } }],
+            FAILED,
+        ],
+    ])('%s', async (_what, actions, result) => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions })
+        await whileHeld(member, () => refuse(true), addLabel, REFUSED)
+        expect(await storedRunsOf(id)).toMatchObject([{ results: [result] }])
+        expect(await labelsOf(member)).toEqual(['a label'])
+    })
+
+    test('nobody takes a rule over, and the delete of a user gives none away', async () => {
+        const admin = await clients.signIn('admin')
+        const id = await makeRule(admin, { scope: 'org' })
+        await refuse(true)
+        await expect(update(boss, 'core/rules', id, { name: 'mine' })).rejects.toMatchObject({
+            code: 'server_error',
+        })
+        const answer = await boss.fetch(`/api/auth/admin/users/${admin.id}?transferTo=${boss.id}`, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+        })
+        expect(await answer.json()).toMatchObject({ error: { code: 'offboard_failed' } })
+        await refuse(false)
+        expect(await find('core/rules', { id: { _eq: id } })).toMatchObject([
+            { owner: admin.id, name: 'rule', enabled: true },
+        ])
+        expect(await find('users', { id: { _eq: admin.id } })).toMatchObject([{ deleted: false }])
+        // The admin is active, so also now the save changes the rule and not its owner
+        await update(boss, 'core/rules', id, { name: 'mine' })
+        expect(await find('core/rules', { id: { _eq: id } })).toMatchObject([
+            { owner: admin.id, name: 'mine' },
+        ])
+        await remove(boss, 'core/rules', id)
+    })
+})
 
 describe('what a rule sees', () => {
     const trigger_ref = 'gadgets:person-added'
@@ -1404,10 +1487,10 @@ describe('core:notify', () => {
         const member = await clients.signIn('member')
         await insert(member, 'core/user_preferences', {
             id: newId(),
-            app: 'notifications',
-            name: 'preferences',
+            app: SWITCHES_APP,
+            name: offName('automation'),
             user: member.id,
-            value: { automation: false },
+            value: false,
         })
         const id = await makeRule(member, onPart({ title: 'x' }))
         await addPart(member)
@@ -1426,10 +1509,7 @@ describe('core:notify', () => {
             const person = await clients.signIn(role)
             const id = await makeRule(person, { ...HELD, scope })
             await whileHeld(person, () => changeAbsent(person, set))
-            // The person cannot read the rows now
-            const find = (collection: string, where: Row) =>
-                probe({ op: 'find', collection, where })
-            expect(await find('core/rule_runs', { rule: { _eq: id } })).toMatchObject([
+            expect(await storedRunsOf(id)).toMatchObject([
                 { results: [OK], error: expect.stringContaining('The author of this rule') },
             ])
             expect(await find('core/notifications', { user: { _eq: person.id } })).toEqual([])

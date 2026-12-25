@@ -19,6 +19,12 @@ import type { z } from 'zod'
  */
 export const SAVED_SECRET = '__saved__'
 
+/**
+ * The longest secret of an action, in the units of `String.length`. A signing secret has less than 100, but a token can
+ * be a JWT with the groups of a person, which has some thousands. A usual web server takes no header above 8 KB.
+ */
+export const SECRET_MAX = 4096
+
 /** Why a personal rule cannot have a trigger with `orgOnly`. The builder and the server say the same. */
 export const TRIGGER_ORG_ONLY =
     'Only a rule of the organization can use this trigger. A personal rule with it never runs.'

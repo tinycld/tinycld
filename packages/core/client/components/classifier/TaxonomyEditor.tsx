@@ -1,9 +1,9 @@
+import { Announcement } from '@tinycld/core/client/internal/components/Announcement'
 import { TaxonomyRow } from '@tinycld/core/client/internal/components/classifier/TaxonomyRow'
 import {
     type TaxonomyForm,
     useTaxonomyForm,
 } from '@tinycld/core/client/internal/components/classifier/use-taxonomy-form'
-import { MoveAnnouncement } from '@tinycld/core/client/internal/components/MoveAnnouncement'
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import type { TaxonomyPreset } from '@tinycld/core/client/lib/classifier/taxonomy-schema'
@@ -33,7 +33,8 @@ interface TaxonomyEditorProps {
  */
 export function TaxonomyEditor({ isVisible, ...props }: TaxonomyEditorProps) {
     if (!isVisible) return null
-    return <Editor {...props} />
+    // Another list starts new: a typed row of this one must not go into it
+    return <Editor key={`${props.scope}/${props.app}`} {...props} />
 }
 
 function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
@@ -73,7 +74,7 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
         <View className="gap-3" testID={testID}>
             <PresetPicker presets={presets} onApply={form.applyPreset} testID={testID} />
             {rows}
-            <MoveAnnouncement {...form.moves.announcement} />
+            <Announcement {...form.moves.announcement} />
             <FormErrorSummary
                 testID={`${testID}-error`}
                 errors={form.listErrors}

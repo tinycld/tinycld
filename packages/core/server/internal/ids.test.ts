@@ -2,7 +2,6 @@ import type { AggregateDb } from 'ferrobase:server'
 import {
     type DatedId,
     datedPartsOf,
-    firstIdsOf,
     idPagesOf,
     idPartsOf,
     idsOf,
@@ -54,10 +53,15 @@ test('gives ids that differ from the first character on', async () => {
     expect(await idsOf(fakeDb(ids), 'core/labels', {})).toEqual(ids)
 })
 
-test.each([0, 700, 1_000, 1_500])('gives the first %s ids', async size => {
-    expect(await firstIdsOf(fakeDb(idsFrom(0, 1_200)), 'core/labels', {}, size)).toEqual(
-        idsFrom(0, Math.min(size, 1_200))
+test('splits at each character that an id can have', async () => {
+    const characters = [...'0123456789ABCDEFGHJKMNPQRSTVWXYZ']
+    const ids = characters.flatMap(character =>
+        Array.from(
+            { length: 40 },
+            (_, index) => `01KD${character}${String(index).padStart(21, '0')}`
+        )
     )
+    expect(await idsOf(fakeDb(ids), 'core/labels', {})).toEqual(ids)
 })
 
 describe('the ids by date', () => {

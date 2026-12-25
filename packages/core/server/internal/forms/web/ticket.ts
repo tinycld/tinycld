@@ -2,9 +2,9 @@
 // of another.
 import { tokens } from 'ferrobase:server'
 import { readToken } from '@tinycld/core/server/internal/forms/web/token'
+import { TICKET_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 
 const PURPOSE = 'forms.upload'
-export const TICKET_LIFE_MS = 2 * 60 * 60 * 1000
 
 export interface Ticket {
     file: string

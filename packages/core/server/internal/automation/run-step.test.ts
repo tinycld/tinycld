@@ -2,10 +2,12 @@ import type { Db } from 'ferrobase:server'
 import type { Row } from '@tinycld/core/server/automation/registry'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { CORE_AUTOMATION } from '@tinycld/core/shared/internal/lib/automation/core-defs'
 import { describe, expect, test, vi } from 'vitest'
 
 type Tables = Map<string, Map<string, Row>>
+type OneRow = { id: { _eq?: string; _in?: string[] } }
 
 /** A `Db` with real transactions: what one writes is there only after its commit, which a test can make fail. */
 function fakeDb() {
@@ -43,13 +45,15 @@ function fakeDb() {
             async delete(name: string, id: string) {
                 tableOf(given, name).delete(id)
             },
-            /** A step asks only for some fields of one row. */
-            async aggregate(
-                name: string,
-                { where, groupBy }: { where: { id: { _eq: string } }; groupBy: string[] }
-            ) {
-                const row = tableOf(given, name).get(where.id._eq)
-                return row === undefined ? [] : [{ group: groupBy.map(key => row[key] ?? null) }]
+            /** A step asks for users by their role, and else only for some fields of one row. */
+            async aggregate(name: string, query: { where: OneRow; groupBy: string[] }) {
+                const { id } = query.where
+                if (name === 'users' && '_in' in id) {
+                    return aggregateUsers(() => [...tableOf(given, 'users').values()])(name, query)
+                }
+                const row = tableOf(given, name).get(String(id._eq))
+                if (row === undefined) return []
+                return [{ group: query.groupBy.map(key => row[key] ?? null) }]
             },
             as: () => access,
         }

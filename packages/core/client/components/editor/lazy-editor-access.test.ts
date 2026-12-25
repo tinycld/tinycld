@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import {
     editorOf,
+    eventually,
     liveEditor,
     loadEditor,
     newProbe,
@@ -72,7 +73,7 @@ describe('the keyboard and a screen reader', () => {
         )
         act(() => a.handle?.edit())
         typeAtEnd(await editorOf('note:a', 'one'), ' @')
-        await vi.waitFor(() => expect(isListOpen).toHaveBeenLastCalledWith(true))
+        await eventually(() => expect(isListOpen).toHaveBeenLastCalledWith(true))
         await press('Escape')
         expect(isListOpen).toHaveBeenLastCalledWith(false)
         expect(cancel).not.toHaveBeenCalled()

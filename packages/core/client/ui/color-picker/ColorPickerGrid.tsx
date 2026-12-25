@@ -99,7 +99,8 @@ interface SwatchButtonProps {
 
 function SwatchButton({ swatch, layout, isActive, onPress }: SwatchButtonProps) {
     const border = useThemeColor('border')
-    const accent = useThemeColor('accent')
+    // Not `accent`, which is a fill: in light mode it is almost the color of the page
+    const ring = useThemeColor('accent-foreground')
     return (
         <Pressable
             onPress={onPress}
@@ -115,7 +116,7 @@ function SwatchButton({ swatch, layout, isActive, onPress }: SwatchButtonProps) 
                     height: layout.dot,
                     borderRadius: layout.dot / 2,
                     borderWidth: isActive ? 2 : 1,
-                    borderColor: isActive ? accent : border,
+                    borderColor: isActive ? ring : border,
                     backgroundColor: swatch.hex,
                 }}
             />

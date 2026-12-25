@@ -10,8 +10,8 @@ import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-
 import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
-import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
+import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
@@ -116,7 +116,7 @@ interface OpenAuth {
 function authOf(url: string, writes: LatestWrites): OpenAuth {
     const { storage, retire } = writes.open()
     const plainStorage = sharedPlainStorage
-    return { auth: createAuth({ url, storage, plainStorage, fetch: progressFetch }), retire }
+    return { auth: createAuth({ url, storage, plainStorage, fetch: sessionFetch }), retire }
 }
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
@@ -146,7 +146,7 @@ function followMissedChange(): void {
     }
 }
 
-function startSession(
+function sessionOf(
     url: string,
     writes: LatestWrites,
     first: OpenAuth,
@@ -237,7 +237,7 @@ function startSession(
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
     const url = requireAddress(options.url)
     const writes = latestWrites(checkedStorage(options.storage))
-    return startSession(url, writes, authOf(url, writes), () => {})
+    return sessionOf(url, writes, authOf(url, writes), () => {})
 }
 
 // One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
@@ -248,10 +248,32 @@ type UserListener = (url: string, userId: string | null) => void
 
 const userListeners = new Set<UserListener>()
 
-/** Undefined while nobody knows it: the server did not answer yet. */
-function userOf({ state, user }: Auth): string | null | undefined {
-    if (state === 'unknown') return undefined
-    return state === 'signedIn' ? (user?.id ?? null) : null
+/**
+ * Each `Auth` that had no user when its last sign-in stopped at the second factor: it waits there, it expired, or the
+ * person went back.
+ */
+const unfinished = new WeakSet<Auth>()
+
+/**
+ * Undefined while nobody knows it: the server did not answer yet, or a sign-in did not complete its second factor. That
+ * sign-in can be of the same user, whose drafts on this device a null would remove. It tells nothing about the last user,
+ * and the next complete sign-in tells who it is.
+ *
+ * A renewal of the session, also one that goes out again after a lost answer, changes neither the state nor the user.
+ */
+function userOf(auth: Auth): string | null | undefined {
+    const { state, user } = auth
+    if (state === 'signedIn') return user?.id ?? null
+    if (state === 'unknown' || unfinished.has(auth)) return undefined
+    // A user who was signed in when the sign-in of another one began: that session lives on until it ends, or until the
+    // other sign-in completes
+    return user !== null && state !== 'signingOut' ? undefined : null
+}
+
+function followSteps(auth: Auth): void {
+    // With a user, "Back to sign in" ends a real session, so it must count as a sign-out
+    if (auth.state === 'pending' && auth.user === null) unfinished.add(auth)
+    else if (auth.state === 'signedIn') unfinished.delete(auth)
 }
 
 function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
@@ -270,7 +292,8 @@ function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
 /**
  * Calls `listener` with the user of each server of this device: now, and when it changes. Null means that nobody is
  * signed in: after a sign-out here or in another tab, a session that the server ended, and a server that left the list.
- * A server that has a user and is not on the screen keeps the user, so `subscribeDb` cannot tell this.
+ * A server that has a user and is not on the screen keeps the user, so `subscribeDb` cannot tell this. A sign-in that
+ * does not complete its second factor calls nothing.
  */
 export function subscribeUsers(listener: UserListener): () => void {
     userListeners.add(listener)
@@ -282,7 +305,10 @@ export function subscribeUsers(listener: UserListener): () => void {
 
 function share(url: string, opened: OpenAuth): OpenAuth {
     auths.set(url, opened)
-    const tell = () => tellUser(url, opened.auth, [...userListeners])
+    const tell = () => {
+        followSteps(opened.auth)
+        tellUser(url, opened.auth, [...userListeners])
+    }
     opened.auth.subscribe(tell)
     tell()
     return opened
@@ -299,7 +325,7 @@ function notify(): void {
 }
 
 const openShared = (url: string) =>
-    startSession(url, sharedTokenStorage, sharedAuth(url), opened => {
+    sessionOf(url, sharedTokenStorage, sharedAuth(url), opened => {
         share(url, opened)
         notify()
     })
@@ -338,6 +364,12 @@ export async function signOutOf(auth: Auth): Promise<void> {
     if (error) log.error('core.session.sign-out', error)
 }
 
+/** `signOutOf` for a server that leaves the list. Nothing of its last user stays, also after an unfinished sign-in. */
+function signOutForGood(auth: Auth): Promise<void> {
+    unfinished.delete(auth)
+    return signOutOf(auth)
+}
+
 /**
  * Signs the user out of a saved server and takes the server from the list. When it was the active server of the native
  * app, the app has no server until the user chooses one. A web page can sign out only of its own server.
@@ -345,7 +377,7 @@ export async function signOutOf(auth: Auth): Promise<void> {
 export async function forgetServer(address: string): Promise<void> {
     const url = normalizeAddress(address)
     if (url === null) return
-    if (pageOrigin() === null || current?.url === url) await signOutOf(sharedAuth(url).auth)
+    if (pageOrigin() === null || current?.url === url) await signOutForGood(sharedAuth(url).auth)
     removeServer(url)
 }
 
@@ -357,7 +389,8 @@ function signOutOfDropped(servers: SavedServer[], before: SavedServer[]): void {
     for (const { origin } of before) {
         if (kept.has(origin)) continue
         const { auth } = sharedAuth(origin)
-        if (auth.state !== 'signedOut') void signOutOf(auth)
+        // Null: nobody is signed in there, and the listeners know it
+        if (userOf(auth) !== null) void signOutForGood(auth)
     }
 }
 
@@ -398,7 +431,27 @@ function followStoredUser(id: string | null): void {
     notify()
 }
 
-followAddress()
-subscribeResolvedAddress(followAddress)
-useServersStore.subscribe((state, before) => signOutOfDropped(state.servers, before.servers))
-onOtherTabChange(followOtherTab)
+let isStarted = false
+
+/** False on the web until a page that uses the session started it. */
+export const isSessionStarted = (): boolean => isStarted
+
+/**
+ * Starts the session of the server of the app, one time: `currentSession()` then follows the address of the server and
+ * the other tabs, and a signed-in user is refreshed. On the web each page that uses the session calls it, with
+ * `WithSession`. A page that must not use it, such as the page of a form, does not: a document that loads there sends
+ * no request as the signed-in user and opens no connection.
+ */
+export function startSession(): void {
+    if (isStarted) return
+    isStarted = true
+    followAddress()
+    subscribeResolvedAddress(followAddress)
+    useServersStore.subscribe((state, before) => signOutOfDropped(state.servers, before.servers))
+    onOtherTabChange(followOtherTab)
+    // Also when `followAddress` found no server: a listener reads `isSessionStarted`
+    notify()
+}
+
+// An app on a device, and Node, have no page of a server: no page there decides, so the session starts with the app
+if (pageOrigin() === null) startSession()

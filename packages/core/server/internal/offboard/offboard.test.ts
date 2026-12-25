@@ -11,6 +11,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -68,11 +69,9 @@ export default defineManifest({
 })
 `,
     '../alpha/server/index.ts': `
-import { hooks, reject } from 'ferrobase:server'
+import { hooks } from 'ferrobase:server'
 
-hooks.offboard(({ to }) => {
-    if (to?.role === 'guest') throw reject('alpha_saw_guest', 'The hook of alpha ran with a guest')
-})
+hooks.offboard(({ to }) => ({ guests: to?.role === 'guest' ? 1 : 0 }))
 `,
 }
 
@@ -91,7 +90,7 @@ beforeAll(async () => {
     vi.stubEnv('TMPDIR', directory)
     try {
         server = await startWithJobs(() =>
-            startServer({ app: app.dir, binary: app.binary, env: 'test' })
+            startWithLog(directory, binary => startServer({ app: app.dir, binary, env: 'test' }))
         )
     } finally {
         vi.unstubAllEnvs()
@@ -107,15 +106,16 @@ afterAll(async () => {
     if (directory) rmSync(directory, { recursive: true, force: true })
 })
 
-async function post<Answer>(path: string, body: object): Promise<Answer> {
-    const answer = await server.fetch(`/api/widgets/${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
+const post = <Answer>(path: string, body: object): Promise<Answer> =>
+    withLog(server, async () => {
+        const answer = await server.fetch(`/api/widgets/${path}`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+        })
+        const text = await answer.text()
+        expect(answer.status, text).toBe(200)
+        return JSON.parse(text)
     })
-    const text = await answer.text()
-    expect(answer.status, text).toBe(200)
-    return JSON.parse(text)
-}
 
 const find = (collection: string, where: object) => post<Row[]>('find', { collection, where })
 
@@ -284,6 +284,42 @@ describe('a user who is deleted', () => {
         expect((await leaver.fetch('/api/auth/sessions')).status).toBe(401)
     })
 
+    test('a guest can get the work, but no rule of the organization', async () => {
+        const leaver = await makeLeaver()
+        const guest = await clients.signIn('guest')
+        const before = await stateOf(leaver)
+        const packages = {
+            alpha: { guests: 1 },
+            core: {
+                orgRulesMoved: 0,
+                orgRulesOff: 1,
+                orgRulesNotMoved: 1,
+                personalRulesStopped: 1,
+            },
+            widgets: { keysMoved: 2 },
+        }
+        for (const isDryRun of [true, false]) {
+            expect(await removeUser(leaver, { to: guest, isDryRun })).toMatchObject({
+                status: 200,
+                body: {
+                    dryRun: isDryRun,
+                    reassigned: { 'widgets/parts.owner': 1 },
+                    packages,
+                },
+            })
+            if (isDryRun) expect(await stateOf(leaver)).toEqual(before)
+        }
+
+        const after = await stateOf(leaver)
+        expect(kept(after)).toEqual(kept(before))
+        expect(after.access).toEqual([])
+        expect(after.owned).toEqual([])
+        expect((await stateOf(guest)).owned).toHaveLength(1)
+        // Both are still of the leaver, and the one of the organization keeps its secret
+        expect(after.rules.map(({ enabled }) => enabled)).toEqual([false, false])
+        expect(after.secrets).toHaveLength(1)
+    })
+
     test('a user with no metadata and no level of access can go', async () => {
         const leaver = await clients.signIn('member')
         expect((await removeUser(leaver)).status).toBe(200)
@@ -312,22 +348,11 @@ describe('a delete that does not end', () => {
         expect(await stateOf(leaver)).toEqual(before)
     })
 
-    test('a guest cannot get the work, no hook of a package runs, and nothing changes', async () => {
-        const leaver = await makeLeaver()
-        const heir = await clients.signIn('guest')
-        const before = await stateOf(leaver)
-        const message = 'A guest cannot take the work. Choose another person.'
-        const detail = { package: 'core', reason: 'guest_heir', message }
-        const refused = { status: 409, body: { error: { code: 'offboard_refused', detail } } }
-        for (const isDryRun of [true, false]) {
-            expect(await removeUser(leaver, { to: heir, isDryRun })).toMatchObject(refused)
-        }
-        expect(await stateOf(leaver)).toEqual(before)
-    })
-
     test('nobody but a live user who stays can get the work', async () => {
         const leaver = await makeLeaver()
         const disabled = await clients.signIn('member')
+        // As in `removeUser`: the server ends the session of a user who is disabled
+        disabled.connection.close()
         const set = await boss.fetch(`/api/auth/admin/users/${disabled.id}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
@@ -372,10 +397,11 @@ const GOES = [
     '_totp.user',
     'app_passwords.user',
     'core_org_pkg_access.user',
+    'core_report_shares.user',
     'group_members.user',
 ]
 /** These go to the new owner. */
-const MOVES = ['widgets_parts.owner']
+const MOVES = ['core_reports.owner', 'widgets_parts.owner']
 /** These stay: history, or no access and no secret. */
 const STAYS = [
     '_auth_events.user',
@@ -396,6 +422,8 @@ const STAYS = [
     'core_labels.user',
     // The read ones. `after.notifications` above has the unread ones
     'core_notifications.user',
+    // Who published a report
+    'core_reports.published_by',
     // The personal ones, which are off
     'core_rules.owner',
     'core_storage_usage.user',
@@ -413,7 +441,9 @@ const TEXT_OF: Record<string, string> = {
     decision: 'accepted',
     environment: 'production',
     platform: 'ios',
+    role: 'viewer',
     scope: 'personal',
+    spec: '{}',
 }
 
 const text = (value: unknown) => String(value)

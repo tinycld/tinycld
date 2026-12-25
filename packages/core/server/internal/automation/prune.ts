@@ -10,6 +10,7 @@ import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { type DatedId, datedPartsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
+import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 export const PRUNE_JOB = 'automation-prune'
 const WORK: DailyWork = {
@@ -22,6 +23,11 @@ const KEPT_RUNS = 200
 const BATCH = 100
 /** For rows with a body of 1 MiB at most: the server holds each deleted row in its memory until the commit (G118). */
 const BODY_BATCH = 10
+/**
+ * A run can hold the values of a record, and small JSON objects cost far more than a text. Runs with 1 MiB of them:
+ * 3 took 0.3 s, 5 took 0.4 s and 260 MiB of the server, and 20 took 1.5 s (M4 Pro). A server can be much slower.
+ */
+const RUN_BATCH = 3
 const DAY = 24 * 60 * 60 * 1000
 const DELIVERY_AGE = 7 * DAY
 /**
@@ -49,7 +55,7 @@ export interface PrunePayload {
     hasLeft?: boolean
 }
 
-const partOf = (round: number) => Math.max(1, Math.floor(BATCH / 4 ** round))
+const partOf = (round: number, most: number) => Math.max(1, Math.floor(most / 4 ** round))
 
 const DELIVERIES = 'core/webhook_deliveries'
 type Pruned = typeof DELIVERIES | 'core/rule_runs'
@@ -83,6 +89,7 @@ async function deleteAll(
                 await deleteSome(db, collection, ids)
                 hasDeleted = true
             } catch (error) {
+                rethrowIfMemoryEnded(error)
                 onError(error)
                 hasFailed = true
             }
@@ -135,13 +142,15 @@ async function longRules(db: Db, ids: string[]) {
 }
 
 /** The old deliveries in two parts, so that an error of one does not stop the other. */
-function oldDeliveries(size: number) {
+function oldDeliveries(round: number) {
     const now = Date.now()
-    const ended = { received_at: { _lt: now - DELIVERY_AGE }, body: { _is_null: true } }
-    const lost = { received_at: { _lt: now - LOST_DELIVERY_AGE }, body: { _is_null: false } }
+    // `_gt` changes no result. With `_lt` alone, SQLite with no statistics reads all deliveries in the order of their ids
+    const before = (age: number) => ({ received_at: { _gt: 0, _lt: now - age } })
+    const ended = { ...before(DELIVERY_AGE), body: { _is_null: true } }
+    const lost = { ...before(LOST_DELIVERY_AGE), body: { _is_null: false } }
     return [
-        { where: ended, size },
-        { where: lost, size: Math.min(size, BODY_BATCH) },
+        { where: ended, size: partOf(round, BATCH) },
+        { where: lost, size: partOf(round, BODY_BATCH) },
     ]
 }
 
@@ -184,7 +193,7 @@ export async function prune(
     const { jobs, log } = server
     const end = Date.now() + JOB_TIME
     const isLate = () => Date.now() >= end
-    const size = partOf(round)
+    const runSize = partOf(round, RUN_BATCH)
     let done = afterRule
     let hasLeft = hadLeft
     let hasFailed = hadFailed
@@ -212,13 +221,14 @@ export async function prune(
         })
     }
 
-    for (const old of oldDeliveries(size)) {
+    for (const old of oldDeliveries(round)) {
         let hasMore = false
         const watch = watchOf('old deliveries could not be deleted')
         try {
             const parts = datedPartsOf(db, DELIVERIES, old.where, 'received_at')
             hasMore = await deleteAll(db, DELIVERIES, parts, old.size, watch)
         } catch (error) {
+            rethrowIfMemoryEnded(error)
             watch.onError(error)
         }
         if (hasMore) return void (await goOn())
@@ -229,6 +239,7 @@ export async function prune(
         try {
             long = await longRules(db, ids)
         } catch (error) {
+            rethrowIfMemoryEnded(error)
             const place = { afterRule: done ?? null }
             watchOf('the runs of some rules could not be counted', place).onError(error)
             done = ids.at(-1)
@@ -240,8 +251,9 @@ export async function prune(
                 let hasMoreRuns = false
                 const watch = watchOf('old runs of a rule could not be deleted', { ruleId: id })
                 try {
-                    hasMoreRuns = await pruneRuns(db, id, size, watch)
+                    hasMoreRuns = await pruneRuns(db, id, runSize, watch)
                 } catch (error) {
+                    rethrowIfMemoryEnded(error)
                     watch.onError(error)
                 }
                 // Not in the `try`: when there is no new job, this one must fail and run again

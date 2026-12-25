@@ -6,6 +6,7 @@
 @tinycld/core/shared/lib/forms/definition
 @tinycld/core/shared/lib/forms/host
 @tinycld/core/shared/lib/forms/logic
+@tinycld/core/shared/lib/forms/merge-rows
 @tinycld/core/shared/lib/forms/table-rows
 @tinycld/core/shared/lib/forms/values
 @tinycld/core/client/lib/forms/host-ui

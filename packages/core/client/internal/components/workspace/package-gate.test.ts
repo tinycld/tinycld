@@ -68,6 +68,11 @@ vi.mock('@tinycld/core/client/lib/use-writes-available', () => ({
     useWritesAvailable: () => ({ available: true, reason: '' }),
 }))
 vi.mock('@tinycld/core/client/components/PressableLink', () => ({ PressableLink: () => null }))
+const url = vi.hoisted(() => ({ pathname: '/shop' }))
+vi.mock('@tinycld/core/client/lib/use-url', async importOriginal => ({
+    ...(await importOriginal<object>()),
+    useReadCommittedUrl: () => () => url,
+}))
 const push = vi.spyOn(router, 'push')
 
 const facts = terms.facts
@@ -76,6 +81,7 @@ beforeEach(() => {
     terms.declared = new Map([['shop', TERMS]])
     Object.assign(terms.list, { entries: [ENTRY], areDecisionsKnown: true, isError: false })
     terms.isPending = false
+    url.pathname = '/shop'
 })
 afterEach(() => {
     cleanup()
@@ -197,6 +203,16 @@ it('leads the owner to the list after a decline, and to the start page with no d
     press('pkg-terms-decline')
     act(() => terms.onDecided('declined'))
     expect(push).toHaveBeenLastCalledWith('/a/settings/package-terms')
+})
+
+it('does not lead the owner away from another page when the review is still below it', () => {
+    terms.facts = { ...terms.facts, pending: SHOP }
+    user.isOwner = true
+    render(gate('shop'))
+    press('pkg-terms-decline')
+    url.pathname = '/a/settings'
+    act(() => terms.onDecided('declined'))
+    expect(push).not.toHaveBeenCalled()
 })
 
 it('does not lead the owner away from the next app when the decline of the first one ends', () => {

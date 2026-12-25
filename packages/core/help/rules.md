@@ -32,11 +32,19 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 **A schedule is in UTC,** not in your local time.
 
+**How large a rule can be.** A rule has at most:
+
+- 100 actions.
+- 1,500 values in its trigger, conditions and actions together. Each action counts as 4 values, and each input of it as one more. Each condition also counts as 4. Each setting of the trigger, such as its schedule or its form, counts as one.
+- 65,536 characters in all its texts together. This includes the short names that the app stores with each value.
+
+When a rule is over a limit, a message shows the limit and what your rule has. Then remove what you do not need, or make a second rule.
+
 **The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches.
 
 ## What you can always use
 
-Each app that is installed can add triggers and actions. While an app is turned off, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already. These are always there:
+Each app that is installed can add triggers and actions. While an app is turned off, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already. The list says so at each of these rules, and you can still change them. These triggers and actions are always there:
 
 - **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.
 - **A web form is sent:** starts for each answer to one form. See [Forms](help://core:forms).

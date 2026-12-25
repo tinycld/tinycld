@@ -1,10 +1,12 @@
 import { z } from '@tinycld/core/client/ui/form'
 import {
     CLASSIFIER_ASSIGN_WHEN_MAX,
+    CLASSIFIER_LABELS_MAX,
     CLASSIFIER_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/classifier-limits'
+import { isAtMost } from '@tinycld/core/shared/internal/lib/text-length'
 
-export const MAX_TAXONOMY_LABELS = 12
+export const MAX_TAXONOMY_LABELS = CLASSIFIER_LABELS_MAX
 /** The server does not start a classification with fewer: the model would have no choice. */
 export const MIN_TAXONOMY_LABELS = 2
 
@@ -15,13 +17,16 @@ const taxonomyRowSchema = z.object({
         .string()
         .trim()
         .min(1, 'Enter a name')
-        .max(CLASSIFIER_NAME_MAX, `A name has at most ${CLASSIFIER_NAME_MAX} characters`),
+        .refine(
+            isAtMost(CLASSIFIER_NAME_MAX),
+            `A name has at most ${CLASSIFIER_NAME_MAX} characters`
+        ),
     assignWhen: z
         .string()
         .trim()
         .min(1, 'Describe when to use this label')
-        .max(
-            CLASSIFIER_ASSIGN_WHEN_MAX,
+        .refine(
+            isAtMost(CLASSIFIER_ASSIGN_WHEN_MAX),
             `This text has at most ${CLASSIFIER_ASSIGN_WHEN_MAX} characters`
         ),
     autoAction: z.boolean(),

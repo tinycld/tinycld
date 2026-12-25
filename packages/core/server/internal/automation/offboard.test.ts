@@ -26,6 +26,7 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
+import { LARGEST_SIZE, RULE_LIMITS } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
@@ -84,9 +85,9 @@ jobs.define('probe-update', async ({ payload: { id, set, as }, db }) => {
     await kv.set('answer', answer)
 })
 
-// The hook of widgets reads the name
-jobs.define('probe-give', async ({ payload, db }) => {
-    const row = { name: JSON.stringify(payload), color: 'give', scope: 'shared' }
+// The hook of widgets reads the two ids in the name, and writes as the user of the label
+jobs.define('probe-give', async ({ payload: { id, owner, as }, db }) => {
+    const row = { name: id + ' ' + owner, color: 'give', scope: as ? 'personal' : 'shared', user: as }
     const answer = await db.create('core/labels', row).then(() => 'written', error => error.reason ?? String(error))
     await kv.set('answer', answer)
 })
@@ -94,9 +95,9 @@ jobs.define('probe-give', async ({ payload, db }) => {
 /** Copies of a rule. The first part of an id is of its rule, so no two copies have the same id. */
 async function copyRule(id, count, first, secrets, tx) {
     await tx.sql\`
-        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled)
+        INSERT INTO core_rules (id, name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size)
         WITH RECURSIVE copy(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM copy WHERE n < \${first + count - 1})
-        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled
+        SELECT substr(id, 1, 20) || printf('%06d', n), name, scope, owner, trigger_ref, trigger_config, conditions, actions, enabled, size
         FROM core_rules, copy WHERE id = \${id}\`
     await tx.sql\`
         INSERT INTO core_rule_secrets (id, rule, action_uid, value)
@@ -111,7 +112,7 @@ rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, ke
     const db = ctx.admin.db
     if (op === 'copy') return db.transaction(tx => copyRule(id, count, first, secrets, tx))
     if (op === 'actions') return void (await db.sql\`
-        UPDATE core_rules SET actions = (
+        UPDATE core_rules SET size = \${value}, actions = (
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${count})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'core:notify', 'params', json_object('title', 'x')))
             FROM action
@@ -123,7 +124,9 @@ rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, ke
     if (op === 'find') return db.find(collection, { where })
     if (op === 'left') return db.transaction(async tx => {
         await tx.sql\`UPDATE core_rules SET enabled = 1, next_run_at = 1 WHERE id = \${id}\`
-        await tx.create('core/rule_secrets', { rule: id, action_uid: 'a', value: 's3cret' })
+        // A rule of the organization keeps its own
+        const found = await tx.find('core/rule_secrets', { where: { rule: { _eq: id } } })
+        if (found.length === 0) await tx.create('core/rule_secrets', { rule: id, action_uid: 'a', value: 's3cret' })
     })
     if (op === 'label') return db.create('core/labels', { name: 'a label', color: 'red', scope: 'personal', user: value })
     if (op === 'drop') return void (await db.sql\`DELETE FROM core_rules WHERE owner IN (SELECT value FROM json_each(\${value}))\`)
@@ -148,8 +151,9 @@ hooks.offboard(async ({ to, options, db }) => {
 
 hooks.before('core/labels', 'create', async ({ record, db }) => {
     if (record.color !== 'give') return
-    const { id, owner, as } = JSON.parse(record.name)
-    await (as ? db.as(as) : db).update('core/rules', id, { owner })
+    const [id, owner] = record.name.split(' ')
+    const writer = record.user ? db.as({ id: record.user, role: 'owner' }) : db
+    await writer.update('core/rules', id, { owner })
 })
 `
 
@@ -347,11 +351,10 @@ describe('the rules of a user who is deleted', () => {
         expect(await secretsOf(ids.personal)).toEqual([])
     })
 
-    // A guest gets nothing at all: `offboard/offboard.test.ts` has that
-    test('a member gets no rule of the organization', async () => {
+    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
-        const heir = await clients.signIn('member')
+        const heir = await clients.signIn(role)
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
             counted({
                 personalRulesStopped: 1,
@@ -432,12 +435,12 @@ describe('another write gives no rule away', () => {
         const admin = await clients.signIn('admin')
         const id = await make(boss)
         const given = { id, owner: admin.id }
-        const inHook = async (as: { id: string; role: string } | null) => {
+        const inHook = async (as: string | null) => {
             await probe({ op: 'give', give: { ...given, as } })
             await settleJobs(server)
             return probe({ op: 'get', key: 'answer' })
         }
-        expect(await inHook({ id: boss.id, role: 'owner' })).toBe('rule_owner_fixed')
+        expect(await inHook(boss.id)).toBe('rule_owner_fixed')
         expect((await ruleOf(id)).owner).toBe(boss.id)
         // With full authority, the guard cannot tell this write from an offboard
         expect(await inHook(null)).toBe('written')
@@ -536,7 +539,6 @@ describe('many rules', () => {
         secrets: 11,
     }
     // Small values cost much more memory than one long text: one read of 20 of these rules fails
-    const MOST_OF_CLIENT = 5_000
     const MORE_THAN_THE_MEMORY = {
         actions: 18_000,
         personalOff: 20,
@@ -561,9 +563,13 @@ describe('many rules', () => {
         ] as const) {
             const id = await make(leaver, kind)
             const areLarge = actions > 1
-            // The job turns off only what a client can save: the hooks of a save have 100 ms
-            const size = kind === PERSONAL ? Math.min(actions, MOST_OF_CLIENT) : actions
-            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, count: size }))
+            // The job turns off only what a save takes: `largest-rule.test.ts` has a rule above it. The others stay
+            // above it. The job must not read those that are off, and the delete itself writes those of the organization
+            const given =
+                kind === PERSONAL
+                    ? { count: RULE_LIMITS.actions, value: LARGEST_SIZE }
+                    : { count: actions, value: null }
+            if (areLarge) await withLog(server, () => probe({ op: 'actions', id, ...given }))
             await copy(id, count, { part: areLarge ? 5 : 5000, secrets })
         }
         const before = await numbersOf(leaver)
@@ -611,27 +617,29 @@ describe('many rules', () => {
         own: own.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
         other: other.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
     })
+    // Near the most of one rule. The full row, with its other fields, has 150 to 600 characters more, so 131 rules are
+    // above `OFFBOARD_LIMITS.size` and 130 are not
     const LONG_TEXT = {
-        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x'.repeat(950_000) } }],
+        actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x'.repeat(60_850) } }],
     }
 
     test('personal rules of any size do not stop the delete', async () => {
         const leaver = await clients.signIn('admin')
-        // More than `OFFBOARD_LIMITS.size`
-        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL }), 9, { part: 5 })
-        expect(await removeUser(leaver)).toMatchObject(counted({ personalRulesStopped: 9 }))
+        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL }), 90, { part: 50 })
+        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL, ...OFF }), 50, { part: 50 })
+        expect(await removeUser(leaver)).toMatchObject(counted({ personalRulesStopped: 90 }))
         await settleJobs(server)
-        expect(await numbersOf(leaver)).toEqual({ 'personal off': [9, 0] })
+        expect(await numbersOf(leaver)).toEqual({ 'personal off': [140, 0] })
     })
 
     // Who deletes a rule is the person that the text names
     test.each([
         ['rules of the organization', MOST_ORG, {}, inCopy(org)],
-        ['the size of all', 8, LONG_TEXT, tooLarge],
+        ['the size of all', 130, LONG_TEXT, tooLarge],
     ] as const)('one above the limit is refused: %s', async (_what, most, values, texts) => {
         const leaver = await clients.signIn('admin')
         const id = await make(leaver, values)
-        await copy(id, most + 1, { part: 'actions' in values ? 5 : 5000 })
+        await copy(id, most + 1, { part: 'actions' in values ? 50 : 5000 })
         const before = await numbersOf(leaver)
         const path = `admin/users/${leaver.id}`
         const refused = (message: string) => ({
@@ -786,11 +794,15 @@ describe('what is at work at the delete', () => {
         expect(await actedAs(leaver.id)).toEqual([])
     })
 
-    // The job of the clean-up can come late. So these rules are on again and have a secret, as before the job
-    describe('a personal rule that is still on', () => {
+    // The job of the clean-up can come late. So these rules are on again and have a secret, as before the job. The delete
+    // itself turns off a rule of the organization. It is on again here, so that only `ruleActor` can refuse it
+    describe.each([
+        ['personal', 'The author of this rule cannot use rules any more.'],
+        ['org', NOT_ADMIN],
+    ])('a rule that is still on: %s', (scope, refusedWith) => {
         const REFUSED = {
             matched: false,
-            error: 'The author of this rule cannot use rules any more.',
+            error: refusedWith,
             results: [],
             run_plan: null,
             finished_at: expect.any(Number),
@@ -798,7 +810,7 @@ describe('what is at work at the delete', () => {
         const asBeforeTheJob = (id: string) => probe({ op: 'left', id })
         const makeLeft = async (values: Row) => {
             const leaver = await clients.signIn('admin')
-            const id = await make(leaver, { ...PERSONAL, ...values })
+            const id = await make(leaver, { scope, ...values })
             expect((await removeUser(leaver)).status).toBe(200)
             await settle()
             await asBeforeTheJob(id)
@@ -841,7 +853,7 @@ describe('what is at work at the delete', () => {
         test('sends no webhook and does no other action of a run at work', async () => {
             const leaver = await clients.signIn('admin')
             const actions = [stub('late', 'b'), post('s3cret'), stub('note', 'c')]
-            const id = await make(leaver, { ...PERSONAL, ...ON_LABEL, actions })
+            const id = await make(leaver, { scope, ...ON_LABEL, actions })
             await probe({ op: 'delete', key: 'held' })
             await probe({ op: 'delete', key: 'released' })
             await addLabel(leaver)
@@ -867,7 +879,7 @@ describe('what is at work at the delete', () => {
 
         test('does not run in a new try of an event from before the delete', async () => {
             const leaver = await clients.signIn('admin')
-            const id = await make(leaver, { ...PERSONAL, ...ON_LABEL, ...NOTE })
+            const id = await make(leaver, { scope, ...ON_LABEL, ...NOTE })
             await probe({ op: 'set', key: 'closed', value: true })
             await addLabel(leaver)
             await server.hooks.settled()
@@ -882,6 +894,8 @@ describe('what is at work at the delete', () => {
             await probe({ op: 'admin', id, set: OFF })
         })
 
+        // Each member reads a rule of the organization
+        if (scope !== 'personal') return
         test('and its secret are hidden from each other person', async () => {
             const { id } = await makeLeft({})
             for (const role of ['owner', 'admin', 'member'] as const) {

@@ -1,5 +1,7 @@
 // The one check of this app: each step runs, also after a failure, so one run shows each problem.
 //   pnpm run check [--package <name>]
+// The CI divides the steps between jobs, and gives `--ci-job <name>` for the steps of one job (scripts/check-run.mjs).
+// The job of Vitest also has `--shard <n>/<total>`.
 import './node-version.mjs'
 import { spawnSync } from 'node:child_process'
 import {
@@ -17,9 +19,16 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { buildEditorPage, CORE_PAGE } from './build-editor-page.mjs'
+import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
-import { runSteps, typesWithLinks } from './check-run.mjs'
+import {
+    runSteps,
+    shardArgs,
+    shardOutcome,
+    stepsOfJob,
+    typesWithLinks,
+    withTypes,
+} from './check-run.mjs'
 import { holdOf } from './clone-lock.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { featureNames } from './core-isolation.mjs'
@@ -40,7 +49,18 @@ const UPDATE_LOCKFILE =
 
 // pnpm can hand the `--` of `pnpm run check -- --package x` to the script
 const args = process.argv.slice(2).filter(arg => arg !== '--')
-const only = parseArgs({ args, options: { package: { type: 'string' } } }).values.package
+const {
+    package: only,
+    'ci-job': ciJob,
+    shard,
+} = parseArgs({
+    args,
+    options: {
+        package: { type: 'string' },
+        'ci-job': { type: 'string' },
+        shard: { type: 'string' },
+    },
+}).values
 // A name with no directory would run nothing and pass
 if (only !== undefined && !existsSync(join(APP_DIR, 'packages', only, 'manifest.ts'))) {
     console.error(`no package in packages/: ${only}`)
@@ -66,7 +86,8 @@ function outcomeOf(result) {
         .join('\n')
     if (result.status !== 0) return { status: 'failed', output }
     // A warning goes to stderr, and a passing step must not hide it
-    return { status: 'ok', output: result.stderr.trim() ? output : undefined }
+    const shown = result.stderr.trim() ? output : undefined
+    return { status: 'ok', output: shown, stdout: result.stdout }
 }
 
 const skipped = reason => ({ status: 'skipped', reason })
@@ -175,11 +196,19 @@ function lockfile() {
 }
 
 // The build of the app reads only what a route imports, so a file of core that no route uses yet can be broken there.
-// The CI job `import-proof` also makes the native builds.
+// The CI job `import-proof` makes the builds of `--web` and also the native builds, so `check-run` has no such step.
 function proveImports(mode, file) {
     // It needs the lock that this process holds
     const env = holdOf(process.pid)
     return run(process.execPath, ['scripts/prove-imports.mjs', mode, file], { env })
+}
+
+const proveTestingImports = () => proveImports('--testing', 'scripts/import-texts-testing.txt')
+
+function unitTests() {
+    const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...scope]
+    const outcome = bin('vitest', vitestArgs, { env: { FERROBASE_BIN: FERROBASE } })
+    return shard === undefined ? outcome : shardOutcome(outcome)
 }
 
 function isolation() {
@@ -233,47 +262,50 @@ async function strays() {
     return { status: 'failed', output: [rule, ...files].join('\n') }
 }
 
-// The one failure that stops the run: with another binary, each later result is of the wrong version, and
-// `ferrobase types` writes the wrong files
-const problem = pinProblem(APP_DIR)
-if (problem) {
-    console.error(problem)
-    process.exit(1)
-}
-
-const steps = [
+export const steps = [
+    // First: core and the features import these files, and a pull can bring a new page
+    ['pages of the native editors', () => buildEditorPages(APP_DIR).then(() => ({ status: 'ok' }))],
     // Before `ferrobase types`, which then writes the files of the app again for the packages that stay
     ['tsc of the fixture packages', fixtureTypes],
     ['ferrobase types', types],
     ['ferrobase package check', () => ferrobase('package', 'check')],
     ['ferrobase ota patch --check', () => ferrobase('ota', 'patch', '--check')],
     ['ferrobase migrate check', () => ferrobase('migrate', 'check')],
-    ['page of the native editor', () => buildEditorPage(CORE_PAGE).then(() => ({ status: 'ok' }))],
     ['files of the PDF viewer', pdfAssets],
     ['tsc --noEmit', () => bin('tsc', ['--noEmit'])],
     ['tsc of the features', featureTypes],
     ['biome check', biome],
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
-    ['vitest run', () => bin('vitest', ['run', ...scope], { env: { FERROBASE_BIN: FERROBASE } })],
+    ['vitest run', () => withTypes(types, unitTests)],
     ['unit tests outside the Vitest directories', strays],
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
     ['one copy of core', () => coreOutcome(sourcesOf(resolve(APP_DIR, outDirsOf(APP_DIR).maps)))],
     ['imports of the features', () => proveImports('--web', 'packages/core/exports')],
-    [
-        'imports of configs and specs',
-        () => proveImports('--testing', 'scripts/import-texts-testing.txt'),
-    ],
+    ['imports of configs and specs', () => withTypes(types, proveTestingImports)],
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]
 
-try {
-    if (await runSteps(APP_DIR, steps)) process.exitCode = 1
-} catch (error) {
-    console.error(error.message)
-    process.exitCode = 1
+async function main() {
+    // The one failure that stops the run: with another binary, each later result is of the wrong version, and
+    // `ferrobase types` writes the wrong files
+    const problem = pinProblem(APP_DIR)
+    if (problem) throw new Error(problem)
+    // Before the first step: a wrong `--shard` runs nothing
+    shardArgs(shard, ciJob)
+    if (await runSteps(APP_DIR, stepsOfJob(steps, ciJob))) process.exitCode = 1
+}
+
+// A test imports the list of the steps
+if (import.meta.main) {
+    try {
+        await main()
+    } catch (error) {
+        console.error(error.message)
+        process.exitCode = 1
+    }
 }

@@ -1,5 +1,6 @@
 import type { ActionContext, Row } from '@tinycld/core/server/automation/registry'
 import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
+import { aggregateUsers } from '@tinycld/core/server/internal/automation/test-users'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const COLLECTION = 'stub/cards'
@@ -23,6 +24,7 @@ async function prepare(
     const set = vi.fn(async (key: string, value: unknown) => void marks.set(key, value))
     const kv = { set, delete: async (key: string) => marks.delete(key) }
     const committed: string[] = []
+    const aggregate = aggregateUsers(() => [{ id: 'u', role: 'member' }])
     const userDb = {
         get: async (_collection: string, id: string) => rows.get(id) ?? null,
         find: async () => [...rows.values()],
@@ -50,7 +52,7 @@ async function prepare(
             if (answers.has(key)) return answers.get(key)
             const answer = await run({
                 as: () => userDb,
-                get: async (_collection: string, id: string) => ({ id, role: 'member' }),
+                aggregate,
             })
             answers.set(key, answer)
             committed.push(key)
@@ -92,8 +94,8 @@ async function prepare(
         fields: null,
         depth: 1,
         db: {
-            get: async (collection: string) =>
-                collection === 'users' ? { id: 'u', role: 'member' } : { actions: [action] },
+            aggregate,
+            get: async () => ({ actions: [action] }),
             find: async () => [{ value: SECRET }],
         },
         server: { kv, log },

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
@@ -87,13 +88,13 @@ beforeAll(async () => {
     vi.stubEnv('TMPDIR', directory)
     try {
         server = await startWithJobs(() =>
-            startServer({ app: app.dir, binary: app.binary, env: 'test' })
+            startWithLog(directory, binary => startServer({ app: app.dir, binary, env: 'test' }))
         )
     } finally {
         vi.unstubAllEnvs()
     }
     copyEachJob()
-    manager = await server.signIn({ role: 'owner' })
+    manager = await signIn('owner')
 })
 
 afterAll(async () => {
@@ -101,6 +102,18 @@ afterAll(async () => {
     app?.remove()
     if (directory) rmSync(directory, { recursive: true, force: true })
 })
+
+const signIn = (role: 'owner' | 'member') => withLog(server, () => server.signIn({ role }))
+
+/** The answer and its text. A 5xx is an error, with the log of the call. */
+const answerOf = (request: () => Promise<Response>) =>
+    withLog(server, async () => {
+        const answer = await request()
+        const { status } = answer
+        const text = await answer.text()
+        if (status >= 500) throw new Error(text)
+        return { status, text }
+    })
 
 async function notify({ id: user }: SignedIn, titles: string[], is_read: boolean) {
     const records = titles.map(title => ({
@@ -115,35 +128,41 @@ async function notify({ id: user }: SignedIn, titles: string[], is_read: boolean
     }))
     for (let start = 0; start < records.length; start += BATCH) {
         const body = JSON.stringify(records.slice(start, start + BATCH))
-        const answer = await server.fetch('/api/widgets/notifications', { method: 'POST', body })
-        expect(await answer.text()).toBe('null')
+        const { text } = await answerOf(() =>
+            server.fetch('/api/widgets/notifications', { method: 'POST', body })
+        )
+        expect(text).toBe('null')
     }
 }
 
 /** A member with one unread and one read notification. */
 async function makeMember() {
-    const member = await server.signIn({ role: 'member' })
+    const member = await signIn('member')
     await notify(member, ['Unread'], false)
     await notify(member, ['Read'], true)
     return member
 }
 
 async function titlesOf({ id }: SignedIn): Promise<string[]> {
-    const answer = await server.fetch(`/api/widgets/titles/${id}`)
-    expect(answer.status).toBe(200)
-    return answer.json()
+    const { status, text } = await answerOf(() => server.fetch(`/api/widgets/titles/${id}`))
+    expect(status, text).toBe(200)
+    return JSON.parse(text)
 }
+
+const askToRemove = (by: SignedIn, path: string, options = {}) =>
+    answerOf(() =>
+        by.fetch(`/api/auth/${path}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ options }),
+        })
+    )
 
 /** Gives the answer after the work of all jobs. */
 async function remove(by: SignedIn, path: string, options = {}) {
-    const answer = await by.fetch(`/api/auth/${path}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ options }),
-    })
-    const text = await answer.text()
-    await settleJobs(server)
-    return { status: answer.status, text }
+    const answer = await askToRemove(by, path, options)
+    await withLog(server, () => settleJobs(server))
+    return answer
 }
 
 test('a delete by a manager deletes the unread notifications of that user only', async () => {
@@ -191,5 +210,32 @@ test('a user with many unread notifications can go, and all of them go', async (
     expect(await titlesOf(leaver)).toHaveLength(MANY + 2)
     const { status, text } = await remove(manager, `admin/users/${leaver.id}`)
     expect(status, text).toBe(200)
+    expect(await titlesOf(leaver)).toEqual(['Read'])
+})
+
+// The same case for the withdraw of a record is in `deliver.test.ts`
+test('a run that ends in its third page leaves no unread notification for good', async () => {
+    const leaver = await signIn('member')
+    const titles = Array.from({ length: 500 }, (_, index) => `Unread ${index}`)
+    await notify(leaver, titles, false)
+    await notify(leaver, ['Read'], true)
+    withDatabase(database =>
+        database.exec(`CREATE TRIGGER cut_run BEFORE DELETE ON core_notifications
+            WHEN (SELECT count(*) FROM core_notifications
+                WHERE user = '${leaver.id}' AND title LIKE 'Unread%') = 300
+            BEGIN SELECT RAISE(ABORT, 'cut in the third page'); END`)
+    )
+    try {
+        const { status, text } = await askToRemove(manager, `admin/users/${leaver.id}`)
+        expect(status, text).toBe(200)
+        await withLog(server, async () => {
+            await server.hooks.settled()
+            await server.jobs.idle()
+        })
+        expect(await titlesOf(leaver)).toHaveLength(301)
+    } finally {
+        withDatabase(database => database.exec('DROP TRIGGER cut_run'))
+    }
+    await withLog(server, () => settleJobs(server, { expected: 'cut in the third page' }))
     expect(await titlesOf(leaver)).toEqual(['Read'])
 })

@@ -1,6 +1,7 @@
 import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
+import { subscribeUsers } from '@tinycld/core/client/lib/session'
 
 interface ResettableStore<T> {
     getInitialState(): T
@@ -23,6 +24,14 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
             storage.removeItem(key)
             storage.setItem(key, owner)
         },
+        forget(owner: string): void {
+            const storage = getKeyValueStorage()
+            // Another tab can have a new user already
+            if (storage.getItem(key) === owner) storage.removeItem(key)
+        },
+        /** The saved content is of a user of the server `url`. */
+        isOf: (url: string) => getKeyValueStorage().getItem(key)?.startsWith(`${url} `) ?? false,
+        forgetAll: () => getKeyValueStorage().removeItem(key),
     }
 }
 
@@ -33,8 +42,8 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
  * belongs in another store.
  *
  * A `persist` store also lives longer than the app, and the user can change before the store loads again. So the id of
- * its user is saved beside it. Such a store must use the `asyncStorage` of `lib/store`, which has the saved state ready
- * when the store is made.
+ * its user is saved beside it, until the sign-out or until the app learns that the server ended the session. Such a
+ * store must use the `asyncStorage` of `lib/store`, which has the saved state ready when the store is made.
  *
  *     export const useComposeStore = create<ComposeState>()(set => ({ … }))
  *     resetOnUserChange(useComposeStore)
@@ -43,18 +52,36 @@ function savedOwnerOf<T>({ persist }: ResettableStore<T>) {
  */
 export function resetOnUserChange<T>(store: ResettableStore<T>): void {
     const savedOwner = savedOwnerOf(store)
+    // Null at a start of the app too, also when the server did not answer yet: that is no sign-out
+    let lastOwner: string | null = null
     let hadUser = false
 
     function followUser(): void {
         const db = currentDb()
         const owner = db === null ? null : `${db.url} ${db.userId}`
+        const before = lastOwner
+        lastOwner = owner
+        hadUser ||= owner !== null
         // The first sign-in after a start of the app takes nothing from the user who saved it
-        const isReset = hadUser || (owner !== null && savedOwner?.isOther(owner))
-        hadUser = owner !== null
+        const isReset = before !== null || (owner !== null && savedOwner?.isOther(owner))
         try {
             if (isReset) store.setState(store.getInitialState(), true)
             // Only after a reset that was saved: until then the saved content is of the user before
             if (owner !== null) savedOwner?.save(owner)
+            else if (before !== null) savedOwner?.forget(before)
+        } catch (error) {
+            log.error('core.store-reset.owner', error)
+        }
+    }
+
+    // The server can end the session while the app is closed, and `followUser` then never sees its user. After it saw one,
+    // it does the work, and an owner that is still there is of another tab.
+    function followEndedSession(url: string, userId: string | null): void {
+        if (userId !== null || hadUser) return
+        try {
+            if (!savedOwner?.isOf(url)) return
+            store.setState(store.getInitialState(), true)
+            savedOwner.forgetAll()
         } catch (error) {
             log.error('core.store-reset.owner', error)
         }
@@ -68,4 +95,5 @@ export function resetOnUserChange<T>(store: ResettableStore<T>): void {
     }
     subscribeDb(followUser)
     followUser()
+    if (savedOwner) subscribeUsers(followEndedSession)
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 
 export interface OpenedDialog<Kind extends string, Row> {
     /** Another one for each open. Give it to the dialog as its `key`. */
@@ -19,8 +19,11 @@ export function useDialogs<Kind extends string, Row>(first: Kind) {
         isOpen: false,
         kind: first,
     })
-    const open = (kind: Kind, row?: Row) =>
-        setDialog(({ id }) => ({ id: id + 1, isOpen: true, kind, row }))
+    // Always the same function, so a row that gets it can stay as it is when a dialog opens
+    const open = useCallback(
+        (kind: Kind, row?: Row) => setDialog(({ id }) => ({ id: id + 1, isOpen: true, kind, row })),
+        []
+    )
     // The answer to a slow delete can come when the user closed its dialog and opened another one
     const close = () =>
         setDialog(current => (current.id === dialog.id ? { ...current, isOpen: false } : current))
