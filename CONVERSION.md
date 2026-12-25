@@ -1865,6 +1865,7 @@ Example: `packages/core/server/internal/shell/public-config.ts`, with its test `
 
 - **A function** is for our own client. The answer comes after the changes of the call are in the live queries, so the screen needs no reload of its data.
 - **A route** is for a caller that is not our client, a page with no user, a file, a body that streams, or an answer larger than 1 MiB.
+- **A `POST` that only reads** is right when the question is too large for an address, such as the definition of a report. Read with `ctx.db`, check the body with a strict zod schema, and write nothing. The server cannot see that it only reads, so an API token needs `write` too. Example: `packages/core/server/internal/reports/run-route.ts`.
 
 `packages/widgets/server/index.ts`:
 
@@ -2432,6 +2433,124 @@ provideTerms('widgets', terms)
 - **It closes** when the app loads again with terms that nobody accepted, or with decisions that it cannot read. The same is true after a change of the user or the server, and after the app opens its connection again for the same user. It closes at once when the owner hides the package. When a native app with an old build starts again after the acceptance of a newer version, it shows its old terms, and `Agree` gives `not_current` until the app gets its update.
 - **A link in the terms opens outside the app,** also one to a page of this server. A `help://` link does nothing.
 - **The server does not enforce the terms.** Only the client closes the app (owner decision, 2026-11-23: `docs/plans/2026-11-23-package-terms-part1.md`, line 5, on `main`). The server refuses no record, file, route, search or report because of terms, and the rules, jobs and webhooks of the package run. So the terms are no access control. Core hides in the client what belongs to a closed package, with `usePackageGate` or `useOpenPackages`: a report, for example. One question to the owner is in "Open items".
+
+**A source of reports, and a report that comes with a package.** Valid from the pull request of the report engine. `packages/widgets/server/reports.ts`, and `index.ts` has the line `import './reports'`:
+
+```ts
+import { routes } from 'ferrobase:server'
+import { provideReportSource, provideShippedReport } from '@tinycld/core/server/reports/registry'
+
+provideReportSource(
+    { routes },
+    {
+        key: 'widgets.orders',
+        label: 'Orders',
+        reads: { collection: 'widgets/orders' },
+        fields: [
+            // `column` is the field of the collection, when it has another name than the key
+            { key: 'number', label: 'Number', type: 'text', column: 'title' },
+            { key: 'sent', label: 'Sent on', type: 'date', column: 'sent_at', aggregates: ['min', 'max'] },
+            { key: 'total', label: 'Total', type: 'money', aggregates: ['sum', 'avg'], currency: 'currency' },
+            { key: 'currency', label: 'Currency', type: 'text' },
+        ],
+        links: [
+            // `field` is the relation of this collection. A `toMany` link has `backField`, the relation of the other one
+            { key: 'team', label: 'Team', target: 'widgets.teams', cardinality: 'toOne', field: 'team' },
+        ],
+        aliases: { amount: 'total' },
+    }
+)
+// The target of the link. Without this source, `widgets.orders` is left out too
+provideReportSource(
+    { routes },
+    {
+        key: 'widgets.teams',
+        label: 'Teams',
+        reads: { collection: 'widgets/teams' },
+        fields: [{ key: 'name', label: 'Name', type: 'text' }],
+        links: [],
+    }
+)
+provideShippedReport({
+    key: 'widgets.orders_by_team',
+    title: 'Orders by team',
+    spec: { version: 4, source: 'widgets.orders', columns: [{ id: 'number', path: [{ field: 'number' }] }] },
+    revision: 1,
+})
+```
+
+| Old | New |
+|---|---|
+| `reports.RegisterSource` | `provideReportSource({ routes }, source)` |
+| `reports.RegisterShipped` | `provideShippedReport(report)`. `spec` is an object |
+| `Collection`, or `Parts` with `Columns` and `Values` | `reads: { collection }`, or `reads: { parts: [{ collection, columns, values }] }` |
+| `Admit`, `Heading`, `Currency`, `FiscalStartMonth` with `app` and the request | `admit`, `heading`, `currency`, `fiscalStartMonth` with one `reader`: its `user`, its `db`, and `query`, the query of the address. `reader` is the person who runs the report, never its owner. `admit` throws `new ReaderRefused(403, 'The text for this person.')` |
+| A rule that reads the query of the request (`registerReportQuery`) | `scope(query)` of the source. It gives conditions such as `[{ field: 'branch', equals: query.branch }]`, and each read of the source has them, also by a link, in a lookup and for the options of a param. No condition, or an undefined or empty value, gives no row. `scope` only takes rows away: who may see a row is still the work of the read rule |
+| `FindViewableRecord` | `reader.db.get('widgets/teams', id)`. It gives null for a record that this person may not see |
+| `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
+
+- **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
+- **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
+- **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
+- **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
+- **A field of type `date` or `datetime` reads a `date`.** For a day that is stored as the text `2026-08-11`, add `textDay: true`.
+- **A field with a `read` rule can be in a source.** It is null for a person who may not read it.
+- **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). The other sources stay. `pnpm run check` finds the same errors. It also finds what the server cannot see: a collection, a field or a relation that the schema does not have, a field with the name of a table such as `users`, and a key that starts with the name of another package. Only a key that is not `<package>.<name>`, a key that is there two times and a call after the load stop the load.
+- **An amount of a summary and an amount of its lines** are in one currency for the engine only when the currency field of one has `sameCurrencyAs: '<source>.<field>'`.
+- **A shipped report is in the database after a job** (`core-reports-build`), which starts when the hub opens, and at most a minute after a start. It belongs to the oldest owner, or else the oldest admin. With neither, nothing ships.
+- **A higher `revision` replaces the title, the description and the definition,** also what a person changed. The owner, the publishing and the shares stay. With no higher revision, a change of the package has no effect.
+- **A report that the server would refuse is left out,** with a line in the log (`reports.shipped`). `pnpm run check` finds it.
+- **A shipped report cannot be deleted while it can run.** The same job marks each saved report that cannot run (`broken`), also a shipped one whose package is gone, and then it can be deleted. A change of the check of a definition needs a higher `CHECK_VERSION` in `internal/reports/build-hash.ts`, so that the job looks at each report again. A report whose check ends the memory of the call gets no mark: a note in `kv` makes each later check pass it, until a save gives it another version.
+
+**A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:
+
+| The rule | One month, one account | Balance Sheet (limit 2,000) |
+|---|---|---|
+| Each `exists` names ONE field of the row | 47 | 332 |
+| An `exists` names TWO fields of the row | 541 | 2,171, does not pass |
+
+```ts
+// Slow: two fields of the row in one `exists`
+read: row =>
+    exists(access, grant =>
+        and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.branch, row.branch))
+    )
+
+// Fast: one field of the row. `scope` is `<company>:<branch>`, in the row and in the grant
+read: row => exists(access, grant => and(eq(grant.user, user.id), eq(grant.scope, row.scope)))
+```
+
+- **Why.** For one field, the server reads the grants of the user one time, and the rule is then a plain filter: `company IN (…)`. For two fields, the rule stays a subquery that SQLite runs for each row. The server then also puts a barrier around the collection, so that no expression of the statement runs on a hidden row. Because of the barrier, no filter of the statement gets to the table. So SQLite reads all rows of the table (`SCAN`), runs the subquery for each of them, and builds a temporary index of the result, also for a report of one month.
+- **These forms are fast too:** `eq(row.owner, user.id)`, an `or` or an `and` of fast parts, and an `exists` with `through` and one field of the row. Two `exists`, one for the company and one for the branch, are fast, but they are not the same rule: a grant for company A, branch 1 and a grant for company B, branch 2 then also open company A, branch 2.
+- **`scope` decides who reads the row, so a client must never set it.** Server code sets it in a `before` hook, at each create and each update of the row and of the grant, from the company and the branch. Refuse it to clients with `fieldRules: { scope: { write: () => or() } }` in both collections. When only the company changes and `scope` stays, the wrong readers see the row.
+- **`scope` is never empty, in a row or in a grant.** An `exists` matches null with null, and an empty text with an empty text. So a grant with an empty `scope` opens each row with an empty `scope`. The hook refuses a row or a grant with no company or no branch. When the field is `required`, give it a default: `text({ required: true, default: '' })`. The server looks for a missing field before the hook runs, so without the default it refuses each create of a client (`field "scope" is missing`). The rule for `scope` in `fieldRules` does not refuse a create that leaves the field out. `packages/core/server/reports/registry.test.ts` proves both. Fill `scope` in all old rows and grants before the rule changes to it.
+- **Write a test for each of these:** a client that sends `scope`, a row that moves to another branch, a grant that changes, a row and a grant with no company or no branch, and old rows and grants after the fill.
+- **The two compared fields must be stored in the same way,** both as text or both as an integer (`int`, `date`, `bool`). A `real` gives the slow form.
+- **A slow part that is not used for a role does no harm for that role.** `or(eq(user.role, 'admin'), <slow part>)` is fast for an admin and slow for a member.
+- **A small collection** can have the slow form: the cost is one read of all its rows for each use in the statement.
+- **An error can tell that a hidden row exists.** The fast form has no barrier, so an expression of the statement can run on a hidden row, and its error then shows. So an expression that a user writes, for example a formula in a report, never stands beside the rule. It reads only from a common table expression of the rows that passed the rule, and that expression has two barriers: `WITH v AS MATERIALIZED (SELECT … FROM ${read.table(…)} … WHERE <stored fields against bound values> LIMIT -1) SELECT <the user's expressions> FROM v …`. `MATERIALIZED` and `LIMIT -1` each keep SQLite from moving an outer condition into `v`. Do not put a user's expression in the `WHERE` of `v`. Each collection that the expression reads needs its own `v`.
+
+The indexes of a large collection of lines:
+
+- Start with the fields that each report filters: the account, then the date. For totals, add each field that the totals read, and the field of the rule. The totals then come from the index alone. `id` can be only the last field.
+- For the reports, do not make an index of only the field of the row that an `exists` names (`scope` above). The server keeps this filter out of the choice of the index.
+- For the same reason, do not put this field FIRST in an index: SQLite does not use such an index for the filters of a report. Put it after the account and the date.
+- The two items above are not for a plain rule such as `eq(row.owner, user.id)`. SQLite can use an index that starts with `owner` for it.
+- The longer index saved little in the one report that measured it: the Balance Sheet takes 332 ms with it and 363 ms without it. Other reports are not measured. For a new collection, start with `(account, date)`, and add the longer one when a measurement shows a gain. This is no reason to remove an index that a package has.
+
+**The check.** `slowRuleOf(schema, collection)` of `@tinycld/core/server/reports/slow-rule` reads the compiled rule in the default export of `schema.ts`. It gives null for a fast rule, and a text with the reason for a slow one. It needs no server, no reader and no rows. It finds a slow part also when the plan of one reader does not show it: for a reader with no grant, or with another role, the server leaves that part out. It does not know the type of a field of another package, and takes it as the same type. `pnpm run check` calls it for each collection of each source of a package (`scripts/report-sources.mjs`), so a package has nothing to do for it. A slow rule fails the check. For an exception, give the reason in the source: `slowRule: 'the collection has less than 100 rows'`. The check also refuses an exception that the source does not need. `packages/core/server/internal/reports/testing/rule-forms.ts` has an example of each fast and each slow form.
+
+The start of the server cannot refuse a slow rule: the build refuses an import of `schema.ts` in server code, and server code cannot use `db` at its load.
+
+**Look at the plan of a report** with `read.explain(statement)`, as a member who has grants:
+
+| In the plan | Meaning |
+|---|---|
+| `SEARCH r USING INDEX …` | Good. `COVERING INDEX`: the table itself is not read |
+| `CORRELATED SCALAR SUBQUERY` with the same `parent` as a `SCAN r` | The slow form of the rule |
+| `CORRELATED SCALAR SUBQUERY` with another `parent` | A subquery of the statement itself. It says nothing about the rule |
+| `SEARCH (subquery-N) USING AUTOMATIC COVERING INDEX` | SQLite made a temporary index, because it could not use one of the collection |
+| `SCAN r` alone | All rows are read. This is right for a report of all lines |
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -4104,7 +4223,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - On a slower server, or for a person who also owns many rules of the organization, the 3.5 s of all parts of core can end first. Then the refusal has the reason `too_much_work`, and nothing moves. When the time ends at the moves of the reports, the log has the warning `reports.offboard` "the reports did not move in time", with `moved` and `reports`. The rest of the 5 s is for the offboard hooks of the packages: keep yours short. A dry run that passes does not promise that the delete passes too.
     - With a new owner: at most 20 MiB of the definitions of all reports, also the drafts. That still costs about 3.4 GiB of server memory in the worst form (small objects).
     - When both refuse, an owner or an admin deletes published reports of the leaver. Then the delete with no new owner works. Each refusal names the way that works in that state.
-    - Nobody can delete a shipped report. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
+    - Nobody can delete a shipped report that can run. So when the leaver owns one, a new owner always works, with no bound. Above 20 MiB, the log has the warning `reports.offboard` with the sum, before the first write.
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
     - The server memory with no bound, for definitions of `{"a":1}` objects: 5 MiB took 1.2 GiB, 20 MiB took 3.4 GiB, and 120 MiB took 12.7 GiB and 24 s.
     - How such a delete can end: when the offboard hooks pass their 5 s, all is taken back. The reassign of Ferrobase has no time limit. The memory grows after the commit. So when it ends, the delete is probably stored, and the admin gets no answer.

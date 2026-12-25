@@ -387,7 +387,8 @@ describe('the reports of a user who is deleted', () => {
                 denied
             )
             await remove(guest, REPORTS, draft)
-            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(denied)
+            const kept = { code: 'rejected', reason: 'shipped' }
+            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(kept)
             // A manager still has a way to take a published report away
             await remove(boss, REPORTS, published)
         })

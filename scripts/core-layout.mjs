@@ -39,6 +39,8 @@ const VIEW_MODULE = /(^|[/-])react([/-]|$)|^one(\/|$)/
 // order of the alphabet, with its reason above it.
 const PACKAGES = {
     shared: [
+        // The keys of the SQL functions `fold` and `natural`. It imports only its own table
+        '@ferrobase/client/text',
         // The rules of a form, one time for the app and the server. It has no dependency
         'json-logic-js',
         // The schemas of data. It has no dependency
@@ -51,6 +53,8 @@ const PACKAGES = {
         '@ferrobase/client/schema',
         // `defineSeed` and the types of a seed. Its one import is of types
         '@ferrobase/client/seed',
+        // The keys of the SQL functions `fold` and `natural`. It imports only its own table
+        '@ferrobase/client/text',
         // The server gives this module at run time
         SERVER_MODULE,
         // The rules of a form, which the server checks as the app does. It has no dependency
@@ -61,7 +65,7 @@ const PACKAGES = {
 }
 // Of the server folder, but only Node loads them: the helpers of the server tests, and `load-env`
 const NODE_ONLY =
-    /^packages\/core\/server\/(internal\/(call-memory|schema-client|scratch-app|server-build|server-log|test-files|test-server|test-storage-rows|test-web-forms)|lib\/load-env)\.ts$/
+    /^packages\/core\/server\/(internal\/(call-memory|reports\/testing\/(build-server|ledger-server|route-world)|schema-client|scratch-app|server-build|server-log|test-files|test-server|test-storage-rows|test-web-forms)|lib\/load-env)\.ts$/
 const THROUGH_NODE_MODULES = /(^|\/)node_modules\/(.+\/)?@tinycld\//
 // `prove-imports.mjs` makes these files, and removes them
 const IMPORT_PROOF = /^(app\/import-proof\.tsx|tests\/e2e\/import-proof-\d+\.spec\.ts)$/
