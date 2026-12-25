@@ -11,6 +11,7 @@ import { RootErrorBoundary } from '@tinycld/core/client/internal/components/Root
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useHelpStore } from '@tinycld/core/client/internal/lib/help/store'
 import { useHelpGroup, useHelpTopic } from '@tinycld/core/client/internal/lib/help/use-help-topics'
+import { focusHelpOpener } from '@tinycld/core/client/internal/lib/layer-opener'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
@@ -26,7 +27,7 @@ import {
 } from '@tinycld/core/client/ui/drawer'
 import { OverlayPortal } from '@tinycld/core/client/ui/overlay'
 import { ArrowLeft, X } from 'lucide-react-native'
-import { Pressable, Text } from 'react-native'
+import { Platform, Pressable, Text } from 'react-native'
 
 interface HelpDrawerProps {
     /** Off where the pages of the help cannot open, such as in the setup of a new server. */
@@ -55,8 +56,14 @@ function OpenDrawer({ hasReadAllLink }: Required<HelpDrawerProps>) {
     // Four fifths of a phone leave too little of a line
     const size = useBreakpoint() === 'mobile' ? 'full' : 'md'
     return (
-        <Drawer isOpen onClose={close} anchor="right" size={size}>
-            <DrawerBackdrop />
+        <Drawer
+            isOpen
+            onClose={close}
+            anchor="right"
+            size={size}
+            onRestoreFocus={Platform.OS === 'web' ? undefined : focusHelpOpener}
+        >
+            <DrawerBackdrop hasOwnClose />
             <DrawerContent aria-label={title}>
                 <Header title={title} />
                 <DrawerBody className="flex-1">

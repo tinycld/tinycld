@@ -72,7 +72,7 @@ export function CommentDrawer({ isOpen, ...props }: CommentDrawerProps) {
         )
     return (
         <Drawer isOpen={isOpen} onClose={content.onClose} anchor="right">
-            <DrawerBackdrop />
+            <DrawerBackdrop hasOwnClose />
             <DrawerContent aria-label={TITLE}>
                 <Content {...content} />
             </DrawerContent>
@@ -143,7 +143,9 @@ function Content(props: ContentProps) {
                 confirmLabel="Delete"
                 isDestructive
                 // The button of the deleted comment is gone
-                onRestoreFocus={() => closeButton.current?.focus()}
+                onRestoreFocus={() => {
+                    if (closeButton.current) moveFocus(closeButton.current)
+                }}
             />
         </>
     )

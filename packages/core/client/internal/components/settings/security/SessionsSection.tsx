@@ -8,14 +8,13 @@ import {
     useSessions,
 } from '@tinycld/core/client/internal/components/settings/security/use-security-state'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
+import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
-import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
-import { useRef } from 'react'
-import { Text, View, type ViewInstance } from 'react-native'
+import { Text, View } from 'react-native'
 
 const END_SESSION = 'settings.security.end-session'
 
@@ -46,22 +45,14 @@ function useSignOutDevice(onEnded: () => void) {
 /** Each session of the account. The own one ends with "Sign out" of the user menu. */
 export function SessionsSection() {
     const { data: devices, isError, refetch } = useSessions()
-    const list = useRef<ViewInstance>(null)
-    const focusList = () => {
-        // The button that had the focus is gone with its row
-        if (list.current) moveFocus(list.current)
-    }
+    // For after a sign-out: the button that had the focus is gone with its row
+    const { boxProps, textRef, focus: focusList } = useBoxFocus('Signed-in devices')
     const rows = (devices ?? []).map((device, index) => (
         <DeviceRow key={device.id} device={device} isFirst={index === 0} onSignedOut={focusList} />
     ))
     return (
-        <SettingsGroup title="Signed-in devices">
-            <View
-                ref={list}
-                tabIndex={-1}
-                accessibilityLabel="Signed-in devices"
-                className="web:outline-none"
-            >
+        <SettingsGroup title="Signed-in devices" titleRef={textRef}>
+            <View {...boxProps} className="web:outline-none">
                 {rows}
             </View>
             <LoadFailure

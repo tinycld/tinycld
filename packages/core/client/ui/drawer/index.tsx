@@ -16,7 +16,7 @@ import {
 } from '@tinycld/core/client/ui/overlay/carried-contexts'
 import { useErrorRelay } from '@tinycld/core/client/ui/overlay/error-relay'
 import { useExitLimit } from '@tinycld/core/client/ui/overlay/exit-limit'
-import { BACKDROP_PROPS, useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
+import { BACKDROP_PROPS, backdropName, useLayerFocus } from '@tinycld/core/client/ui/overlay/focus'
 import { LayerFocusHolder } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import {
@@ -288,7 +288,11 @@ type IDrawerProps = React.ComponentProps<typeof UIDrawer> &
     }
 
 type IDrawerBackdropProps = React.ComponentProps<typeof UIDrawer.Backdrop> &
-    VariantProps<typeof drawerBackdropStyle> & { className?: string }
+    VariantProps<typeof drawerBackdropStyle> & {
+        className?: string
+        /** The content has a close button of its own, so a screen reader does not find the backdrop as a second one. */
+        hasOwnClose?: boolean
+    }
 
 type IDrawerContentProps = React.ComponentProps<typeof UIDrawer.Content> &
     VariantProps<typeof drawerContentStyle> & { className?: string; children?: React.ReactNode }
@@ -506,7 +510,7 @@ function DrawerPlace({ children }: { children: React.ReactNode }) {
 const DrawerBackdrop = React.forwardRef<
     React.ComponentRef<typeof UIDrawer.Backdrop>,
     IDrawerBackdropProps
->(function DrawerBackdrop({ className, style, onPress, ...props }, ref) {
+>(function DrawerBackdrop({ className, style, onPress, hasOwnClose = false, ...props }, ref) {
     const backgroundColor = useThemeColor('overlay-backdrop')
     const presentation = React.useContext(DrawerPresentationContext)
     const onBackdropPress = React.useContext(DrawerBackdropPressContext)
@@ -526,6 +530,7 @@ const DrawerBackdrop = React.forwardRef<
             entering={FadeIn.duration(200).easing(Easing.in(Easing.cubic))}
             exiting={FadeOut.duration(BACKDROP_EXIT_MS)}
             {...BACKDROP_PROPS}
+            {...backdropName(hasOwnClose)}
             {...props}
             onPress={close}
             style={[{ backgroundColor }, style]}

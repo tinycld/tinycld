@@ -1,4 +1,6 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef } from 'react'
+import { useIsInLayer } from './escape'
+import { noteAutoFocusField } from './user-field'
 
 /**
  * True inside content that a cover holds out of play while it stays mounted
@@ -70,7 +72,21 @@ export function coveredInputProps(isCovered: boolean, props: InputFocusProps): I
     return { autoFocus: props.autoFocus, editable: props.editable }
 }
 
-/** `coveredInputProps` for the input's own cover state. */
+/** `coveredInputProps` for the input's own cover state. Each field of the kit calls it. */
 export function useCoveredInputProps(props: InputFocusProps): InputFocusProps {
-    return coveredInputProps(useIsCovered(), props)
+    const focusProps = coveredInputProps(useIsCovered(), props)
+    useNoteAutoFocus(focusProps.autoFocus === true && focusProps.editable !== false)
+    return focusProps
+}
+
+/**
+ * `autoFocus` acts only at the mount. A layout effect: all of a commit run before the passive effects, which give the
+ * focus to a heading, also to one that is before the field in the tree.
+ */
+function useNoteAutoFocus(isAsked: boolean): void {
+    const atMount = useRef(isAsked)
+    const isInLayer = useRef(useIsInLayer())
+    useLayoutEffect(() => {
+        if (atMount.current) noteAutoFocusField(isInLayer.current)
+    }, [])
 }

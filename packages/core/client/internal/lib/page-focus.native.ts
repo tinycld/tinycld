@@ -6,7 +6,9 @@ import type { PageReader } from '@tinycld/core/client/internal/lib/page-focus-re
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useIsInLayer } from '@tinycld/core/client/ui/overlay/escape'
 import { isPageCovered, onPageUncovered } from '@tinycld/core/client/ui/overlay/front-layer'
-import { type RefObject, use, useCallback, useEffect, useRef } from 'react'
+import { setPagePath } from '@tinycld/core/client/ui/overlay/page-path'
+import { autoFocusFieldCount, isUserField } from '@tinycld/core/client/ui/overlay/user-field'
+import { type RefObject, use, useCallback, useEffect, useInsertionEffect, useRef } from 'react'
 import { type HostInstance, Platform, TextInput, type TextInstance } from 'react-native'
 
 type Heading = HostInstance
@@ -29,6 +31,8 @@ let waiting: RefObject<Heading | null> | null = null
 /** New content came with the change of page, and it chose the place of the cursor. */
 let isContentShown = false
 let isPageKnown = () => true
+/** For each main heading of a page: `autoFocusFieldCount` before it came onto the screen. */
+const askedBefore = new WeakMap<Heading, number>()
 
 const without = (list: readonly Heading[], heading: Heading) =>
     list.filter(other => other !== heading)
@@ -71,46 +75,63 @@ function endOfContent(heading: Heading | null): void {
     giveCursor(heading)
 }
 
-/** The field that has the focus. */
-export const fieldInUse = (): HostInstance | null => TextInput.State.currentlyFocusedInput() ?? null
+/** The field of the user that has the focus. Not an input of the app, as the one that holds the focus in a layer. */
+export function fieldInUse(): HostInstance | null {
+    const input = TextInput.State.currentlyFocusedInput()
+    return input != null && isUserField(input) ? input : null
+}
 
-/** New content with a heading of its own. A field that has the focus, and is not `before`, took it with the content. */
+/** New content with a heading of its own. A field with `autoFocus` that came with it keeps the cursor. */
 function showContent(
     ref: RefObject<Heading | null>,
     before: HostInstance | null,
+    asked: number,
     isInLayer: boolean
 ): void {
     const heading = ref.current
     if (heading === null) return
-    if (!isInLayer && isPageCovered()) {
+    const hasNewField = autoFocusFieldCount(isInLayer) !== asked
+    if (!hasNewField && !isInLayer && isPageCovered()) {
         waiting = ref
         return
     }
     // In a change of page, `pageChanged` comes directly after this. A layer has no part in it.
     isContentShown = !isInLayer && !isPageKnown()
-    const field = fieldInUse()
-    if (field !== null && field !== before) return
+    if (hasNewField || !isFieldFree(before)) return
     moved = heading
-    moveFocus(heading)
+    giveCursor(heading, before, isInLayer)
 }
 
-/** The function that gives the cursor to the heading of new content. `before`: `fieldInUse` before the change. */
+/**
+ * The function that gives the cursor to the heading of new content. `before`, `asked`: `fieldInUse` and
+ * `autoFocusFieldCount` before the change.
+ */
 export function useShowContent(ref: RefObject<TextInstance | null>) {
     // The step of a page below another one can change, as after a slow save
     const isShown = use(IsFocusedContext) !== false
     const isInLayer = useIsInLayer()
     useScreenShown(ref)
     return useCallback(
-        (before: HostInstance | null) => {
-            if (isShown) showContent(ref, before, isInLayer)
+        (before: HostInstance | null, asked: number) => {
+            if (isShown) showContent(ref, before, asked, isInLayer)
         },
         [ref, isShown, isInLayer]
     )
 }
 
-/** Not while the user types: a field with `autoFocus` keeps the cursor. */
-function giveCursor(heading: Heading): void {
-    if (TextInput.State.currentlyFocusedInput() == null) moveFocus(heading)
+/** True with no field in use, or still the one from before the change. */
+function isFieldFree(before: HostInstance | null): boolean {
+    const field = fieldInUse()
+    return field === null || field === before
+}
+
+/** Not while the user types, and not from a field with `autoFocus`, also one that came with the heading of the page. */
+function giveCursor(heading: Heading, before: HostInstance | null = null, isInLayer = false): void {
+    const asked = autoFocusFieldCount(isInLayer)
+    const askedWithPage = askedBefore.get(heading)
+    if (askedWithPage !== undefined && askedWithPage !== asked) return
+    const isFree = () => isFieldFree(before) && autoFocusFieldCount(isInLayer) === asked
+    if (isFree()) moveFocus(heading, isFree)
 }
 
 /** The user works in the page, so a heading that comes later must not take the cursor. */
@@ -147,8 +168,18 @@ export function usePageHeading() {
     const ref = useRef<TextInstance>(null)
     // Undefined outside of all pages, as on the sign-in screen
     const isShown = use(IsFocusedContext) !== false
+    const asked = useRef(0)
+    // Before the layout effects of the fields of the same commit
+    useInsertionEffect(() => {
+        if (isShown) asked.current = autoFocusFieldCount(false)
+    }, [isShown])
     useEffect(() => (ref.current ? mountHeading(ref.current) : undefined), [])
-    useEffect(() => (isShown && ref.current ? showHeading(ref.current) : undefined), [isShown])
+    useEffect(() => {
+        const heading = ref.current
+        if (!isShown || !heading) return
+        askedBefore.set(heading, asked.current)
+        return showHeading(heading)
+    }, [isShown])
     useScreenShown(ref)
     return ref
 }
@@ -184,8 +215,9 @@ export function pageStayed(): void {
     isContentShown = false
 }
 
-export function setPageReader({ isKnown }: PageReader): void {
+export function setPageReader({ isKnown, readPath }: PageReader): void {
     isPageKnown = isKnown
+    setPagePath(readPath)
 }
 
 /** Web only: a stack of native keeps its pages. */

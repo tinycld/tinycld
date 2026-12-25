@@ -6,11 +6,11 @@ import { ProofConfirmDialog } from '@tinycld/core/client/internal/components/set
 import { RecoveryCodesPanel } from '@tinycld/core/client/internal/components/settings/security/RecoveryCodesPanel'
 import { TotpSetupPanel } from '@tinycld/core/client/internal/components/settings/security/TotpSetupPanel'
 import { useTotp } from '@tinycld/core/client/internal/components/settings/security/use-totp'
+import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
-import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { useLayoutEffect, useRef } from 'react'
-import { Text, View, type ViewInstance } from 'react-native'
+import { Text, View } from 'react-native'
 
 const REQUIRED_TEXT =
     'Your organization requires two-step verification, so you cannot turn it off. For a new phone, ask an owner or an admin to reset it.'
@@ -32,11 +32,8 @@ const REGENERATE_REFUSALS = { offline: REGENERATE_LOST, invalid_message: REGENER
 /** The second factor of the own account. */
 export function TotpSection() {
     const totp = useTotp()
-    const section = useRef<ViewInstance>(null)
     // Each step takes away the button that had the focus
-    const focusSection = () => {
-        if (section.current) moveFocus(section.current)
-    }
+    const { boxProps, textRef, focus: focusSection } = useBoxFocus('Authenticator app')
     // The dialog can call the function of an earlier render, so the function reads the state of now
     const hasCodes = useRef(false)
     useLayoutEffect(() => {
@@ -55,13 +52,8 @@ export function TotpSection() {
         focusSection()
     }
     return (
-        <SettingsGroup title="Authenticator app">
-            <View
-                ref={section}
-                tabIndex={-1}
-                accessibilityLabel="Authenticator app"
-                className="gap-3 p-4 web:outline-none"
-            >
+        <SettingsGroup title="Authenticator app" titleRef={textRef}>
+            <View {...boxProps} className="gap-3 p-4 web:outline-none">
                 <Text className="text-sm text-muted-foreground">
                     Two-step verification: after your password, the sign-in asks for a 6-digit code
                     from an app on your phone.

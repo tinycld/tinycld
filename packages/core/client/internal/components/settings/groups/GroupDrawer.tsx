@@ -19,6 +19,7 @@ import {
     useDialogs,
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -49,7 +50,7 @@ export function GroupDrawer({ group, onClose, onRestoreFocus }: GroupDrawerProps
             anchor="right"
             onRestoreFocus={onRestoreFocus}
         >
-            <DrawerBackdrop />
+            <DrawerBackdrop hasOwnClose />
             <OpenedGroup key={group?.id} group={group} />
         </Drawer>
     )
@@ -73,15 +74,16 @@ function OpenedGroup({ group }: Pick<GroupDrawerProps, 'group'>) {
         }
         // On native, a press on a button leaves the keyboard open
         searchInput.current?.blur()
-        closeButton.current?.focus()
+        if (closeButton.current) moveFocus(closeButton.current)
     }
     const focusAfterRemoval = () => {
-        const whenGone = isMobile
-            ? (nextButton.current ?? closeButton.current)
-            : searchInput.current
         // The removal takes the row away, with the button that opened the dialog. A refusal brings a new row and button
-        const target = removeButton.current ?? whenGone
-        target?.focus()
+        const button = removeButton.current
+        const whenGone = isMobile ? (nextButton.current ?? closeButton.current) : null
+        const target = button ?? whenGone
+        if (target) moveFocus(target)
+        // A field takes the focus itself on both platforms
+        else if (!isMobile) searchInput.current?.focus()
     }
     // The dialogs are inside the drawer, which draws above each sheet that is not
     return (
@@ -209,7 +211,7 @@ function DeleteGroupDialog({ isOpen, group, onClose }: DeleteGroupDialogProps) {
     const confirmButton = useRef<ViewInstance>(null)
     const hasFailed = error !== null && !isBusy
     const focusAfterFailure = useEffectEvent(() => {
-        if (!isGone()) confirmButton.current?.focus()
+        if (!isGone() && confirmButton.current) moveFocus(confirmButton.current)
     })
     // The browser took the focus from the button, which was off. Only after this render is it on again
     useEffect(() => {
