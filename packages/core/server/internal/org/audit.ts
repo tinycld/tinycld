@@ -1,5 +1,5 @@
 import { hooks } from 'ferrobase:server'
-import { auditCollection, findNamed } from '@tinycld/core/server/audit'
+import { type AuditHookDb, auditCollection, findNamed } from '@tinycld/core/server/audit'
 
 const SECRET = /secret|token|password/i
 
@@ -26,16 +26,22 @@ auditCollection({ hooks }, 'core/org_pkg_access', {
     },
 })
 auditCollection({ hooks }, 'user_groups', { label: 'name' })
+/** "Group: Person" for each membership. A group that this write deletes has no name any more. */
+export async function membershipLabels(
+    records: readonly Record<string, unknown>[],
+    db: AuditHookDb
+) {
+    const groups = await findNamed(db, 'user_groups', idsOf(records, 'group_id'))
+    const people = await findNamed(db, 'users', idsOf(records, 'user'))
+    return records.map(({ group_id, user }) =>
+        labelOf([groups.get(String(group_id)), people.get(String(user))])
+    )
+}
+
+// An owner or an admin sees each group and each user
 auditCollection({ hooks }, 'group_members', {
     typeName: 'Member of a group',
-    // An owner or an admin sees each group and each user. A group that this write deletes has no name any more.
-    async labelRecords(records, db) {
-        const groups = await findNamed(db, 'user_groups', idsOf(records, 'group_id'))
-        const people = await findNamed(db, 'users', idsOf(records, 'user'))
-        return records.map(({ group_id, user }) =>
-            labelOf([groups.get(String(group_id)), people.get(String(user))])
-        )
-    },
+    labelRecords: membershipLabels,
 })
 auditCollection({ hooks }, 'core/rules', {
     label: 'name',

@@ -301,6 +301,27 @@ export const listedTexts = content =>
         .map(line => line.trim().split(/\s+/)[0])
         .filter(text => text !== '' && !text.startsWith('#'))
 
+const SCHEMA_PART = /^packages\/[^/]+\/(schema\.ts|schema\/.+|.*-schema\.fixture\.ts)$/
+const GROUP_HELPER = 'schema/through-group.ts'
+const COMMENTS = /\/\*[\s\S]*?\*\/|\/\/.*$/gm
+
+/**
+ * A rule that reads `group_members` gives a right to a guest whose row is not deleted yet. So only the helper reads it,
+ * and each feature has a copy of the helper of core: Ferrobase lets a schema import no file of another package.
+ * `files` has each source file and its text.
+ */
+export function groupRuleProblems(files) {
+    const helper = files.get(CORE + GROUP_HELPER)
+    return [...files].flatMap(([file, text]) => {
+        if (!SCHEMA_PART.test(file)) return []
+        if (file.endsWith(`/${GROUP_HELPER}`)) {
+            return text === helper ? [] : [`${file} is not the same as ${CORE}${GROUP_HELPER}`]
+        }
+        if (!/\bgroup_members\b/.test(text.replace(COMMENTS, ''))) return []
+        return [`${file} reads group_members: use throughGroup of ${GROUP_HELPER}`]
+    })
+}
+
 export function layoutProblems(appDir) {
     const glob = pattern =>
         globSync(pattern, { cwd: appDir, exclude: ['**/node_modules/**'] }).sort()
@@ -311,7 +332,8 @@ export function layoutProblems(appDir) {
     const names = new Map(
         glob('packages/*/package.json').map(file => [JSON.parse(read(file)).name, packageOf(file)])
     )
-    const graph = importsOf(new Map(sources.map(file => [file, read(file)])), names)
+    const files = new Map(sources.map(file => [file, read(file)]))
+    const graph = importsOf(files, names)
 
     const paths = globSync(`${CORE}**/*`, { cwd: appDir, withFileTypes: true })
         .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
@@ -322,6 +344,7 @@ export function layoutProblems(appDir) {
     const lists = mapped.map(([file, content]) => [file, listedTexts(content)])
     return [
         ...borderProblems(graph),
+        ...groupRuleProblems(files),
         ...exportProblems(paths.sort(), lists),
         ...missingProblems(mapped, contents(glob(MISSING_TEXTS))),
         ...rowProblems(read(LAYOUT), path => existsSync(join(appDir, path))),

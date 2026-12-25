@@ -139,7 +139,7 @@ rules: { read: row => eq(row.user, user.id) }
 **Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
 
 ```ts
-const { group_members } = ferrobaseTables
+import { throughGroup } from './schema/through-group'
 
 const accessFields = {
     part: relation('parts', { required: true, onDelete: 'cascade' }),
@@ -153,22 +153,26 @@ read: row =>
     or(
         eq(row.owner, user.id),
         exists(part_access, access => and(eq(access.part, row.id), eq(access.user, user.id))),
-        exists(part_access, access => eq(access.part, row.id), {
-            through: [
-                group_members,
-                (member, access) =>
-                    and(eq(member.group_id, access.group_id), eq(member.user, user.id)),
-            ],
-        })
+        throughGroup(part_access, access => eq(access.part, row.id))
     ),
+
+// The read rule of `part_access`, for a member of the group of the grant
+read: row => or(eq(row.user, user.id), throughGroup(row.group_id)),
 ```
 
-- A rule can have 8 `exists`. One with `through` counts as 2.
+**The duty of each package with group shares: a guest gets nothing from a group.** Core refuses a guest as a new member, and deletes the memberships of a person who becomes a guest. But it deletes them after the change of the role, not in it (G135). Until then only your rules protect your data. So:
+
+- Copy `packages/core/schema/through-group.ts` to `schema/through-group.ts` of your package, with no change. A schema cannot import a file of another package.
+- Use `throughGroup` for each right that comes from a group. Never read `group_members` in a schema yourself: `pnpm run check` refuses it, and a copy that is not the same as the one of core.
+- Server code that gives a right through a group must also check the role of the user.
+- Test it in a server test: a member is in a group that has an editor share of a row. A raw SQL write of a fixture app gives the person the role `guest`, so that no hook removes the membership. Then the person cannot read and cannot change the row, and a direct share still works. `packages/core/server/org-guest-groups.test.ts` shows the fixture.
+
+- A rule can have 8 `exists`. One with `through`, also `throughGroup` with a table of grants, counts as 2.
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
 - For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`, and `queryKey` has each value that it uses: `[partId]`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
-- A guest can read a grant, but not the name or the members of a group.
+- A guest can read a grant of their own or of a row that they manage, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter
 

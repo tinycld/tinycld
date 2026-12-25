@@ -449,6 +449,26 @@ test('the rules hold in each kind of source file', t => {
     assert.deepEqual(problemsInApp(t, { 'app/b.test.mjs': importing('ferrobase:server') }), [])
 })
 
+test('only the helper reads group_members in a schema, and a feature has the helper of core', t => {
+    const core = { 'packages/core/schema/through-group.ts': 'const { group_members } = tables\n' }
+    const reads = 'exists(group_members, member => member)\n'
+    const good = {
+        ...core,
+        'packages/fruit/schema/through-group.ts': 'const { group_members } = tables\n',
+        'packages/fruit/schema.ts': '// The rows of group_members\nthroughGroup(row.group_id)\n',
+    }
+    assert.deepEqual(problemsInApp(t, good), [])
+    const bad = {
+        ...core,
+        'packages/fruit/schema.ts': reads,
+        'packages/fruit/schema/through-group.ts': reads,
+    }
+    assert.deepEqual(problemsInApp(t, bad), [
+        'packages/fruit/schema.ts reads group_members: use throughGroup of schema/through-group.ts',
+        'packages/fruit/schema/through-group.ts is not the same as packages/core/schema/through-group.ts',
+    ])
+})
+
 test('only the temporary files of prove-imports.mjs have no check', t => {
     const source = importing('ferrobase:server')
     const temporary = {
