@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './harness/test'
-import { login, signInAsCollaborator, TEST_COLLABORATOR_NAME } from './helpers'
+import { expect, type TestServer, test } from './harness/test'
+import {
+    login,
+    loginAs,
+    signInAsCollaborator,
+    TEST_COLLABORATOR_NAME,
+    TEST_USER_EMAIL,
+} from './helpers'
 import { pressToolbar } from './report-view-helpers'
 import {
     ACTIVITY_SOURCE,
@@ -13,6 +19,7 @@ import {
     SALES_SOURCE,
     SHIPPED_TITLE,
     saveNewReport,
+    seedGroup,
     seedStub,
     startReport,
     TEAMS_SOURCE,
@@ -47,6 +54,31 @@ async function ownerReport(page: Page, customer: string) {
     return title
 }
 
+// The screens of the groups have their own spec, so the person leaves with a write, as the seeded owner
+async function removeFromGroup(server: TestServer, user: string) {
+    const owner = await server.signInAs(TEST_USER_EMAIL)
+    const send = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
+        const response = await owner.fetch(`/api/ferrobase/v1/records/${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify(body),
+        })
+        if (!response.ok) throw new Error(`the server refused: ${await response.text()}`)
+        return response.json()
+    }
+    const found: { records: { id: string; user: string }[] } = await send('query', {
+        collection: 'group_members',
+        limit: 1000,
+    })
+    const row = found.records.find(record => record.user === user)
+    if (!row) throw new Error('the person is in no group')
+    await send(
+        'write',
+        { ops: [{ op: 'delete', collection: 'group_members', id: row.id }] },
+        { 'Idempotency-Key': `remove-${row.id}` }
+    )
+}
+
 async function openShare(page: Page) {
     await pressToolbar(page, 'report-share-open', 'Share')
     await expect(page.getByTestId('report-share-dialog')).toBeVisible()
@@ -55,6 +87,9 @@ async function openShare(page: Page) {
 test.describe('sharing reports', () => {
     test('a viewer sees only their own rows, cannot edit, saves a copy, and loses a removed share at once', async ({
         page,
+        server,
+        browser,
+        newMember,
     }) => {
         const ownerCustomer = uniqueName('Owner customer')
         const title = await ownerReport(page, ownerCustomer)
@@ -114,6 +149,32 @@ test.describe('sharing reports', () => {
             )
         } finally {
             await close()
+        }
+
+        // A share with a group goes too, for a person who leaves the group
+        const group = uniqueName('Crew')
+        const account = await newMember()
+        await seedGroup(server, group, account.id)
+        await page
+            .getByTestId('report-share-dialog')
+            .getByRole('button', { name: 'Add group', exact: true })
+            .click()
+        await page.getByTestId('group-picker-role-viewer').click()
+        await page.getByRole('button', { name: `Add ${group}`, exact: true }).click()
+        const context = await browser.newContext()
+        try {
+            const member = await context.newPage()
+            await loginAs(member, account.email, account.password)
+            await openReportsHub(member)
+            await member.getByTestId('reports-hub-tab-shared').click()
+            await hubRow(member, title).click()
+            await expect(member.getByTestId('report-title')).toHaveText(title)
+            await removeFromGroup(server, account.id)
+            await expect(member.getByTestId('report-no-access')).toHaveText(
+                'You no longer have access to this report'
+            )
+        } finally {
+            await context.close()
         }
     })
 
