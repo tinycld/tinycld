@@ -270,7 +270,7 @@ async function make(client: SignedInClient, values: object = {}) {
     return id
 }
 /**
- * A little above `RULE_COST`, and five of these fill the memory of a job. Not larger: the write that turns the rule off
+ * Above `RULE_COST`, and five of these fill the memory of a job. Not larger: the write that turns the rule off
  * copies all actions in its hook, and on a slow machine its 100 ms ended for 5,000 of them (G120). The rule then stays on.
  */
 const TOO_MANY = { value: 2_000, size: 2_400_000, text: '' }
