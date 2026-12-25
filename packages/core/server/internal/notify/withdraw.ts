@@ -65,12 +65,18 @@ export async function deleteNotifications(
     where: NotificationFilter,
     db: Pick<Db, 'transaction' | 'aggregate'>
 ): Promise<void> {
+    // A run again finds other rows. With no key, Ferrobase would skip its first transactions, because the earlier run made
+    // as many. The first and the last id are sufficient: the transaction removes all rows of its page, so no later run makes
+    // the same key. With a condition in the transaction, the key must be a hash of all ids
     const deletePage = (page: string[]) =>
-        db.transaction(async tx => {
-            const ids = await idsOf(notificationsOf(tx, { id: { _in: page } }))
-            if (ids.length === 0) return
-            await tx.batch(ids.map(id => ({ delete: 'core/notifications', id })))
-        })
+        db.transaction(
+            async tx => {
+                const ids = await idsOf(notificationsOf(tx, { id: { _in: page } }))
+                if (ids.length === 0) return
+                await tx.batch(ids.map(id => ({ delete: 'core/notifications', id })))
+            },
+            { key: `gone-${page[0]}-${page[page.length - 1]}` }
+        )
     for await (const ids of idParts(notificationsOf(db, where))) {
         for (const page of groupsOf(ids, PAGE)) await deletePage(page)
     }
