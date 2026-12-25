@@ -2,6 +2,8 @@
 import { files, kv, type RouteContext, routes } from 'ferrobase:server'
 import {
     HOUR_MS,
+    NETWORK_UPLOAD_BYTES,
+    NETWORK_UPLOADS,
     UPLOAD_BYTES,
     UPLOAD_PLACE_MS,
     UPLOADS,
@@ -10,6 +12,7 @@ import {
 import { checkProof } from '@tinycld/core/server/internal/forms/web/pow'
 import type { LivePublication } from '@tinycld/core/server/internal/forms/web/publications'
 import {
+    allowNetwork,
     busy,
     foreignOrigin,
     invalidProof,
@@ -18,12 +21,13 @@ import {
     linkedForm,
     refusal,
     tooFast,
+    tooMany,
     unavailable,
 } from '@tinycld/core/server/internal/forms/web/requests'
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { makeTicket } from '@tinycld/core/server/internal/forms/web/ticket'
 import { type BodyFault, watchedBody } from '@tinycld/core/server/internal/forms/web/upload-body'
-import { allowRequest, tooManyRequests } from '@tinycld/core/server/rate-limit'
+import { allowRequest } from '@tinycld/core/server/rate-limit'
 import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
 import { acceptProblem } from '@tinycld/core/shared/internal/lib/web-forms/accept'
 import {
@@ -113,12 +117,24 @@ async function store(request: Request, sent: Sent) {
     }
 }
 
-/** True when the upload fits in both limits of the form. A visitor has no record to count on, so `kv` counts. */
-async function allowUpload(ctx: RouteContext<true>, publication: string, bytes: number) {
+/**
+ * The refusal of the upload, or null when it fits in the limits and counts. The network first, so that the limits of the
+ * form count only what its limits let through. A visitor has no record to count on, so `kv` counts.
+ */
+async function overRate(ctx: RouteContext<true>, publication: string, bytes: number) {
+    // In each pair the bytes first: with the same window, a refusal of the bytes then uses up no upload
+    const isNetworkAllowed =
+        (await allowNetwork(ctx, { ...NETWORK_UPLOAD_BYTES, cost: bytes }, publication)) &&
+        (await allowNetwork(ctx, NETWORK_UPLOADS, publication))
+    if (!isNetworkAllowed) {
+        return tooMany(HOUR_MS, 'Too many files from your network. Try again in an hour.')
+    }
     const server = { db: ctx.admin.db, kv }
-    // The bytes first: with the same window, a refusal of the bytes then uses up no upload
-    if (!(await allowRequest(server, { ...UPLOAD_BYTES, cost: bytes }, publication))) return false
-    return allowRequest(server, UPLOADS, publication)
+    const isAllowed =
+        (await allowRequest(server, { ...UPLOAD_BYTES, cost: bytes }, publication)) &&
+        (await allowRequest(server, UPLOADS, publication))
+    if (isAllowed) return null
+    return tooMany(HOUR_MS, 'This form has received too many files. Try again in an hour.')
 }
 
 /** A free place for one upload of the form, as the key that frees it, or null. */
@@ -132,7 +148,8 @@ async function takePlace(publication: string) {
 }
 
 async function receive(request: Request, ctx: RouteContext<true>, publication: string, sent: Sent) {
-    if (!(await allowUpload(ctx, publication, sent.length))) return tooManyRequests(HOUR_MS)
+    const refused = await overRate(ctx, publication, sent.length)
+    if (refused !== null) return refused
     const stored = await store(request, sent)
     if (stored instanceof Response) return stored
     const claimed = request.headers.get('content-type') ?? ''

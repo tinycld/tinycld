@@ -20,7 +20,13 @@ import { vi } from 'vitest'
 // time, and a hook that refuses, slows or times out the delete of a row by the start of its client id.
 const PROBE = `
 import { files, hooks, kv, reject, routes, tokens } from 'ferrobase:server'
-import { SUBMITS, UPLOAD_BYTES, UPLOADS } from './internal/forms/web/limits'
+import {
+    NETWORK_UPLOAD_BYTES,
+    NETWORK_UPLOADS,
+    SUBMITS,
+    UPLOAD_BYTES,
+    UPLOADS,
+} from './internal/forms/web/limits'
 import { prune } from './internal/forms/web/retention'
 import { lookAtRows } from './internal/forms/web/retention-check'
 import { makeTicket } from './internal/forms/web/ticket'
@@ -153,14 +159,15 @@ routes.post('/probe/prune', async (request, ctx) => {
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
 }, { public: true })
 
-const RULES = { submits: SUBMITS, uploads: UPLOADS }
+const RULES = { submits: SUBMITS, uploads: UPLOADS, 'network-uploads': NETWORK_UPLOADS }
+const BYTE_RULES = { bytes: UPLOAD_BYTES, 'network-bytes': NETWORK_UPLOAD_BYTES }
 
 routes.post('/probe/fill', async (request, ctx) => {
     const { limit, publication, count } = await request.json()
     const { db } = ctx.admin
     const allow = rule => allowRequest({ db, kv }, rule, publication)
     // As the routes do: the bytes are a cost, and each submit and each upload is a request
-    if (limit === 'bytes') return Response.json({ passed: await allow({ ...UPLOAD_BYTES, cost: count }) })
+    if (limit in BYTE_RULES) return Response.json({ passed: await allow({ ...BYTE_RULES[limit], cost: count }) })
     let passed = true
     // Many in one transaction: with a commit for each, a busy machine can pass the 10 s of the call
     for (let left = count; passed && left > 0; left -= 50) {
@@ -206,7 +213,7 @@ routes.post('/probe/tickets', async request => {
 }, { public: true })
 `
 
-type Limit = 'submits' | 'uploads' | 'bytes'
+type Limit = 'submits' | 'uploads' | 'bytes' | 'network-uploads' | 'network-bytes'
 
 export interface FormsServer {
     server: TestServer
@@ -278,7 +285,9 @@ export async function startFormsServer(env: Record<string, string> = {}): Promis
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const { dir } = app
     const server = await startWithJobs(() =>
-        startWithLog(directory, binary => startServer({ app: dir, binary, env: 'test' }))
+        startWithLog(directory, binary =>
+            startServer({ app: dir, binary, env: 'test', trustProxy: true })
+        )
     )
     vi.unstubAllEnvs()
 
@@ -443,7 +452,19 @@ export interface Upload {
     headers?: Record<string, string>
 }
 
+let visitors = 0
+
+/**
+ * The server trusts the test as a proxy. Each request then comes from a network of its own, so that the limits of one
+ * network count only where a test gives the address.
+ */
+const newVisitor = () => {
+    visitors += 1
+    return { 'X-Forwarded-For': `10.0.${Math.floor(visitors / 250)}.${(visitors % 250) + 1}` }
+}
+
 export const uploadHeaders = (server: TestServer, upload: Omit<Upload, 'body'>) => ({
+    ...newVisitor(),
     Origin: server.url,
     'Content-Type': upload.type ?? 'application/octet-stream',
     'X-File-Name': encodeURIComponent(upload.name ?? 'a.pdf'),
@@ -526,7 +547,12 @@ export const submitForm = (
 ) =>
     server.fetch(`${form.path}/submit`, {
         method: 'POST',
-        headers: { Origin: server.url, 'Content-Type': 'application/json', ...headers },
+        headers: {
+            ...newVisitor(),
+            Origin: server.url,
+            'Content-Type': 'application/json',
+            ...headers,
+        },
         body: typeof body === 'string' ? body : JSON.stringify(body),
     })
 

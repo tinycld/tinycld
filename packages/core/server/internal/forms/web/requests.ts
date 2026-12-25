@@ -1,7 +1,8 @@
 // What the public routes of web forms do with a request and an answer.
-import type { RouteContext } from 'ferrobase:server'
+import { kv, type RouteContext } from 'ferrobase:server'
 import { BUSY_RETRY_SECONDS } from '@tinycld/core/server/internal/forms/web/limits'
 import { livePublication } from '@tinycld/core/server/internal/forms/web/publications'
+import { allowRequest, type RateRule } from '@tinycld/core/server/rate-limit'
 
 /** The form of the link of a public route, or null. */
 export function linkedForm(ctx: RouteContext<true>) {
@@ -25,6 +26,23 @@ export const invalidProof = () => refusal(400, 'invalid_proof', 'Please wait and
 export function busy() {
     const response = refusal(503, 'busy', 'The server is busy. Try again in a moment.')
     response.headers.set('Retry-After', String(BUSY_RETRY_SECONDS))
+    return response
+}
+
+/**
+ * True when the request fits in the limit of its network on the form, and then it counts. With no known network there is
+ * no such limit: all visitors would share one. The network is only in the key, in no row and no log.
+ */
+export async function allowNetwork(ctx: RouteContext<true>, rule: RateRule, publication: string) {
+    if (ctx.client === null) return true
+    const key = `${publication} ${ctx.client.network}`
+    return allowRequest({ db: ctx.admin.db, kv }, rule, key)
+}
+
+/** The refusal of a limit. The text says when the visitor can try again: at the latest after the whole window. */
+export function tooMany(windowMs: number, message: string) {
+    const response = refusal(429, 'too_many_requests', message)
+    response.headers.set('Retry-After', String(windowMs / 1000))
     return response
 }
 
