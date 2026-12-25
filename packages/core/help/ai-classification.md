@@ -34,6 +34,10 @@ The model says how sure it is of its label, from 0 to 1.
 - **Send the full text below this confidence** (0.7 at first): the first request has only details of the item. When the model is less sure than this, the server sends the text of the item in a second request. A higher number costs more and sends more texts.
 - **Act automatically from this confidence** (0.9 at first): an app acts by itself, for example it archives a mail, only when the model is at least this sure.
 
+## How long results stay
+
+The server keeps each classification result for 90 days, then deletes it. A result has details such as the label name and how sure the model was. An app can then not show these details for an old item. The labels on your items stay.
+
 ## When classification is paused
 
 Classification is paused when OpenRouter refuses the key, when the account has no credits, or when the key may not use the model. The page says which one it is. Correct the problem, then select **Verify connection**. Only a check that works ends the pause.

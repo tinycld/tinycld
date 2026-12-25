@@ -1,6 +1,6 @@
 import './labels-guard'
 import './settings-guard'
-import { cron, jobs, newId } from 'ferrobase:server'
+import { cron, jobs, log, newId } from 'ferrobase:server'
 import { connect } from '@tinycld/core/server/internal/classifier/connection'
 import { END_ATTEMPTS, runEnd } from '@tinycld/core/server/internal/classifier/end'
 import { provideCore } from '@tinycld/core/server/internal/classifier/entries'
@@ -9,6 +9,11 @@ import {
     LOST_JOB,
     type LostPayload,
 } from '@tinycld/core/server/internal/classifier/lost'
+import {
+    deleteOldResults,
+    OLD_RESULTS_JOB,
+    type OldResultsPayload,
+} from '@tinycld/core/server/internal/classifier/old-results'
 import {
     giveResult,
     RESULT_ATTEMPTS,
@@ -38,5 +43,9 @@ jobs.define<StepPayload>(STEP_JOB, runStep, { attempts: STEP_ATTEMPTS })
 jobs.define<EndPayload>(END_JOB, runEnd, { attempts: END_ATTEMPTS })
 jobs.define<ResultPayload>(RESULT_JOB, giveResult, { attempts: RESULT_ATTEMPTS })
 jobs.define<LostPayload>(LOST_JOB, endLostRequests)
+jobs.define<OldResultsPayload>(OLD_RESULTS_JOB, ({ payload, db }) =>
+    deleteOldResults(payload, db, { jobs, log })
+)
 // In UTC. A time that a stop of the server missed runs one time
 cron.schedule(LOST_JOB, '57 3 * * *', LOST_JOB, { payload: {} })
+cron.schedule(OLD_RESULTS_JOB, '47 3 * * *', OLD_RESULTS_JOB, { payload: {} })

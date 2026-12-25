@@ -2,11 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import {
-    type PrunePayload,
-    prune,
-    ROUND_WAITS,
-} from '@tinycld/core/server/internal/automation/prune'
+import { type PrunePayload, prune } from '@tinycld/core/server/internal/automation/prune'
+import { ROUND_WAITS } from '@tinycld/core/server/internal/delete-parts'
 import { type SignedInClient, testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
