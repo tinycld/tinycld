@@ -424,11 +424,12 @@ setPageFocus({
         if (surface?.contains(content)) content = null
     },
     layerClosed(surface) {
-        // The user chose a field after the content came, and this closed the layer
+        // The user chose a field after the content came, and this closed the layer. Content
+        // below the layer of the field still waits for the end of that layer
         const field = fieldInUse()
-        if (field !== content && field && isUncovered(field) && !surface?.contains(field)) {
-            content = null
-        }
+        const isChosen =
+            field !== null && field !== content && isUncovered(field) && !surface?.contains(field)
+        if (isChosen && content && isInSameLayer(field, content)) content = null
         if (isWaiting || isContentFree()) moveFocus({ isNewPage: isWaiting })
     },
 })
