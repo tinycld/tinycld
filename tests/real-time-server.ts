@@ -14,12 +14,31 @@ type StartOptions = Parameters<typeof harnessStart>[0]
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-async function goToRealTime({ clock }: TestServer) {
-    // Read before the request: the server clock then ends some milliseconds behind the real time, never ahead of it
-    const real = Date.now()
-    const now = await clock.now()
-    // The clock moves only forward
-    await clock.advance(Math.max(0, real - now))
+/** The page of a test with a DOM. Its `fetch` refuses a request to another origin, as a browser does. */
+type Page = { happyDOM?: { setURL: (url: string) => void }; location: { href: string } }
+
+async function asPageOf<Result>(url: string, run: () => Promise<Result>): Promise<Result> {
+    const { window } = globalThis as { window?: Page }
+    if (window?.happyDOM === undefined) return run()
+    const before = window.location.href
+    window.happyDOM.setURL(url)
+    try {
+        return await run()
+    } finally {
+        window.happyDOM.setURL(before)
+    }
+}
+
+async function goToRealTime({ url, clock, jobs }: TestServer) {
+    await asPageOf(url, async () => {
+        // Read before the request: the server clock then ends some milliseconds behind the real time, never ahead of it
+        const real = Date.now()
+        const now = await clock.now()
+        // The clock moves only forward
+        await clock.advance(Math.max(0, real - now))
+        // The move passes the times of crons, and their jobs must not run among the rows of a test
+        await jobs.idle()
+    })
 }
 
 export async function startAtRealTime(

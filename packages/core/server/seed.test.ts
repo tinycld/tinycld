@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 
 const app = resolve(import.meta.dirname, '../../..')
 const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
+const configured = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))
 
 const accounts = [
     {
@@ -52,7 +53,7 @@ describe.each(['test', 'dev', 'test-x'])('the environment %s', env => {
 
     beforeAll(async () => {
         const before = utcDay()
-        server = await startCoreServer(env)
+        server = await startCoreServer(env, { 'seed.clock': configured.ferrobase.seed.clock })
         days = [before, utcDay()]
     })
 
@@ -62,6 +63,8 @@ describe.each(['test', 'dev', 'test-x'])('the environment %s', env => {
 
     // The seeds of the packages take their dates from this day. `package.json` sets it: the default of Ferrobase is a day of 2026
     test('the day of the seed is the UTC day of now', () => {
+        // The harness starts its servers with another day (G142), so this test asks for the one of `package.json`
+        expect(configured.ferrobase.seed).toEqual({ clock: 'today' })
         expect(days).toContain(server.seed?.day)
         expect(server.seed?.utcOffsetMinutes).toBe(0)
     })
