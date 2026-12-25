@@ -42,6 +42,10 @@ If the second step takes too long, the sign-in form shows, but you are still sig
 
 The page shows the same answer for each address, also when no account has it. If no email comes, look at the address you typed, then ask an owner or an admin of your organization.
 
+## If the page says that your session ended
+
+You or an administrator ended your session from another device, your password changed, or an administrator disabled or removed your account. Sign in again. If the page then refuses the sign-in, ask an administrator of your organization.
+
 ## To sign out
 
 Open the user menu at the bottom of the rail and select **Sign out**. On a phone, open **More** and select **Sign out**. You stay signed in on your other servers.

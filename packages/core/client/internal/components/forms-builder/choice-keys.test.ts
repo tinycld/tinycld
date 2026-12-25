@@ -22,9 +22,15 @@ const CHOICES = [
     { id: 'b', label: 'Second' },
 ]
 
-/** Presses Space on a choice. False when the page would scroll. */
-const space = (name: string, isHeld = false) =>
-    !fireEvent.keyDown(screen.getByLabelText(name), { key: ' ', repeat: isHeld })
+/** Presses Space on a choice, and lets it go. False when the page would scroll. */
+function pressSpace(element: HTMLElement, isHeld = false) {
+    element.focus()
+    const isStopped = !fireEvent.keyDown(element, { key: ' ', repeat: isHeld })
+    fireEvent.keyUp(element, { key: ' ' })
+    return isStopped
+}
+
+const space = (name: string, isHeld = false) => pressSpace(screen.getByLabelText(name), isHeld)
 
 const isOn = (name: string) => screen.getByLabelText(name).getAttribute('aria-checked') === 'true'
 
@@ -113,8 +119,7 @@ it.each([
     const onToggle = vi.fn()
     const chips = { choices: CHOICES, selected: ['a'], onToggle, isMultiple, testID: 'chip' }
     render(h(ChoiceChips, chips))
-    for (const id of ['a', 'b'])
-        expect(fireEvent.keyDown(screen.getByTestId(`chip-${id}`), { key: ' ' })).toBe(false)
+    for (const id of ['a', 'b']) expect(pressSpace(screen.getByTestId(`chip-${id}`))).toBe(true)
     expect(onToggle.mock.calls).toEqual(toggled)
 })
 
@@ -122,6 +127,6 @@ it('Space chooses the width of the preview', () => {
     const onChange = vi.fn()
     render(h(PreviewViewportToggle, { value: 'desktop', onChange, isVisible: true }))
     for (const width of ['desktop', 'phone'])
-        fireEvent.keyDown(screen.getByTestId(`form-preview-${width}`), { key: ' ' })
+        expect(pressSpace(screen.getByTestId(`form-preview-${width}`))).toBe(true)
     expect(onChange.mock.calls).toEqual([['phone']])
 })

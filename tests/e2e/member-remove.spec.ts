@@ -30,7 +30,7 @@ const nameField = (page: Page) => page.getByTestId('member-remove-name')
 const preview = (page: Page) => page.getByTestId('member-remove-preview')
 const guestNote = (page: Page) => page.getByTestId('heir-guest-note')
 const GUEST_NOTE =
-    'A guest cannot own shared links or rules of the organization. The links close, also those that the new owner has already, and the rules go off. The guest gets the reports, published reports too, and can change and share them.'
+    'A guest cannot own shared links or rules of the organization. The links close, also those that the new owner has already, and the rules go off. The guest gets the reports, published reports too, and can change, share and delete them. Nobody can delete a report that comes with an app.'
 
 async function openRemoval(page: Page, email: string) {
     await openMembers(page)
@@ -330,7 +330,7 @@ test('with no new owner, a published report goes to the owner who removes the pe
     await openRemoval(page, email)
     await expect(page.getByTestId('work-keep')).toBeChecked()
     await expect(question(page)).toContainText(
-        'Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them.'
+        'Published reports go to an owner or an admin. Report drafts stay too, and only people with a share can open them. Nobody can open or delete a draft with no share.'
     )
     await nameField(page).fill(NAME)
     await confirmButton(page).click()

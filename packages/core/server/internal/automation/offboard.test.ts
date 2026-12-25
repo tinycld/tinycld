@@ -18,6 +18,7 @@ import {
     makeScratchApp,
     removeSchedules,
     type ScratchApp,
+    setOffboardClock,
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import {
@@ -129,7 +130,10 @@ rpc.define('core.probeOffboard', async ({ op, collection, where, id, set, as, ke
         if (found.length === 0) await tx.create('core/rule_secrets', { rule: id, action_uid: 'a', value: 's3cret' })
     })
     if (op === 'label') return db.create('core/labels', { name: 'a label', color: 'red', scope: 'personal', user: value })
-    if (op === 'drop') return void (await db.sql\`DELETE FROM core_rules WHERE owner IN (SELECT value FROM json_each(\${value}))\`)
+    if (op === 'drop') return db.sql\`
+        DELETE FROM core_rules WHERE id IN (
+            SELECT id FROM core_rules WHERE owner IN (SELECT value FROM json_each(\${value})) LIMIT 500
+        ) RETURNING id\`
     if (op === 'rename') return void (await db.update('users', id, { name: value }))
     if (op === 'enqueue') return jobs.enqueue(key, value)
     if (op === 'admin') return void (await db.update('core/rules', id, set))
@@ -172,6 +176,8 @@ beforeAll(async () => {
     allowSql(app)
     // The probe makes rules due. The test of the schedule starts the job itself
     removeSchedules(app)
+    // This file checks what goes and what moves, and `deadline.test.ts` checks the limit of the time
+    setOffboardClock(app)
     const directory = join(app.dir, 'packages/core/server')
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
@@ -498,16 +504,29 @@ test('many rules go in one delete, and the new owner gets no personal rule', asy
 // A new server gives a read 10,000 rows, and the hook 128 MiB of memory. Rules that are off, and rules of the
 // organization, have no limit of number.
 describe('many rules', () => {
-    /** Makes `count` rules in all, with the first one. Each copy has `secrets`. In parts: a transaction has 1 s. */
-    async function copy(id: string, count: number, { part = 5000, secrets = 1 } = {}) {
+    /**
+     * Makes `count` rules in all, with the first one. Each copy has `secrets`. In small parts, because a transaction has 1 s
+     * also on a busy machine: 5,000 small rules at once, or 5 with 1 MiB, passed it there.
+     */
+    async function copy(id: string, count: number, { part = 500, secrets = 1 } = {}) {
         for (let first = 1; first < count; first += part) {
             const args = { op: 'copy', id, count: Math.min(part, count - first), first, secrets }
             await withLog(server, () => probe(args))
         }
     }
+    /** In small parts too, for the same reason. */
+    async function dropRulesOf(owners: (string | undefined)[]) {
+        let dropped: Row[]
+        do {
+            dropped = await withLog(
+                server,
+                () => probe({ op: 'drop', value: owners }) as Promise<Row[]>
+            )
+        } while (dropped.length > 0)
+    }
     /** The number of rules of the person, and of their secrets, for each scope and state. */
     const numbersOf = async ({ id }: SignedInClient) => {
-        const found = (await probe({ op: 'count', value: [id] })) as {
+        const found = (await withLog(server, () => probe({ op: 'count', value: [id] }))) as {
             scope: string
             enabled: number
             rules: number
@@ -570,7 +589,7 @@ describe('many rules', () => {
                     ? { count: RULE_LIMITS.actions, value: LARGEST_SIZE }
                     : { count: actions, value: null }
             if (areLarge) await withLog(server, () => probe({ op: 'actions', id, ...given }))
-            await copy(id, count, { part: areLarge ? 5 : 5000, secrets })
+            await copy(id, count, { part: areLarge ? 1 : 500, secrets })
         }
         const before = await numbersOf(leaver)
         const secretsLeft = before['org on'][1]
@@ -596,7 +615,7 @@ describe('many rules', () => {
         if (to !== undefined) expect(await numbersOf(to)).toEqual({ 'org on': ofOrg })
         // The last tests of this file move the clock over the jobs of each day. These must pass the large rules, so the
         // large ones stay. The many small ones would only take time there
-        if (actions === 1) await probe({ op: 'drop', value: [leaver.id, to?.id] })
+        if (actions === 1) await dropRulesOf([leaver.id, to?.id])
     })
 
     test('a member gets none of them', async () => {
@@ -625,8 +644,8 @@ describe('many rules', () => {
 
     test('personal rules of any size do not stop the delete', async () => {
         const leaver = await clients.signIn('admin')
-        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL }), 90, { part: 50 })
-        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL, ...OFF }), 50, { part: 50 })
+        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL }), 90, { part: 10 })
+        await copy(await make(leaver, { ...LONG_TEXT, ...PERSONAL, ...OFF }), 50, { part: 10 })
         expect(await removeUser(leaver)).toMatchObject(counted({ personalRulesStopped: 90 }))
         await settleJobs(server)
         expect(await numbersOf(leaver)).toEqual({ 'personal off': [140, 0] })
@@ -639,7 +658,7 @@ describe('many rules', () => {
     ] as const)('one above the limit is refused: %s', async (_what, most, values, texts) => {
         const leaver = await clients.signIn('admin')
         const id = await make(leaver, values)
-        await copy(id, most + 1, { part: 'actions' in values ? 50 : 5000 })
+        await copy(id, most + 1, { part: 'actions' in values ? 10 : 500 })
         const before = await numbersOf(leaver)
         const path = `admin/users/${leaver.id}`
         const refused = (message: string) => ({

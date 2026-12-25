@@ -429,12 +429,16 @@ describe('a setting of the classifier', () => {
             null,
             '',
             {},
-            'x'.repeat(900_000),
+            'x'.repeat(50_000),
         ]) {
             await expect(insert(boss, 'core/settings', setting(name, value))).rejects.toMatchObject(
                 bad
             )
         }
+        // The size of a setting is checked first, because that is the cheapest refusal
+        await expect(
+            insert(boss, 'core/settings', setting(name, 'x'.repeat(900_000)))
+        ).rejects.toMatchObject(refused('value_too_large', 'value'))
         const row = await insert(boss, 'core/settings', setting(name, min))
         await update(boss, 'core/settings', String(row.id), { value: max })
         await expect(
