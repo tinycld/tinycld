@@ -28,6 +28,41 @@ test('a pasted table with a header row keeps it', () => {
     expect(rowsOf(getEditorMarkdown(editor))).toEqual(['|h|i|', '|1|2|'])
 })
 
+const TABLE = '| h | i |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'
+
+/** The clipboard of the editor after a selection of the cells from the one with `from` to the one with `to`. */
+function copiedCells(from: string, to: string): string {
+    const editor = makeEditor(TABLE)
+    const cells = new Map<string, number>()
+    editor.state.doc.descendants((node, pos) => {
+        if (node.type.spec.tableRole === 'cell' || node.type.spec.tableRole === 'header_cell') {
+            cells.set(node.textContent, pos)
+        }
+    })
+    const anchorCell = cells.get(from) ?? 0
+    editor.commands.setCellSelection({ anchorCell, headCell: cells.get(to) ?? 0 })
+    return editor.view.serializeForClipboard(editor.state.selection.content()).dom.innerHTML
+}
+
+test.each([
+    { name: 'body rows', from: '1', to: '4', rows: ['|1|2|', '|3|4|'] },
+    { name: 'one body row', from: '3', to: '4', rows: ['|3|4|'] },
+    { name: 'a whole table', from: 'h', to: '4', rows: ['|h|i|', '|1|2|', '|3|4|'] },
+])('copied $name of a table get one header row outside it', ({ from, to, rows }) => {
+    const editor = makeEditor('')
+    editor.view.pasteHTML(copiedCells(from, to))
+    expect(rowsOf(getEditorMarkdown(editor))).toEqual(rows)
+})
+
+test('copied text with a table keeps its header row', () => {
+    const source = makeEditor(`Above\n\n${TABLE}\n\nBelow`)
+    source.commands.selectAll()
+    const copied = source.view.serializeForClipboard(source.state.selection.content())
+    const editor = makeEditor('')
+    editor.view.pasteHTML(copied.dom.innerHTML)
+    expect(rowsOf(getEditorMarkdown(editor))).toEqual(['|h|i|', '|1|2|', '|3|4|'])
+})
+
 test('cells that are pasted into a table stay cells', () => {
     const editor = makeEditor('| h | i |\n| --- | --- |\n| 1 | 2 |')
     let inBody = 0

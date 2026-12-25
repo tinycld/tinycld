@@ -23,6 +23,13 @@ type Note = FerrobaseRow<typeof schema.notes>
 
 const SCALE = editorScaleFor('description')
 
+interface Drop {
+    picture: File
+    at: number
+    /** The commands of the editor at the time of the drop */
+    editor: EditorCommands | null
+}
+
 function useBodyWrites({ id }: Pick<Note, 'id'>) {
     const notes = usePackage('notestub').collection(schema.notes)
     const { uploadFile } = useFiles()
@@ -35,7 +42,7 @@ function useBodyWrites({ id }: Pick<Note, 'id'>) {
         },
     })
     const paste = useMutation({
-        mutationFn: async ({ picture, at }: { picture: File; at: number }) => {
+        mutationFn: async ({ picture, at, editor }: Drop) => {
             const stored = await uploadFile(picture)
             // In the record first: a file with no record goes away after a day
             await performMutations(function* () {
@@ -43,7 +50,8 @@ function useBodyWrites({ id }: Pick<Note, 'id'>) {
                     draft.image = stored.id
                 })
             })
-            commands.current?.insertImageAt?.(fileSrc(stored.id), at)
+            // Not into an edit that began during the upload
+            if (commands.current === editor) editor?.insertImageAt?.(fileSrc(stored.id), at)
         },
     })
     return { commands, save, paste }
@@ -115,7 +123,7 @@ export function NoteBody({ note, canEdit }: { note: Note; canEdit: boolean }) {
         editorOptions: {
             placeholder: 'Write the body',
             scale: SCALE,
-            onImageDrop: ([picture], at) => paste.mutate({ picture, at }),
+            onImageDrop: ([picture], at) => paste.mutate({ picture, at, editor: commands.current }),
         },
         readView: <BodyView {...note} />,
         renderHeader: ({ isEditing }) => (

@@ -103,11 +103,18 @@ test('a member who is not the owner reads the note and gets no editor', async ({
     await expect(bodyOf(other)).toContainText('For all to read')
     await expect(other.getByRole('button', { name: 'Edit: Body', exact: true })).toHaveCount(0)
     await expect(other.getByRole('button', { name: 'Write the body' })).toHaveCount(0)
-    await bodyOf(other).getByText('For all to read').click()
-    await expect(bodyField(other)).toHaveCount(0)
-    // The same reader has an editor in the reply box
+    // The same reader has an editor in the reply box. It is loaded then, so a press on the body would get it at once
     await replyOf(other).getByTestId('note-second-read').click()
     await expect(replyField(other)).toBeFocused()
+
+    await bodyOf(other).getByText('For all to read').click()
+    // The page shows what a later press did, so it had the time to show what the press on the body did
+    const thumb = other.getByTestId('reaction-note-1f44d')
+    await thumb.click()
+    await expect(thumb).toHaveText('👍2')
+    await expect(bodyField(other)).toHaveCount(0)
+    // A body editor would have taken the one editor from the reply box
+    await expect(replyField(other)).toHaveCount(1)
     await context.close()
 })
 

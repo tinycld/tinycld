@@ -25,7 +25,7 @@ To remove a link, select it, select **Link**, delete the address, then select **
 
 ## Tables
 
-The editor has no button that makes a table. To add one, copy a table from a web page or a spreadsheet, and paste it. You can then change the text of its cells.
+The editor has no button that makes a table. To add one, copy a table from a web page or a spreadsheet, and paste it. The first row that you paste becomes the header row. You can then change the text of its cells.
 
 ## Images
 

@@ -4943,7 +4943,7 @@ onCommit={text => {
     - A picture with its data in the address (`data:`) goes away with no message. Web pages use `data:` for icons and place holders, so a message would often be false.
     - The editor stops a drop that has something for it, or a text. A page with a drop handler of its own then gets nothing, and the message names the rest. A drop of only files that the editor does not take goes to that handler, when the page also takes the `dragover`.
     - On native, `onImageDrop` never runs, because the page of the editor cannot send a file. The message names the images too.
-    - `onImageDrop` gets no `commands`. Until it does, keep those of `renderEditor` in a ref that you clear when the editor goes, and show a message of your own when an upload ends and the ref is empty.
+    - `onImageDrop` gets no `commands`. Until it does, keep those of `renderEditor` in a ref that you clear when the editor goes. A new edit fills the ref again, so a late upload can go into the wrong edit. So take the `commands` of the ref at the drop, and when the upload ends, insert only if the ref still has the same ones. Else show a message of your own.
 - **A test** finds the editor with the role `textbox` and that name. A press on the read view, or the button `Edit: <name>` with the keyboard, starts the edit.
 
 | Old | New |

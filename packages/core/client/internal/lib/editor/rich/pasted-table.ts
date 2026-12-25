@@ -13,10 +13,11 @@ export const PastedTableHeader = Extension.create({
         return [
             new Plugin({
                 props: {
-                    transformPasted: (slice, view) =>
-                        isInTable(view.state)
-                            ? slice
-                            : new Slice(withHeaders(slice.content), slice.openStart, slice.openEnd),
+                    transformPasted: (slice, view) => {
+                        if (isInTable(view.state)) return slice
+                        const content = withHeaderOfRows(withHeaders(slice.content))
+                        return new Slice(content, slice.openStart, slice.openEnd)
+                    },
                 },
             }),
         ]
@@ -33,13 +34,24 @@ function withHeaders(fragment: Fragment): Fragment {
     return Fragment.fromArray(nodes)
 }
 
+/** Cells that were copied out of a table of the editor come as rows with no table: the paste makes one around them. */
+function withHeaderOfRows(content: Fragment): Fragment {
+    const first = content.firstChild
+    if (first?.type.spec.tableRole !== 'row') return content
+    return content.replaceChild(0, asHeaderRow(first))
+}
+
 function withHeaderRow(table: Node): Node {
     const row = table.firstChild
     if (row === null) return table
-    const { tableHeader } = table.type.schema.nodes
+    return table.copy(table.content.replaceChild(0, asHeaderRow(row)))
+}
+
+function asHeaderRow(row: Node): Node {
+    const { tableHeader } = row.type.schema.nodes
     const cells: Node[] = []
     row.forEach(cell => {
         cells.push(tableHeader.create(cell.attrs, cell.content, cell.marks))
     })
-    return table.copy(table.content.replaceChild(0, row.copy(Fragment.fromArray(cells))))
+    return row.copy(Fragment.fromArray(cells))
 }
