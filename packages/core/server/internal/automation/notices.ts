@@ -133,7 +133,8 @@ async function recordOf(
 
 /**
  * Makes the notice of a run that ended without a read of the run or the rule, because one of them can fill the memory.
- * The rule can have another trigger since the run, and that one must not hear of the record.
+ * The rule can have another trigger since the run, and one of another collection must not hear of the record. So the
+ * trigger gets only the id of the record.
  */
 export async function noticeUnread(
     tx: Pick<Tx, 'aggregate'>,
@@ -147,7 +148,7 @@ export async function noticeUnread(
             groupBy,
             measures: [{ fn: 'count', as: 'runs' }],
         })
-        return (run?.group ?? []).map(value => value && String(value))
+        return (run?.group ?? []).map(value => (value === null ? '' : String(value)))
     }
     const [ruleId] = await ofRun(['rule'])
     if (!ruleId) return
@@ -162,18 +163,34 @@ export async function noticeUnread(
     const ofTrigger = 'collection' in trigger.trigger ? trigger.trigger.collection : null
     if (ofTrigger !== (collection || null)) return
     if (trigger.entry.triggerParts.get(trigger.trigger.id)?.onRun === undefined) return
-    const record =
-        collection && recordId
-            ? { collection, id: recordId, atEvent: null, cutAtEvent: [], gone: null }
-            : null
+    const fields = Object.keys(trigger.entry.parts.schema[collection ?? '']?.fields ?? {})
+    const ofRecord = (address: string, id: string): QueuedRecord => ({
+        collection: address,
+        id,
+        atEvent: null,
+        cutAtEvent: [],
+        gone: { record: { id }, cutFields: fields },
+        // Not known here, and a job that cannot read the row would tell nobody
+        isTooLarge: true,
+    })
     const outcome = { runId, matched: true, failed: true, limitReached: false }
     const payload: NoticePayload = {
         triggerRef: trigger.ref,
-        record,
+        record: collection && recordId ? ofRecord(collection, recordId) : null,
         // The job of the notice reads the name
         notices: [{ ...outcome, rule: { id: ruleId, name: '' }, isNameCut: true }],
     }
     await jobs.enqueue(NOTICE_JOB, payload)
+}
+
+/** Only the name: a rule can be too large to read. */
+async function nameOf(ruleId: string, db: Pick<Db, 'aggregate'>) {
+    const [rule] = await db.aggregate('core/rules', {
+        where: { id: { _eq: ruleId } },
+        groupBy: ['name'],
+        measures: [{ fn: 'count', as: 'rules' }],
+    })
+    return rule && { name: String(rule.group[0]) }
 }
 
 /**
@@ -202,8 +219,7 @@ export async function runNotices(
             return
         }
         // The rule can be gone, and then only the start of the name is left
-        const rule = isNameCut ? await db.get('core/rules', notice.rule.id) : null
-        const named = rule === null ? notice.rule : { id: rule.id, name: rule.name }
+        const named = { ...notice.rule, ...(isNameCut && (await nameOf(notice.rule.id, db))) }
         try {
             const outcome = { ...notice, rule: named, ...ofRecord }
             await withinTime(PACKAGE_TIME, () =>

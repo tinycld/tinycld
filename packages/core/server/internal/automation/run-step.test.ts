@@ -291,7 +291,14 @@ describe('a run that no attempt can go on with', () => {
         if (count === 0) return
         expect(told[0]?.[1]).toEqual({
             triggerRef: 'core:user-added',
-            record: { collection: 'users', id: 'new', atEvent: null, cutAtEvent: [], gone: null },
+            record: {
+                collection: 'users',
+                id: 'new',
+                atEvent: null,
+                cutAtEvent: [],
+                gone: { record: { id: 'new' }, cutFields: expect.arrayContaining(['name']) },
+                isTooLarge: true,
+            },
             notices: [
                 {
                     rule: { id: 'rule', name: '' },

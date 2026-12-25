@@ -71,8 +71,8 @@ export interface EventChange extends Progress {
     /** The fields that an update changed. */
     changed: string[]
     /**
-     * Only for a record that is too large to read (`isTooLargeToRead`). `snapshot` then has all its fields but those of
-     * JSON and files, and these fields have only the start of their text.
+     * Only for a record that is too large to read (`isTooLargeToRead`). `snapshot` then has all its fields, but one of
+     * JSON or files only when the trigger or `owners` names it, and these fields have only the start of their text.
      */
     cutFields?: string[]
 }
@@ -283,7 +283,11 @@ function fittedText(id: string, values: readonly unknown[], changed: string[] = 
         limit = Math.floor(limit / 2)
         json = cutTo(limit)
     }
-    return json
+    const isObject = (value: unknown) => typeof value === 'object' && value !== null
+    if (fits(json) || !values.some(isObject)) return json
+    // A large JSON value has no start that is of use, and a job that is too large would refuse the write
+    const others = values.map(value => (isObject(value) ? null : value))
+    return fittedText(id, others, changed)
 }
 
 /**
@@ -316,7 +320,8 @@ function eventMaker({ entry, trigger }: BoundTrigger) {
 
     /** The job of a record that is too large to read. It has all the fields that the functions of the package can need. */
     const eventOfLarge = ({ id, old }: Change, values: Values) => {
-        const ofRecord = fields.filter(key => !['json', 'file'].includes(shapes[key]?.type ?? ''))
+        const isLarge = (key: string) => ['json', 'file'].includes(shapes[key]?.type ?? '')
+        const ofRecord = fields.filter(key => keys.includes(key) || !isLarge(key))
         const given = ofRecord.map(key => values[key] ?? null)
         const json = fittedText(id, given, changedOf(old, values))
         const [, kept] = JSON.parse(json) as EventRow

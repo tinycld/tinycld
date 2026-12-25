@@ -45,7 +45,11 @@ export interface RunOutcome {
     /** The id of the run in the history. */
     runId: string
     record: Row | null
-    /** The fields of `record` that have only the start of a long text. Empty when the row is still there. */
+    /**
+     * The fields of which `record` has only the start of a long text, or nothing. Empty when the server read the row. It
+     * does not when the row is gone or its texts are too long, or when no attempt could finish the run: then `record` has
+     * only the `id`.
+     */
     cutFields: readonly string[]
     matched: boolean
     failed: boolean

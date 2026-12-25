@@ -22,7 +22,8 @@ async function prepare({ row }: { row: object | null }) {
         keys.push(key)
         return run()
     }
-    const db = { get: async () => row, transaction }
+    // No rule is there, so a cut name stays cut
+    const db = { get: async () => row, aggregate: async () => [], transaction }
     const hooks = { beforeCommit: vi.fn(), after: vi.fn() }
     addEntries(
         'core',

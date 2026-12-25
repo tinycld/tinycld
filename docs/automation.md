@@ -444,8 +444,10 @@ One job starts the rules for an event. It has five attempts, in about 150 s.
 texts of this item are too long, so no rule can use it. No action was done. This
 does not count as a failure of the rule." This is also for a rule whose
 conditions do not use the text. `accepts`, `owners`, `wantsRule` and `onRun` get
-the record with the first 8 KiB of each text, and with no JSON and no files.
-`onRun` has the names of these texts in `cutFields`. A JSON value does not count
+the record with the first 8 KiB of each text. It has a JSON value or files only in
+a field that the trigger or `ownerFields` names. `onRun` has the names of these
+texts in `cutFields`. A deleted record is different: its rules run, with the
+first 8 KiB of each text. A JSON value does not count
 for this limit, so a very large one ends the attempts as below.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
