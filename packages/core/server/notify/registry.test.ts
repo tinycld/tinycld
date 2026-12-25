@@ -51,7 +51,7 @@ test('the kinds of core are there without a call', () => {
         access: 'administrators',
     })
     // Old rows that stay for ever are the work of an administrator, so no switch hides them
-    expect(registry.kindOf('core', 'core.daily_work.no_end')).toMatchObject({
+    expect(registry.kindOf('core', 'core.repeated_work.no_end')).toMatchObject({
         access: 'administrators',
         isMutable: false,
     })

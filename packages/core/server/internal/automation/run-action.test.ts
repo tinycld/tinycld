@@ -1,6 +1,6 @@
 import type { ActionContext, Row } from '@tinycld/core/server/automation/registry'
 import type { PlannedStep } from '@tinycld/core/server/internal/automation/run-action'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const COLLECTION = 'stub/cards'
 const SECRET = 'a "b" c'
@@ -33,14 +33,20 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
         delete: async (_collection: string, id: string) => void rows.delete(id),
         batch: async () => {},
     }
+    // As the server: a write with no key has the key of its place in the attempt, and a key with an answer runs nothing
+    const answers = new Map<string, unknown>()
+    let place = 0
     const db = {
         as: () => userDb,
-        async transaction(run: (tx: unknown) => Promise<unknown>) {
+        async transaction(run: (tx: unknown) => Promise<unknown>, given?: { key: string }) {
+            const key = given?.key ?? `place-${place++}`
+            if (answers.has(key)) return answers.get(key)
             const answer = await run({
                 as: () => userDb,
                 get: async (_collection: string, id: string) => ({ id, role: 'member' }),
             })
-            committed.push('commit')
+            answers.set(key, answer)
+            committed.push(key)
             return answer
         },
     }
@@ -80,7 +86,12 @@ async function prepare(act: (ctx: ActionContext) => Promise<void>) {
         },
         server: { kv, log },
     } as unknown as PlannedStep
-    return { run: () => runAction(step), rows, marks, set, kv, log, committed }
+    /** One attempt of the job of the step. */
+    const run = () => {
+        place = 0
+        return runAction(step)
+    }
+    return { run, rows, marks, set, kv, log, committed }
 }
 
 beforeEach(() => {
@@ -142,6 +153,17 @@ test('the log has no secret, also not as JSON or as a part of a URL', async () =
     })
 })
 
+// The engine throws it when the memory is full
+test('an action that throws `null` is in the log', async () => {
+    const { run, log } = await prepare(() => Promise.reject(null))
+    expect(await run()).toMatchObject({ status: 'error', message: 'The action failed.' })
+    expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.action', expect.any(String), {
+        ruleId: 'r',
+        action: 'stub:act',
+        error: 'null',
+    })
+})
+
 test('an action gets no object with full authority', async () => {
     const names: string[] = []
     const { run } = await prepare(async ctx => void names.push(...Object.keys(ctx)))
@@ -175,6 +197,68 @@ test('the database of an action only reads, and the one of `write` has no unmark
         ['find', 'get'],
         ['create', 'delete', 'find', 'get', 'update'],
     ])
+})
+
+describe('an action writes one time', () => {
+    const SECOND_WRITE = {
+        ref: 'stub:act',
+        status: 'error',
+        message: expect.stringContaining('more than one time'),
+    }
+    const add = (ctx: ActionContext, id: string) =>
+        ctx.write(async tx => void (await tx.create(COLLECTION as 'users', { id } as never)))
+
+    test('and a second call is an error', async () => {
+        const { run, rows, committed } = await prepare(async ctx => {
+            await add(ctx, 'first')
+            await add(ctx, 'second')
+        })
+        expect(await run()).toEqual(SECOND_WRITE)
+        expect([...rows.keys()]).toEqual(['first'])
+        expect(committed).toEqual(['action-write-of-step'])
+    })
+
+    test('also when the two calls are at the same time', async () => {
+        const { run, rows } = await prepare(
+            async ctx => void (await Promise.all([add(ctx, 'first'), add(ctx, 'second')]))
+        )
+        expect(await run()).toEqual(SECOND_WRITE)
+        await vi.advanceTimersByTimeAsync(0)
+        expect([...rows.keys()]).toEqual(['first'])
+    })
+
+    test('also when the first attempt was cut after its write', async () => {
+        let attempts = 0
+        const { run, rows, committed } = await prepare(async ctx => {
+            attempts++
+            await add(ctx, `of attempt ${attempts}`)
+            if (attempts === 1) await new Promise(() => {})
+        })
+        void run()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(committed).toEqual(['action-write-of-step'])
+        expect(await run()).toEqual({ ref: 'stub:act', status: 'ok' })
+        expect(attempts).toBe(2)
+        expect([...rows.keys()]).toEqual(['of attempt 1'])
+    })
+
+    // The second attempt finds only `b` and `c`. With the answer of `a` for the write of `b`, it would end with no error
+    test('and one write for each record that is left loses none with no error', async () => {
+        const written = new Set<string>()
+        let isCut = true
+        const { run } = await prepare(async ctx => {
+            const left = ['a', 'b', 'c'].filter(id => !written.has(id))
+            for (const id of left) {
+                await ctx.write(async () => void written.add(id))
+                if (isCut) await new Promise(() => {})
+            }
+        })
+        void run()
+        await vi.advanceTimersByTimeAsync(0)
+        expect([...written]).toEqual(['a'])
+        isCut = false
+        expect(await run()).toEqual(SECOND_WRITE)
+    })
 })
 
 test('a write that ends after the time limit does not commit', async () => {

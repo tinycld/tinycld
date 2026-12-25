@@ -21,6 +21,9 @@ const MAX_BODY_BYTES = 1024 * 1024
 // A line end would start a new header, and the others change how a text looks. `mail.send` refuses all of them.
 const NOT_IN_A_SUBJECT = /[\p{Cc}\u2028\u2029\u200b-\u200d\ufeff\u202a-\u202e\u2066-\u2069]+/gu
 
+const CUT = '…'
+const bytesOf = (text: string) => new TextEncoder().encode(text).length
+
 function recipientOf(to: string) {
     const address = emailAddress.safeParse(to)
     if (address.success) return address.data
@@ -28,14 +31,17 @@ function recipientOf(to: string) {
 }
 
 function subjectOf(subject: string) {
-    const line = subject.toWellFormed().replace(NOT_IN_A_SUBJECT, ' ').trim()
+    // The start is enough. In a long text with many line ends, the `replace` fills the memory
+    const start = cutText(subject.toWellFormed(), 8 * MAX_SUBJECT_BYTES)
+    const line = start.replace(NOT_IN_A_SUBJECT, ' ').trim()
     return cutText(line, MAX_SUBJECT_BYTES).trimEnd() || '(no subject)'
 }
 
+/** No error for a long text: another person can choose its size, and an error counts as a failure of the rule. */
 function textOf(body: string) {
     const text = body.toWellFormed()
-    if (new TextEncoder().encode(text).length <= MAX_BODY_BYTES) return text
-    throw new Error('The email is too long.')
+    if (bytesOf(text) <= MAX_BODY_BYTES) return text
+    return `${cutText(text, MAX_BODY_BYTES - bytesOf(CUT))}${CUT}`
 }
 
 /** Asks the packages that know the record. No answer means that the email is not sent. */

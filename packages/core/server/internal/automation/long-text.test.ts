@@ -61,6 +61,7 @@ provideAutomation(
         actions: [
             { id: 'change', label: 'Change', kind: 'native', params: [{ key: 'how', type: 'text' }] },
             { id: 'keep', label: 'Keep', kind: 'native', params: [{ key: 'text', type: 'text' }] },
+            { id: 'mark', label: 'Mark', kind: 'native', params: [{ key: 'text', type: 'text', markdown: true }] },
         ],
     },
     {
@@ -88,6 +89,7 @@ provideAutomation(
         },
         actions: {
             change: { run: async ({ params, record }) => void (await changes[params.how](record.id)) },
+            mark: { run: async ({ rule, params }) => void (await kv.set('kept:' + rule.id, shapeOf(params.text))) },
             keep: {
                 async run({ rule, params, record, cutFields, row }) {
                     const cells = Object.fromEntries((await row()).map(({ label, value }) => [label, shapeOf(value)]))
@@ -99,10 +101,10 @@ provideAutomation(
     }
 )
 
-rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '' }, ctx) => {
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note' }, ctx) => {
     if (op === 'get') return kv.get(key)
     if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }))
-    await ctx.admin.db.create('widgets/notes', { id, owner, title: 'a note', is_open: true, [field]: char.repeat(count) + tail + ' the end.' })
+    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, [field]: char.repeat(count) + tail + ' the end.' })
 })
 `
 
@@ -158,7 +160,7 @@ async function addRule(client: SignedInClient, values: Row) {
 
 async function addNote(
     client: SignedInClient,
-    text: { char: string; count: number; tail?: string },
+    text: { char: string; count: number; tail?: string; title?: string },
     field = 'body'
 ) {
     await probe(client, { op: 'add', id: newId(), owner: client.id, field, ...text })
@@ -245,6 +247,16 @@ test.each([
     })
 })
 
+// One character that is not Latin gives two bytes to each other character of the param
+test('the largest Latin text beside a title that is not Latin does not fill the memory', async () => {
+    const member = await clients.signIn('member')
+    const params = { title: 'Long', body: `{{body}}${'{{title}}'.repeat(50)}` }
+    const rule = await addRule(member, { actions: [{ uid: 'a', ref: 'core:notify', params }] })
+    const count = MAX_STEP_TEXT - ' the end.'.length
+    await addNote(member, { char: 'x', count, title: '漢'.repeat(500) })
+    expect(await runOf(member, rule)).toMatchObject({ error: null, results: [{ status: 'ok' }] })
+})
+
 describe('a rule of another person', () => {
     // More than the 327,000 characters of a plan
     const LARGE = 330_000
@@ -271,6 +283,46 @@ describe('a rule of another person', () => {
     test('stays on after 20 events with answers that are too large', async () => {
         const stored = await sendTwenty([keep('fields.answer')], LARGE)
         expect(stored).toMatchObject({ enabled: true, failed_runs: 0 })
+    })
+
+    async function actOnAnswer(ref: string, text: string, answer: { char: string; count: number }) {
+        const [boss, member] = [await clients.signIn('owner'), await clients.signIn('member')]
+        const params = { title: 'An answer', body: text }
+        const actions = [{ uid: 'a', ref, params: ref === 'core:notify' ? params : { text } }]
+        const rule = await addRule(boss, {
+            scope: 'org',
+            trigger_ref: 'widgets:entry-sent',
+            actions,
+        })
+        await probe(member, { op: 'send', ...answer })
+        await settleJobs(server)
+        const run = await runOf(boss, rule)
+        const kept = await keptOf(boss, rule)
+        const stored = (await rows(boss, 'core/rules')).find(({ id }) => id === rule)
+        await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: rule }])
+        expect(run).toMatchObject({ error: null, results: [{ ref, status: 'ok' }] })
+        expect(stored).toMatchObject({ enabled: true, failed_runs: 0 })
+        return kept
+    }
+
+    // Each character gets an escape in a param that holds markdown
+    test('does its action with an answer of 320,000 punctuation marks', async () => {
+        const answer = { char: '*', count: 320_000 }
+        expect(await actOnAnswer('widgets:mark', '{{fields.answer}}', answer)).toEqual({
+            length: 640_000,
+            start: '\\*\\',
+            end: '*\\*\\*\\*\\*',
+        })
+    })
+
+    test.each([40, 100])('does its action with %i copies of a long answer', async copies => {
+        const text = '{{fields.answer}}'.repeat(copies)
+        const answer = { char: 'x', count: 65_536 }
+        await actOnAnswer('core:notify', text, answer)
+        expect(await actOnAnswer('widgets:mark', text, answer)).toMatchObject({
+            length: copies * 500,
+            end: 'xxxxxxxx…',
+        })
     })
 
     test('goes off after 20 events when its own actions are too large', async () => {

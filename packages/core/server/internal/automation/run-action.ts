@@ -146,7 +146,10 @@ async function filesOf(step: PlannedStep): Promise<TriggerFile[]> {
     return row === null ? [] : give(row, { db: entry.parts.server.db, ownerId })
 }
 
-/** What an action gets. Nothing in it has full authority. */
+const SECOND_WRITE =
+    'This action called `write` more than one time. Only the first call can write, so other records can be unchanged.'
+
+/** What an action gets, for one attempt of its step. Nothing in it has full authority. */
 export function makeActionContext(
     step: PlannedStep,
     { parts }: Entry,
@@ -154,6 +157,7 @@ export function makeActionContext(
 ): ActionContext {
     const { rule, owner, trigger, record, depth, server } = step
     const db = parts.server.db.as(owner)
+    let hasWritten = false
     return {
         rule,
         owner,
@@ -169,8 +173,14 @@ export function makeActionContext(
         async write(run) {
             // After the limit, the run has its result, which says that the action did not end
             signal.throwIfAborted()
+            // Before the first `await`, so that two calls at the same time are two. A job that runs again gets the
+            // stored answer of the write: a loop "one write for each record that is left" would lose records with no
+            // error
+            if (hasWritten) throw new Error(SECOND_WRITE)
+            hasWritten = true
             const mark = { ruleId: rule.id, depth }
-            const write = { db: parts.server.db, owner, scope: rule.scope, mark, server }
+            const key = 'action-write-of-step'
+            const write = { db: parts.server.db, owner, scope: rule.scope, mark, key, server }
             return markedTransaction(write, async marked => {
                 const answer = await run(marked)
                 signal.throwIfAborted()
@@ -249,8 +259,10 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
         return { ref, status: 'ok' }
     } catch (error) {
         const message = messageOf(error, secret)
-        const defect = message === undefined ? error : error instanceof RecordRefused && error.cause
-        if (defect) {
+        const cause = error instanceof RecordRefused ? error.cause : undefined
+        const defect = message === undefined ? error : cause
+        // Not the value of the error alone: the engine throws `null` when it has no memory for an error
+        if (message === undefined || cause !== undefined) {
             step.server.log.error('automation.action', 'an action failed', {
                 ruleId: step.rule.id,
                 action: ref,

@@ -86,6 +86,15 @@ function makeStub(address, valuesOf) {
             case 'add': return void (await add())
             case 'foreign': return void (await ctx.write(tx => tx.update('core/labels', '0616C696365000000000000000', { name: 'x' })))
             case 'add and end': { await add(); for (;;) {} }
+            case 'add and end one time': {
+                await add()
+                if (await kv.set('ended ' + rule.id, true, { ifAbsent: true })) for (;;) {}
+                return
+            }
+            case 'add each': {
+                await add()
+                return void (await ctx.write(tx => tx.create(address, valuesOf(ctx))))
+            }
             case 'hold': {
                 await kv.set('held', true)
                 while ((await kv.get('released')) === null) signal.throwIfAborted()
@@ -1034,6 +1043,40 @@ describe('a run', () => {
         ])
         const names = (await rows(member, 'core/labels')).map(({ name }) => name)
         expect(names).toEqual(['by loop'])
+    })
+
+    test('is good and has one write when its first job ends after the write', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            name: 'cut',
+            trigger_ref: 'gadgets:label-gone',
+            actions: [stub('add and end one time')],
+        })
+        const row = await addLabel(member)
+        await remove(member, 'core/labels', row.id)
+        expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
+        const names = (await rows(member, 'core/labels')).map(({ name }) => name)
+        expect(names).toEqual(['by cut'])
+    })
+
+    test('has an error for an action that writes two times', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            name: 'each',
+            trigger_ref: 'gadgets:label-gone',
+            actions: [stub('add each')],
+        })
+        const row = await addLabel(member)
+        await remove(member, 'core/labels', row.id)
+        expect(await runsOf(member, id)).toMatchObject([
+            {
+                results: [
+                    { status: 'error', message: expect.stringContaining('more than one time') },
+                ],
+            },
+        ])
+        const names = (await rows(member, 'core/labels')).map(({ name }) => name)
+        expect(names).toEqual(['by each'])
     })
 
     test('is written one time when the job runs again', async () => {

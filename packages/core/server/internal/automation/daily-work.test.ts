@@ -49,7 +49,7 @@ test('the administrators hear one time of a work with no end in three days', asy
     expect(notifyAdministrators).not.toHaveBeenCalled()
     for (let day = 0; day < 3; day++) await newJob()()
     expect(notifyAdministrators).toHaveBeenCalledExactlyOnceWith({
-        type: 'core.daily_work.no_end',
+        type: 'core.repeated_work.no_end',
         title: 'Old runs stay',
         body: 'Look at the log.',
     })

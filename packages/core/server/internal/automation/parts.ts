@@ -94,6 +94,9 @@ export interface ActionContext {
      * Writes in one transaction, with the rules of the owner. Each record that `tx` writes tells its triggers which rule
      * wrote it. So the rule does not start itself, and rules that start each other stop.
      *
+     * Call it one time and make all the writes in `run`: a second call is an error. When the step runs again after the
+     * write, `run` does not run, and the answer is the stored one. So the answer must be JSON. A transaction has 1 s.
+     *
      * Open: a record that a hook of a package writes because of this write has no such mark. Its triggers start at depth
      * 0, so a hook must not write a record that starts the same rule again.
      *

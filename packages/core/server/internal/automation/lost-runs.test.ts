@@ -154,10 +154,62 @@ describe('the time of the job', () => {
             },
         }
         const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
-        await endLostRuns({ afterRule: 'q' }, ...([db, server] as unknown as [never, never]))
+        await endLostRuns({ afterRule: 'q000' }, ...([db, server] as unknown as [never, never]))
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
         })
+    })
+})
+
+describe('a job that runs again', () => {
+    /** With ids as long as the real ones: a key has at most 64 characters. */
+    const idOf = (index: number) => `R${String(index).padStart(25, '0')}`
+
+    // The stored answer of the first page must not be the one of a page that has another rule
+    test('looks at the runs of a rule that a delete moved to an earlier page', async () => {
+        // The job starts after the first rule. The next 100 are a page, and the last rule is alone on the second one
+        const rules = Array.from({ length: 102 }, (_, index) => idOf(index))
+        const answers = new Map<string, unknown>()
+        const asked = new Set<string>()
+        const stop = Promise.withResolvers<void>()
+        let hasStopped = false
+        interface Runs {
+            where: { rule: { _in: string[] } }
+        }
+        const db = {
+            aggregate: idsOfRules(rules),
+            async transaction(work: (tx: object) => unknown, { key }: { key: string }) {
+                expect(key).toMatch(/^[\w-]{16,64}$/)
+                if (answers.has(key)) return answers.get(key)
+                if (answers.size === 1 && !hasStopped) {
+                    hasStopped = true
+                    stop.resolve()
+                    return new Promise(() => {})
+                }
+                const answer = await work({
+                    async aggregate(_collection: string, { where }: Runs) {
+                        for (const id of where.rule._in) asked.add(id)
+                        return [{ values: { count: 0 } }]
+                    },
+                })
+                answers.set(key, answer)
+                return answer
+            },
+        }
+        const server = {
+            jobs: { enqueue: vi.fn() },
+            kv: { delete: vi.fn() },
+            log: { error: vi.fn() },
+        }
+        const run = () =>
+            endLostRuns({ afterRule: idOf(0) }, ...([db, server] as unknown as [never, never]))
+        void run()
+        await stop.promise
+        expect(asked).not.toContain(idOf(101))
+        rules.splice(1, 1)
+        await run()
+        expect(asked).toContain(idOf(101))
+        expect(server.log.error).not.toHaveBeenCalled()
     })
 })
 

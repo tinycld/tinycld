@@ -167,7 +167,8 @@ The steps of core:
   of core runs them. This grant is each public host, and the manifest of the package
   does not show it. A job of the package uses the grant of the package.
 - **`onResult` can run two times** for one result, so it must be safe to repeat.
-  After an error it runs again, 5 times at most, and then the log has one line. An
+  Give each `db.transaction` in it a key with the id of the record and of the user:
+  see "What runs one time, and what can run again" in `docs/automation.md`. After an error it runs again, 5 times at most, and then the log has one line. An
   error for one user does not stop the others, and the saved result stays. When a
   newer result of the same record and user is saved, the older one is not given
   any more.

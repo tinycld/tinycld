@@ -13,13 +13,13 @@ import { expect, test, vi } from 'vitest'
 const START = 100
 
 /** The values of a step whose plan has only the start of each text. */
-function valuesOf(texts: Record<string, string>) {
+function valuesOf(texts: Record<string, string>, kept = START) {
     const fields = Object.entries(texts).map(
         ([key, text]): PlannedField => ({
             key,
             label: key,
             type: 'text',
-            value: text.slice(0, START),
+            value: text.slice(0, kept),
             cut: true,
             length: text.length,
         })
@@ -71,10 +71,66 @@ test('the texts of one step share the bound', async () => {
 test('each placeholder makes a copy, and the row does not', async () => {
     const text = 'x'.repeat(MAX_STEP_TEXT / 2)
     const { values } = valuesOf({ body: text })
-    expect(await values.text('body', 3)).toHaveLength(START + 1)
-    expect(await values.text('body', 2)).toHaveLength(text.length)
+    expect(await values.text('body', { copies: 2 })).toHaveLength(text.length)
+    // There is only the room of the short texts now
     expect(await values.text('body')).toHaveLength(START + 1)
+    expect(await values.text('body', { copies: 1000 })).toBe('…')
     expect(lengthsOf(await values.row())).toEqual([text.length])
+    const more = valuesOf({ body: text }).values
+    expect(await more.text('body', { copies: 3 })).toHaveLength(START + 1)
+})
+
+const answer = (value: string): PlannedField => ({
+    key: 'fields.a',
+    label: 'A',
+    type: 'text',
+    value,
+})
+const answersOf = (value: string) =>
+    fieldValues(
+        {
+            trigger: { ref: 'gadgets:gone' },
+            owner: { id: 'ada' } as never,
+            fields: [answer(value)],
+        },
+        async () => null
+    )
+
+test('the copies of a value of a function share the bound too', async () => {
+    const value = 'x'.repeat(65_536)
+    const copies = Math.floor(MAX_STEP_TEXT / value.length)
+    expect(await answersOf(value).text('fields.a', { copies })).toBe(value)
+    const values = answersOf(value)
+    expect(await values.text('fields.a', { copies: copies + 1 })).toBe(`${'x'.repeat(499)}…`)
+})
+
+test.each([40, 100])('%i copies of the start of a long text get a short one', async copies => {
+    const { values } = valuesOf({ body: 'x'.repeat(MAX_STEP_TEXT) }, 65_536)
+    expect(await values.text('body', { copies })).toBe(`${'x'.repeat(499)}…`)
+})
+
+test('a text counts with its escapes', async () => {
+    // The two backslashes of this escape are four characters in JSON
+    const value = '*'.repeat(MAX_STEP_TEXT / 4)
+    const makeSafe = (text: string) => text.replaceAll('*', '\\\\*')
+    const values = answersOf(value)
+    expect(await values.text('fields.a', { makeSafe })).toBe(`${'\\\\*'.repeat(499)}…`)
+    expect(await answersOf(value).text('fields.a', { copies: 4 })).toBe(value)
+})
+
+test.each([
+    ['alone, with Latin text beside it', 'Note: {{body}}', true],
+    ['beside text that is not Latin', '漢 {{body}}', false],
+    ['beside another value, which can be not Latin', '{{title}} {{body}}', false],
+])('the largest Latin text in a param, %s', async (_what, text, isFull) => {
+    // With room for the title
+    const body = 'x'.repeat(MAX_STEP_TEXT - 100)
+    const { values } = valuesOf({ title: '漢', body })
+    const action = { id: 'send', params: [{ key: 'text', label: 'Text', type: 'text' }] }
+    const found = { entry: { parts: { schema: {} } }, action } as unknown as FoundAction
+    const options = { triggerRef: 'gadgets:gone', values, secret: null }
+    const params = await filledParams(found, { text }, options)
+    expect(params.text?.endsWith(isFull ? body : `${'x'.repeat(START)}…`)).toBe(true)
 })
 
 test('a text that cannot fit is not read', async () => {

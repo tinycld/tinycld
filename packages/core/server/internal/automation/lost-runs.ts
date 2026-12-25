@@ -144,9 +144,12 @@ export async function endLostRuns(
     }
 
     for await (const ids of idPagesOf(db, 'core/rules', { after: done, size: RULES })) {
+        // With the last id: when the job runs again after the delete of a rule, the page has one more rule at its end. The
+        // short `lr` leaves room for the number of the part, because a key has at most 64 characters
+        const page = `lr-${done ?? 'none'}-${ids.at(-1)}`
         for (let part = 0, hasMore = true; hasMore; part++) {
             // With the size: when the job runs again, a stored answer must be of a part as large as this one
-            hasMore = await endPart(ids, `lost-runs-after-${done ?? 'none'}-${size}-${part}`)
+            hasMore = await endPart(ids, `${page}-${size}-${part}`)
             if (hasMore && Date.now() >= end) return void (await goOn())
         }
         done = ids.at(-1)

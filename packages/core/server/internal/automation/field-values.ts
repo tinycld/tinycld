@@ -11,18 +11,31 @@ import {
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import type { ActionContext, Row } from '@tinycld/core/server/internal/automation/parts'
-import { type PlannedField, startOf } from '@tinycld/core/server/internal/automation/runs'
+import { shortText } from '@tinycld/core/server/internal/automation/run-bounds'
+import {
+    type CutField,
+    type PlannedField,
+    startOf,
+} from '@tinycld/core/server/internal/automation/runs'
 
 /**
- * The bytes in memory of all the long texts that one step gets in full, as JSON. An action makes copies of them, such as
- * the body of a webhook, and a job has 16 MiB. The step ended with `out_of_memory` with these texts, at `6fcd7676`:
+ * The bytes in memory of the texts that one step gets, as JSON: each text that takes the place of a placeholder, and each
+ * long text that it reads from the row. An action makes copies of them, such as the body of a webhook, and a job has
+ * 16 MiB. The step ended with `out_of_memory` with these texts, at `6fcd7676`:
  * - Latin: 3.4 million characters in a webhook, and 2.6 million in a notification;
  * - not Latin, or Latin with one other character: 1 million, and 840,000 to 890,000;
  * - Latin, when another field of the webhook is not Latin: 1.5 million. This is the smallest distance from the bound.
  *
+ * A param is one text, so one character that is not Latin gives two bytes to each other one in it. A notification with
+ * 1.25 million Latin characters and 50 copies of a title that is not Latin filled the memory. So a value beside other
+ * text counts with two bytes: the other values are not known yet.
+ *
  * It can rise when Ferrobase has G118 and G123.
  */
 export const MAX_STEP_TEXT = 1_250_000
+
+/** Only for short texts, beside the bound: a long text in one param must not take the place of a name in the next one. */
+const ROOM_OF_SHORT = 50_000
 
 const SLICE = 64 * 1024
 
@@ -30,13 +43,16 @@ const SLICE = 64 * 1024
  * The engine keeps a text with one byte for each character only while all of them are Latin-1. A control character has six
  * characters in JSON. It counts in slices, because the JSON of the full text could fill the memory.
  */
-function bytesAsJson(text: string) {
+function bytesAsJson(text: string, isWide = hasWide(text)) {
     let characters = 0
     for (let from = 0; from < text.length; from += SLICE) {
         characters += JSON.stringify(text.slice(from, from + SLICE)).length - 2
     }
-    return (/[\u0100-\uffff]/.test(text) ? 2 : 1) * characters
+    return (isWide ? 2 : 1) * characters
 }
+
+/** Whether each character of the text takes two bytes in memory. */
+export const hasWide = (text: string) => /[\u0100-\uffff]/.test(text)
 
 type Cell = Awaited<ReturnType<ActionContext['row']>>[number]['value']
 
@@ -49,6 +65,17 @@ async function nameOf(address: string, record: Row, owner: Actor): Promise<strin
     // The objects of the package that has the collection: another one may not reach what the name needs
     if (entry && give) return await give(record, { db: entry.parts.server.db.as(owner) })
     return NAME_FIELDS.map(key => record[key]).find(isText) ?? record.id
+}
+
+interface TextUse {
+    /** The number of placeholders. */
+    copies?: number
+    /** The param has other text, which can be not Latin. Then the copies in it take two bytes for each character. */
+    isMixed?: boolean
+    /** The escapes that the value needs in its param. */
+    makeSafe?: (value: string) => string
+    /** False for a param that gets only the start of a long text. */
+    hasFull?: boolean
 }
 
 interface FieldsOfStep {
@@ -70,29 +97,62 @@ export function fieldValues(
     let current: Promise<Row | null> | undefined
 
     let room = MAX_STEP_TEXT
+    let roomOfShort = ROOM_OF_SHORT
+    function hasTaken(cost: number, isShort = false) {
+        if (cost <= room) room -= cost
+        else if (isShort && cost <= roomOfShort) roomOfShort -= cost
+        else return false
+        return true
+    }
+    /** The long texts that the step has in full. */
     const given = new Set<string>()
-    /** Each placeholder makes a copy. The row and the body of a webhook share the text that the step has already. */
-    const usesOf = (key: string, copies: number) => copies || (given.has(key) ? 0 : 1)
+
+    /** All of a cut text. Null when the row does not have the text of the event any more. */
+    async function fullText({ key, value, length }: CutField): Promise<string | null> {
+        current ??= readRecord()
+        const now = (await current)?.[key]
+        const isOfEvent = typeof now === 'string' && now.length === length && now.startsWith(value)
+        return isOfEvent ? now : null
+    }
 
     /**
-     * For a cut text, all of it when the row still has the text of the event and the step has room for it, and else its
-     * start.
+     * For the row and for the body of a webhook, which share the text that the step has already. For a cut text, all of
+     * it when the step has room for it, and else its start.
      */
-    async function fullValue(field: PlannedField, copies = 0): Promise<unknown> {
+    async function sharedValue(field: PlannedField): Promise<unknown> {
         if (!field.cut) return field.value
         const { key, length } = field
         // Before the read: a text that is too large in any case needs no memory
-        if (usesOf(key, copies) * length > room) return startOf(field)
-        current ??= readRecord()
-        const now = (await current)?.[key]
-        const isOfEvent =
-            typeof now === 'string' && now.length === length && now.startsWith(field.value)
-        if (!isOfEvent) return startOf(field)
-        const cost = usesOf(key, copies) * bytesAsJson(now)
-        if (cost > room) return startOf(field)
-        room -= cost
+        if (!given.has(key) && length > room) return startOf(field)
+        const text = await fullText(field)
+        if (text === null || !(given.has(key) || hasTaken(bytesAsJson(text)))) return startOf(field)
         given.add(key)
-        return now
+        return text
+    }
+
+    /**
+     * The largest text that fits with all its copies: the full one, the start of the plan, or a short one. Another
+     * person can choose the value, and a step with too little memory counts as a failure of the rule.
+     */
+    async function fittedText(
+        field: PlannedField,
+        { copies = 1, isMixed = false, makeSafe = text => text, hasFull = true }: TextUse
+    ): Promise<string> {
+        const costOf = (text: string) => copies * bytesAsJson(text, isMixed || hasWide(text))
+        const isRead = field.cut && hasFull && copies * field.length <= room
+        const full = isRead ? await fullText(field) : null
+        const known = field.cut ? startOf(field) : await plainText(field)
+        const short = shortText(known)
+        for (const text of [full, known, short]) {
+            const isShort = text === short
+            // First without the escapes, which make a text longer
+            if (text === null || (!isShort && costOf(text) > room)) continue
+            const escaped = makeSafe(text)
+            if (!hasTaken(costOf(escaped), isShort)) continue
+            if (text === full) given.add(field.key)
+            return escaped
+        }
+        return makeSafe('…')
     }
 
     /** Null for a record that is gone, or that the owner of the rule may not see. */
@@ -114,20 +174,26 @@ export function fieldValues(
         return record && (await nameOf(shape.target, record, owner))
     }
 
-    async function cellOf(field: PlannedField, copies?: number): Promise<Cell> {
+    async function cellOf(field: PlannedField): Promise<Cell> {
         const { key, type } = field
-        const value = await fullValue(field, copies)
+        const value = await sharedValue(field)
         if (value === null || value === undefined || value === '') return null
         if (type === 'relation') return (await relatedName(key, String(value))) || null
         if (typeof value === 'number' || typeof value === 'boolean') return value
         return Array.isArray(value) ? value.join(', ') : String(value)
     }
 
+    async function plainText(field: PlannedField): Promise<string> {
+        const value = await cellOf(field)
+        if (field.type === 'date' && typeof value === 'number') return dateText(value)
+        return value === null ? '' : String(value)
+    }
+
     return {
         /** By key, as they are in the record. */
         async all(): Promise<Record<string, unknown>> {
             const values: [string, unknown][] = []
-            for (const field of fields ?? []) values.push([field.key, await fullValue(field)])
+            for (const field of fields ?? []) values.push([field.key, await sharedValue(field)])
             return Object.fromEntries(values)
         },
         async row() {
@@ -137,15 +203,10 @@ export function fieldValues(
             }
             return cells
         },
-        /**
-         * The text for `copies` placeholders. It is empty for a field that the rule does not see. `Infinity` gives only
-         * the start of a long text.
-         */
-        async text(key: string, copies = 1): Promise<string> {
+        /** The text for a placeholder, with its escapes. It is empty for a field that the rule does not see. */
+        async text(key: string, use: TextUse = {}): Promise<string> {
             const field = fields?.find(candidate => candidate.key === key)
-            const value = field === undefined ? null : await cellOf(field, copies)
-            if (field?.type === 'date' && typeof value === 'number') return dateText(value)
-            return value === null ? '' : String(value)
+            return field === undefined ? '' : await fittedText(field, use)
         },
     }
 }

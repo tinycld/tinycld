@@ -26,6 +26,9 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).length
 const cutTo = (text: string, characters: number) =>
     text.length <= characters ? text : fitText(text, { characters, bytes: characters * 4 })
 
+/** At most 500 characters of the text, as in the history. */
+export const shortText = (text: string) => cutTo(text, TEXT_LENGTH)
+
 function shortValue(value: unknown, characters: number): unknown {
     if (typeof value === 'string') return cutTo(value, characters)
     if (!Array.isArray(value)) return value
