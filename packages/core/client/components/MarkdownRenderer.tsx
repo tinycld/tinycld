@@ -1,4 +1,4 @@
-import { firstTopMargin } from '@tinycld/core/client/internal/lib/markdown/marker-box'
+import { blockTopSpace } from '@tinycld/core/client/internal/lib/markdown/marker-box'
 import { costsTooMuch } from '@tinycld/core/client/internal/lib/markdown/parse-cost'
 import { TokenRenderer } from '@tinycld/core/client/internal/lib/markdown/renderer'
 import {
@@ -98,12 +98,14 @@ type CellProps = ComponentProps<NonNullable<FlatListProps<ReactNode>['CellRender
 
 /**
  * The first block has nothing above it to be spaced from, as `.ProseMirror > :first-child` in the editor. The library
- * draws each block without its place in the text, so the cell of the first one takes its top margin away.
+ * draws each block without its place in the text, so the cell of the first one takes its top margin away. The box of
+ * each kind then starts where the editor starts it. In a code block and in a table, the letters stay some px lower, by
+ * the space inside the box, and below a line the next text does.
  */
-function BlockCell({ index, item, children, style, onLayout }: CellProps) {
-    const atTop = index === 0 ? { marginTop: -firstTopMargin([item]) } : null
+function BlockCell({ index, item, children, style, onLayout, onFocusCapture }: CellProps) {
+    const atTop = index === 0 ? { marginTop: -blockTopSpace(item) } : null
     return (
-        <View style={[style, atTop]} onLayout={onLayout}>
+        <View style={[style, atTop]} onLayout={onLayout} onFocusCapture={onFocusCapture}>
             {children}
         </View>
     )
@@ -157,9 +159,11 @@ export function MarkdownRenderer({
                           listIndent: scale.listIndent,
                           bodySize: scale.bodySize,
                           highestHeadingLevel,
+                          isEdited: purpose !== 'documentation',
                       }),
                   },
         [
+            purpose,
             body,
             colors,
             styles,

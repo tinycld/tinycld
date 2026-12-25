@@ -65,24 +65,34 @@ for (const { layout, viewport } of [
     })
 }
 
-test('the text does not move when the edit opens', async ({ page, newMember }) => {
-    const saves = watchSaves(page)
-    await openNote(page, await newMember())
-    await writeBody(page, saves, 'The first text')
-    // The place of the letters, not of their element: the two views have other elements around the text
-    const topOfLetters = (element: Element) => {
-        const range = document.createRange()
-        range.selectNodeContents(element)
-        return range.getBoundingClientRect().y
-    }
-    const read = await bodyOf(page)
-        .getByText('The first text', { exact: true })
-        .evaluate(topOfLetters)
+// A paragraph, and a quote, which has a space of its own above it and in it. `marker-box.test.ts` has the other kinds
+for (const [kind, typed] of [
+    ['paragraph', 'The first text'],
+    ['quote', '> The first text'],
+]) {
+    test(`the text does not move when the edit opens, ${kind}`, async ({ page, newMember }) => {
+        const saves = watchSaves(page)
+        await openNote(page, await newMember())
+        await editBody(page)
+        await page.keyboard.type(typed ?? '')
+        await page.keyboard.press('ControlOrMeta+Enter')
+        await expect(bodyField(page)).toHaveCount(0)
+        await saved(saves, 'The first text')
+        // The place of the letters, not of their element: the two views have other elements around the text
+        const topOfLetters = (element: Element) => {
+            const range = document.createRange()
+            range.selectNodeContents(element)
+            return range.getBoundingClientRect().y
+        }
+        const read = await bodyOf(page)
+            .getByText('The first text', { exact: true })
+            .evaluate(topOfLetters)
 
-    await editBody(page)
-    const edited = await bodyField(page).locator('p').first().evaluate(topOfLetters)
-    expect(edited).toBe(read)
-})
+        await editBody(page)
+        const edited = await bodyField(page).locator('p').first().evaluate(topOfLetters)
+        expect(edited).toBe(read)
+    })
+}
 
 test('a press in the middle of a word puts the caret there', async ({ page, newMember }) => {
     const saves = watchSaves(page)
