@@ -63,7 +63,7 @@ export default defineSchema({
 const MOST = 6
 
 const SERVER = `
-import { cron, hooks, jobs, log, newId, push, reject, routes } from 'ferrobase:server'
+import { cron, hooks, jobs, kv, log, newId, push, reject, routes } from 'ferrobase:server'
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
 import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
@@ -76,7 +76,7 @@ provideNotificationKinds('widgets', [{
     canRead: async (reader, { id }, db) => (await db.get('widgets/notes', id)) !== null,
 }])
 const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
-bindComments({ cron, hooks, reject, notifications }, {
+bindComments({ cron, hooks, kv, reject, notifications }, {
     collection: 'widgets/comments',
     target: { collection: 'widgets/notes', field: 'note' },
     type: 'comment_mention',
@@ -90,7 +90,7 @@ hooks.before('widgets/comments', 'update', ({ record, old }) => {
     if (record.body !== old.body) record.edited_at = Date.now()
 })
 // With the limit of production
-bindComments({ cron, hooks, reject, notifications }, {
+bindComments({ cron, hooks, kv, reject, notifications }, {
     collection: 'widgets/remarks',
     target: { collection: 'widgets/notes', field: 'note' },
     type: 'comment_mention',
@@ -290,6 +290,60 @@ describe('a new comment', () => {
         await write(by.member, { note: await makeNote() })
         await remove(by.member, COMMENTS, ids[0])
         await write(by.member)
+    })
+})
+
+describe('many texts of one user in a short time', () => {
+    const MOST_TEXTS = 50
+    const AT_ONCE = refusal('too_many_at_once')
+
+    /** One request, with new comments of one note after the other: a note has room for `MOST`. */
+    async function sendTogether(author: SignedInClient, count: number, body = 'Hello') {
+        const comments: Row[] = []
+        for (let index = 0; index < count; index++) {
+            if (index % MOST === 0) note = await makeNote()
+            comments.push(comment(author, { body }))
+        }
+        await author.connection.write(
+            comments.map(row => ({ op: 'insert', collection: COMMENTS, row }))
+        )
+        return comments
+    }
+
+    test('are refused above 50, also in one request, and none of that request is saved', async () => {
+        const writer = await clients.signIn('member')
+        await expect(sendTogether(writer, MOST_TEXTS + 1)).rejects.toMatchObject({
+            ...AT_ONCE,
+            message: 'Too many comments in a short time. Wait some seconds, then try again.',
+        })
+        const mine = async () =>
+            (await rows(writer, COMMENTS)).filter(({ author }) => author === writer.id)
+        expect(await mine()).toEqual([])
+
+        await sendTogether(writer, MOST_TEXTS)
+        expect(await mine()).toHaveLength(MOST_TEXTS)
+        note = await makeNote()
+        await expect(insert(writer, COMMENTS, comment(writer))).rejects.toMatchObject(AT_ONCE)
+        // Another user has a count of their own
+        await insert(by.member, COMMENTS, comment(by.member))
+        await server.clock.advance(10_000)
+        await insert(writer, COMMENTS, comment(writer))
+    })
+
+    test('count edits of the text too, and not the other changes', async () => {
+        const writer = await clients.signIn('member')
+        const [{ id }] = await sendTogether(writer, MOST_TEXTS)
+        await expect(update(writer, COMMENTS, String(id), { body: 'New' })).rejects.toMatchObject(
+            AT_ONCE
+        )
+        await update(writer, COMMENTS, String(id), { resolved_at: 7 })
+        await server.clock.advance(10_000)
+        await update(writer, COMMENTS, String(id), { body: 'New' })
+    })
+
+    test('are not counted for server code', async () => {
+        await post('remarks', { note, author: by.member.id, body: 'Hi', count: MOST_TEXTS + 10 })
+        await insert(by.member, COMMENTS, comment(by.member))
     })
 })
 
