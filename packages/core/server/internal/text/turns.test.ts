@@ -77,6 +77,7 @@ test('a compare of 500 blocks reads the texts in large parts, and its steps grow
     const readOne = vi.spyOn(tokenizer, '_stateData')
     // The parts of the texts, their blocks, the parts of the table of blocks, the changed blocks, the output, and the end
     expect(countSteps(diffSteps(from, to))).toBe(2 * 11 + 2 * 500 + 12 + 50 + 500 + 1)
+    expect(readOne).toHaveBeenCalled()
     expect(readOne.mock.calls.length).toBeLessThan((from.length + to.length) / 5)
 })
 

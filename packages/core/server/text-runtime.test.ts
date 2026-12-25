@@ -251,7 +251,7 @@ async function longestStep(path: StepsPath, from: string, to?: string): Promise<
 
 // The server stops a call that has one second of JavaScript in a turn. A turn is over at the first end of a step after
 // `TURN_MS`, as `turns.test.ts` shows, so the longest step tells the longest turn. Half of the second is about four times
-// the longest turn that we saw on the slowest CI machine (121 ms).
+// what the slowest CI machine needs (40 ms, and a step of 81 ms).
 const LONGEST_TURN_MS = 500
 // The server stops a call after 10 s, and each case makes six
 const CASE_MS = 60_000
