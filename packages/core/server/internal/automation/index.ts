@@ -29,7 +29,7 @@ addEntries(
         },
     },
     {
-        waiting: ['form-submitted'],
+        waiting: [],
         sends: { notify: notifyOwner, 'post-webhook': postWebhook, 'send-email': sendEmail },
     }
 )

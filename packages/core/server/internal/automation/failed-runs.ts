@@ -8,7 +8,7 @@ import type { ActionResult, Rule } from '@tinycld/core/server/internal/automatio
 import { fitText } from '@tinycld/core/server/internal/notify/fit-text'
 import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
-const FAILED_RUNS_LIMIT = 20
+export const FAILED_RUNS_LIMIT = 20
 
 type FailureServer = Pick<EngineServer, 'log' | 'notify'>
 
