@@ -26,6 +26,10 @@ const TAGS = new Set(['sql', 'storedSql', 'rowsSql'])
 /** The methods of the read of the engine. They take only a statement, which has its text from a tag. */
 const READ_METHODS = new Set(['all', 'stream', 'collections'])
 
+// The tag has the same check when it runs. This one also finds a template that no test runs
+const PLAIN = /^[\t\n\x20-\x7e]*$/
+const COMMENT = /--|\/\*/
+
 const isIn = (file, places) =>
     places.some(place => (place.endsWith('/') ? file.startsWith(place) : file === place))
 
@@ -170,8 +174,20 @@ export function sqlTextProblems(file, text) {
             add(node, 'it gives the names of a module as one object. Import each tag by its name')
     }
 
+    /** `text` has the characters of the escapes too, such as `\u{feff}`. */
+    function checkTemplate({ template }) {
+        const pieces = ts.isTemplateExpression(template)
+            ? [template.head, ...template.templateSpans.map(({ literal }) => literal)]
+            : [template]
+        for (const piece of pieces) {
+            if (!PLAIN.test(piece.text) || COMMENT.test(piece.text))
+                add(piece, 'the text of a template is printable ASCII with no comment')
+        }
+    }
+
     const visit = node => {
         if (ts.isIdentifier(node) || isNameAsText(node)) checkName(node)
+        if (ts.isTaggedTemplateExpression(node)) checkTemplate(node)
         checkModule(node)
         ts.forEachChild(node, visit)
     }

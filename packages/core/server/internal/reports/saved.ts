@@ -6,10 +6,10 @@ import {
     hasTooManyParts,
     MOST_DEFINITION_BYTES,
     MOST_DEFINITION_PARTS,
+    MOST_DESCRIPTION,
+    MOST_TITLE,
 } from '@tinycld/core/shared/internal/reports/limits'
 
-const MOST_TITLE = 200
-const MOST_DESCRIPTION = 2_000
 /** The field `source` has an index. */
 const MOST_SOURCE = 200
 
@@ -101,6 +101,14 @@ hooks.before('core/reports', 'create', ({ record, user, authority }) => {
     checkTexts(record, null, isOfPerson)
     if (isOfPerson) record.published_by = record.published ? (user?.id ?? null) : null
     keepPublisher(record)
+})
+
+// The next build would make a shipped report again. One that cannot run can go, such as after its package is gone
+hooks.before('core/reports', 'delete', ({ record, authority }) => {
+    if (authority !== 'user' || !record.shipped_key || (record.broken ?? null) !== null) return
+    const message =
+        'This report ships with a package. An admin who owns or edits it can unpublish it instead.'
+    throw reject('shipped', message, { field: 'shipped_key' })
 })
 
 // Server code gives its own `updated`, `published_by` and `broken`, and can change `owner`: the delete of a user does

@@ -111,6 +111,20 @@ for (const text of [
     })
 }
 
+test('the text of a template has only plain characters and no comment', () => {
+    for (const text of [
+        'const a = sql`SELECT 1 FROM\u{feff}zoo_teams`',
+        'const a = sql`SELECT 1 FROM\\u{feff}zoo_teams`',
+        `const a = rowsSql\`\${1}\u{a0}+ \${2}\``,
+        `const a = storedSql\`\${1} + \${2}\\u2028\``,
+        'const a = sql`1 -- one`',
+        `const a = sql\`1 \${2} /* two */\``,
+    ]) {
+        assert.match(problemsOf(text)[0] ?? text, /a\.ts:1: the text of a template/, text)
+    }
+    assert.deepEqual(problemsOf(`const a = sql\`1\\t+\n\${'\u{feff} --'}\``), [])
+})
+
 test('each name has its places', () => {
     const template = 'const a = sql`1`'
     assert.deepEqual(problemsOf(template, 'engine/run/rows.ts'), [])

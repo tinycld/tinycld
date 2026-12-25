@@ -1,16 +1,14 @@
-import { useFerrobaseCollection, usePackage } from '@ferrobase/client/react'
-import { ferrobaseSchema } from '@ferrobase/client/schema'
+import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
-import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import schema from '@tinycld/core/schema'
 import { parseBroken } from '@tinycld/core/shared/internal/reports/definition/broken'
 import { useMemo } from 'react'
-import { NO_ACCESS, reportAccess } from '../lib/access'
+import { isMyShare, NO_ACCESS, reportAccess } from '../lib/access'
 import { readStoredDefinition } from '../lib/stored-definition'
 
 export type RecordState = 'loading' | 'error' | 'missing' | 'ready'
@@ -32,7 +30,6 @@ export function useReportRecord(reportId: string) {
     const core = usePackage('core')
     const reports = core.collection(schema.reports)
     const shares = core.collection(schema.report_shares)
-    const members = useFerrobaseCollection({ collection: ferrobaseSchema.group_members })
     const role = useCurrentRole()
     const recordQuery = useLiveQuery({
         queryKey: ['reports.record', reportId],
@@ -47,31 +44,22 @@ export function useReportRecord(reportId: string) {
         queryKey: ['reports.shares', reportId],
         query: q => q.from({ share: shares }).where(({ share }) => eq(share.report, reportId)),
     })
-    const groupsQuery = useMyLiveQuery(
-        (q, { userId }) =>
-            q.from({ member: members }).where(({ member }) => eq(member.user, userId)),
-        { queryKey: ['reports.my-groups'] }
-    )
     const record = recordQuery.data
-    const myGroups = new Set((groupsQuery.data ?? []).map(member => member.group_id))
     const roles = (sharesQuery.data ?? [])
-        .filter(
-            share =>
-                share.user === user.id || Boolean(share.group_id && myGroups.has(share.group_id))
-        )
-        .flatMap(share => share.role ?? [])
-    // The type of the schema says that each field can be absent; no read rule hides one
+        .filter(share => isMyShare(share, user.id))
+        .map(share => share.role)
     const access = record
         ? reportAccess({
-              owner: record.owner ?? '',
+              owner: record.owner,
               published: record.published === true,
-              shippedKey: record.shipped_key ?? null,
+              shippedKey: record.shipped_key,
+              isBroken: parseBroken(record.broken) !== null,
               userId: user.id,
               roles,
               isAdmin: role.isAdmin,
           })
         : NO_ACCESS
-    const queries = [recordQuery, sharesQuery, groupsQuery]
+    const queries = [recordQuery, sharesQuery]
     const state = recordState({
         isError: queries.some(query => query.isLoadingError || query.isCrashed) || role.isError,
         isLoading: queries.some(query => !query.isReady) || !role.isReady,
@@ -81,7 +69,6 @@ export function useReportRecord(reportId: string) {
         Promise.all([
             reloadQuery(reports, recordQuery.collection),
             reloadQuery(shares, sharesQuery.collection),
-            reloadQuery(members, groupsQuery.collection),
             role.retry(),
         ]).catch(error => logFailure('reports.record', error))
     }
@@ -96,6 +83,7 @@ export function useReportRecord(reportId: string) {
         spec,
         broken,
         access,
+        shares: sharesQuery.data ?? [],
         state,
         retry,
     }

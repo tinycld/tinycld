@@ -14,6 +14,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { inTime, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // Writes as the server code that keeps the shipped reports: with full authority
@@ -57,6 +58,7 @@ beforeAll(async () => {
     publisher = await clients.signIn('admin')
     author = await clients.signIn('member')
     editor = await clients.signIn('member')
+    await finishReportCheck(server, boss)
 })
 
 afterAll(async () => {

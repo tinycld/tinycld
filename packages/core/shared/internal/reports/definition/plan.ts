@@ -148,7 +148,7 @@ export interface Plan {
     percents: Map<string, SectionPercentPlan>
     drills: DrillPlan[]
     /** The sources that the report reads. */
-    read: Set<SourceDefinition>
+    usedSources: Set<SourceDefinition>
     /** The decoded formula in the `value` of each lookup. */
     lookups: Map<SpecNode, SpecNode>
     /** The types of the cells: on a detail row, and on the group rows. */

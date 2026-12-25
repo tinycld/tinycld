@@ -22,9 +22,13 @@ const READS: Readonly<Record<string, readonly string[]>> = {
     relation: ['relation'],
 }
 
+/** The value of an own key: each object also has `constructor` and others, which are no names of a schema. */
+const own = <T>(values: Readonly<Record<string, T>>, key: string): T | undefined =>
+    Object.hasOwn(values, key) ? values[key] : undefined
+
 /** The id is a column of each collection, and no schema has it. */
 const infoOf = (schema: SchemaInfo, collection: string, column: string): FieldInfo | undefined =>
-    column === 'id' ? { type: 'id' } : schema[collection]?.fields[column]
+    column === 'id' ? { type: 'id' } : own(own(schema, collection)?.fields ?? {}, column)
 
 export const collectionsOf = (source: ReportSource) =>
     'parts' in source.reads
@@ -66,7 +70,7 @@ function columnsOfLink(source: ReportSource, name: string): [string, string][] {
     const parts = partsOf(source)
     if (!parts) return collectionsOf(source).map(collection => [collection, name])
     return parts.flatMap(({ collection, columns = {} }): [string, string][] => {
-        const column = columns[name]
+        const column = own(columns, name)
         return column ? [[collection, column]] : []
     })
 }
@@ -97,10 +101,10 @@ function* linkProblems(
 
 export function* schemaProblems(source: ReportSource, entries: Entries, schema: SchemaInfo) {
     const collections = collectionsOf(source)
-    const missing = collections.filter(collection => !schema[collection])
+    const missing = collections.filter(collection => !own(schema, collection))
     for (const collection of missing) yield `there is no collection "${collection}"`
     for (const collection of source.watch ?? []) {
-        if (!schema[collection]) yield `there is no collection "${collection}" to watch`
+        if (!own(schema, collection)) yield `there is no collection "${collection}" to watch`
     }
     if (missing.length > 0) return
     const parts = partsOf(source)

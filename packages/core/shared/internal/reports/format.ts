@@ -2,7 +2,7 @@ import { roundHalfAwayToWhole } from '@tinycld/core/shared/internal/lib/forms/ex
 import { dateTimeText, timeZoneWords } from './date-time'
 import { bucketWords, isIsoDay, shortDay } from './dates'
 import { LABEL_VALUE_TOKEN } from './definition/schema'
-import { formatMoney, groupDigits, MAX_STORED_AMOUNT } from './money'
+import { formatMoney, groupDigits, MAX_STORED_AMOUNT, roundedDecimal } from './money'
 import {
     type CellValue,
     type FieldType,
@@ -104,9 +104,14 @@ export function formatReportPercent(value: number, places = 1): string {
     return `${(roundHalfAwayToWhole(value * factor) / factor).toFixed(places)}%`
 }
 
+/** Groups of three digits, and six decimals or less. The server has no Intl, so the digits are written here. */
 export function formatNumber(value: number): string {
-    if (Number.isSafeInteger(value)) return `${value < 0 ? '-' : ''}${groupDigits(Math.abs(value))}`
-    return value.toLocaleString('en-US', { maximumFractionDigits: 6 })
+    if (!Number.isFinite(value)) return String(value)
+    const sign = value < 0 ? '-' : ''
+    if (Number.isSafeInteger(value)) return `${sign}${groupDigits(Math.abs(value))}`
+    const [whole, fraction] = roundedDecimal(Math.abs(value), 6)
+    const places = fraction.replace(/0+$/, '')
+    return `${sign}${groupDigits(whole)}${places && `.${places}`}`
 }
 
 const SYMBOL_ROWS: readonly RowKind[] = ['subtotal', 'computed', 'total']

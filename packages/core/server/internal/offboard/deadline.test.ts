@@ -14,7 +14,11 @@ import {
     type ScratchApp,
     setOffboardClock,
 } from '@tinycld/core/server/internal/scratch-app'
-import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
+import {
+    finishReportCheck,
+    settleJobs,
+    startWithJobs,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 /** The limit of the product, in ms. */
@@ -68,6 +72,7 @@ beforeAll(async () => {
     )
     clients = testClients(server)
     boss = await clients.signIn('owner')
+    await finishReportCheck(server, boss)
 })
 
 afterAll(async () => {

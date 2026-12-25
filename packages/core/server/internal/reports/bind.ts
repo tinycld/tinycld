@@ -1,12 +1,27 @@
+import type { RouteContext } from 'ferrobase:server'
+
 /** The package's own objects of `ferrobase:server`. */
 export type ReportServer = Pick<typeof import('ferrobase:server'), 'routes'>
+
+export type ReportRoute = 'run' | 'param-options' | 'export'
+type Handler = (request: Request, ctx: RouteContext) => Promise<Response>
+
+// The entry of a package reaches this file, so it cannot import code of core that needs `ferrobase:server`. The entry of core
+// gives that code here at its load. A handler gets the `ctx` of the package, which has the collections of the package and the
+// rights of the caller.
+const handlers = new Map<ReportRoute, Handler>()
+
+export const provideReportHandler = (name: ReportRoute, handler: Handler) =>
+    void handlers.set(name, handler)
 
 // Each package has its own `routes`. By this object and not by the key of a source, a wrong key in one package takes no
 // address from another one, and makes no address two times.
 const bound = new WeakSet<ReportServer['routes']>()
 
-// The address is there, and what it does is not built yet
-const notBuilt = () => new Response(null, { status: 501 })
+const ROUTES: readonly ReportRoute[] = ['run', 'param-options', 'export']
+
+// An address with no handler is there, and what it does is not built yet
+const notBuilt = async () => new Response(null, { status: 501 })
 
 /**
  * Makes the addresses `/api/<package>/reports/…` of a package. Only a route of the package can read its collections, so
@@ -15,7 +30,10 @@ const notBuilt = () => new Response(null, { status: 501 })
 export function bindReportRoutes({ routes }: ReportServer): void {
     if (bound.has(routes)) return
     bound.add(routes)
-    for (const name of ['run', 'param-options', 'export']) {
-        routes.post(`/reports/${name}`, notBuilt)
+    for (const name of ROUTES) {
+        routes.post(`/reports/${name}`, (request, ctx) => {
+            const handler = handlers.get(name) ?? notBuilt
+            return handler(request, ctx)
+        })
     }
 }

@@ -18,6 +18,7 @@ import {
     setOffboardClock,
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
@@ -145,6 +146,17 @@ async function start(directory?: string, memoryMb?: number) {
     vi.unstubAllEnvs()
     const clients = testClients(server)
     let prober: SignedInClient | undefined
+    let isChecked = false
+
+    /** With the first owner or admin, it ends the one check of all reports, while there is none: some tests make 10,000. */
+    async function signIn(...args: Parameters<typeof clients.signIn>) {
+        const client = await clients.signIn(...args)
+        if (!isChecked && (args[0] === 'owner' || args[0] === 'admin')) {
+            isChecked = true
+            await finishReportCheck(server, client)
+        }
+        return client
+    }
 
     /** `by` must be a user that no test deletes. */
     const probeAs = (by: SignedInClient) => {
@@ -214,7 +226,7 @@ async function start(directory?: string, memoryMb?: number) {
     }
 
     return {
-        signIn: clients.signIn,
+        signIn,
         probeAs,
         probe,
         create,
@@ -387,7 +399,8 @@ describe('the reports of a user who is deleted', () => {
                 denied
             )
             await remove(guest, REPORTS, draft)
-            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(denied)
+            const kept = { code: 'rejected', reason: 'shipped' }
+            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(kept)
             // A manager still has a way to take a published report away
             await remove(boss, REPORTS, published)
         })
@@ -1265,18 +1278,20 @@ describe('a user whose reports are too many or too large in all', () => {
         const leaver = await org.signIn('member')
         await reportsOf(leaver, WITH_OWNER)
         const published = await reportsOf(leaver, 5 * MIB)
-        for (const report of published) {
-            const share = { id: newId(), report, user: admin.id, role: 'editor' }
-            await insert(leaver, SHARES, share)
-            await update(admin, REPORTS, report, { published: true })
-            await remove(leaver, SHARES, share.id)
-        }
+        await Promise.all(
+            published.map(async report => {
+                const share = { id: newId(), report, user: admin.id, role: 'editor' }
+                await insert(leaver, SHARES, share)
+                await update(admin, REPORTS, report, { published: true })
+                await remove(leaver, SHARES, share.id)
+            })
+        )
         await isRefused(DELETES, leaver, heir)
         await isRefused(`${OTHER}Delete some of them, then try again.`, leaver)
         expect(await org.remove(leaver)).toMatchObject(
             refused(`${OWN}Delete some of them, then try again.`)
         )
-        for (const id of published.slice(0, 17)) await remove(by(), REPORTS, id)
+        await Promise.all(published.slice(0, 17).map(id => remove(by(), REPORTS, id)))
         // Still over the bound for a new owner, and the text now names the way that is open
         await isRefused(KEEPS, leaver, heir)
         expect(await org.remove(leaver, by())).toMatchObject(counted(23, 0, 0, 160))
