@@ -7,6 +7,7 @@ import {
     clampCrop,
     cropToTransform,
     DEFAULT_CROP,
+    isAvatarText,
     parseCrop,
     readableForegroundFor,
     readCrop,
@@ -77,6 +78,20 @@ describe('avatarTextsSchema', () => {
         expect(avatarTextsSchema.safeParse(none).success).toBe(true)
         expect(accepts('x'.repeat(max))).toBe(true)
         expect(accepts('x'.repeat(max + 1))).toBe(false)
+    })
+
+    it('counts an emoji in the same way as the server', () => {
+        const family = '👨🏽‍👩🏽‍👧🏽‍👦🏽'
+        for (const [emoji, isPermitted] of [
+            [family, true],
+            ['🦖'.repeat(16), true],
+            ['🦖'.repeat(17), false],
+            ['x'.repeat(33), false],
+        ] as const) {
+            const texts = { ...none, avatar_emoji: emoji }
+            expect(avatarTextsSchema.safeParse(texts).success, emoji).toBe(isPermitted)
+            expect(isAvatarText('avatar_emoji', emoji), emoji).toBe(isPermitted)
+        }
     })
 })
 

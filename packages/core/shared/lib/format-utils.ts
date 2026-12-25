@@ -36,6 +36,12 @@ export function formatTime(at: number | null): string {
     return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 }
 
+/** The day and the time of the day, in the zone of the device. */
+export function formatDateTime(at: number | null): string {
+    if (at === null) return ''
+    return `${formatDate(at)}, ${formatTime(at)}`
+}
+
 /** The time for today, "Yesterday", and the day for the rest, with the year only when it is another one. */
 export function formatRelativeDate(at: number | null): string {
     if (at === null) return ''
