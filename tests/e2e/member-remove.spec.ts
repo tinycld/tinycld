@@ -4,6 +4,7 @@ import type { Browser, Page, Route } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
 import { changeRole, disableUser, enableUser } from './harness/accounts'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import {
     findMember,
     login,
@@ -79,9 +80,6 @@ for (const { layout, viewport } of [
         await login(page)
         await askForProof(page, '/api/auth/admin/users/*')
         await openRemoval(page, account.email)
-        // The dialog counts the drafts that the removal deletes, and that needs a proof
-        await page.getByTestId('reauth-password').fill('TestUser1234!')
-        await page.getByTestId('reauth-submit').click()
         await expect(question(page)).toContainText('The name and the avatar stay')
         await expect(question(page)).toContainText('This is final')
         await expect(page.getByTestId('work-keep')).toBeChecked()
@@ -92,6 +90,8 @@ for (const { layout, viewport } of [
         await nameField(page).fill('new user ')
         await expect(confirmButton(page)).toBeEnabled()
         await confirmButton(page).click()
+        await page.getByTestId('reauth-password').fill('TestUser1234!')
+        await page.getByTestId('reauth-submit').click()
         await expectRemoved(page, account.email)
         await expect(member.getByTestId('identifier')).toBeVisible()
         await context.close()
@@ -285,11 +285,8 @@ test('the server counts the work, and a count that failed keeps the button off',
     await makeOrgRule(worker.page)
     await worker.close()
     await login(page)
-    // The dialog counts the drafts first. The proof is asked for the count of the new owner
-    const counted = page.waitForResponse(response => response.request().method() === 'DELETE')
-    await openRemoval(page, email)
-    await counted
     await askForProof(page, '/api/auth/admin/users/*')
+    await openRemoval(page, email)
     await nameField(page).fill(NAME)
     await page.getByTestId('work-give').click()
     await page
@@ -360,15 +357,35 @@ test('with no new owner, a published report goes to the owner, and a draft with 
     expect(titles).not.toContain(draft)
 })
 
-test('the dialog says nothing of drafts when the person has none', async ({ page, newMember }) => {
+test('a count of the drafts that failed says so, and the button stays on', async ({
+    page,
+    server,
+    newMember,
+}) => {
     const { email } = await newMember()
+    // No screen makes a report yet, so the route of `notestub` does it, as the user
+    const leaver = await server.signInAs(email)
+    const body = JSON.stringify({ title: `A draft of ${email}`, published: false })
+    const { status } = await leaver.fetch('/api/notestub/reports', { method: 'POST', body })
+    expect(status).toBe(200)
+
+    const count = await holdWrites(page, { call: 'core.removalDrafts' })
     await login(page)
-    const counted = page.waitForResponse(response => response.request().method() === 'DELETE')
+    count.start()
     await openRemoval(page, email)
-    expect((await counted).ok()).toBe(true)
+    await count.refuse('internal')
+
+    const failure = page.getByTestId('member-remove-drafts-failure')
+    await expect(failure).toContainText('The report drafts are not counted.')
     await nameField(page).fill(NAME)
     await expect(confirmButton(page)).toBeEnabled()
-    await expect(page.getByTestId('member-remove-drafts')).toHaveCount(0)
+
+    await failure.getByRole('button', { name: 'Count again', exact: true }).click()
+    await count.accept()
+    await expect(page.getByTestId('member-remove-drafts')).toHaveText(
+        '1 report draft that is not shared will be deleted.'
+    )
+    await expect(failure).toHaveCount(0)
 })
 
 test('a dialog that closes with no removal gives the focus back', async ({ page, newMember }) => {

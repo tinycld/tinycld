@@ -88,7 +88,8 @@ for a time, choose **Disable the account** instead.
    - **Keep their work**: the records stay, with the name of the person. Published
      reports go to an owner or an admin. A shared report draft stays, and only the
      people with a share can open it. **A report draft that is not shared is deleted.**
-     The dialog shows the number of these drafts before the removal. The shared links of
+     The dialog shows the number of these drafts before the removal. If the app cannot
+     count them, the dialog says so, and you can count again or remove. The shared links of
      the person close, and the rules that the person owns stop.
    - **Give their work to another person**: choose the new owner, who also gets all the
      report drafts. No draft is deleted. The list marks each guest. The app then shows
@@ -130,8 +131,8 @@ report of another person. Nobody can delete a report that comes with an app.
 
 **When you unpublish the report of another person, you lose all rights to it at once.**
 It is a draft again, and only its owner and the people with a share can open it. You
-cannot publish it again. If its owner is removed and nobody has a share, nobody can open
-it.
+cannot publish it again. If its owner is removed already and nobody has a share, nobody
+can open it.
 
 ## User limit
 

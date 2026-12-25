@@ -75,14 +75,9 @@ test('the manager reads how many reports went to another person, and how many dr
 })
 
 test('the dialog counts the drafts that the removal deletes, and says nothing with none', () => {
-    expect(draftsNote(ofCore({ draftsRemoved: 3, reportsMoved: 1 }))).toBe(
-        '3 report drafts that are not shared will be deleted.'
-    )
-    expect(draftsNote(ofCore({ draftsRemoved: 1 }))).toBe(
-        '1 report draft that is not shared will be deleted.'
-    )
-    expect(draftsNote(ofCore({ draftsRemoved: 0 }))).toBeNull()
-    expect(draftsNote(NOTHING)).toBeNull()
+    expect(draftsNote(3)).toBe('3 report drafts that are not shared will be deleted.')
+    expect(draftsNote(1)).toBe('1 report draft that is not shared will be deleted.')
+    expect(draftsNote(0)).toBeNull()
 })
 
 test('the rules that the new owner cannot have are not in the counts', () => {

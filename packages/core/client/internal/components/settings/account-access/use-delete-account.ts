@@ -3,11 +3,9 @@ import { tellAtSignIn } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import type { Db } from '@tinycld/core/client/lib/data'
 import { useDb } from '@tinycld/core/client/lib/data-context'
-import { isCancelled, isSessionEnd, logDefect, sessionEnded } from '@tinycld/core/client/lib/errors'
-import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { isSessionEnd, sessionEnded } from '@tinycld/core/client/lib/errors'
 import { signOutOf } from '@tinycld/core/client/lib/session'
 import type { Reauth } from '@tinycld/core/client/lib/use-reauth'
-import { useEffect } from 'react'
 
 // `offboard_refused` has the text of the package, and only an owner can get `last_owner`
 const TEXTS: Readonly<Record<string, string>> = {
@@ -57,28 +55,6 @@ async function leave(db: Db): Promise<void> {
     if (db.isClosed) throw sessionEnded()
     await signOutOf(db.auth)
     tellAtSignIn(db.auth, PROBABLY_DELETED)
-}
-
-const PREVIEW = 'settings.account-access.preview-delete'
-
-/**
- * What the delete of the own account does, counted at each open of the dialog. The dialog shows only the report drafts
- * that are deleted. A count that failed shows nothing: the delete itself tells each refusal.
- */
-export function useDeletePreview(withProof: Reauth['withProof'], isOpen: boolean) {
-    const accountStep = useAccountStep()
-    const { mutate, data } = useMutation({
-        mutationKey: [PREVIEW],
-        mutationFn: () =>
-            withProof(() => accountStep(auth => auth.deleteAccount({ dryRun: true }))),
-        onError: error => {
-            if (!isCancelled(error)) logDefect(PREVIEW, error)
-        },
-    })
-    useEffect(() => {
-        if (isOpen) mutate()
-    }, [isOpen, mutate])
-    return data
 }
 
 /**

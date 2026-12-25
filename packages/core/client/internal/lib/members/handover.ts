@@ -91,11 +91,10 @@ const asText = (answer: RemovalAnswer) =>
         .join('\n')
 
 /**
- * What a delete with no new owner does with report drafts, for the dialog before the delete, or null. `answer` is the
- * one of a dry run: the server counts again at the delete.
+ * What a delete with no new owner does with `count` report drafts, for the dialog before the delete, or null. The server
+ * counts again at the delete.
  */
-export function draftsNote({ packages }: RemovalAnswer): string | null {
-    const count = packages.core?.draftsRemoved ?? 0
+export function draftsNote(count: number): string | null {
     if (count === 0) return null
     return count === 1
         ? '1 report draft that is not shared will be deleted.'

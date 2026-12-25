@@ -13,8 +13,8 @@ import {
     workTitle,
 } from '@tinycld/core/client/internal/lib/members/handover'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
+import { useRemovalDrafts } from '@tinycld/core/client/internal/lib/members/use-removal-drafts'
 import {
-    useKeepPreview,
     useRemovalPreview,
     useRemoveMember,
 } from '@tinycld/core/client/internal/lib/members/use-remove-member'
@@ -78,7 +78,7 @@ function useRemoval(member: Member, isOpen: boolean, onRemoved: () => void) {
     const { withProof, dialog: proofDialog } = useReauth({ onRestoreFocus: focusName })
     const remove = useRemoveMember(withProof)
     const preview = useRemovalPreview(member.id, withProof)
-    const keepPreview = useKeepPreview(member.id, withProof, isOpen)
+    const drafts = useRemovalDrafts(member.id, isOpen)
     const { available: canSend } = useWritesAvailable()
     const form = useAuthForm({
         schema: removalSchema(name),
@@ -131,7 +131,7 @@ function useRemoval(member: Member, isOpen: boolean, onRemoved: () => void) {
         nameInput,
         proofDialog,
         preview,
-        keepPreview,
+        drafts,
         heirList,
         heir,
         chooseHeir,
@@ -188,7 +188,7 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
                     />
                     <DraftsNote
                         isVisible={!form.isGiving}
-                        answer={form.keepPreview}
+                        count={form.drafts}
                         testID="member-remove-drafts"
                     />
                     <Heir isVisible={form.isGiving}>

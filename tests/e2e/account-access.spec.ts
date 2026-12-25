@@ -6,6 +6,7 @@ import { askForProof } from './ask-for-proof'
 import { NEW_PASSWORD } from './harness/accounts'
 import { readableStores } from './harness/readable'
 import { expect, test } from './harness/test'
+import { holdWrites } from './held-writes'
 import {
     appShell,
     login,
@@ -128,6 +129,28 @@ test('the dialog says how many report drafts the delete removes', async ({
     await expect(page.getByTestId('account-delete-drafts')).toHaveText(
         '2 report drafts that are not shared will be deleted.'
     )
+})
+
+test('a count of the drafts that failed does not stop the delete of the account', async ({
+    page,
+    newMember,
+}) => {
+    const account = await newMember()
+    const count = await holdWrites(page, { call: 'core.removalDrafts' })
+    await loginAs(page, account.email, account.password)
+    count.start()
+    await openDialog(page)
+    await count.refuse('internal')
+
+    const failure = page.getByTestId('account-delete-drafts-failure')
+    await expect(failure).toContainText('The report drafts are not counted.')
+    await failure.getByRole('button', { name: 'Count again', exact: true }).click()
+    await count.refuse('internal')
+    await expect(failure).toContainText('The report drafts are not counted.')
+
+    await emailField(page).fill(account.email)
+    await confirmButton(page).click()
+    await expect(notice(page)).toHaveText('Your account is deleted.')
 })
 
 test('an admin and an owner read who can give their work away', async ({ page, newMember }) => {
