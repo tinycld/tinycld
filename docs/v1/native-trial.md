@@ -627,7 +627,7 @@ After that, the system back of Android closes the app. On iOS, the swipe has not
 
 | Place | What is behind it |
 |---|---|
-| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** Corrected, with no run on a device after the correction. Before it, the first press on a tab opened the start page, and that page replaced itself with a page that did not load yet. Seen on Android on 2026-12-24 with temporary code in a fixture package: back closed the app at the first visit, and opened the app before at the second. On that day, no package in this repo has such a start page yet |
+| **The start page of a package, with `useLandingRedirect`** | **The app that the user came from.** Corrected. Before the correction, the first press on a tab opened the start page, and that page replaced itself with a page that did not load yet. Seen on Android on 2026-12-24 with `ferrobase dev` and temporary code in a fixture package: back closed the app at the first visit, and opened the app before at the second. After the correction, back opened the app before at the first visit too (2 of 2 starts). iOS and a release build did not run. On that day, no package in this repo has such a start page yet |
 | `/` (`Landing`) | At the start of the app, nothing |
 | `/a` (`Landing`) | After "Go to the start page", the logo of the rail or a press that leaves the terms: the page of that press. It is lost on each move to an app |
 | `/a/setup/next`, and a step that is hidden or not known | The step before. It stays: all steps are one page, which loaded already |
