@@ -95,10 +95,14 @@ test('core lists the source of the package, and leaves out each one with an erro
     expect(JSON.stringify(sources)).not.toContain('widgets/teams')
 })
 
-// The engine comes later: until then the address answers 501
-test.each(['run', 'param-options', 'export'])('the package has the address %s', async name => {
+// The export comes later: until then its address answers 501
+test.each([
+    ['run', 400],
+    ['param-options', 400],
+    ['export', 501],
+])('the package has the address %s', async (name, status) => {
     const path = `/api/widgets/reports/${name}`
-    expect((await ann.fetch(path, { method: 'POST', body: '{}' })).status).toBe(501)
+    expect((await ann.fetch(path, { method: 'POST', body: '{}' })).status).toBe(status)
     expect((await server.fetch(path, { method: 'POST', body: '{}' })).status).toBe(401)
 })
 

@@ -87,6 +87,15 @@ function makeStub(address, valuesOf) {
             case 'add': return void (await add())
             case 'foreign': return void (await ctx.write(tx => tx.update('core/labels', '0616C696365000000000000000', { name: 'x' })))
             case 'add and end': { await add(); for (;;) {} }
+            case 'add and end one time': {
+                await add()
+                if (await kv.set('ended ' + rule.id, true, { ifAbsent: true })) for (;;) {}
+                return
+            }
+            case 'add each': {
+                await add()
+                return void (await ctx.write(tx => tx.create(address, valuesOf(ctx))))
+            }
             case 'hold': {
                 await kv.set('held', true)
                 while ((await kv.get('released')) === null) signal.throwIfAborted()
@@ -1105,10 +1114,52 @@ describe('a run', () => {
         await remove(member, 'core/labels', row.id)
         // It gives the job all its tries
         expect(await runsOf(member, id)).toMatchObject([
-            { results: [{ status: 'error', message: 'The action did not end.' }, OK] },
+            {
+                results: [
+                    {
+                        status: 'error',
+                        message: 'The action did not end. It is not known if it was done.',
+                    },
+                    OK,
+                ],
+            },
         ])
         const names = (await rows(member, 'core/labels')).map(({ name }) => name)
         expect(names).toEqual(['by loop'])
+    })
+
+    test('is good and has one write when its first job ends after the write', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            name: 'cut',
+            trigger_ref: 'gadgets:label-gone',
+            actions: [stub('add and end one time')],
+        })
+        const row = await addLabel(member)
+        await remove(member, 'core/labels', row.id)
+        expect(await runsOf(member, id)).toMatchObject([{ results: [OK] }])
+        const names = (await rows(member, 'core/labels')).map(({ name }) => name)
+        expect(names).toEqual(['by cut'])
+    })
+
+    test('has an error for an action that writes two times', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, {
+            name: 'each',
+            trigger_ref: 'gadgets:label-gone',
+            actions: [stub('add each')],
+        })
+        const row = await addLabel(member)
+        await remove(member, 'core/labels', row.id)
+        expect(await runsOf(member, id)).toMatchObject([
+            {
+                results: [
+                    { status: 'error', message: expect.stringContaining('more than one time') },
+                ],
+            },
+        ])
+        const names = (await rows(member, 'core/labels')).map(({ name }) => name)
+        expect(names).toEqual(['by each'])
     })
 
     test('is written one time when the job runs again', async () => {
@@ -1342,9 +1393,12 @@ describe('core:notify', () => {
         const pin = 'only-for-admins'
         await addPart(member, { pin })
         const runs = await runsOf(member, id)
-        expect(runs).toMatchObject([{ results: [DONE, { status: 'error' }, { status: 'error' }] }])
+        expect(runs).toMatchObject([{ results: [DONE, DONE, { status: 'error' }] }])
         const seen = await notificationsOf(member)
-        expect(seen).toMatchObject([{ title: 'bolt[]', body: null, path: '/a/parts?q=' }])
+        expect(seen).toMatchObject([
+            { title: 'bolt[]', body: null, path: '/a/parts?q=' },
+            { title: '(no title)', body: null, path: null },
+        ])
         expect(JSON.stringify([seen, runs])).not.toContain(pin)
 
         // A rule of the organization sees each declared field
@@ -1359,10 +1413,22 @@ describe('core:notify', () => {
         await remove(boss, 'core/rules', org)
     })
 
-    const NO_TITLE = 'The title of this notification is empty.'
+    // Another person can choose the title of the record, and must not turn off the rule
+    test.each([
+        ['spaces', ' \n '],
+        ['line ends', '\n'.repeat(1000)],
+        ['a hidden character', '\u202e'],
+    ])('gets a text for a title of %s', async (_what, title) => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, onPart({ title: '{{title}}', body: 'It is new.' }))
+        await addPart(member, { title })
+        expect(await runsOf(member, id)).toMatchObject([{ results: [DONE] }])
+        expect((await ruleOf(member, id))?.failed_runs).toBe(0)
+        const [seen] = await notificationsOf(member)
+        expect(seen).toMatchObject({ title: '(no title)', body: 'It is new.' })
+    })
+
     test.each<[string, Record<string, string>, string, string]>([
-        ['a title of spaces', { title: '{{title}}' }, ' \n ', NO_TITLE],
-        ['a hidden character as the title', { title: '{{title}}' }, '\u202e', NO_TITLE],
         ...['..', '.', 'a/b', ''].map((value): [string, Record<string, string>, string, string] => [
             `the link value '${value}'`,
             { title: 'x', url: '/p/{{title}}' },

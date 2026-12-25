@@ -21,6 +21,17 @@ export async function startCoreServer(env = 'test'): Promise<TestServer> {
     return startServer({ app, env, binary, prebuilt })
 }
 
+/**
+ * Ends the work that new server code does one time: the check of each saved report. A schedule starts it at the next full
+ * minute, so without this call it can mark a report as broken between two reads of a test. The server needs an owner or an
+ * admin, else the work does not start.
+ */
+export async function finishReportCheck(server: TestServer, reader: Pick<SignedIn, 'fetch'>) {
+    const answer = await reader.fetch('/api/core/reports/sources')
+    if (!answer.ok) throw new Error(`the check of the reports did not start: ${answer.status}`)
+    await server.jobs.idle()
+}
+
 /** The database of each server of `startWithJobs`, and the jobs that failed for good before the last `settleJobs`. */
 const databases = new WeakMap<TestServer, { path: string; failed: Set<string> }>()
 
@@ -166,7 +177,7 @@ function delayedUntil(database: DatabaseSync, name = ''): number | undefined {
 const versionOf = (database: DatabaseSync) =>
     database.prepare('PRAGMA data_version').get()?.data_version
 
-/** Enough for some jobs that use all their tries. The most tries of a job are the 12 of a delivery of a webhook. */
+/** Enough for some jobs that use all their tries. The most tries of a job are the 13 of a delivery of a webhook. */
 const MOST_ROUNDS = 200
 
 /**

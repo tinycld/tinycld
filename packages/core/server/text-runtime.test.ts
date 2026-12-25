@@ -35,6 +35,30 @@ routes.post(
     { public: true }
 )
 
+// A timer that sets itself again runs once between two turns, so the longest time between two runs is the longest turn
+routes.post(
+    '/turns',
+    async request => {
+        const { from, to } = await request.json()
+        let last = Date.now()
+        let longest = 0
+        let count = 0
+        let isDone = false
+        const tick = () => {
+            longest = Math.max(longest, Date.now() - last)
+            last = Date.now()
+            count += 1
+            if (!isDone) setTimeout(tick, 0)
+        }
+        setTimeout(tick, 0)
+        await diffHtml(from, to)
+        isDone = true
+        tick()
+        return Response.json({ longest, count })
+    },
+    { public: true }
+)
+
 routes.post(
     '/diff',
     async request => {
@@ -45,6 +69,11 @@ routes.post(
 )
 `
 
+// In MiB. On Linux the engine adds 8 bytes to each allocation (`MALLOC_OVERHEAD`), so a case that fits on macOS can have
+// no memory there: a tree of many nodes took about 1.7 MiB more. So macOS has 2 MiB less than Linux, and finds such a
+// fault before CI does. Both are under `CALL_MEMORY`, the memory of a call of a server.
+const MEMORY_OF_TEST = process.platform === 'darwin' ? CALL_MEMORY - 3 : CALL_MEMORY - 1
+
 let app: ScratchApp
 let server: TestServer
 const directory = mkdtempSync(join(tmpdir(), 'tinycld-text-runtime-'))
@@ -52,8 +81,7 @@ const directory = mkdtempSync(join(tmpdir(), 'tinycld-text-runtime-'))
 beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': SERVER })
     addPage(app)
-    // One MiB less than a call has: a server on Linux leaves less than one on macOS
-    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY - 1))
+    vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(MEMORY_OF_TEST))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
     server = await startWithLog(directory, binary =>
         startServer({ app: app.dir, binary, env: 'test' })
@@ -71,9 +99,12 @@ interface Answer {
     out: string
     ms: number
     code?: string
+    /** Of the `turns` route: the longest turn in ms, and how many turns there were. */
+    longest: number
+    count: number
 }
 
-async function call(path: 'plain' | 'diff', from: string, to = ''): Promise<Answer> {
+async function call(path: 'plain' | 'diff' | 'turns', from: string, to = ''): Promise<Answer> {
     let answer: Answer | undefined
     // With the log of the call: only it says that a call had no memory
     await withLog(server, async () => {
@@ -202,8 +233,12 @@ describe.each(LARGEST)('a text at a limit: %s', (_name, make) => {
         expect(diff.code).toBeUndefined()
         const plain = await call('plain', to)
         expect(plain.code).toBeUndefined()
+        // A call has one second of JavaScript in a turn, and a slow server takes a few times as long as this Mac. The
+        // longest turn on this Mac is about 50 ms; a compare with no waits takes more than this limit
+        const turns = await call('turns', from, to)
+        expect(turns.longest).toBeLessThanOrEqual(200)
         process.stdout.write(
-            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms\n`
+            `${_name}: ${to.length} characters, diffHtml ${diff.ms} ms, plainText ${plain.ms} ms, longest turn ${turns.longest} ms of ${turns.count}\n`
         )
     })
 })
@@ -248,9 +283,10 @@ test.each([
         'html_too_deep',
     ],
     ['a text that is too long', 'a'.repeat(MAX_HTML_LENGTH + 1), 'html_too_large'],
-    ['10,000 nested lists', '<ul><li>'.repeat(10_000), 'html_too_many_nodes'],
+    // The parser stops at the depth, before these have too many elements
+    ['10,000 nested lists', '<ul><li>'.repeat(10_000), 'html_too_deep'],
     ['10,000 nested quotes', '<blockquote>'.repeat(10_000), 'html_too_large'],
-    ['5,000 nested quotes', '<blockquote>'.repeat(5000), 'html_too_many_nodes'],
+    ['5,000 nested quotes', '<blockquote>'.repeat(5000), 'html_too_deep'],
     ['10,000 nested templates', '<template>'.repeat(10_000), 'html_too_large'],
     ['one element too deep', '<div>'.repeat(MAX_DEPTH + 1), 'html_too_deep'],
     [

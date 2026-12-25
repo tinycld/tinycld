@@ -14,6 +14,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { inTime, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // Writes as the server code that keeps the shipped reports: with full authority
@@ -57,6 +58,7 @@ beforeAll(async () => {
     publisher = await clients.signIn('admin')
     author = await clients.signIn('member')
     editor = await clients.signIn('member')
+    await finishReportCheck(server, boss)
 })
 
 afterAll(async () => {
@@ -344,6 +346,23 @@ describe('the texts', () => {
 })
 
 describe('a write of server code', () => {
+    // The update rule of a manager needs `published_by`: each published report has one, and no draft has one
+    test('a published report names a publisher, and a draft names nobody', async () => {
+        const { id } = report(author)
+        await serverCreate(report(author, { id, published: true }))
+        expect((await stored(author, id)).published_by).toBe(author.id)
+
+        await serverUpdate(id, { published: false })
+        expect((await stored(author, id)).published_by).toBeNull()
+        await expect(update(boss, REPORTS, id, { title: 'Changed' })).rejects.toMatchObject({
+            code: 'not_found',
+        })
+
+        await serverUpdate(id, { published: true })
+        await update(boss, REPORTS, id, { published: false })
+        expect((await stored(author, id)).published).toBe(false)
+    })
+
     test('a shipped report passes with its own values, and gets the source and the size', async () => {
         const values = {
             shipped_key: 'widgets.orders',

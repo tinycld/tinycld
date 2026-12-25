@@ -6,6 +6,7 @@ import type {
 } from '@tinycld/core/server/internal/reports/source-types'
 
 export type { ReportServer } from '@tinycld/core/server/internal/reports/bind'
+export { ReaderRefused } from '@tinycld/core/server/internal/reports/reader-refused'
 export type {
     ReportField,
     ReportReader,

@@ -136,36 +136,40 @@ The benchmark files are not in a repository. Three test servers ran at one time:
 
 ## The text and the compare of HTML
 
-`diffHtml` of two texts of 500 blocks has a target of 300 ms in the server: **met.** A call has one second of JavaScript, and the limits of the two functions come from that and from its memory. The slowest input that we found, with all limits together, takes about 500 ms: the two parses alone take about 350 ms of it. Three limits hold this and the memory: one budget of table cells for each compare, one limit of 524,288 characters for the output, and the attributes of all elements together count to the limit of a text.
+`diffHtml` of two texts of 500 blocks has a target of 300 ms in the server: **met.** A call has one second of JavaScript, and the limits of the two functions come from that and from its memory. The slowest input that we found takes about 430 ms in all, almost all of it in the two parses (a text that is all `&`). `diffHtml` ends its turn after 40 ms of work, and the longest turn that we measured has 54 ms. A CI machine with Linux takes about 3 times as long as this Mac. The parser of parse5 takes a text one character at a time; our parser takes the rest of a text in one step, which took the 500 blocks from 116 to 64 ms. Three limits hold this and the memory: one budget of table cells for each compare, one limit of 524,288 characters for the output, and the attributes of all elements together count to the limit of a text.
 
-The raw output of `pnpm exec vitest run packages/core/server/text-runtime.test.ts`, on 2026-12-25, with a test server that has 15 of the 16 MiB for a call. The same machine as above, load not recorded. With a load of 45 the same run takes up to 610 ms for one call. Ferrobase is the pin `6fcd7676`. The time is that of the function in a route, and each line after the first is one run:
+The raw output of `pnpm exec vitest run packages/core/server/text-runtime.test.ts`, on 2026-12-25, with a test server that has 13 of the 16 MiB for a call. The same machine as above, load 12 to 13 (of 1 minute).
+
+**Memory.** A server on Linux needs more memory than one on macOS for the same work: the engine adds 8 bytes to each allocation there. So the test gives a call 13 MiB on macOS and 15 MiB on Linux. On 2026-12-25 on macOS, each case had at least 2.6 MiB of 15 MiB free. A parsed tree is free part by part as its blocks are made, so a call does not hold a whole tree and all its blocks.
+
+Ferrobase is the pin `6fcd7676`. The time is that of the function in a route, and each line after the first is one run:
 
 ```
-diffHtml of 500 blocks, 44340 characters each, ms: 109,109,109,109,110,110,110
-one text: 98304 characters, diffHtml 90 ms, plainText 44 ms
-one block of words: 98303 characters, diffHtml 336 ms, plainText 158 ms
-one block of words that all differ: 58897 characters, diffHtml 102 ms, plainText 50 ms
-text that is not Latin: 98304 characters, diffHtml 89 ms, plainText 44 ms
-text to escape: 98304 characters, diffHtml 418 ms, plainText 214 ms
-the most nodes, as blocks: 64890 characters, diffHtml 174 ms, plainText 75 ms
-the most nodes, as inline parts: 37884 characters, diffHtml 111 ms, plainText 46 ms
-the most nodes, as list items: 73874 characters, diffHtml 185 ms, plainText 72 ms
-the most nodes and the most text: 88869 characters, diffHtml 226 ms, plainText 101 ms
-the largest table of blocks: 13290 characters, diffHtml 141 ms, plainText 15 ms
-the most blocks with word marks: 16890 characters, diffHtml 164 ms, plainText 22 ms
-the most work of all limits together: 98294 characters, diffHtml 383 ms, plainText 172 ms
-the most work of a compare that is made: 98294 characters, diffHtml 455 ms, plainText 174 ms
-many elements with attributes: 82380 characters, diffHtml 160 ms, plainText 65 ms
-the most comments: 34886 characters, diffHtml 50 ms, plainText 25 ms
-the deepest elements: 503 characters, diffHtml 2 ms, plainText 1 ms
-blocks as deep as they can be: 32700 characters, diffHtml 68 ms, plainText 31 ms
-one element with many attributes: 86899 characters, diffHtml 170 ms, plainText 60 ms
-many blocks with many words each: 90530 characters, diffHtml 324 ms, plainText 145 ms
-a list with a long attribute: 109918 characters out, diffHtml 172 ms
-a list with many attributes: 50399 characters out, diffHtml 115 ms
-a list that many removed blocks split: 89114 characters out, diffHtml 149 ms
-the longest output of a split list: 510780 characters out, diffHtml 105 ms
-the longest output of text to escape: 491585 characters out, diffHtml 95 ms
+diffHtml of 500 blocks, 44340 characters each, ms: 63,64,64,64,64,65,65
+one text: 98304 characters, diffHtml 3 ms, plainText 1 ms, longest turn 4 ms of 1
+one block of words: 98303 characters, diffHtml 27 ms, plainText 13 ms, longest turn 27 ms of 1
+one block of words that all differ: 58897 characters, diffHtml 7 ms, plainText 3 ms, longest turn 7 ms of 1
+text that is not Latin: 98304 characters, diffHtml 2 ms, plainText 1 ms, longest turn 3 ms of 1
+text to escape: 98304 characters, diffHtml 427 ms, plainText 211 ms, longest turn 46 ms of 10
+the most nodes, as blocks: 64890 characters, diffHtml 107 ms, plainText 38 ms, longest turn 41 ms of 3
+the most nodes, as inline parts: 37884 characters, diffHtml 104 ms, plainText 42 ms, longest turn 52 ms of 3
+the most nodes, as list items: 73874 characters, diffHtml 164 ms, plainText 61 ms, longest turn 42 ms of 4
+the most nodes and the most text: 88869 characters, diffHtml 118 ms, plainText 43 ms, longest turn 41 ms of 3
+the largest table of blocks: 13290 characters, diffHtml 142 ms, plainText 14 ms, longest turn 41 ms of 4
+the most blocks with word marks: 16890 characters, diffHtml 154 ms, plainText 15 ms, longest turn 40 ms of 4
+the most work of all limits together: 98294 characters, diffHtml 342 ms, plainText 151 ms, longest turn 45 ms of 8
+the most work of a compare that is made: 98294 characters, diffHtml 429 ms, plainText 165 ms, longest turn 49 ms of 11
+many elements with attributes: 82380 characters, diffHtml 197 ms, plainText 81 ms, longest turn 42 ms of 5
+the most comments: 34886 characters, diffHtml 49 ms, plainText 25 ms, longest turn 40 ms of 2
+the deepest elements: 503 characters, diffHtml 2 ms, plainText 1 ms, longest turn 2 ms of 1
+blocks as deep as they can be: 32700 characters, diffHtml 72 ms, plainText 33 ms, longest turn 54 ms of 2
+one element with many attributes: 86899 characters, diffHtml 154 ms, plainText 64 ms, longest turn 41 ms of 5
+many blocks with many words each: 90530 characters, diffHtml 63 ms, plainText 12 ms, longest turn 40 ms of 2
+a list with a long attribute: 109918 characters out, diffHtml 199 ms
+a list with many attributes: 50399 characters out, diffHtml 121 ms
+a list that many removed blocks split: 89114 characters out, diffHtml 155 ms
+the longest output of a split list: 510780 characters out, diffHtml 110 ms
+the longest output of text to escape: 491585 characters out, diffHtml 9 ms
 ```
 
 Not measured: a server on Linux, and the Go code.

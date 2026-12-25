@@ -269,8 +269,8 @@ export class LevelContext extends RowContext {
         return this.column(group.column.column.id, at)
     }
 
-    override pivotBound(at: string): Value {
-        return this.#isPivotCell ? { type: 'date' } : super.pivotBound(at)
+    override pivotBound(bound: NonNullable<SpecNode['pivotBound']>, at: string): Value {
+        return this.#isPivotCell ? { type: 'date' } : super.pivotBound(bound, at)
     }
 }
 
