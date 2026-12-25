@@ -5,6 +5,7 @@ import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
 import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { removerOf, SERVER_MANAGER } from '@tinycld/core/server/internal/offboard/remover'
+import { startDraftRemoval, unsharedDrafts } from '@tinycld/core/server/internal/reports/drafts'
 import { isTooMuchToMove } from '@tinycld/core/server/internal/reports/move-bound'
 
 /** The most values that `_in` takes. */
@@ -134,7 +135,7 @@ async function ownedBy(userId: string, db: Tx, filter: Filter = {}) {
  *
  * Nobody can delete a shipped report, and on a slow server the move of one can take too long. So with one shipped report a
  * new owner always works, with no bound. With none, an owner or an admin can delete each published report, and the drafts
- * stay with the leaver.
+ * do not move.
  */
 async function transferOf(userId: string, db: Tx) {
     const { size } = await ownedBy(userId, db)
@@ -159,7 +160,7 @@ export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to
     throw tooMany(
         isTooMuchToMove(await ownedBy(user.id, db, OPEN))
             ? 'The reports of this user are too large to move at once. Delete published reports of this user, then remove the user with no new owner.'
-            : 'The reports of this user are too large to move at once. Remove the user with no new owner. The drafts then stay with the removed user.'
+            : 'The reports of this user are too large to move at once. Remove the user with no new owner. The drafts that are not shared are then deleted.'
     )
 }
 
@@ -227,7 +228,7 @@ async function openReports(userId: string, { db, deadline }: Work) {
 }
 
 /**
- * The published and shipped reports of a leaver with no new owner go to an heir. The others stay with the leaver. It
+ * The published and shipped reports of a leaver with no new owner go to an heir. The others are the drafts. It
  * writes nothing: it refuses, or gives the heir and the ids for `moveEach`.
  */
 async function planMoves(context: Context) {
@@ -270,16 +271,19 @@ async function moveEach(open: string[], heir: string, { db, deadline }: Work) {
  *
  * - With a new owner, the mark `offboard: 'reassign'` of the schema has moved each report before this call. Ferrobase
  *   counts them, so `reportsMoved` is 0.
- * - With no new owner, see `planMoves`. It refuses the delete when a report needs an heir and there is none.
+ * - With no new owner, see `planMoves`. It refuses the delete when a report needs an heir and there is none. The drafts
+ *   with no share are deleted: see `drafts.ts`.
  * - The direct share that ownership now covers goes, and each direct share of the leaver. Shares of groups stay.
  * - A guest gets the reports as a member does (owner decision, 2026-12-24).
  *
  * When the time of all parts of core ends, `deadline` refuses the delete.
  */
 export async function offboardReports(context: Context) {
-    const { user, to, db, deadline } = context
+    const { user, to, actor, db, deadline } = context
     const { heir, open, draftsKept } =
         to === null ? await planMoves(context) : { heir: to.id, open: [], draftsKept: 0 }
+    // Before the writes, which remove shares: a draft with a share stays
+    const drafts = draftsKept === 0 ? [] : await unsharedDrafts(db, user.id, () => deadline.check())
     const ofHeir = to === null ? new Set(open) : await ownedOfShared(to.id, context)
     const covered = heir === null ? [] : await directShares(heir, ofHeir, context)
     const removed = [...covered, ...(await sharesOfUser(user.id, context))]
@@ -291,6 +295,15 @@ export async function offboardReports(context: Context) {
             await db.batch(part.map(({ id }) => ({ delete: 'core/report_shares', id })))
             deadline.check()
         }
-        return { reportsMoved: open.length, reportSharesRemoved: removed.length, draftsKept }
+        const removal = { user: user.id, actor: actor?.id ?? null, drafts, deadline }
+        await startDraftRemoval(db, removal)
+        deadline.check()
+        return {
+            reportsMoved: open.length,
+            reportSharesRemoved: removed.length,
+            draftsKept: draftsKept - drafts.length,
+            // All of them, also those that the job deletes: nobody can open one from the commit on
+            draftsRemoved: drafts.length,
+        }
     }
 }

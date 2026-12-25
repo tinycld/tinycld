@@ -27,7 +27,8 @@ const CORE_LABELS: Readonly<Record<string, string>> = {
     personalRulesStopped: 'Personal rules that stop',
     reportsMoved: 'Reports that go to an owner or an admin',
     reportSharesRemoved: 'Shares of reports that end',
-    draftsKept: 'Report drafts that stay with the person who leaves',
+    draftsKept: 'Shared report drafts that stay with the person who leaves',
+    draftsRemoved: 'Report drafts that are not shared, which are deleted',
 }
 
 /** The counts of core that are work which goes to another person. */
@@ -90,11 +91,23 @@ const asText = (answer: RemovalAnswer) =>
         .join('\n')
 
 /**
+ * What a delete with no new owner does with `count` report drafts, for the dialog before the delete, or null. The server
+ * counts again at the delete.
+ */
+export function draftsNote(count: number): string | null {
+    if (count === 0) return null
+    return count === 1
+        ? '1 report draft that is not shared will be deleted.'
+        : `${count} report drafts that are not shared will be deleted.`
+}
+
+/**
  * What the manager does not know after the removal, or null. `shown` is the count before the press: a record can come or
  * go between the two. It is null when the manager chose no new owner.
  *
  * With no new owner, the server gives the published reports to an owner or an admin. The answer does not say to whom. The
- * dialog has no preview then, so this is the only place that counts these reports and the drafts that stay.
+ * dialog counts only the drafts that are deleted before that, so this is the only place that counts these reports and the
+ * drafts that stay.
  */
 export function removalNews(
     leaver: string,
@@ -107,14 +120,20 @@ export function removalNews(
     if (stopped > 0) {
         news.push(`${stopped === 1 ? '1 rule' : `${stopped} rules`} of ${leaver} stopped.`)
     }
-    const { reportsMoved = 0, draftsKept = 0 } = done.packages.core ?? {}
+    const { reportsMoved = 0, draftsKept = 0, draftsRemoved = 0 } = done.packages.core ?? {}
     if (reportsMoved > 0) {
         const reports = reportsMoved === 1 ? '1 report' : `${reportsMoved} reports`
         news.push(`${reports} of ${leaver} went to an owner or an admin.`)
     }
+    if (draftsRemoved === 1) {
+        news.push(`1 report draft of ${leaver} that was not shared is deleted.`)
+    }
+    if (draftsRemoved > 1) {
+        news.push(`${draftsRemoved} report drafts of ${leaver} that were not shared are deleted.`)
+    }
     if (draftsKept > 0) {
-        const drafts = draftsKept === 1 ? '1 report draft' : `${draftsKept} report drafts`
-        news.push(`${drafts} of ${leaver} stayed. Only people with a share can open a draft.`)
+        const drafts = draftsKept === 1 ? 'report draft' : 'report drafts'
+        news.push(`${draftsKept} shared ${drafts} of ${leaver} stayed.`)
     }
     if (shown !== null && asText(shown) !== asText(done)) {
         const counts = countsOf(done).map(({ label, count }) => `${label}: ${count}`)
