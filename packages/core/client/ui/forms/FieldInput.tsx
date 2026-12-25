@@ -33,6 +33,7 @@ import { Pressable, Text, View } from 'react-native'
 import { type FieldKindProps, fieldKinds } from './field-kinds'
 import { ChecklistField } from './fields/ChecklistField'
 import { DateField } from './fields/DateField'
+import { NoFileStorage } from './fields/FileField'
 import { formatComputed } from './fields/format-computed'
 import { PendingFileField } from './fields/PendingFileField'
 import { TableField } from './fields/TableField'
@@ -607,9 +608,13 @@ function TableKind(props: KindProps) {
     )
 }
 
-/** A page with no session has no record to store a file in: the files wait in the page until the submit. */
-function PendingFileKind({ field, control, resolved, disabled, testID, label }: KindProps) {
-    const file = resolved.custom?.kind === 'file' ? resolved.custom : undefined
+/** With no record yet, the files wait in the page until the record is saved: see `useSaveRecordWithFiles`. */
+function PendingFileKind(props: KindProps) {
+    const { host, field, control, resolved, mode, disabled, testID, label } = props
+    const { custom, builtin } = resolved
+    const file = custom?.kind === 'file' ? custom : undefined
+    if (mode === 'create' && !props.pendingFiles && !host.files)
+        return <NoFileStorage host={host} />
     return (
         <Uncontrolled<string | string[] | null>
             name={field.key}
@@ -618,7 +623,7 @@ function PendingFileKind({ field, control, resolved, disabled, testID, label }: 
                 <PendingFileField
                     value={value}
                     onChange={onChange}
-                    multiple={file?.multiple ?? false}
+                    multiple={file?.multiple ?? builtin?.multiple ?? false}
                     accept={file?.accept ?? []}
                     disabled={disabled}
                     testID={testID}
@@ -629,9 +634,10 @@ function PendingFileKind({ field, control, resolved, disabled, testID, label }: 
     )
 }
 
-/** The input of a kind that `fieldKinds` gives, and the file input of a public page. */
+/** The input of a kind that `fieldKinds` gives, and the file input of a record that is not stored yet. */
 function RegisteredKind({ kind, ...props }: KindProps & { kind: CustomKind }) {
-    const Component = kind === 'file' && props.pendingFiles ? PendingFileKind : fieldKinds[kind]
+    const hasNoRecord = props.pendingFiles || !props.recordId
+    const Component = kind === 'file' && hasNoRecord ? PendingFileKind : fieldKinds[kind]
     if (Component) return <Component {...props} />
     return (
         // No `accessibilityLabel`: a native screen reader would say it in place of the text

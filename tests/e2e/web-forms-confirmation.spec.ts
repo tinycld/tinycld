@@ -10,6 +10,7 @@ import {
 
 const BODY = [
     '## Thank you',
+    '# Big news',
     'A **bold** word, [Our site](https://example.com/after) and [Bad](javascript:alert(1)). Press ⌘.',
     '![A pixel](https://example.com/pixel.png)',
     // A form has no app around it: none of these is a link there
@@ -38,6 +39,8 @@ test('the confirmation of a form is Markdown', async ({ page, browser }) => {
 
     const confirmation = visitor.getByTestId('web-form-confirmation')
     await expect(confirmation.getByRole('heading', { level: 2, name: 'Thank you' })).toBeVisible()
+    // No heading of the owner is above the heading of the page
+    await expect(confirmation.getByRole('heading', { level: 2, name: 'Big news' })).toBeVisible()
     await expect(confirmation.getByText('bold', { exact: true })).toHaveCSS('font-weight', /[67]00/)
     await expect(confirmation).not.toContainText('**')
     // The text of a user keeps its signs

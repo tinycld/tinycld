@@ -45,6 +45,7 @@ interface TokenRendererOptions {
     /** How far the text of a list is from the margin. */
     listIndent: number
     bodySize: number
+    highestHeadingLevel: number
 }
 
 /** Gives the words of a picture this style. The library draws the parts of a link first, and tells them no style. */
@@ -102,7 +103,7 @@ export class TokenRenderer extends Renderer {
                 key={this.getKey()}
                 selectable
                 accessibilityRole="header"
-                aria-level={depth}
+                aria-level={Math.max(depth, this.options.highestHeadingLevel)}
                 style={{ ...styles, ...rule }}
             >
                 {this.prose(text)}

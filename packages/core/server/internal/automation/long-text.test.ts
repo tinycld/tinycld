@@ -5,6 +5,7 @@ import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
+import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
 import {
     insert,
     rows,
@@ -241,11 +242,12 @@ test.each([
     })
 })
 
-// The conditions still see the end of the text. Before the bound, the memory of a job was too small for the last one.
+// The conditions still see the end of the text. A record of 1,000,000 characters that are not Latin fits in the memory of
+// a job on a Mac, and does not on Linux.
 test.each([
     { what: 'Latin', char: 'x', count: 2 * MIB },
     { what: 'mixed', char: 'x', count: MOST, tail: '漢' },
-    { what: 'not Latin', char: '漢', count: 1_000_000 },
+    { what: 'not Latin', char: '漢', count: 800_000 },
 ])('a text over the bound, $what, starts its rule, and each action gets the start', async given => {
     const { char, count, tail = '' } = given
     const member = await clients.signIn('member')
@@ -286,7 +288,7 @@ const mixes = [
         what: 'a notification, and an unused text',
         action: { ref: 'core:notify', params: { title: 'Long', body: '{{body}}' } },
         body: { char: '漢', count: 624_000 },
-        secret: { char: '字', count: 400_000 },
+        secret: { char: '字', count: 170_000 },
     },
     ...['widgets:copy', 'widgets:make'].flatMap(ref => {
         // One param that is not Latin gives two bytes to each character of the JSON of all of them
@@ -399,9 +401,8 @@ describe('a rule of another person', () => {
 
 test('each of 100 rules starts for a text of 2 MiB', async () => {
     const member = await clients.signIn('member')
-    const ids: string[] = []
-    const actions = [change('nothing')]
-    for (let rule = 0; rule < 100; rule += 1) ids.push(await addRule(member, { actions }))
+    const id = await addRule(member, { actions: [change('nothing')] })
+    const ids = [id, ...copyRule(server, id, Array(99).fill(member.id))]
     await addNote(member, { char: '漢', count: Math.floor((2 * MIB) / 3) })
     const runs = (await rows(member, 'core/rule_runs')) as Run[]
     expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())

@@ -49,8 +49,8 @@ const GROUPS: KindGroup[] = [
 
 export interface KindPickerProps {
     onPick: (kind: CustomKind) => void
-    /** The kinds the host allows; absent offers every kind. */
-    kinds?: readonly CustomKind[]
+    /** True for a kind that the host allows; absent offers every kind. */
+    allows?: (kind: CustomKind) => boolean
     /** True for one picker of the screen, which the key then opens. */
     hasShortcut: boolean
     testID?: string
@@ -68,9 +68,9 @@ function KindSection({ group, onPick }: { group: KindGroup; onPick: KindPickerPr
     return <Menu.Section label={group.label}>{items}</Menu.Section>
 }
 
-function allowedGroups(kinds: readonly CustomKind[] | undefined): KindGroup[] {
-    if (!kinds) return GROUPS
-    return GROUPS.map(g => ({ ...g, kinds: g.kinds.filter(k => kinds.includes(k.kind)) })).filter(
+function allowedGroups(allows: KindPickerProps['allows']): KindGroup[] {
+    if (!allows) return GROUPS
+    return GROUPS.map(g => ({ ...g, kinds: g.kinds.filter(k => allows(k.kind)) })).filter(
         g => g.kinds.length > 0
     )
 }
@@ -111,14 +111,14 @@ function Trigger({ hasShortcut, onPress, testID }: TriggerProps) {
 
 export function KindPicker({
     onPick,
-    kinds,
+    allows,
     hasShortcut,
     testID = 'form-add-field',
 }: KindPickerProps) {
     // Whether the menu is open: local UI state. The key and the button open the same menu.
     const [isOpen, setIsOpen] = useState(false)
     const anchor = useRef<ViewInstance>(null)
-    const sections = allowedGroups(kinds).map(g => (
+    const sections = allowedGroups(allows).map(g => (
         <KindSection key={g.label} group={g} onPick={onPick} />
     ))
     return (

@@ -6,6 +6,7 @@ import { ferrobaseSchema } from '@ferrobase/client/schema'
 import { createLiveQueryCollection, eq } from '@tanstack/db'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { LOOK_MS } from '@tinycld/core/client/internal/lib/stored-row'
+import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { atomic } from '@tinycld/core/client/lib/mutations'
 import { rowChangesSince, saveNewRecord, useNewRecordId } from '@tinycld/core/client/lib/new-record'
@@ -327,6 +328,14 @@ describe('the changes of rows with a position column', () => {
         expect(changes.update).toEqual([{ id: 'b', changed: { position: 0 } }])
     })
 
+    test('a stored row that only a later lost save had gets only the changed cells', () => {
+        const sent = [[a], [a, b]]
+        const changed = rowChangesSince([a, { ...b, qty: 2 }], sent, without(), 'position')
+        expect(changed.update).toEqual([{ id: 'b', changed: { qty: 2 } }])
+        // Another person can have changed a cell that the user did not change
+        expect(rowChangesSince([a, b], sent, without(), 'position').update).toEqual([])
+    })
+
     test('a row that the user changed, or that not each lost save had, is inserted', () => {
         const changed = { ...b, qty: 2, position: 0 }
         expect(rowChangesSince([changed], [[a, b]], without('b'), 'position').insert).toEqual([
@@ -340,6 +349,18 @@ describe('the changes of rows with a position column', () => {
 })
 
 // The refusal of an index on two fields names no field, as the one of a used id
+// The value of a picked file is an id of the page, which no record can take
+test('a value with a file that waits for its upload is refused before anything is stored', async () => {
+    const [waiting = ''] = usePendingFiles
+        .getState()
+        .add([{ name: 'a.txt', type: 'text/plain', size: 1, file: new File(['a'], 'a.txt') }])
+    const writes = vi.spyOn(db.connection, 'write')
+    const { save } = openGroupForm()
+    await act(() => expect(save('waiting', waiting)).rejects.toThrow('useSaveRecordWithFiles'))
+    expect(writes).not.toHaveBeenCalled()
+    usePendingFiles.getState().clear()
+})
+
 test('a clash of an index on two fields is told at once', async () => {
     const setting = { app: 'core', name: newId(), value: 'first' }
     await insert(reader(), 'core/settings', { id: newId(), ...setting })
