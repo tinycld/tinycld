@@ -18,6 +18,8 @@ export interface PageSource {
     onLost: () => void
     /** The web view got the size of its place on the screen. */
     onLayout?: () => void
+    /** A finger came down on the web view. */
+    onTouch?: () => void
 }
 
 export interface PooledPage {

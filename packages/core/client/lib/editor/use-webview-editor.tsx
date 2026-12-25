@@ -8,10 +8,12 @@ import {
 } from '@tinycld/core/client/internal/lib/editor/height-store'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { focusInput } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
+import { createFieldKeeper } from '@tinycld/core/client/internal/lib/editor/native-host/keep-field-focus'
 import { createPageFocus } from '@tinycld/core/client/internal/lib/editor/native-host/page-focus'
 import { editorPages } from '@tinycld/core/client/internal/lib/editor/native-host/page-pool'
 import { useKeyboardInset } from '@tinycld/core/client/internal/lib/editor/native-host/use-keyboard-inset'
 import {
+    isEditorFocused,
     releaseEditorFocus,
     setEditorFocused,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
@@ -28,7 +30,7 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react'
-import { AppState, TextInput, View, type ViewInstance } from 'react-native'
+import { AppState, Keyboard, TextInput, View, type ViewInstance } from 'react-native'
 import { deriveToolbarState } from './derive-toolbar-state'
 import { type EditorMessage, makeMessage, readEditorMessage } from './message-bus/types'
 import {
@@ -40,6 +42,7 @@ import {
     UI_CARET,
     UI_CONTENT_HEIGHT,
     UI_DOCUMENT_SCROLL,
+    UI_FOCUS_TAKEN,
 } from './rich/webview/protocol'
 import type { EditorHandle, EditorResult } from './types'
 import { buildWebViewEditorCommands, type PostEditorMessage } from './webview-editor-commands'
@@ -184,6 +187,16 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         })
     )
 
+    const fieldKeeper = useOnce(() =>
+        createFieldKeeper({
+            focused: () => TextInput.State.currentlyFocusedInput(),
+            isEditorFocused,
+            isKeyboardVisible: () => Keyboard.isVisible(),
+            isThere: field => field.isConnected,
+            focus: field => TextInput.State.focusTextInput(field),
+        })
+    )
+
     /** The shortcuts of the app must know it: they see only the focus of a text input, and not the one of a page. */
     const noteFocus = useCallback(
         (next: boolean) => {
@@ -205,6 +218,20 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
         if (noteFocus(false)) latest.current.onFocusChange?.(false)
         latest.current.onPageLost?.()
     }, [stateStore, pageFocus, noteFocus])
+
+    const receiveUi = useCallback(
+        (message: EditorMessage) => {
+            const { type, payload } = message
+            if (type === UI_DOCUMENT_SCROLL) latest.current.onScroll?.()
+            else if (type === UI_FOCUS_TAKEN) fieldKeeper.giveBack()
+            else if (type === UI_CARET) caretStore.set(payload)
+            else if (type === UI_CONTENT_HEIGHT) {
+                const height = numberIn(payload, 'height')
+                if (height !== null && height > 0) heightStore.set(height)
+            } else latest.current.onUiMessage?.(message)
+        },
+        [heightStore, caretStore, fieldKeeper]
+    )
 
     const receive = useCallback(
         (data: string) => {
@@ -236,15 +263,10 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
             const named = { ...message, namespace }
             if (namespace === 'comment') now.onCommentMessage?.(named)
             else if (namespace === 'find-replace') now.onFindReplaceMessage?.(named)
-            else if (namespace !== 'ui') now.onMessage?.(named)
-            else if (type === UI_DOCUMENT_SCROLL) now.onScroll?.()
-            else if (type === UI_CARET) caretStore.set(payload)
-            else if (type === UI_CONTENT_HEIGHT) {
-                const height = numberIn(payload, 'height')
-                if (height !== null && height > 0) heightStore.set(height)
-            } else now.onUiMessage?.(named)
+            else if (namespace === 'ui') receiveUi(named)
+            else now.onMessage?.(named)
         },
-        [forgetPage, stateStore, heightStore, caretStore, pageFocus, noteFocus]
+        [forgetPage, receiveUi, stateStore, pageFocus, noteFocus]
     )
 
     // Not in the effect of the page: another color must not start the page again
@@ -259,8 +281,9 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
                 onMessage: receive,
                 onLost: forgetPage,
                 onLayout: pageFocus.noteLayout,
+                onTouch: fieldKeeper.noteTouch,
             }),
-        [key, editorHtml, scrollEnabled, firstColor, receive, forgetPage, pageFocus]
+        [key, editorHtml, scrollEnabled, firstColor, receive, forgetPage, pageFocus, fieldKeeper]
     )
     useEffect(() => editorPages.restyle(key, backgroundColor), [key, backgroundColor])
     // An editor that goes away with the focus never says that it lost it

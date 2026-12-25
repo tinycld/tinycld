@@ -21,11 +21,12 @@ const paramsByKey = new Map(
     shippedReports.map(({ key, spec }) => [key, (spec as ReportSpec).params ?? []])
 )
 
-test('the four sources fit the schema of the package', () => {
+test('the sources fit the schema of the package', () => {
     expect(built.problems).toEqual({})
     expect([...built.sources.keys()]).toEqual([
         'salesstub.activity',
         'salesstub.floors',
+        'salesstub.hosted',
         'salesstub.sales',
         'salesstub.teams',
     ])

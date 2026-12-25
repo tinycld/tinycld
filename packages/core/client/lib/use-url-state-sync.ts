@@ -1,4 +1,5 @@
-import { router, useNavigation } from 'one'
+import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
+import { useNavigation } from 'one'
 import { useEffect, useRef } from 'react'
 
 /**
@@ -35,9 +36,9 @@ import { useEffect, useRef } from 'react'
  * as long as the item was open. A URL that arrived from outside (a pasted link,
  * a notification) is left as it came, so a link keeps its spelling.
  *
- * Writes go through `setParams`, never `replace`: REPLACE mints a new route
- * key and remounts the screen, while SET_PARAMS keeps the key and swaps the
- * params. The web history layer treats a same-route param change as a
+ * Writes change the route's params (`useSetPageParams`), never `replace`: REPLACE
+ * mints a new route key and remounts the screen, while a change of params keeps
+ * the key. The web history layer treats a same-route param change as a
  * replace, so Back leaves the screen rather than walking the state's history.
  */
 export interface UrlStateSyncOptions<T> {
@@ -83,6 +84,7 @@ export interface UrlStateSyncOptions<T> {
 
 export function useUrlStateSync<T>(options: UrlStateSyncOptions<T>): void {
     const navigation = useNavigation()
+    const setParams = useSetPageParams()
     const { isReady, urlValue, subscribe } = options
     const isEqual = options.isEqual ?? Object.is
 
@@ -128,13 +130,13 @@ export function useUrlStateSync<T>(options: UrlStateSyncOptions<T>): void {
             const want = format(value)
             if (carries(params, want)) return
             writtenRef.current = want
-            router.setParams(want)
+            setParams(want)
         }
         // A change made before this subscription attached — a value written
         // in the same commit the data arrived in.
         sync()
         return subscribe(sync)
-    }, [isReady, subscribe, isEqual, navigation])
+    }, [isReady, subscribe, isEqual, navigation, setParams])
 
     // Respelling. No dependency list: what changes the spelling is the
     // caller's data, which `format` closes over and this hook cannot name, and
@@ -150,7 +152,7 @@ export function useUrlStateSync<T>(options: UrlStateSyncOptions<T>): void {
         const want = format(synced.value)
         if (carries(written, want) || !navigation.isFocused()) return
         writtenRef.current = want
-        router.setParams(want)
+        setParams(want)
     })
 }
 

@@ -35,3 +35,21 @@ export function firstTopMargin(children: ReactNode[]): number {
     const margin = first.props.style?.marginTop
     return typeof margin === 'number' ? margin : 0
 }
+
+interface Margins {
+    marginTop?: unknown
+    marginVertical?: unknown
+}
+
+/**
+ * The space above a block of a text. Each kind has it in another place: a paragraph and a heading in `style`, a quote and
+ * a line there as `marginVertical`, a code block in the box of its `ScrollView`, and a table in its own prop.
+ */
+export function blockTopSpace(block: ReactNode): number {
+    type Props = { style?: Margins; contentContainerStyle?: Margins; tableStyle?: Margins }
+    if (!isValidElement<Props>(block)) return 0
+    const { style, contentContainerStyle, tableStyle } = block.props
+    const box = tableStyle ?? contentContainerStyle ?? style
+    const margin = box?.marginTop ?? box?.marginVertical
+    return typeof margin === 'number' ? margin : 0
+}

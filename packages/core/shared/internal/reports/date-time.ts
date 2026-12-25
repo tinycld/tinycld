@@ -1,4 +1,5 @@
 import { isIsoDay, shortDay } from './dates'
+import type { Zone } from './zone'
 
 // A date-time value is an instant as the server stores it ("2026-11-14 22:07:00.000Z").
 // It shows as the day and the time on the reader's wall clock. Intl gives only the
@@ -150,11 +151,7 @@ export function formatDateTime(value: string, timeZone: string, hour12: boolean)
     return `${shortDay(isoDay(clock))}, ${clockText(clock.hour, pad(clock.minute), hour12)}`
 }
 
-/**
- * A time zone as a run sends it, because the server has no zone data: each instant from which another offset holds, in
- * milliseconds since 1970, with that offset from UTC in minutes. The first entry is at 0.
- */
-export type Zone = { name: string; changes: [fromMs: number, offsetMinutes: number][] }
+export type { Zone }
 
 const DAY_MS = 86_400_000
 const MINUTE_MS = 60_000
@@ -176,7 +173,9 @@ export function zoneOf(name: string): Zone {
     return zone
 }
 
-function offsetChanges(timeZone: string): Zone['changes'] {
+type Change = Zone['changes'][number]
+
+function offsetChanges(timeZone: string): Change[] {
     // One formatter with all fields: a search makes many calls, and the formatters of `wallClock` take five for each
     const format = new Intl.DateTimeFormat('en-US', {
         timeZone,
@@ -197,7 +196,7 @@ function offsetChanges(timeZone: string): Zone['changes'] {
         return Math.round((wall - Math.floor(instant / MINUTE_MS) * MINUTE_MS) / MINUTE_MS)
     }
     let offset = offsetAt(0)
-    const changes: Zone['changes'] = [[0, offset]]
+    const changes: Change[] = [[0, offset]]
     for (let at = ZONE_STEP; at < ZONE_END; at += ZONE_STEP) {
         const next = offsetAt(at)
         if (next === offset) continue

@@ -8,6 +8,7 @@ import {
     ThreadFooter,
 } from '@tinycld/core/client/internal/components/comments/CommentThread'
 import { LostReplies } from '@tinycld/core/client/internal/components/comments/LostReplies'
+import { useListReveal } from '@tinycld/core/client/internal/components/comments/use-list-reveal'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
@@ -19,16 +20,26 @@ import {
     filterOfThread,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
 import { useLostThreads } from '@tinycld/core/client/internal/lib/comments/use-lost-threads'
+import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
+import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
-import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View, type ViewInstance } from 'react-native'
+import { type ReactNode, type Ref, type RefObject, useEffect, useRef, useState } from 'react'
+import {
+    Keyboard,
+    type LayoutChangeEvent,
+    Platform,
+    Pressable,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native'
 
 const TITLE = 'Comments'
 
@@ -74,9 +85,29 @@ export function CommentDrawer({ isOpen, ...props }: CommentDrawerProps) {
         <Drawer isOpen={isOpen} onClose={content.onClose} anchor="right">
             <DrawerBackdrop hasOwnClose />
             <DrawerContent aria-label={TITLE}>
-                <Content {...content} />
+                <AboveKeyboard>
+                    <Content {...content} />
+                </AboveKeyboard>
             </DrawerContent>
         </Drawer>
+    )
+}
+
+/**
+ * For the panel of a tablet, which does nothing for the keyboard while the window stays as high as it was. The content
+ * ends at the top of the keyboard. A browser gives no size of its keyboard here, and nothing changes there.
+ */
+function AboveKeyboard({ children }: { children: ReactNode }) {
+    const { hostRef, onHostLayout, cover } = useKeyboardCover(true)
+    return (
+        <View
+            ref={hostRef}
+            onLayout={onHostLayout}
+            className="min-h-0 flex-1"
+            style={{ paddingBottom: cover?.overlap ?? 0 }}
+        >
+            {children}
+        </View>
     )
 }
 
@@ -116,16 +147,19 @@ function Content(props: ContentProps) {
         if (deleting) onDelete(deleting.comment.id)
         setDeleting(null)
     }
+    const { isLow, onLayout } = useIsLow()
     return (
-        <>
-            <Header closeButton={closeButton} onClose={onClose} />
-            <Chips
-                isVisible={!isError}
-                activeRef={activeChip}
-                groups={groups}
-                filter={filter}
-                onChange={setFilter}
-            />
+        <View onLayout={onLayout} className="min-h-0 flex-1">
+            <View className={isLow ? 'hidden' : ''}>
+                <Header closeButton={closeButton} onClose={onClose} />
+                <Chips
+                    isVisible={!isError}
+                    activeRef={activeChip}
+                    groups={groups}
+                    filter={filter}
+                    onChange={setFilter}
+                />
+            </View>
             <LostReplies threadIds={lostThreadIds} onDiscard={focusChip} />
             <CommentList
                 {...props}
@@ -147,8 +181,48 @@ function Content(props: ContentProps) {
                     if (closeButton.current) moveFocus(closeButton.current)
                 }}
             />
-        </>
+        </View>
     )
+}
+
+/** The title and the chips take about 100 dp, and a field with its buttons 130. */
+const LOW_HEIGHT = 240
+
+/**
+ * The keyboard leaves so little of a phone on its side that the title and the chips would take all of it, and the user
+ * would not see the field. They come back when the keyboard closes.
+ */
+function useIsLow() {
+    const hasKeyboard = useHasKeyboard()
+    const [height, setHeight] = useState(LOW_HEIGHT)
+    const onLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => setHeight(layout.height)
+    return { isLow: hasKeyboard && height < LOW_HEIGHT, onLayout }
+}
+
+/**
+ * On iOS from the start of the move, as in `useKeyboardCover`: the drawer gets its new height then, and
+ * `Keyboard.isVisible()` is still false.
+ */
+function useHasKeyboard() {
+    const [hasKeyboard, setHasKeyboard] = useState(
+        () => Platform.OS !== 'web' && Keyboard.isVisible()
+    )
+    useEffect(() => {
+        if (Platform.OS === 'web') return
+        const isIos = Platform.OS === 'ios'
+        const subscriptions = [
+            Keyboard.addListener(isIos ? 'keyboardWillShow' : 'keyboardDidShow', () =>
+                setHasKeyboard(true)
+            ),
+            Keyboard.addListener(isIos ? 'keyboardWillHide' : 'keyboardDidHide', () =>
+                setHasKeyboard(false)
+            ),
+        ]
+        return () => {
+            for (const subscription of subscriptions) subscription.remove()
+        }
+    }, [])
+    return hasKeyboard
 }
 
 function deletionText(replyCount: number): string {
@@ -253,6 +327,11 @@ function CommentList(allProps: CommentListProps) {
     const { isLoading, isError, onRetry, groups, filter, focusedThreadId, ...props } = allProps
     const rows = drawerRows(groups, filter)
     const { list, onLoad } = useScrollToThread(rows, focusedThreadId)
+    const hasList = !isLoading && !isError && rows.length > 0
+    const reveal = useListReveal(
+        offset => void list.current?.scrollToOffset({ offset, animated: true }),
+        hasList ? filter : null
+    )
     if (isLoading || isError)
         return (
             <LoadingOrFailure
@@ -264,25 +343,36 @@ function CommentList(allProps: CommentListProps) {
         )
     if (rows.length === 0) return <EmptyState message={emptyText(groups, filter)} />
     return (
-        <View className="min-h-0 flex-1">
-            <FlashList<DrawerRow>
-                // A list that stays keeps the place of the other chip
-                key={filter}
-                ref={list}
-                data={rows}
-                keyExtractor={({ key }) => key}
-                getItemType={({ kind }) => kind}
-                // The key: a row that comes into view takes the place of another one, and must not take its state
-                renderItem={({ item }) => (
-                    <Row key={item.key} row={item} focusedThreadId={focusedThreadId} {...props} />
-                )}
-                onLoad={onLoad}
-                // At the right, the list would cut the focus ring of a field
-                contentContainerStyle={{ paddingBottom: 24, paddingRight: 4 }}
-                // Else the list scrolls when a comment of another person comes in
-                maintainVisibleContentPosition={{ disabled: true }}
-                keyboardShouldPersistTaps="handled"
-            />
+        // Never 0 high: the keyboard comes before the title and the chips go, and on Android a field in a list with no
+        // height loses the focus.
+        <View ref={reveal.hostRef} onLayout={reveal.onHostLayout} className="min-h-12 flex-1">
+            <CaretScrollContext.Provider value={reveal.scroll}>
+                <FlashList<DrawerRow>
+                    // A list that stays keeps the place of the other chip
+                    key={filter}
+                    ref={list}
+                    data={rows}
+                    keyExtractor={({ key }) => key}
+                    getItemType={({ kind }) => kind}
+                    // The key: a row that comes into view takes the place of another one, and must not take its state
+                    renderItem={({ item }) => (
+                        <Row
+                            key={item.key}
+                            row={item}
+                            focusedThreadId={focusedThreadId}
+                            {...props}
+                        />
+                    )}
+                    onLoad={onLoad}
+                    // At the right, the list would cut the focus ring of a field
+                    contentContainerStyle={{ paddingBottom: 24, paddingRight: 4 }}
+                    // Else the list scrolls when a comment of another person comes in
+                    maintainVisibleContentPosition={{ disabled: true }}
+                    keyboardShouldPersistTaps="handled"
+                    onScroll={reveal.onScroll}
+                    scrollEventThrottle={16}
+                />
+            </CaretScrollContext.Provider>
         </View>
     )
 }

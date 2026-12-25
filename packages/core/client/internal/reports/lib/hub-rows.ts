@@ -1,5 +1,4 @@
 import type { PackageGate } from '@tinycld/core/client/internal/lib/closed-packages'
-import { isHostedSource } from '@tinycld/core/client/reports/lib/report-hosts'
 import { packageOfSource } from '@tinycld/core/shared/internal/reports/source-key'
 
 // What the Reports hub shows of the rows that its queries read, and in which order.
@@ -60,9 +59,10 @@ const ORDERS: Record<HubOrder, (a: HubRecord, b: HubRecord) => number> = {
 export function hubRows<R extends HubRecord>(
     reports: readonly R[],
     order: HubOrder,
-    closed: ReadonlySet<string>
+    closed: ReadonlySet<string>,
+    isHosted: (sourceKey: string) => boolean
 ): R[] {
     return reports
-        .filter(({ source }) => !closed.has(packageOfSource(source)) && !isHostedSource(source))
+        .filter(({ source }) => !closed.has(packageOfSource(source)) && !isHosted(source))
         .sort(ORDERS[order])
 }

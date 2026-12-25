@@ -3,12 +3,16 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { create } from 'zustand'
 
-const h = vi.hoisted(() => ({ isFocused: true, setParams: vi.fn() }))
+// `setParams` takes the parameters that the hook puts in the place of the route's, which are in `current`
+const h = vi.hoisted(() => ({ isFocused: true, setParams: vi.fn(), current: {} }))
 const { setParams } = h
 
 vi.mock('one', () => {
     const navigation = { isFocused: () => h.isFocused }
-    return { router: { setParams: h.setParams }, useNavigation: () => navigation }
+    const container = {
+        current: { getCurrentRoute: () => ({ params: h.current }), replaceParams: h.setParams },
+    }
+    return { useNavigation: () => navigation, useNavigationContainerRef: () => container }
 })
 
 import { useUrlStateSync } from '@tinycld/core/client/lib/use-url-state-sync'
@@ -58,6 +62,7 @@ describe('useUrlStateSync', () => {
     afterEach(() => {
         cleanup()
         h.isFocused = true
+        h.current = {}
         vi.clearAllMocks()
     })
 
@@ -97,8 +102,10 @@ describe('useUrlStateSync', () => {
         const { rerender } = renderHook(() => useSync({ params: { item: 'a' } }))
         expect(item()).toBe('a')
 
+        h.current = { item: 'a', tab: 'x' }
         act(() => useStore.getState().open(null))
-        expect(setParams).toHaveBeenCalledWith({ item: undefined })
+        // No key with no value: the router writes such a value into the address as the text "undefined"
+        expect(setParams.mock.calls[0]?.[0]).toStrictEqual({ tab: 'x' })
         rerender()
         expect(item()).toBeNull()
         expect(setParams).toHaveBeenCalledTimes(1)

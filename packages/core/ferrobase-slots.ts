@@ -9,16 +9,18 @@ import type { MemberDrawerPanel as T5 } from './client/lib/members/member-panel.
 import type { NotificationTypes as T6 } from './client/lib/notify/notification-types.ts'
 import type { PackageNotifyEvents as T7 } from './client/lib/notify/registry.ts'
 import type { PreviewContribution as T8 } from './client/file-viewer/types.ts'
-import type { SearchContribution as T9 } from './shared/lib/search/types.ts'
-import type { SetupStep as T10 } from './client/lib/setup/types.ts'
-import type { SetupTeamPart as T11 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T12 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { SidebarContribution as T13 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { ReportHostContribution as T9 } from './client/reports/lib/report-hosts.ts'
+import type { ReportPanelContribution as T10 } from './client/reports/lib/report-panels.ts'
+import type { SearchContribution as T11 } from './shared/lib/search/types.ts'
+import type { SetupStep as T12 } from './client/lib/setup/types.ts'
+import type { SetupTeamPart as T13 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T14 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T15 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T16 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T17 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T18 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T18 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { SidebarContribution as T19 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T20 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.eventSources': T0
@@ -30,15 +32,17 @@ declare module 'ferrobase:packages' {
         'core.notificationTypes': T6
         'core.notifyEvents': T7
         'core.previews': T8
-        'core.search': T9
-        'core.setupSteps': T10
-        'core.setupTeam': T11
-        'core.sidebarAfterCalendars': T12
-        'core.sidebarAfterLabels': T13
-        'core.sidebarAfterNavigation': T14
-        'core.sidebarAfterNew': T15
-        'core.sidebarAfterReports': T16
-        'core.sidebarAfterTree': T17
-        'core.terms': T18
+        'core.reportHost': T9
+        'core.reportPanels': T10
+        'core.search': T11
+        'core.setupSteps': T12
+        'core.setupTeam': T13
+        'core.sidebarAfterCalendars': T14
+        'core.sidebarAfterLabels': T15
+        'core.sidebarAfterNavigation': T16
+        'core.sidebarAfterNew': T17
+        'core.sidebarAfterReports': T18
+        'core.sidebarAfterTree': T19
+        'core.terms': T20
     }
 }

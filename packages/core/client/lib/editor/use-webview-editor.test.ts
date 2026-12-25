@@ -8,7 +8,7 @@ import {
     resetEditorFocusState,
 } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
 import { createElement, useLayoutEffect } from 'react'
-import { AppState, type AppStateStatus, Platform, TextInput } from 'react-native'
+import { AppState, type AppStateStatus, Keyboard, Platform, TextInput } from 'react-native'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { setOS } from '../../../../../tests/native-os'
 import type { EditorMessage } from './message-bus/types'
@@ -437,6 +437,20 @@ test('the right to write goes to the page', () => {
         type: 'set-editable',
         payload: false,
     })
+})
+
+test('an input that lost the focus to a tap on the page gets it back when the page says so', () => {
+    const { says, start, key } = mount({ editable: false })
+    start()
+    const field: Field = Object.assign(Object.create(null), { isConnected: true })
+    const focused = vi.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(field)
+    const focus = vi.spyOn(TextInput.State, 'focusTextInput').mockImplementation(() => {})
+    vi.spyOn(Keyboard, 'isVisible').mockReturnValue(true)
+    pageOf(key).source.onTouch?.()
+    focused.mockReturnValue(undefined)
+    expect(focus).not.toHaveBeenCalled()
+    says({ namespace: 'ui', type: 'focus-taken', payload: null })
+    expect(focus.mock.calls).toEqual([[field]])
 })
 
 test('each message goes to its function, and another shape goes nowhere', () => {

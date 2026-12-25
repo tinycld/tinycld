@@ -78,6 +78,8 @@ export type RunRefusal =
     | { kind: 'missing'; message: string; problems: Problem[] }
     | { kind: 'no-access' }
     | { kind: 'timeout' }
+    /** A source does not let this reader run it. The message says why, in the words of its package. */
+    | { kind: 'refused'; message: string }
 
 export type RunOutcome = { kind: 'ok'; result: RunResult } | RunRefusal
 
@@ -173,6 +175,19 @@ export function refusalOf(status: number, answer: unknown): RunRefusal | null {
     const body = isRecord(answer) ? answer : {}
     const error = isRecord(body.error) ? body.error : {}
     const message = typeof error.message === 'string' ? error.message : ''
+    const code = typeof error.code === 'string' ? error.code : ''
+    if (code === 'reader_refused' && status >= 400 && status < 500) {
+        return { kind: 'refused', message }
+    }
+    // These two name no part of the report, or are not a name that is gone: the reason is the message
+    if (code === 'too_many_rows' || code === 'amount_too_large') {
+        const problems = problemsOf(body.problems)
+        return {
+            kind: 'invalid',
+            message,
+            problems: problems.length > 0 ? problems : [{ path: 'spec', code, message }],
+        }
+    }
     switch (status) {
         case 400:
             return { kind: 'invalid', message, problems: problemsOf(body.problems) }
@@ -203,10 +218,15 @@ async function failureOf(response: Response): Promise<Error> {
     return new RouteFailure(response.status, error.code, error.message)
 }
 
-/** The server could not be reached, or failed (5xx, including the read-only 503). */
+const NOT_IMPLEMENTED = 501
+
+/**
+ * The server could not be reached, or failed (5xx, including the read-only 503). A 501 and each 4xx are final: the same
+ * request gets the same answer.
+ */
 export function isTransientRunError(error: unknown): boolean {
     if (error instanceof ServerUnreachableError) return true
-    return error instanceof RouteFailure && error.status >= 500
+    return error instanceof RouteFailure && error.status >= 500 && error.status !== NOT_IMPLEMENTED
 }
 
 /** A route that only reads, so its request can go out again. */

@@ -99,25 +99,15 @@ export const EDITOR_CONTENT_STYLES = `
    document and spaces on the editor's own 0.6em, while a comment is a message
    in a thread and spaces far more tightly. The read view derives the same
    number from markdownScale(), which is what keeps the swap from reflowing. */
-.ProseMirror p {
-    /* Reset the browser's default paragraph margins WITHOUT touching the top
-       one, which the block-rhythm rule below owns.
-    
-       A blanket "margin: 0" here always beat that rule: scoping prefixes both
-       selectors with the wrapper class, and this one carries an extra element
-       token, so it wins on specificity no matter which is declared first. The
-       result was that consecutive paragraphs got no gap at all in the editor
-       while the rendered markdown gave them one — a multi-paragraph comment
-       re-spaced itself the instant it was tapped. */
-    margin-right: 0;
-    margin-bottom: 0;
-    margin-left: 0;
+/* The page of the native editor has no CSS reset, so the browser gives these a margin that the web and the read view do
+   not have. \`:where\` adds no specificity: the block rhythm below must win, or the blocks of a comment lose their gap. */
+.ProseMirror :where(p, h1, h2, h3, h4, h5, h6, li, pre, table, hr, blockquote) {
+    margin: 0;
 }
 .ProseMirror > * + * {
     margin-top: var(--editor-block-spacing, 0.6em);
 }
-/* The FIRST block has nothing above it to be spaced from. Stated separately
-   because the reset above no longer covers margin-top. */
+/* The FIRST block has nothing above it to be spaced from. */
 .ProseMirror > :first-child {
     margin-top: 0;
 }
@@ -171,7 +161,6 @@ export const EDITOR_CONTENT_STYLES = `
 .ProseMirror blockquote {
     border-left: 3px solid var(--editor-placeholder-color);
     padding-left: 1rem;
-    margin-left: 0;
 }
 .ProseMirror a {
     color: var(--editor-primary-color);
@@ -270,6 +259,8 @@ export const EDITOR_CONTENT_STYLES = `
     font-weight: 600;
 }
 .ProseMirror img {
+    /* As the reset of the web has it: inline, a picture has the space of a line below it */
+    display: block;
     max-width: 100%;
     height: auto;
 }

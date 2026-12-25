@@ -40,7 +40,8 @@ const KEEP_FOCUS =
  */
 export function PeopleList({ ref, message, ...rows }: PeopleListProps) {
     const box = useRef<ViewInstance>(null)
-    // The field can be at the end of a list that scrolls, and the list of people would then be out of sight
+    // The field can be at the end of a list that scrolls, and the list of people would then be out of sight. On a phone,
+    // the composer around does this: see `useKeepInView`
     useEffect(() => {
         if (Platform.OS !== 'web') return
         const element = box.current as unknown as HTMLElement | null
