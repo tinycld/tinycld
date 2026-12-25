@@ -289,6 +289,7 @@ export const steps = [
     ['imports of configs and specs', () => withTypes(types, proveTestingImports)],
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
+    ['SQL text of the reports', () => run(process.execPath, ['scripts/sql-text.mjs'])],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]
