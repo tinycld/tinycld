@@ -39,9 +39,10 @@ To sign out only one device that you know, for example a computer that you borro
 the account back.
 
 Your name, your picture and your work stay in the organization. Your published reports
-go to an owner or an admin. Nobody gets the rest of your work as its new owner. Only
-people with a share can open your report drafts, and nobody can open or delete a draft
-with no share. To take your picture away,
+go to an owner or an admin. Nobody gets the rest of your work as its new owner. A shared
+report draft stays, and only the people with a share can open it. **A report draft that
+is not shared is deleted.** The dialog shows the number of these drafts before you
+delete the account. To take your picture away,
 [remove it](help://core:personalizing-your-avatar) before you delete the account.
 
 To give your work to another person, do not delete the account. Ask somebody to
