@@ -8,12 +8,14 @@ interface ClosedAppProps {
     testID: string
     /** Why the app does not show. */
     text: string
+    /** What the user can do about it. */
+    detail?: string
     /** More ways on, below the one to the start page. */
     children?: ReactNode
 }
 
 /** What a user reads in the place of an app that is closed. */
-export function ClosedApp({ testID, text, children }: ClosedAppProps) {
+export function ClosedApp({ testID, text, detail, children }: ClosedAppProps) {
     return (
         <View testID={testID} className="flex-1 items-center justify-center p-5">
             <Text
@@ -22,9 +24,17 @@ export function ClosedApp({ testID, text, children }: ClosedAppProps) {
             >
                 {text}
             </Text>
+            <Detail text={detail} />
             <WayOut label="Go to the start page" href={appHref('')} />
             {children}
         </View>
+    )
+}
+
+function Detail({ text }: { text?: string }) {
+    if (text === undefined) return null
+    return (
+        <Text className="max-w-[420px] pb-2 text-center text-sm text-muted-foreground">{text}</Text>
     )
 }
 

@@ -139,7 +139,7 @@ rules: { read: row => eq(row.user, user.id) }
 **Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
 
 ```ts
-const { group_members } = ferrobaseTables
+import { throughGroup } from './schema/through-group'
 
 const accessFields = {
     part: relation('parts', { required: true, onDelete: 'cascade' }),
@@ -153,22 +153,26 @@ read: row =>
     or(
         eq(row.owner, user.id),
         exists(part_access, access => and(eq(access.part, row.id), eq(access.user, user.id))),
-        exists(part_access, access => eq(access.part, row.id), {
-            through: [
-                group_members,
-                (member, access) =>
-                    and(eq(member.group_id, access.group_id), eq(member.user, user.id)),
-            ],
-        })
+        throughGroup(part_access, access => eq(access.part, row.id))
     ),
+
+// The read rule of `part_access`, for a member of the group of the grant
+read: row => or(eq(row.user, user.id), throughGroup(row.group_id)),
 ```
 
-- A rule can have 8 `exists`. One with `through` counts as 2.
+**The duty of each package with group shares: a guest gets nothing from a group.** Core refuses a guest as a new member, and deletes the memberships of a person who becomes a guest. But it deletes them after the change of the role, not in it (G135). Until then only your rules protect your data. So:
+
+- Copy `packages/core/schema/through-group.ts` to `schema/through-group.ts` of your package, with no change. A schema cannot import a file of another package.
+- Use `throughGroup` for each right that comes from a group. Never read `ferrobaseTables.group_members` yourself, in a schema or in a helper of one: `pnpm run check` refuses it, and a copy that is not the same as the one of core.
+- Server code that gives a right through a group must also check the role of the user.
+- Test it in a server test: a member is in a group that has an editor share of a row. A raw SQL write of a fixture app gives the person the role `guest`, so that no hook removes the membership. Then the person cannot read and cannot change the row, and a direct share still works. `packages/core/server/org-guest-groups.test.ts` shows the fixture.
+
+- A rule can have 8 `exists`. One with `through`, also `throughGroup` with a table of grants, counts as 2.
 - Make two unique indexes, `['part', 'user']` and `['part', 'group_id']`. Then a second grant is a `conflict`.
 - When the rules of two collections name each other, give one of them a type: `const parts: CollectionDefinition<typeof partFields> = collection({ … })`. Else TypeScript cannot find the types.
 - The full schema is `packages/core/client/internal/lib/groups/access-schema.fixture.ts`, with its test `packages/core/client/lib/groups/use-group-grants.test.ts`.
 - For the screen, use `useGroupGrants` of `@tinycld/core/client/lib/groups/use-group-grants` and `GroupShareSection` of `@tinycld/core/client/components/groups/GroupShareSection`. `isForResource` is now a condition of the query, such as `grant => eq(grant.part, partId)`, and `queryKey` has each value that it uses: `[partId]`. Each change that fails shows a message. A load that failed gives `isError`, which the section needs: without it, the failure looks like "no group has access".
-- A guest can read a grant, but not the name or the members of a group.
+- A guest can read a grant of their own or of a row that they manage, but not the name or the members of a group.
 
 ## pbtsdb query to the Ferrobase adapter
 
@@ -401,7 +405,7 @@ export default function WidgetsLayout() {
   - **A slot that is drawn** leaves the closed packages out. `SlotEntries` and `SidebarSlot` do it. An owner that places its entries itself, such as tabs, calls `useOpenPackages(entries, nameOf)` with `const nameOf = (entry: SlotEntry<…>) => entry.package` outside the component. That hook is internal to core: the first feature that needs it asks for a public path.
   - **A slot that core reads as data**, such as `core.issueAddress`, keeps all packages. A package whose terms wait must still give its terms.
 - **A package with terms is closed for each user until the owner accepts them:** see "The terms of a package" in "Registry registration". It is not in the lists. At its address the owner gets the terms in the place of the page, and each other user reads "Waiting for the owner to accept the terms of" with the name of the app. While the app does not know the state, the package stays closed with no limit of time, and "Try again" reads it again. The lists do not wait for it longer than for the hidden apps. When the app loses the state after it knew an acceptance, the page stays open with its text that is not saved.
-- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most: `useAreAppsKnown()` is false in that time, so do not show an "empty" text then. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
+- `useOpenApps()` is the same for the apps of the rail, in the order of the user. Do not read `hidden_apps` or `terms_decisions` in another place. Until the hidden apps are known, the list has only the entries of core, for 2 seconds at most. An app also stays out while the access of the user to it is not known, with no limit of time, and an app with `none` never comes. `useAreAppsKnown()` is false for at most the 2 seconds, so do not show an "empty" text in that time. A list that must show each installed package (Settings → Apps, About) uses `usePackages`.
 - The provider, the event source and the setup step of the old manifest become entries of a client slot. The lane that owns the part of core declares the slot: see "Client slot".
 - A package with a `nav` entry must have `routes/index.tsx`.
 - The frame remembers the last page of each package, and the rail goes back to it. When a record is gone, call `clearLastPackageHref('<name>')` of `useWorkspaceStore`.
@@ -469,7 +473,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.issueAddress` (see "Help topic"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -540,7 +544,7 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 
 | Old | New | Lane |
 |---|---|---|
-| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The drawer draws `<SlotEntries name="core.memberDrawer" props={{ userId }} />` | 1a, with the drawers |
+| `props` of `SidebarSlot`: `member-drawer`, `group-drawer` and `group-member-removal` of core | One slot of core for each, for example `core.memberDrawer`, with its own type: `ComponentType<MemberDrawerPanelProps>`, `ComponentType<GroupDrawerPanelProps>` and `ComponentType<GroupMemberRemovalNoticeProps>`. The types are in `@tinycld/core/client/lib/members/member-panel`, `…/lib/groups/group-panel` and `…/lib/groups/removal-notice`. A part has a heading of its own. A part of `core.groupMemberRemoval` shows in the question about a removal: `userId` is null when the whole group is deleted, and the part draws nothing when nothing is lost | Done |
 | `slot="setup-team"` of core, with no props | The slot `core.setupTeam`, for a part above the invite form of the Team step. See "Setup step" | Done |
 | `target` | Nothing. The name of a slot has its owner, and one place draws each slot | None |
 | `label` of an entry in a drawer | Nothing: the old slot did not draw it. The part draws its own heading | 1a |
@@ -1859,6 +1863,29 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.LevelFor` | `packageAccessOf` |
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
+
+**In client code,** read the level of the signed-in user to hide what they cannot use. It is live: a change by an admin shows with no reload.
+
+```tsx
+import { usePkgAccess, usePkgAccessResult } from '@tinycld/core/client/lib/use-pkg-access'
+
+const canEdit = usePkgAccess('widgets') === 'full'
+
+// Before you say that the user has no access, wait: the level is `none` while it loads
+const { access, isReady } = usePkgAccessResult('widgets')
+```
+
+- The argument is the name of the package in its manifest.
+- With no signed-in user, as on a public page, the level is `none` and `isReady` is true.
+- **A package has no code for the level `none`.** The frame does it, as for a hidden app: the app is not in the lists that `useOpenPackages` gives (rail, tab bar, start page, search, settings, help, slots that are drawn), and at its address the user reads "You do not have access to" with the name of the app. An app that is hidden stays "turned off". A user with no access does not get the terms of the app.
+- So a `readonly` level is what a package handles: it hides or disables the controls that write.
+
+| Old | New |
+|---|---|
+| `usePkgAccess`, `usePkgAccessResult` of `lib/use-pkg-access` | The same names of `@tinycld/core/client/lib/use-pkg-access` |
+| `PackageAccessLevel` | `AccessLevel` |
+| `useAccessiblePackages` of `lib/use-accessible-packages` | `usePackages` to know if a peer is there, and `usePkgAccess` for the level of the user in it |
+| `PackageAccessDenied` | Nothing: the frame shows the page |
 
 ## Go route to route or RPC
 
