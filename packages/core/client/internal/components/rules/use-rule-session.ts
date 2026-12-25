@@ -14,7 +14,7 @@ import {
     useIsDraftDirty,
 } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
-import { hasCode } from '@tinycld/core/client/internal/lib/refusals'
+import { hasCode, hasReason } from '@tinycld/core/client/internal/lib/refusals'
 import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
@@ -72,7 +72,7 @@ export function useRuleSession({ isOpen, ruleId, scope, preset, onClose }: RuleB
     const [needsProof, setNeedsProof] = useState(false)
     const { save } = useRuleMutations({
         onSaveError: (error, sent) => {
-            setNeedsProof(hasCode('unsafe_auto_reply')(error))
+            setNeedsProof(hasReason('unsafe_auto_reply')(error))
             if (hasCode('unknown_outcome')(error)) setUnanswered(drafts => [...drafts, sent.draft])
             if (start) ruleSaveErrors(start.formControl)(error, sent.draft)
         },
