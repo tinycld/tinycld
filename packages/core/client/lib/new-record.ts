@@ -99,7 +99,15 @@ export function rowChangesSince<R extends Row>(
         )
         if (changed.length === 0) continue
         if (isStored(row.id)) {
-            changes.update.push({ id: row.id, changed: Object.fromEntries(changed) as Partial<R> })
+            // A save that did not have the row yet did not write it, so only those that had it say what the row has
+            const written = versions.filter(old => old !== undefined) as Record<string, unknown>[]
+            const cells = changed.filter(
+                ([key, value]) =>
+                    written.length === 0 || written.some(old => !sameValue(old[key], value))
+            )
+            if (cells.length > 0) {
+                changes.update.push({ id: row.id, changed: Object.fromEntries(cells) as Partial<R> })
+            }
             continue
         }
         // The save that stored the record had a row that each lost save had. So another person removed it, and a new

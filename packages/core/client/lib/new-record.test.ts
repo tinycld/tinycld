@@ -328,6 +328,14 @@ describe('the changes of rows with a position column', () => {
         expect(changes.update).toEqual([{ id: 'b', changed: { position: 0 } }])
     })
 
+    test('a stored row that only a later lost save had gets only the changed cells', () => {
+        const sent = [[a], [a, b]]
+        const changed = rowChangesSince([a, { ...b, qty: 2 }], sent, without(), 'position')
+        expect(changed.update).toEqual([{ id: 'b', changed: { qty: 2 } }])
+        // Another person can have changed a cell that the user did not change
+        expect(rowChangesSince([a, b], sent, without(), 'position').update).toEqual([])
+    })
+
     test('a row that the user changed, or that not each lost save had, is inserted', () => {
         const changed = { ...b, qty: 2, position: 0 }
         expect(rowChangesSince([changed], [[a, b]], without('b'), 'position').insert).toEqual([
