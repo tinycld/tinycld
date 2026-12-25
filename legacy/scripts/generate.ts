@@ -27,7 +27,6 @@ import {
     type CliPkg,
 } from './gen-cli'
 import { buildConfigSource, buildSeedsSource, type ConfigPkg } from './gen-config'
-import { emitFormHosts, loadFormHosts, mergeAllFormHosts } from './gen-form-hosts'
 import {
     buildHelpSource,
     collectHelpImages,
@@ -588,17 +587,6 @@ async function main() {
         ...mergeAutomationDefs(automationFeatures),
         recordLabels: collectRecordLabels(features.map(f => f.manifest)),
     })
-
-    // --- 1b2. form hosts → server/form_hosts.json ---------------------------
-    const formFeatures = await Promise.all(
-        features
-            .filter(f => f.manifest.forms)
-            .map(async f => ({
-                slug: f.manifest.slug,
-                hosts: await loadFormHosts(f.dir, f.name, f.manifest.forms!.hosts),
-            }))
-    )
-    emitFormHosts(mergeAllFormHosts(formFeatures))
 
     // --- 1c. @tinycld/app-generated package manifest -----------------------
     // Makes lib/generated/ a real, name-resolvable package so `@tinycld/app-generated/*`
