@@ -39,8 +39,9 @@ To sign out only one device that you know, for example a computer that you borro
 the account back.
 
 Your name, your picture and your work stay in the organization. Your published reports
-go to an owner or an admin. Nobody gets the rest of your work as its new owner. To take
-your picture away,
+go to an owner or an admin. Nobody gets the rest of your work as its new owner. Only
+people with a share can open your report drafts, and nobody can open or delete a draft
+with no share. To take your picture away,
 [remove it](help://core:personalizing-your-avatar) before you delete the account.
 
 To give your work to another person, do not delete the account. Ask somebody to
@@ -50,8 +51,8 @@ To give your work to another person, do not delete the account. Ask somebody to
 - An admin asks an owner.
 - An owner asks the person who manages the server.
 
-Your [rules](help://core:rules) go off. The rules of the organization that run as you
-go off too. An owner or an admin can turn on a rule of the organization again.
+Your [rules](help://core:rules) stop. The rules of the organization that run as you
+go off. An owner or an admin can turn on a rule of the organization again.
 
 1. Select **Delete my account**.
 2. Type your email. An account with no email uses the name.
