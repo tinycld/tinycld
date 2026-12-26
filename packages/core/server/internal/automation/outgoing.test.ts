@@ -24,7 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 // `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, to
 // the code below that has the objects of core too: the packages of an app share the globals.
 const PROBE = `
-import { auth, jobs, kv, rpc } from 'ferrobase:server'
+import { auth, kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
 
@@ -120,14 +120,6 @@ rpc.define('core.probeOutgoing', async ({ op, key, id, count, value }, ctx) => {
     if (op === 'set') return kv.set(key, value)
     if (op === 'delete') return kv.delete(key)
     if (op === 'remove user') return void (await auth.admin.remove(id))
-    // The command that makes a user here starts no hook, so this is the job of its hook
-    if (op === 'user joins') return void (await ctx.admin.db.transaction(() => jobs.enqueue('automation-dispatch', {
-        triggerRef: 'core:user-added',
-        changes: JSON.stringify([[id, null]]),
-        facts: { collection: 'users', operation: 'create', keys: ['name', 'username', 'email', 'role'] },
-        depth: 0,
-        sourceRule: null,
-    })))
     if (op === 'runs') return ctx.admin.db.find('core/rule_runs', { where: { rule: { _eq: id } } })
     if (op === 'fill') return kv.set(key, Array(count).fill(Date.now()))
     if (op === 'forget') return ctx.admin.db.transaction(async tx => {
@@ -1287,22 +1279,40 @@ describe('on a server that reaches the test servers', () => {
         ['does not go to a new person who is removed before it', '{{email}}', true, REMOVED],
         ['still goes to another address then', 'boss@x.test', true, { status: 'ok' }],
     ])('an email about a new user %s', async (_what, to, isRemoved, result) => {
-        const values = { scope: 'org', trigger_ref: 'core:user-added' }
+        // The hook for the member of this test can run after the rule is there, so the rule is only for this person
+        const isNew = { field: 'name', op: 'equals', value: 'Newcomer' }
+        const values = {
+            scope: 'org',
+            trigger_ref: 'core:user-added',
+            conditions: { match: 'all', groups: [{ match: 'all', conditions: [isNew] }] },
+        }
         const { id } = await makeRule(boss, emailTo(to, { subject: 'Welcome' }), values)
         const before = smtp.messages.length
         await probe(boss, { op: 'delete', key: 'held' })
         await probe(boss, { op: 'set', key: 'hold', value: 'person' })
-        await probe(boss, { op: 'user joins', id: member.id })
+        const person = await signIn('member', ['--name', 'Newcomer'])
         await untilPasses(async () =>
             expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
         )
         if (isRemoved) {
-            member.connection.close()
-            await probe(boss, { op: 'remove user', id: member.id })
+            person.connection.close()
+            await probe(boss, { op: 'remove user', id: person.id })
         }
         await probe(boss, { op: 'delete', key: 'hold' })
-        expect(await resultsOf(boss, id)).toEqual([{ ref: 'core:send-email', ...result }])
-        expect(smtp.messages).toHaveLength(before + (result.status === 'ok' ? 1 : 0))
+        await untilPasses(async () => {
+            const runs = await runsOf(boss, id)
+            // A rule that does not match also has a run
+            const own = runs.filter(run => run.record_id === person.id)
+            expect(own).toMatchObject([{ finished_at: expect.any(Number) }])
+            expect(own[0]?.results).toEqual([{ ref: 'core:send-email', ...result }])
+        })
+        // Each mail with its text, so that a failure tells where a wrong one is from
+        const sent = smtp.messages.slice(before)
+        const welcome = {
+            to: [to.replace('{{email}}', `${person.id.toLowerCase()}@example.test`)],
+            data: expect.stringMatching(/^Subject: Welcome$/m),
+        }
+        expect(sent).toEqual(result.status === 'ok' ? [welcome] : [])
         await remove(boss, 'core/rules', id)
     })
 })
