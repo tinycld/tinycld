@@ -40,11 +40,13 @@ export function memoryCost(value: unknown): number {
 }
 
 /**
- * The most memory in bytes that the read of the row of an event may take. It is 1,400 KiB below the floor of
- * `call-memory.test.ts`: the rules and the plans of the job took about 700 KiB. `long-text.test.ts` runs with exactly
- * the memory of the floor, so more code in core does not move this limit.
+ * The most memory in bytes that the read of the row of an event may take. The rules and the plans of the job come on top
+ * (`PLANS_COST`). Measured at `c3f57962b` on a Mac: `long-text.test.ts` has the longest texts with more plans than that,
+ * and passes with 14 of the 16 MiB for a call.
+ *
+ * One read gives 4 MiB of stored bytes at most. A text at this limit has 3.5 MB of UTF-8, so the limit cannot rise much.
  */
-export const MAX_ROW_READ = 7_100 * 1024
+export const MAX_ROW_READ = 10 * 1024 * 1024
 
 /**
  * What one character takes while a job reads a row, in bytes. Measured at `6fcd7676`, for a personal rule and for one of

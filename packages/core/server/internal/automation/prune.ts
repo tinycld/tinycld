@@ -16,7 +16,6 @@ import {
     type Watch,
 } from '@tinycld/core/server/internal/delete-parts'
 import { type DatedId, datedPartsOf, idPagesOf } from '@tinycld/core/server/internal/ids'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 export const PRUNE_JOB = 'automation-prune'
 const WORK: DailyWork = {
@@ -25,11 +24,11 @@ const WORK: DailyWork = {
     body: 'The server deletes old runs of rules and old webhook deliveries, once each day. For three days it could not do all of this work. The log of the server says why.',
 }
 const KEPT_RUNS = 200
-/** The most rows that one transaction deletes: a transaction can take 1 s. */
+/** The most rows that one transaction deletes: a transaction can take 1 s of CPU time. */
 const BATCH = 100
 /**
  * For rows that can have 1 MiB: a delivery with its body, and a run. A delete in a job takes about two times the bytes of
- * its rows in the memory of the server until the commit, so 50 MiB at most.
+ * its rows in the memory of the server until the commit, so 50 MiB at most. This is not the memory of the call.
  */
 const LARGE_BATCH = 25
 const DAY = 24 * 60 * 60 * 1000
@@ -168,7 +167,6 @@ export async function prune(
             const parts = datedPartsOf(db, DELIVERIES, old.where, 'received_at')
             hasMore = await deleteAll(db, DELIVERIES, parts, old.size, watch)
         } catch (error) {
-            rethrowIfMemoryEnded(error)
             watch.onError(error)
         }
         if (hasMore) return void (await goOn())
@@ -179,7 +177,6 @@ export async function prune(
         try {
             long = await longRules(db, ids)
         } catch (error) {
-            rethrowIfMemoryEnded(error)
             const place = { afterRule: done ?? null }
             watchOf('the runs of some rules could not be counted', place).onError(error)
             done = ids.at(-1)
@@ -193,7 +190,6 @@ export async function prune(
                 try {
                     hasMoreRuns = await pruneRuns(db, id, runSize, watch)
                 } catch (error) {
-                    rethrowIfMemoryEnded(error)
                     watch.onError(error)
                 }
                 // Not in the `try`: when there is no new job, this one must fail and run again

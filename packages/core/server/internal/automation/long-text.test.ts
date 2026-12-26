@@ -4,6 +4,7 @@
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
+import { PLANS_COST } from '@tinycld/core/server/internal/automation/limits'
 import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
@@ -20,6 +21,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const SCHEMA = `
@@ -328,13 +330,31 @@ test('a long Latin text beside a title that is not Latin does not fill the memor
     expect(await runOf(member, rule)).toMatchObject({ error: null, results: [{ status: 'ok' }] })
 })
 
+// The job keeps the plans until its transaction, up to `PLANS_COST`
+test.each(
+    longest
+)('the plans of the longest rules fit beside the longest text, $what', async given => {
+    const member = await clients.signIn('member')
+    const actions = [change('nothing'), { ...keep('body'), params: { text: '漢'.repeat(65_000) } }]
+    const conditions = endsWith('body', 'the end')
+    const values = { trigger_ref: 'widgets:note-listed', conditions, actions }
+    const id = await addRule(member, values)
+    const ids = [id, ...copyRule(server, id, Array(25).fill(member.id))]
+    const size = sizeOfRule({ name: 'rule', conditions, actions })
+    expect(ids.length * size).toBeGreaterThan(PLANS_COST)
+    await addNote(member, given)
+    const runs = (await rows(member, 'core/rule_runs')) as Run[]
+    expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())
+    for (const run of runs) expect(run).toMatchObject({ matched: true, error: null })
+})
+
 /** An action, and a record with a long text that the action uses and one that it does not use. */
 const mixes = [
     {
         what: 'a notification, and an unused text',
         action: { ref: 'core:notify', params: { title: 'Long', body: '{{body}}' } },
-        body: { char: '漢', count: 624_000 },
-        secret: { char: '字', count: 170_000 },
+        body: { char: '漢', count: 0.6 * MOST },
+        secret: { char: '字', count: 0.39 * MOST },
     },
     ...['widgets:copy', 'widgets:make'].flatMap(ref => {
         // One param that is not Latin gives two bytes to each character of the JSON of all of them
@@ -344,19 +364,25 @@ const mixes = [
             {
                 what: `${ref} with Latin text, and another param that is not Latin`,
                 action,
-                body: { char: 'x', count: 1_249_000 },
+                body: { char: 'x', count: 0.99 * MOST },
+                secret: none,
+            },
+            {
+                what: `${ref} with text that is not Latin`,
+                action,
+                body: { char: '漢', count: 0.99 * MOST },
                 secret: none,
             },
             {
                 what: `${ref} with an unused text too`,
                 action,
-                body: { char: 'x', count: 1_249_000 },
-                secret: { char: 'y', count: 1_000_000 },
+                body: { char: '漢', count: 0.6 * MOST },
+                secret: { char: 'y', count: 0.39 * MOST },
             },
             {
                 what: `${ref} with a text of quotes`,
                 action,
-                body: { char: '"', count: 620_000 },
+                body: { char: '"', count: 0.49 * MOST },
                 secret: none,
             },
         ]
@@ -427,11 +453,12 @@ describe('a rule of another person', () => {
     // Each character gets an escape in a param that holds markdown
     test.each([
         // The escape of a backslash takes two characters in JSON
-        ['all of it', 200_000, { length: 400_000, start: '\\*\\', end: '*\\*\\*\\*\\*' }],
-        ['a short one', 320_000, { length: 999, start: '\\*\\', end: '\\*\\*\\*\\*…' }],
-    ])('does its action with %s of an answer of %i punctuation marks', async (_what, count, kept) => {
-        const answer = { char: '*', count }
-        expect(await actOnAnswer('widgets:mark', '{{fields.answer}}', answer)).toEqual(kept)
+        ['all of it', 1, { length: 640_000, start: '\\*\\', end: '*\\*\\*\\*\\*' }],
+        ['a short one', 2, { length: 1998, start: '\\*\\', end: '\\*\\*\\*\\*…' }],
+    ])('does its action with %s for %i copies of an answer of punctuation marks', async (_what, copies, kept) => {
+        const answer = { char: '*', count: 320_000 }
+        const text = '{{fields.answer}}'.repeat(copies)
+        expect(await actOnAnswer('widgets:mark', text, answer)).toEqual(kept)
     })
 
     test.each([40, 100])('does its action with %i copies of a long answer', async copies => {

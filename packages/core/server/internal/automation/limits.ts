@@ -70,8 +70,7 @@ export const RULES_OF_PERSON: Limit = {
 /**
  * The largest rule that the engine runs, as the bytes of memory that it takes in a job (`size` of the rule). It is above
  * the largest one that a save takes, so only a write past the server can make a larger one. That one goes off
- * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it. At this pin a `catch` can get `null` for it, and
- * with G125 it gets nothing.
+ * (`too-large.ts`). A job has 16 MiB, and the end of the memory ends it, with nothing for a `catch`.
  *
  * It is the bound of a plan, because the runs of a larger rule can end as failures (`hasTooLargeActions`). The count of
  * these failures writes the large rule in the transaction of the event, and that stopped the rules of all other people.
@@ -80,8 +79,8 @@ export const RULE_COST = MAX_PLAN_COST
 
 /**
  * The plans and the names that one job of an event keeps until its transaction, in the same bytes. A next job goes on
- * after them. The check counts the next rule before its read. What the read itself uses for a time comes on top, and all
- * must fit in the memory that is free at the floor of `call-memory.test.ts`.
+ * after them. The check counts the next rule before its read. The longest texts of a record (`MAX_ROW_READ`) and what the
+ * read itself uses for a time come on top, and all must fit in the 16 MiB of the job.
  */
 export const PLANS_COST = 3 * 1024 * 1024
 

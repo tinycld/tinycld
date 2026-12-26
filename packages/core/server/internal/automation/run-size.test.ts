@@ -1,4 +1,4 @@
-// Runs whose rows do not fit in the memory of a job. One of them must not stop the runs after it.
+// Runs and rules whose rows do not fit in the memory of a job. One of them must not stop the runs after it.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,19 +18,38 @@ import {
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
 import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 // No write of the engine makes such a row now, so SQL makes it. `size` is the characters of the text in the plan, and
 // the first one has two bytes in the memory, so each other one has too.
 const PROBE = `
-import { jobs, rpc } from 'ferrobase:server'
+import { jobs, kv, rpc } from 'ferrobase:server'
 import { startRun } from '@tinycld/core/server/internal/automation/engine'
+
+jobs.define('probe-memory', async () => {
+    try {
+        const texts = []
+        while (true) texts.push('漢'.repeat(100_000) + texts.length)
+    } catch {
+        await kv.set('after the end', 'catch')
+    } finally {
+        await kv.set('after the end', 'finally')
+    }
+})
 
 rpc.define('core.probeSize', async ({ op, name, payload, rule, count, size, at, ended }, { admin: { db } }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
+    if (op === 'after the end') return kv.get(op)
     if (op === 'rule') return void (await db.create('core/rules', payload))
     // Past the save, which refuses a rule that is so large
     if (op === 'actions') return void (await db.sql\`UPDATE core_rules SET actions = \${payload}, size = \${size} WHERE id = \${rule}\`)
+    // More than a call can bring: \`count\` actions with \`size\` characters each
+    if (op === 'grow') return void (await db.sql\`
+        UPDATE core_rules SET size = 1e9, actions = (
+            WITH RECURSIVE one(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM one WHERE n < \${count})
+            SELECT json_group_array(json_object('uid', '' || n, 'ref', 'core:notify', 'params',
+                json_object('title', '漢' || hex(zeroblob(\${size} / 2))))) FROM one
+        ) WHERE id = \${rule}\`)
     if (op === 'start') return db.transaction(tx => startRun(tx, { ruleId: rule, record: null, depth: 0 }))
     if (op === 'failures') return db.sql\`SELECT enabled, failed_runs AS failed FROM core_rules WHERE id = \${rule}\`
     if (op === 'runs') return db.sql\`
@@ -68,6 +87,8 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
+    // These tests are about the memory. A hook copies a large row, and on a slow machine its 100 ms can end first (G120)
+    vi.stubEnv('FERROBASE_SERVER_CODE_HOOK_LIMIT_MS', '5000')
     server = await startWithJobs(() =>
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
     )
@@ -79,6 +100,7 @@ afterAll(async () => {
     clients?.close()
     await server?.stop()
     app?.remove()
+    vi.unstubAllEnvs()
 })
 
 interface StoredRun {
@@ -181,15 +203,36 @@ test('a rule whose actions do not fit in a plan does nothing, and goes off after
     expect(await runsOf(rule)).toMatchObject([refused, refused])
 })
 
-test('a run that no try can read ends and counts, and the next run of its event starts', async () => {
-    const large = await addRule('A', { failed_runs: 19 })
-    const next = await addRule('B')
+// The `catch` blocks of the jobs need no guard for the end of the memory, because of this
+test('no code of a job runs after the end of its memory, also with a `catch`', async () => {
+    const errors = await job('probe-memory', {})
+    expect(errors.join()).toContain('out_of_memory')
+    expect(await probe({ op: 'after the end' })).toBeNull()
+})
+
+test.each([
+    [
+        'has more bytes than one read may give',
+        'A',
+        'B',
+        1,
+        7_000_000,
+        'the rows pass the default read bound',
+    ],
+    // Less than 4 MiB of JSON
+    ['fills the memory with small actions', 'P', 'Q', 40_000, 2, 'out_of_memory'],
+])('a run that %s ends and counts, and the next run of its event starts', async (_what, first, second, actions, size, cause) => {
+    const large = await addRule(first, { failed_runs: 19 })
+    const next = await addRule(second)
+    await probe({ op: 'grow', rule: large, count: actions, size: 2 })
     // Of now: the tries move the clock, which can pass 03:37, and then the job of the lost runs ends old ones that wait
-    await addRuns(large, 1, 7_000_000, Date.now())
+    await addRuns(large, 1, size, Date.now())
     await addRuns(next, 1, 2, Date.now())
+    // Only the run is large: the count writes the rule
+    await probe({ op: 'grow', rule: large, count: 1, size: 2 })
     const runIds = [...(await runsOf(large)), ...(await runsOf(next))].map(({ id }) => id)
     const errors = await job('automation-step', { runIds, action: 0 })
-    expect(errors.join()).toContain('memory')
+    expect(errors.join()).toContain(cause)
     expect(await runsOf(large)).toMatchObject([
         {
             ended: 1,
@@ -214,6 +257,20 @@ test.each([
     const runIds = (await runsOf(rule)).map(({ id }) => id)
     expect(await job('automation-step', { runIds, action: actions - 1 })).toEqual([])
     expect(await runsOf(rule)).toMatchObject([{ ended: 1, results: actions, error: null }])
+})
+
+// The job must not get the record back from its write
+test('a rule goes off also when its record does not fit in the job', async () => {
+    const rule = await addRule('N')
+    await probe({ op: 'grow', rule, count: 1, size: 3_300_000 })
+    expect(await job('automation-too-large', { ruleId: rule })).toEqual([])
+    expect(await failuresOf(rule)).toMatchObject({ enabled: 0 })
+    expect(await runsOf(rule)).toMatchObject([
+        {
+            ended: 1,
+            error: expect.stringMatching('^This rule is too large to run, so it is off now'),
+        },
+    ])
 })
 
 test('the prune reads no values, so the rules after a large one are pruned too', async () => {

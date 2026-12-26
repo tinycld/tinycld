@@ -68,14 +68,16 @@ import {
 } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 import { LARGEST_SIZE, sizeOf } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 
 const MAX_CHANGES = 50
 export const DISPATCH_ATTEMPTS = 5
 /** The last attempt that evaluates rules. It takes one run, so an error of it is of one rule. */
 const LAST_TRY = DISPATCH_ATTEMPTS - 1
-/** Less than the 1 s of a transaction, because the time of the next one can differ. */
+/**
+ * Less than the 1 s of CPU time of a transaction, because the time of the next one can differ. This code can only measure
+ * the time of the clock, which is never less.
+ */
 const WRITE_TIME = 800
 
 /** What each change of a job needs. */
@@ -716,9 +718,8 @@ export async function dispatch(
                 ...kindOfError(error),
             })
         } else {
-            // Not for the end of the memory: the next jobs must stay smaller then (`tooManyOf`)
-            rethrowIfMemoryEnded(error)
-            // Without it, the next jobs only stay smaller too
+            // The end of the memory never comes here, so the next jobs stay smaller then (`tooManyOf`). Without this
+            // write they only stay smaller too
             await storeAnswer(db, errorKey(attempt), true).catch(() => {})
         }
         throw error

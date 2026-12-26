@@ -91,11 +91,11 @@ The history keeps the last 200 runs of a rule. It shows only the start of a long
 
 When a text of an item is very long, an action reads it from the item when it runs. If the item was changed or deleted before that, or you may not see it now, the action uses only the start of the text, with **…** at the end.
 
-One action can use about 625,000 characters of long texts together. Each placeholder counts, also when you use the same one again. The other long texts of the item count too, also when the action does not use them. When there is no room, the action uses only the start of the text, with **…** at the end. A web address has only the start of each long text. The conditions always use the full text.
+One action can use about 1,000,000 characters of long texts together. Each placeholder counts, also when you use the same one again. The other long texts of the item count too, also when the action does not use them. When there is no room, the action uses only the start of the text, with **…** at the end. A web address has only the start of each long text. The conditions always use the full text.
 
 An email has at most 1 MiB of text, about 350,000 Chinese characters. A longer text loses its end and gets **…** there, and the email is sent.
 
-When the texts of one item together are longer than about 800,000 characters, it can be too long for a rule. A text of only English letters can have about 2.4 million. Above that, no rule can use the item, except a rule for a deleted item, which gets the start of each text. The run history then says that the texts are too long, and no action was done. This does not count as a failure of the rule.
+When the texts of one item together are longer than about 1.1 million characters, it can be too long for a rule. A text of only English letters can have about 3.4 million. Above that, no rule can use the item, except a rule for a deleted item, which gets the start of each text. The run history then says that the texts are too long, and no action was done. This does not count as a failure of the rule.
 
 When the actions of a rule and the answers of a form are very large, about 300,000 characters together, the rule cannot run. The run history then says that the values are too large, and no action was done. This does not count as a failure of the rule.
 

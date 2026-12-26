@@ -322,7 +322,7 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
         const isRefusal = isRefusalOfValue(error, step, isNative)
         const isDenied = isRefusal && kindOfError(error).code === 'rule_denied'
         const message = isDenied ? DENIED_VALUE : messageOf(error, secret)
-        // Not by the value: the engine throws `null` or `undefined` when it has no memory for an error
+        // Not by the value: a package can throw `undefined`
         const hasCause = error instanceof RecordRefused && 'cause' in error
         const defect = hasCause ? error.cause : error
         if (message === undefined || hasCause) {

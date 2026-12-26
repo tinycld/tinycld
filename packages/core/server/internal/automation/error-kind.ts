@@ -1,5 +1,3 @@
-import { isMemoryEnd } from '@tinycld/core/server/memory-ended'
-
 const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy', 'transaction_closed'])
 
 /** Whether a limit of time ended the read or the write, so that it can pass later. */
@@ -13,7 +11,8 @@ export const isReadTooLarge = (error: unknown) => kindOfError(error).code === 'r
  * as they want.
  */
 export function kindOfError(error: unknown): { error: string; code?: string } {
-    if (isMemoryEnd(error)) return { error: 'NoValue' }
+    // A package can throw it, and `object` in the log would tell nothing
+    if (error === null) return { error: 'null' }
     if (!(error instanceof Error)) return { error: typeof error }
     const { name } = error
     return 'code' in error && typeof error.code === 'string'

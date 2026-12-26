@@ -138,9 +138,9 @@ test('deletes 100 old deliveries of 1 MiB, and the old runs after them', async (
     expect({ deliveries: deliveries(), runs: runsOf(FIRST) }).toEqual({ deliveries: 0, runs: 200 })
 })
 
-// The memory can end inside a `try`: a job that read the full rows can then end well, and all runs stay (G125)
-test.each([50, 75, 100])('deletes the old runs with %i results each', async actions => {
-    addRuns(FIRST, 300, actions)
+// The full rows are more than one read may give, and the log then has its error
+test('deletes the old runs with 100 results each', async () => {
+    addRuns(FIRST, 300, 100)
     expect(await prune()).toEqual([])
     expect(runsOf(FIRST)).toBe(200)
 })
