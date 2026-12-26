@@ -147,8 +147,12 @@ async function whileReadsRun(signOut: () => Promise<unknown>): Promise<void> {
     device.isHeld = false
     for (const end of device.running.splice(0)) end()
     await done
-    // The request of the server goes out in the background
-    await new Promise(setImmediate)
+    // The requests of the server go out in the background: a renewal first, and then the sign-out itself
+    await vi.waitFor(() =>
+        expect(requests.mock.calls.map(([input]) => String(input))).toContainEqual(
+            expect.stringMatching(/\/sign-out$/)
+        )
+    )
     await Promise.all(requests.mock.results.map(({ value }) => value))
     requests.mockRestore()
 }
@@ -199,16 +203,13 @@ test.each([
     ],
 ])('a sign-out ends the session on the server: %s', async (_name, run) => {
     const token = await run()
-    // Ferrobase renews the token first, to see whose the session is. So the sign-out itself is the second request, and
-    // it can still run here
-    await vi.waitFor(async () => {
-        const again = await fetch(`${first.url}/api/auth/refresh`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ refreshToken: token }),
-        })
-        expect(again.status).toBe(401)
+    // One time only: a second use of one token ends the session by itself, and the test would then prove nothing
+    const again = await fetch(`${first.url}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: token }),
     })
+    expect(again.status).toBe(401)
     // The tests below start with no server
     await forgetAll()
 })

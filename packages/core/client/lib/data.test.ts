@@ -449,11 +449,8 @@ describe('the Db of the app', () => {
         await live.preload()
         const auth = currentSession()?.auth
 
-        const otherTab = createAuth({
-            url: server.url,
-            storage: tokenStorage,
-            plainStorage: memoryStorage(),
-        })
+        // With no `plainStorage`, the tab writes its user where this one reads it, as two tabs of a browser do
+        const otherTab = createAuth({ url: server.url, storage: tokenStorage })
         await otherTab.signIn(MEMBER, PASSWORD)
         const memberId = otherTab.user?.id
         expect(memberId).toBeDefined()
@@ -470,6 +467,14 @@ describe('the Db of the app', () => {
         expect(currentDb()).toBeNull()
         expect(live.size).toBe(0)
         expect(collectionOf(owner, 'user_preferences').size).toBe(0)
+
+        // A browser keeps the other tab's token in its cookie. This store is not a cookie, and the refresh removed the
+        // token from it, so the other tab writes one again. Then its event comes
+        await otherTab.signIn(MEMBER, PASSWORD)
+        browser.dispatchEvent(
+            Object.assign(new Event('storage'), { key: 'ferrobase.user.test', newValue: memberId })
+        )
+        await untilPasses(() => expect(currentDb()?.userId).toBe(memberId))
     })
 
     test('closes the connection in the call that changes the server', async () => {
