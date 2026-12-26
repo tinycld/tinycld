@@ -38,6 +38,6 @@ export function useIsWaitOver({
     isReady: boolean
     isError: boolean
 }): boolean {
-    const isOver = useStartWaitStore(s => s.isOver)
-    return isReady || isError || isOver
+    // The whole answer, so that the end of the clock does not render a part of the app that waits no more
+    return useStartWaitStore(s => isReady || isError || s.isOver)
 }

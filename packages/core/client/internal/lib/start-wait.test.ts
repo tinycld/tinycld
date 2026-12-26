@@ -39,6 +39,18 @@ it.each([
     expect(renderWait(read).current).toBe(true)
 })
 
+it('does not render at the limit a part whose read is ready', () => {
+    startFrame()
+    let renders = 0
+    renderHook(() => {
+        renders += 1
+        return useIsWaitOver({ isReady: true, isError: false })
+    })
+    const before = renders
+    act(() => vi.advanceTimersByTime(START_WAIT_MS))
+    expect(renders).toBe(before)
+})
+
 it.each([
     'offline',
     'reconnecting',
