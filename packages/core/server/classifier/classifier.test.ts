@@ -908,6 +908,26 @@ describe('a job that runs again', () => {
         expect(row.cost_usd).toBeCloseTo(0.00001, 12)
     })
 
+    test('late saves nothing for a user who was removed in that time', async () => {
+        await setKv('no save', true)
+        const leaver = await newUser()
+        const id = await start({ subject: SURE, users: [boss.id, leaver] })
+        // Not `settleJobs`: the job must still have tries
+        await server.jobs.idle()
+        expect(asked).toHaveLength(1)
+        const answer = await boss.fetch(`/api/auth/admin/users/${leaver}`, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+        })
+        expect(answer.status).toBe(200)
+        await setKv('no save', null)
+        // It also waits until no request is left
+        await finish(id, NO_WRITE)
+        expect(await savedOf(id)).toMatchObject([{ user: boss.id, label_name: 'Junk' }])
+        expect(await toldOf(id, leaver)).toEqual([])
+    })
+
     test('with other groups counts each person one time', async () => {
         await setKv('no cost', true)
         const users = await newUsers(2)

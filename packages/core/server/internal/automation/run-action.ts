@@ -19,7 +19,7 @@ import {
     findAction,
     findTrigger,
 } from '@tinycld/core/server/internal/automation/entries'
-import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { isReadTooLarge, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { storedRow } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { fieldValues } from '@tinycld/core/server/internal/automation/field-values'
 import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
@@ -105,6 +105,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
     not_found: 'The record does not exist, or the author of this rule may not see it.',
     invalid_row: 'The record does not accept these values.',
     conflict: RECORD_EXISTS,
+    result_too_large: 'This action needs more data than the server can read at one time.',
 }
 
 const DENIED_VALUE = 'The author of this rule may not do this with these values.'
@@ -153,9 +154,15 @@ async function recordFor(
     owner: Actor
 ): Promise<Row | null> {
     if (record === null || collection === null) return null
-    return rule.scope === 'personal'
-        ? await entry.parts.server.db.as(owner).get(collection as Address, record.id)
-        : await storedRow(entry, collection, record.id)
+    try {
+        return rule.scope === 'personal'
+            ? await entry.parts.server.db.as(owner).get(collection as Address, record.id)
+            : await storedRow(entry, collection, record.id)
+    } catch (error) {
+        // Another person can choose the size of the record, so it is no failure of the rule
+        if (!isReadTooLarge(error)) throw error
+        throw new AnswerToValue('The record is too large for this action.')
+    }
 }
 
 /** Whether `currentRecord` gives a record. It does not read the record, whose texts can fill the memory of the step. */
@@ -252,7 +259,14 @@ async function perform(
     const triggerRef = step.trigger.ref
     const values = fieldValues(step, async () => {
         const trigger = findTrigger(triggerRef)
-        return trigger ? currentRecord(step, trigger.entry) : null
+        if (trigger === undefined) return null
+        try {
+            return await currentRecord(step, trigger.entry)
+        } catch (error) {
+            // The record grew since the event. The action then gets the starts of the long texts
+            if (error instanceof AnswerToValue) return null
+            throw error
+        }
     })
     const send = ownValue(entry.sends, action.id)
     const params = await filledParams(found, step.action.params, {

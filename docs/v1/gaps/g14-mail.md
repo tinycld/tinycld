@@ -26,7 +26,7 @@ Each new option is optional.
 - **Names** can have letters that are not ASCII. The server quotes or encodes each name (RFC 5322, RFC 2047). So a name with a comma, a quote or `<` cannot add an address.
 - **Attachments.** The name can have letters that are not ASCII. An attachment is never inline.
 - **`autoSubmitted`** writes the header `Auto-Submitted` (RFC 3834). An answering machine does not answer a mail with `auto-generated`. A rule that forwards a mail sends `auto-forwarded`, as the old server does.
-- **`header`** is one header of the application. Our mail has `X-TinyCld-Loop` with the host of the server, so that a deployment knows its own mail when it comes back.
+- **`header`** is one header of the application. When server code knows its host (G113), our mail gets `X-TinyCld-Loop` with it, so that a deployment knows its own mail when it comes back.
 - **No injected header.** A line break or a control character in a name, a file name, a type or a header value is `invalid_request`.
 - **`template`** works with each new option.
 
@@ -95,7 +95,7 @@ A scheduled report tries again only after `mail_deferred`. A person who sends by
 ## Interim
 
 - Reports, planned in Task 15 of lane 1c: `email-status` answers `{ canSend: false }`, and the client hides "Email".
-- Automation: a limit of mails for each rule in an hour (`packages/core/server/internal/automation/limits.ts`). `automaticHeaders` (`packages/core/server/internal/automation/automatic-headers.ts`) has the two headers, and nothing calls it yet.
+- Automation: a limit of mails for each rule in an hour (`packages/core/server/internal/automation/limits.ts`). It stays: a server that answers a mail with `Auto-Submitted` can still make a loop.
 
 ## Users
 

@@ -2,6 +2,7 @@
 // can run again at no cost.
 
 import { type JobContext, jobs, type Tx } from 'ferrobase:server'
+import { activePersons } from '@tinycld/core/server/internal/automation/owner'
 import { chunksOf, USERS_AT_ONCE } from '@tinycld/core/server/internal/classifier/chunks'
 import type { ClassifiedRecord } from '@tinycld/core/server/internal/classifier/entries'
 import { RESULT_JOB, type ResultPayload } from '@tinycld/core/server/internal/classifier/result'
@@ -15,7 +16,10 @@ import {
 
 export const END_ATTEMPTS = 5
 
-/** Saves the results of `USERS_AT_ONCE` users at most, and starts the job that gives each one to the package. */
+/**
+ * Deletes the requests of `USERS_AT_ONCE` users at most, saves the results of those who can still have one, and starts the
+ * job that gives each result to the package.
+ */
 export async function endRequests(
     tx: Tx,
     record: ClassifiedRecord & { app: string },
@@ -25,9 +29,15 @@ export async function endRequests(
     await tx.batch(
         results.map(({ request }) => ({ delete: 'core/classifier_requests', id: request }))
     )
-    const created = await saveClassifications(tx, record, results)
+    // The job can run a long time after the answer. A user who was removed or disabled since then, or is a
+    // guest now, gets no new row
+    const users = results.map(({ user }) => user)
+    const active = new Set((await activePersons(tx, users)).map(({ id }) => id))
+    const kept = results.filter(({ user }) => active.has(user))
+    if (kept.length === 0) return
+    const created = await saveClassifications(tx, record, kept)
     // One job for each user: a failure for one does not stop the others
-    for (const { user, result, preview } of results) {
+    for (const { user, result, preview } of kept) {
         await jobs.enqueue(RESULT_JOB, {
             ...record,
             created,

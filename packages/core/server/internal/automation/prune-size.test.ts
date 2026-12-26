@@ -164,9 +164,9 @@ test('a row that cannot go does not stop the rows and the rules after it', async
         await prune()
         // The rows of one transaction stay together
         expect(deliveries()).toBeGreaterThan(0)
-        expect(deliveries()).toBeLessThanOrEqual(10)
+        expect(deliveries()).toBeLessThanOrEqual(25)
         expect(runsOf(FIRST)).toBeGreaterThan(200)
-        expect(runsOf(FIRST)).toBeLessThanOrEqual(210)
+        expect(runsOf(FIRST)).toBeLessThanOrEqual(225)
         expect(runsOf(SECOND)).toBe(200)
     } finally {
         sql('DROP TRIGGER probe_delivery')

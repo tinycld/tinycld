@@ -47,6 +47,10 @@ const PROBE = `
 import { db, hooks, jobs, kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 
+hooks.before('core/rules', 'update', async ({ record, old }) => {
+    if (old.enabled && !record.enabled && (await kv.get('stays-on')) !== null) throw new Error('this rule stays on')
+})
+
 const FIELDS = ['name', 'user']
 const outcomeOf = read => read.then(answer => (answer === null ? 'nothing' : 'a value'), error => error.message)
 
@@ -121,7 +125,7 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
         ) WHERE id = \${id}\`)
     if (op === 'large label') return db.transaction(async tx => {
         const { id } = await tx.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
-        await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(2000000)), '0', 'x') WHERE id = \${id}\`
+        await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(1850000)), '0', 'x') WHERE id = \${id}\`
         return id
     })
     // Not the plan and the summary: the runs of large rules do not fit in one answer
@@ -312,9 +316,8 @@ let member: SignedInClient
 let other: SignedInClient
 beforeEach(async () => {
     // The rules of an earlier test stay, and the next events do not belong to their owners
-    for (const key of ['closed', 'no-steps', 'no-notices', 'held', 'released', 'outcomes']) {
-        await probe({ op: 'delete', key })
-    }
+    const keys = ['closed', 'no-steps', 'no-notices', 'stays-on', 'held', 'released', 'outcomes']
+    for (const key of keys) await probe({ op: 'delete', key })
     member = await clients.signIn('member')
     other = await clients.signIn('member')
     await belongsTo(member, other)
@@ -604,23 +607,45 @@ describe('a rule that is too large to run', () => {
         expect(await isOn(member, id)).toBeUndefined()
     })
 
+    test('goes off also when its record does not fit in the job', async () => {
+        const id = await makeTooLarge(member)
+        // One long text, because many small values would take the time of the hook. The first character gives each other one
+        // two bytes in memory. With only such characters, the hook gets three times the bytes, and a slow machine passes
+        // its 100 ms (G120)
+        withDatabase(server, database =>
+            database
+                .prepare(
+                    `UPDATE core_rules SET actions = json_array(json_object('uid', 'a', 'ref', 'gadgets:note', 'params',
+                        json_object('title', '的' || replace(hex(zeroblob(750000)), '0', 'x')))) WHERE id = ?`
+                )
+                .run(id)
+        )
+        await addLabel()
+        await settleJobs(server)
+        expect(await isOn(member, id)).toBe(false)
+        expect(await runsOf(id)).toMatchObject([{ matched: 0, error: TOO_LARGE }])
+    })
+
+    // Such as a rule whose values take more than the time of the hook (G120)
     test('tells its owner also when the server cannot turn it off', async () => {
         const mine = await make(other)
-        const id = await makeTooLarge(member, {}, { value: 25_000, text: '' })
+        const id = await makeTooLarge(member)
+        await probe({ op: 'set', key: 'stays-on', value: true })
         for (let event = 1; event <= 2; event++) {
             await addLabel()
-            // The write that turns the rule off has not enough memory, at each try but the last one, which only says it
-            await settleJobs(server, { expected: 'out_of_memory' })
+            // At each try but the last one, which only says it
+            await settleJobs(server, { expected: 'could not do this write' })
             expect(await runsOf(mine)).toHaveLength(event)
         }
         expect(await isOn(member, id)).toBe(true)
         expect(await runsOf(id)).toHaveLength(1)
         expect(await noticesOf(member)).toHaveLength(1)
+        await probe({ op: 'delete', key: 'stays-on' })
         await update(member, 'core/rules', id, { actions: actions(1) })
         await addLabel()
         await settleJobs(server)
         expect(await runsOf(id)).toHaveLength(2)
-    }, 120_000)
+    })
 
     test('goes off also when its owner cannot be told, and the log says it', async () => {
         const id = await makeTooLarge(member)

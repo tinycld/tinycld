@@ -58,8 +58,7 @@ export const sizeOfRule = (rule: RuleParts): number => sizeOf(rule.name, ...valu
  * margin on a slower machine is not proved. That waits for G120. A person does not see that a save is too slow: after
  * `hook_timeout`, the client sends the write again for 31 s and says nothing (G127).
  *
- * These numbers are interim. They rise or go when the pin has G120, a `before` hook that does not copy the full record,
- * and G123, a read that names its fields.
+ * These numbers are interim. They rise or go when the pin has G120, a `before` hook that does not copy the full record.
  */
 export const RULE_LIMITS = {
     actions: 100,

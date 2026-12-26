@@ -27,13 +27,11 @@ const WORK: DailyWork = {
 const KEPT_RUNS = 200
 /** The most rows that one transaction deletes: a transaction can take 1 s. */
 const BATCH = 100
-/** For rows with a body of 1 MiB at most: the server holds each deleted row in its memory until the commit (G118). */
-const BODY_BATCH = 10
 /**
- * The server holds the `json` of each deleted run as parsed values, and small objects then cost far more than a text
- * (G134). Runs with 1 MiB of them, on a busy M4 Pro: 3 took 0.2 to 0.4 s and 260 MiB of the server, 5 took 0.3 to 1.3 s.
+ * For rows that can have 1 MiB: a delivery with its body, and a run. A delete in a job takes about two times the bytes of
+ * its rows in the memory of the server until the commit, so 50 MiB at most.
  */
-const RUN_BATCH = 3
+const LARGE_BATCH = 25
 const DAY = 24 * 60 * 60 * 1000
 const DELIVERY_AGE = 7 * DAY
 /**
@@ -92,7 +90,7 @@ function oldDeliveries(round: number) {
     const lost = { ...before(LOST_DELIVERY_AGE), body: { _is_null: false } }
     return [
         { where: ended, size: partOf(round, BATCH) },
-        { where: lost, size: partOf(round, BODY_BATCH) },
+        { where: lost, size: partOf(round, LARGE_BATCH) },
     ]
 }
 
@@ -135,7 +133,7 @@ export async function prune(
     const { jobs, log } = server
     const end = Date.now() + JOB_TIME
     const isLate = () => Date.now() >= end
-    const runSize = partOf(round, RUN_BATCH)
+    const runSize = partOf(round, LARGE_BATCH)
     let done = afterRule
     let hasLeft = hadLeft
     let hasFailed = hadFailed

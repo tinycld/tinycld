@@ -5,6 +5,9 @@ const PASSING_CODES = new Set(['storage', 'hook_timeout', 'server_busy', 'transa
 /** Whether a limit of time ended the read or the write, so that it can pass later. */
 export const isPassing = (error: unknown) => PASSING_CODES.has(kindOfError(error).code ?? '')
 
+/** Whether the server refused a read because its rows have more bytes than one read may give: 4 MiB in a job. */
+export const isReadTooLarge = (error: unknown) => kindOfError(error).code === 'result_too_large'
+
 /**
  * What the log gets of an error of a package. Its text can have a value of a record, and a user can cause it as often
  * as they want.
