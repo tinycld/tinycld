@@ -188,18 +188,37 @@ test('a value that a newer write replaced during the wait does not reach the sto
     expect(store.reads).toHaveLength(2)
 })
 
-test('a sign-out with a hung read ends its writes before Ferrobase gives them up', async () => {
+/** A store whose reads never end, under fake timers. */
+function hungReads() {
     vi.useFakeTimers()
     onTestFinished(() => {
         vi.useRealTimers()
     })
     const written: (string | null)[] = []
-    const { storage } = latestWrites({
+    const writes = latestWrites({
         get: () => new Promise<never>(() => {}),
         set: async (_key, value) => {
             written.push(value)
         },
-    }).open()
+    })
+    return { writes, written }
+}
+
+test('a hung read of another auth holds a write back for READ_WAIT_MS only', async () => {
+    const { writes, written } = hungReads()
+    void writes.open().storage.get('token')
+    const removal = writes.open().storage.set('token', null)
+    await vi.advanceTimersByTimeAsync(READ_WAIT_MS - 1)
+    expect(written).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    await removal
+    expect(written).toEqual([null])
+    expect(READ_WAIT_MS).toBeLessThanOrEqual(STORAGE_TIMEOUT_MS / 2)
+})
+
+test('a sign-out with a hung read removes the token when Ferrobase gives the read up', async () => {
+    const { writes, written } = hungReads()
+    const { storage } = writes.open()
     const auth = createAuth({
         url: 'https://a.example.com',
         storage,
@@ -208,12 +227,12 @@ test('a sign-out with a hung read ends its writes before Ferrobase gives them up
     })
 
     const result = await auth.signOut()
-    await vi.advanceTimersByTimeAsync(READ_WAIT_MS - 1)
+    // The client runs the calls of one key of an `Auth` in order, so the removal waits for the whole time of the read
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS - 1)
     expect(written).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     await expect(result.storage).resolves.toMatchObject({ stored: true, error: null })
     expect(written).toEqual([null])
-    expect(READ_WAIT_MS).toBeLessThanOrEqual(STORAGE_TIMEOUT_MS / 2)
 })
 
 test('the keys do not know each other', async () => {

@@ -394,6 +394,7 @@ const GOES = [
     '_auth_tokens.user',
     '_credentials.user',
     '_oauth_identities.user',
+    '_operator_grants.user',
     '_otp.user',
     '_pending.user',
     '_push_devices.user',
