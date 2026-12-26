@@ -6,7 +6,7 @@ import {
     type SignedIn,
     type TokenStorage,
 } from '@ferrobase/client/auth'
-import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-storage'
+import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
@@ -429,6 +429,25 @@ function storedUser(hash: string): string | null {
     return store.getItem(`${SIGNED_OUT_KEY}${hash}`) === null
         ? store.getItem(`${USER_KEY}${hash}`)
         : null
+}
+
+/**
+ * True when another tab of this browser is signed in as another user than `userId`. A renewal can tell this before the
+ * event of that tab arrives: it then gives the other user, and `auth` looks as after an end by the server.
+ */
+export function isOtherTabUser(userId: string): boolean {
+    if (pageOrigin() === null) return false
+    try {
+        // A web page has the keys of its own server only
+        const key = storedKeys().find(key => key.startsWith(USER_KEY))
+        if (key === undefined) return false
+        const stored = storedUser(key.slice(USER_KEY.length))
+        return stored !== null && stored !== userId
+    } catch (error) {
+        // A browser can block its store, and then no tab tells another one anything
+        log.error('core.session.other-tab', error)
+        return false
+    }
 }
 
 const tabSignOutListeners = new Set<() => void>()
