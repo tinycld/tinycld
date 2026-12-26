@@ -171,48 +171,50 @@ export class Level {
 
     /** The formula reads a value of one row, so it has no value on a group. */
     readsOneRow(formula: SpecNode): boolean {
-        const { index, checker } = this
-        const { plan } = checker
+        if (formula.op === 'lookup') return this.#lookupReadsOneRow(formula)
+        if (formula.record) return this.#isBelow(formula.record)
+        if (formula.path) return true
+        if (formula.col) return this.#columnReadsOneRow(formula.col)
+        // A total reads each row, so what is in it has a value on a group
+        if (isAggregate(formula)) return false
+        return (formula.args ?? []).some(arg => this.readsOneRow(arg))
+    }
 
-        // Each answer is final: `checkSizes` refused the columns that read each other in a circle
-        const inColumn = (id: string): boolean => {
-            const known = this.#oneRow.get(id)
-            if (known !== undefined) return known
-            const bound = plan.byId.get(id)
-            const found = bound !== undefined && ofColumn(bound)
-            this.#oneRow.set(id, found)
-            return found
-        }
-        const ofColumn = (bound: ColumnPlan): boolean => {
-            const { column, path, blankLevel, totalHop } = bound
-            if (index < blankLevel) return true
-            let read = column.formula
-            if (showsRollup(plan, bound, index)) read = column.rollup
-            else if (column.aggregate || column.total === 'rows') return false
-            else if (keyIndex(plan, bound, index) >= 0) return false
-            else if (path) return totalHop < 0
-            else if (isGroupColumn(plan, bound)) return true
-            return read !== undefined && inNode(read, false)
-        }
-        const inLookup = (node: SpecNode): boolean => {
-            if (node.col) return inColumn(node.col)
-            if (node.record) return isBelow(node.record)
-            if (node.outer) return true
-            const parts = [...(node.args ?? []), node.where, plan.lookups.get(node)]
-            return parts.some(part => part !== undefined && inLookup(part))
-        }
-        const isBelow = (group: string) => index < checker.groupIndex(group) + 1
-        const inNode = (node: SpecNode, isInTotal: boolean): boolean => {
-            // A total reads each row, so what is in it has a value on a group
-            if (isInTotal) return false
-            if (node.op === 'lookup') return inLookup(node)
-            if (node.record) return isBelow(node.record)
-            if (node.path) return true
-            if (node.col) return inColumn(node.col)
-            const inside = isAggregate(node)
-            return (node.args ?? []).some(arg => inNode(arg, inside))
-        }
-        return inNode(formula, false)
+    /** Each answer is final: `checkSizes` refused the columns that read each other in a circle. */
+    #columnReadsOneRow(id: string): boolean {
+        const known = this.#oneRow.get(id)
+        if (known !== undefined) return known
+        const bound = this.checker.plan.byId.get(id)
+        const found = bound !== undefined && this.#cellReadsOneRow(bound)
+        this.#oneRow.set(id, found)
+        return found
+    }
+
+    #cellReadsOneRow(bound: ColumnPlan): boolean {
+        const { index } = this
+        const { plan } = this.checker
+        const { column, path, blankLevel, totalHop } = bound
+        if (index < blankLevel) return true
+        let read = column.formula
+        if (showsRollup(plan, bound, index)) read = column.rollup
+        else if (column.aggregate || column.total === 'rows') return false
+        else if (keyIndex(plan, bound, index) >= 0) return false
+        else if (path) return totalHop < 0
+        else if (isGroupColumn(plan, bound)) return true
+        return read !== undefined && this.readsOneRow(read)
+    }
+
+    #lookupReadsOneRow(node: SpecNode): boolean {
+        if (node.col) return this.#columnReadsOneRow(node.col)
+        if (node.record) return this.#isBelow(node.record)
+        if (node.outer) return true
+        const read = this.checker.plan.lookups.get(node)
+        const parts = [...(node.args ?? []), node.where, read]
+        return parts.some(part => part !== undefined && this.#lookupReadsOneRow(part))
+    }
+
+    #isBelow(group: string) {
+        return this.index < this.checker.groupIndex(group) + 1
     }
 }
 
@@ -279,33 +281,32 @@ export class LevelContext extends RowContext {
  * the level has many such records.
  */
 export function recordBelow(
-    { checker, index }: Level,
-    formula: SpecNode,
-    formulaPath: string
+    level: Level,
+    node: SpecNode,
+    at: string,
+    /** The columns that were read. */
+    seen = new Set<string>()
 ): { at: string; group: string } | undefined {
-    const seen = new Set<string>()
-    const find = (node: SpecNode, at: string): { at: string; group: string } | undefined => {
-        if (node.record) {
-            const isBelow = checker.groupIndex(node.record) >= index
-            return isBelow ? { at, group: node.record } : undefined
-        }
-        if (node.col) {
-            const column = checker.plan.byId.get(node.col)?.column
-            if (!column?.formula || column.aggregate || seen.has(node.col)) return
-            seen.add(node.col)
-            const inner = find(column.formula, at)
-            return inner && { at, group: inner.group }
-        }
-        const read = checker.plan.lookups.get(node)
-        const inRead = read && find(read, `${at}.value`)
-        if (inRead) return inRead
-        const inWhere = node.where && find(node.where, `${at}.where`)
-        if (inWhere) return inWhere
-        if (isAggregate(node)) return
-        for (const [i, arg] of (node.args ?? []).entries()) {
-            const found = find(arg, `${at}.args.${i}`)
-            if (found) return found
-        }
+    const { checker, index } = level
+    if (node.record) {
+        const isBelow = checker.groupIndex(node.record) >= index
+        return isBelow ? { at, group: node.record } : undefined
     }
-    return find(formula, formulaPath)
+    if (node.col) {
+        const column = checker.plan.byId.get(node.col)?.column
+        if (!column?.formula || column.aggregate || seen.has(node.col)) return
+        seen.add(node.col)
+        const inner = recordBelow(level, column.formula, at, seen)
+        return inner && { at, group: inner.group }
+    }
+    const read = checker.plan.lookups.get(node)
+    const inRead = read && recordBelow(level, read, `${at}.value`, seen)
+    if (inRead) return inRead
+    const inWhere = node.where && recordBelow(level, node.where, `${at}.where`, seen)
+    if (inWhere) return inWhere
+    if (isAggregate(node)) return
+    for (const [i, arg] of (node.args ?? []).entries()) {
+        const found = recordBelow(level, arg, `${at}.args.${i}`, seen)
+        if (found) return found
+    }
 }

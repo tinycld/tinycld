@@ -11,6 +11,7 @@ import type { HubRow } from '../../hooks/useReportsHub'
 import { MAX_TITLE } from '../../lib/hub-rows'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportUIStore } from '../../stores/report-ui-store'
+import { UnpublishDialog } from '../share/UnpublishDialog'
 
 function swallow(event: GestureResponderEvent) {
     event.stopPropagation()
@@ -47,8 +48,13 @@ export function HubRowMenu({ row, actions, onOpen }: HubRowMenuProps) {
     const color = useThemeColor('muted-foreground')
     const openShare = useReportUIStore(s => s.openShare)
     // A modal toggle: local UI state
-    const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
+    const [dialog, setDialog] = useState<'rename' | 'unpublish' | 'delete' | null>(null)
     const { report, access } = row
+    const close = () => setDialog(null)
+    const unpublish = () => {
+        close()
+        actions.setPublished(report.id, false)
+    }
     const specs: MenuItemSpec[] = [
         { id: 'open', label: 'Open', isVisible: true, onSelect: onOpen },
         {
@@ -83,7 +89,7 @@ export function HubRowMenu({ row, actions, onOpen }: HubRowMenuProps) {
             label: 'Unpublish',
             isVisible: access.canPublish && report.published,
             isWrite: true,
-            onSelect: () => actions.setPublished(report.id, false),
+            onSelect: access.losesOnUnpublish ? () => setDialog('unpublish') : unpublish,
         },
         {
             id: 'delete',
@@ -118,7 +124,6 @@ export function HubRowMenu({ row, actions, onOpen }: HubRowMenuProps) {
             <EllipsisVertical size={18} color={color} />
         </Pressable>
     )
-    const close = () => setDialog(null)
     const onConfirmDelete = () => {
         close()
         actions.remove(report.id)
@@ -135,6 +140,14 @@ export function HubRowMenu({ row, actions, onOpen }: HubRowMenuProps) {
                 {items}
             </Menu>
             <RenameDialog isVisible={dialog === 'rename'} row={row} onClose={close} />
+            <UnpublishDialog
+                isVisible={dialog === 'unpublish'}
+                title={report.title}
+                owner={report.owner}
+                isSubmitting={actions.isPending}
+                onClose={close}
+                onConfirm={unpublish}
+            />
             <ConfirmDialog
                 isOpen={dialog === 'delete'}
                 onClose={close}

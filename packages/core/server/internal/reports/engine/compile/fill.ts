@@ -228,6 +228,18 @@ export class Fills {
     }
 }
 
+/** The value of a record, with each part of it in the subquery that `read` makes. */
+function ofRecord(value: SqlValue, read: (part: Expression) => Expression): SqlValue {
+    const { code, label } = value
+    return {
+        ...value,
+        stored: undefined,
+        fragment: read(value.fragment),
+        code: code && 'id' in code ? { ...code, fragment: read(code.fragment) } : code,
+        ...(label && { label: (chosen?: string) => ofRecord(label(chosen), read) }),
+    }
+}
+
 /** The records of a fill. It knows the keys of the groups above. */
 class FillPlace extends RowPlace {
     constructor(
@@ -257,17 +269,7 @@ class FillPlace extends RowPlace {
         const id = records.parentId ?? records.id([])
         const read = (part: Expression) =>
             sql`(SELECT ${part} FROM ${records.name} WHERE ${id} IS +${key})`
-        const ofRecord = (value: SqlValue): SqlValue => {
-            const { code, label } = value
-            return {
-                ...value,
-                stored: undefined,
-                fragment: read(value.fragment),
-                code: code && 'id' in code ? { ...code, fragment: read(code.fragment) } : code,
-                ...(label && { label: (chosen?: string) => ofRecord(label(chosen)) }),
-            }
-        }
-        return recordValue(ofRecord(readPath(records, bound)), group, path)
+        return recordValue(ofRecord(readPath(records, bound), read), group, path)
     }
 
     /** The mark is over all records under all groups above. */

@@ -113,6 +113,47 @@ The rows that a call reads count too. These numbers are from the server, in step
 - **The rule until then:** a `catch` of a job that logs and goes on must throw again when the value is `null` or `undefined`. Do not do this around a function of a package. The helper is `rethrowIfMemoryEnded` in `packages/core/server/memory-ended.ts` (lane 1d, `prune-size`).
 - So read many rows in pages, and only the fields that the call needs. Do not write a read without a limit for a collection that grows.
 
+## Garbage in a cycle stays near the limit
+
+The engine frees an object at once when nothing points at it. Objects that point at each other wait for a collection, and it sets the start of the next one to 1.5 times the size after the last. The server sets no lower start. So above two thirds of the limit (about 10.7 of 16 MiB) no collection starts any more, and a call can end with "out of memory" while it holds garbage.
+
+**A local function that calls itself is such a cycle,** also two local functions that call each other. It holds all that it uses from the function around it. Write it as a function of the module or as a method, with what it needs as arguments. It matters most in code that runs one time for each item of a large input.
+
+Measured with a report, on 2026-12-25: the compiler made such a function for each cell of a layout, and each one held a compiled statement. Highest memory of the run, in a call with 64 MiB:
+
+| Layout | With such functions (KiB) | Without (KiB) | And statements of 150 formula nodes (KiB) |
+|---|---|---|---|
+| 50 rows, 24 columns, no formula in a cell | 19,616 | 16,000 | 12,608 |
+| 100 rows, 36 columns, a value in each cell | 29,184 | 16,992 | 14,688 |
+
+The first number of the second row already has smaller statements, of 120 cells. A statement had 600 cells before.
+
+**A row that stays must not hold a copy of a whole block.** Each section with no rows, or with computed rows in it, kept the cells of all computed rows, and not only its own. With 100 accounts and 36 months, the run needed more than 8,000 KiB for that reason, and now 6,750 or less.
+
+The free memory that a run needs, on a Mac, in steps of 250 KiB:
+
+| Layout | Need (KiB) |
+|---|---|
+| 50 rows, 24 columns, no formula in a cell | 6,750 or less |
+| 130 rows, 36 columns, no formula in a cell | 7,500 |
+| 150 rows, 36 columns, no formula in a cell | 7,750 |
+| 160 rows, 36 columns, no formula in a cell | 8,250 |
+| 60 rows, 36 columns, a value in each cell | 6,750 or less |
+| 60 rows, 36 columns, a value in each cell, and a row of lookups | 7,500 |
+| 100 rows, 36 columns, a value in each cell | 7,750 |
+| 100 rows, 36 columns, a value in each cell, and a row of lookups | 8,250 |
+| 36 rows, 20 columns, a sum of five values in each cell | 7,000 |
+| 100 accounts in rows, 36 months in columns | 6,750 or less |
+| 150 accounts in rows, 36 months in columns | 7,250 |
+
+**On Linux a run needs about 1.1 times as much,** as the code does. So with the floor of 8,500 KiB, the most that fits there is a need of about 7,700 on a Mac. In CI, the 100 rows and 36 columns with values ran, with little room. The same with a row of lookups failed, and so did the 100 accounts before the correction above. Do not take a size that only passes on a Mac.
+
+A layout with lookups has larger statements, of 300 nodes, because each statement reads the rows of the lookups again. So it needs more memory.
+
+These sizes are those of the engine. The interim limit of 10,000 names and values refuses some of them before a run: 100 rows and 36 columns with a value in each cell have 15,926.
+
+`packages/core/server/internal/reports/run-size.test.ts` has its own higher limit, and keeps these sizes: 50 rows and 24 columns, 100 rows and 36 columns with values, 60 rows and 36 columns with values and lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
+
 ## The check
 
 `packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 8,500 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 660 KiB more free than Linux, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`, which has `FLOOR` too.

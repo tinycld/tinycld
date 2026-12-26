@@ -610,6 +610,49 @@ describe('the reports of a user who is deleted', () => {
             expect(await isThere(draft)).toBe(true)
         })
 
+        test('a kept report goes when it is unpublished with no share, and not before', async () => {
+            const draft = await keptDraft({ user: other.id })
+            const [share] = await org.shareIds(draft)
+            const writes = [
+                { update: REPORTS, id: draft, set: { published: true } },
+                { delete: SHARES, id: share ?? '' },
+            ]
+            await org.probe({ op: 'batch', writes })
+            await org.settled()
+            expect(await isThere(draft)).toBe(true)
+
+            await update(boss, REPORTS, draft, { published: false })
+            await org.settled()
+            expect(await isThere(draft)).toBe(false)
+            expect(await deletions(draft)).toMatchObject([
+                { resource_type: REPORTS, actor: boss.id, resource_label: null },
+            ])
+        })
+
+        test('an unpublished report stays with a share, when it is shipped, and when its owner is there', async () => {
+            const shared = await keptDraft({ user: other.id })
+            const shipped = await keptDraft({ user: other.id })
+            const [share] = await org.shareIds(shipped)
+            const owned = await org.report(await org.signIn('member'))
+            const publish = (id: string, more: Row = {}) => ({
+                update: REPORTS,
+                id,
+                set: { published: true, ...more },
+            })
+            const writes = [
+                publish(shared),
+                publish(shipped, { shipped_key: `widgets.${shipped}` }),
+                publish(owned),
+                { delete: SHARES, id: share ?? '' },
+            ]
+            await org.probe({ op: 'batch', writes })
+            for (const id of [shared, shipped, owned]) {
+                await update(boss, REPORTS, id, { published: false })
+            }
+            await org.settled()
+            for (const id of [shared, shipped, owned]) expect(await isThere(id)).toBe(true)
+        })
+
         test('the draft of a person who is there stays with no share', async () => {
             const author = await org.signIn('member')
             const draft = await org.report(author)

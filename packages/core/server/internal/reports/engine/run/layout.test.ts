@@ -37,10 +37,13 @@ function makeDatabase(kinds: number) {
             insert.run(`m${kind}-${month}`, `k${kind}`, day)
         }
     }
+    db.exec('CREATE TABLE zoo_foods AS SELECT * FROM zoo_meals')
     return db
 }
 
-const sources = buildSources([meals], null)
+/** The same rows, for lookups: a statement that reads them has another name in its text. */
+const foods: ReportSource = { ...meals, key: 'zoo.foods', reads: { collection: 'zoo/foods' } }
+const sources = buildSources([meals, foods], null)
 const field = (name: string) => ({ path: [{ field: name }] })
 const grams = { id: 'grams', ...field('grams'), aggregate: 'sum' }
 const columns = [{ id: 'kind', ...field('kind') }, grams]
@@ -87,6 +90,31 @@ async function run(
     const cells = (id: string) => result.rows.find(one => one.id === `c:${id}`)?.cells
     return { ...result, cells, statements: seen.map(statement => plainStatement(statement)) }
 }
+
+const lookup = (i: number) => ({
+    ...{ op: 'lookup', source: 'zoo.foods', value: field('grams'), pick: 'sum' },
+    where: { op: 'eq', args: [field('kind'), { value: `k${i}` }] },
+})
+const wide = [{ id: 'kind', ...field('kind') }, ...times(36, i => ({ ...grams, id: `c${i}` }))]
+
+test('a lookup in a column of the rows makes no statement of the layout larger', async () => {
+    const layout = [section(0), ...times(30, i => row(`r${i}`, { value: i }))]
+    const countWith = async (formula: object) => {
+        const columns = [...wide, { id: 'more', formula }]
+        return (await run(layout, { columns })).statements.length
+    }
+    expect(await countWith(lookup(0))).toBe(await countWith({ value: 1 }))
+})
+
+test.each([
+    [10, 1],
+    [30, 4],
+])('%i rows with a lookup each, in 36 columns, have %i statements', async (rows, reads) => {
+    const layout = [section(0), ...times(rows, i => row(`r${i}`, lookup(i)))]
+    const { cells, statements } = await run(layout, { columns: wide })
+    expect(cells('r0')).toMatchObject({ c0: 24, c35: 24 })
+    expect(statements.filter(({ text }) => text.includes('"zoo_foods"'))).toHaveLength(reads)
+})
 
 test('with a pivot and one group, a section opens for the computed rows inside it', async () => {
     const inside = { ...row('inside', { value: 1000 }), within: 's0' }

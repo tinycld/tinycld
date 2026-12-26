@@ -160,19 +160,25 @@ export class LayoutChecker {
         const own = partOf(row.item.cells, id)
         const derived = plan.derived.has(id) ? column.column.formula : undefined
         const formula = own ?? derived ?? row.item.formula
-        const reads = (node: SpecNode): boolean => {
-            if (node.subtotal) {
-                const earlier = this.#rows.get(node.subtotal)
-                return earlier ? this.#isBlank(earlier, column) : column.blankReadLevel > 1
-            }
-            // Only the formula of a column reads columns, and these are in no circle. A formula of the layout that names one is
-            // refused later, and here it can name its own column.
-            const isOfColumn = formula === derived
-            const read = isOfColumn && node.col ? plan.byId.get(node.col) : undefined
-            if (read) return this.#isBlank(row, read)
-            return (node.args ?? []).some(reads)
+        if (formula === undefined) return false
+        // Only the formula of a column reads columns, and these are in no circle. A formula of the layout that names one is
+        // refused later, and here it can name its own column.
+        return this.#readsBlank(row, column, formula, formula === derived)
+    }
+
+    #readsBlank(
+        row: ComputedRow,
+        column: ColumnPlan,
+        node: SpecNode,
+        isOfColumn: boolean
+    ): boolean {
+        if (node.subtotal) {
+            const earlier = this.#rows.get(node.subtotal)
+            return earlier ? this.#isBlank(earlier, column) : column.blankReadLevel > 1
         }
-        return formula !== undefined && reads(formula)
+        const read = isOfColumn && node.col ? this.checker.plan.byId.get(node.col) : undefined
+        if (read) return this.#isBlank(row, read)
+        return (node.args ?? []).some(arg => this.#readsBlank(row, column, arg, isOfColumn))
     }
 }
 
@@ -282,14 +288,9 @@ class LayoutSizes {
     add(item: LayoutItem, at: string) {
         const { plan } = this.layout.checker
         const cells = new Map<string, number>()
-        const cell = (id: string): number => {
-            const size = cells.get(id) ?? this.#cellSize(item, id, cell)
-            cells.set(id, size)
-            return size
-        }
-        for (const { column } of plan.columns) this.#all += cell(column.id)
+        for (const { column } of plan.columns) this.#all += this.#cell(item, column.id, cells)
         // A period of the run chooses the columns of a pivot, so here only the most that it can have is known
-        this.#all += (plan.pivot?.most ?? 0) * cell('')
+        this.#all += (plan.pivot?.most ?? 0) * this.#cell(item, '', cells)
         const isRowTooLarge = Math.max(...cells.values()) > MOST_ROW_NODES
         if (isRowTooLarge || this.#all > MOST_LAYOUT_NODES) {
             const isOfPivot = plan.pivot && !isRowTooLarge
@@ -308,13 +309,20 @@ class LayoutSizes {
         this.#rows.set(item.within, section)
     }
 
-    #cellSize(item: LayoutItem, id: string, cell: (id: string) => number): number {
+    /** `cells`: the sizes in this row that are known. */
+    #cell(item: LayoutItem, id: string, cells: Map<string, number>): number {
+        const size = cells.get(id) ?? this.#cellSize(item, id, cells)
+        cells.set(id, size)
+        return size
+    }
+
+    #cellSize(item: LayoutItem, id: string, cells: Map<string, number>): number {
         const { plan } = this.layout.checker
         if (id !== '' && !isFigure(this.layout.typeOf(id))) return 1
         const own = partOf(item.cells, id)
         if (own) return this.#formulaSize(own, id)
         const derived = plan.derived.has(id) ? plan.byId.get(id)?.column.formula : undefined
-        if (derived) return this.#derivedSize(derived, cell)
+        if (derived) return this.#derivedSize(item, derived, cells)
         return item.formula ? this.#formulaSize(item.formula, id) : 1
     }
 
@@ -325,8 +333,9 @@ class LayoutSizes {
         return size
     }
 
-    #derivedSize(node: SpecNode, cell: (id: string) => number): number {
-        if (node.col) return cell(node.col)
-        return (node.args ?? []).reduce((sum, arg) => sum + this.#derivedSize(arg, cell), 1)
+    #derivedSize(item: LayoutItem, node: SpecNode, cells: Map<string, number>): number {
+        if (node.col) return this.#cell(item, node.col, cells)
+        const args = node.args ?? []
+        return args.reduce((sum, arg) => sum + this.#derivedSize(item, arg, cells), 1)
     }
 }

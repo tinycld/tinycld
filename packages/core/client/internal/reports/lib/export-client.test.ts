@@ -201,6 +201,15 @@ describe('fetchExport', () => {
         })
     })
 
+    it('says that the report is too large when the call used all its memory', async () => {
+        const error = { code: 'out_of_memory', message: 'The server could not answer.' }
+        const server = fakeReportsServer(() => refusedAnswer(500, { error }))
+        await expect(fetchExport(server.fetch, REQUEST, 'csv')).rejects.toMatchObject({
+            name: 'ExportRefusal',
+            message: 'This report is too large for a file. Choose a shorter period.',
+        })
+    })
+
     it('throws the refusal of the server with its status', async () => {
         const message = 'The report took too long to export.'
         const server = fakeReportsServer(() => refusedAnswer(422, { error: { message } }))

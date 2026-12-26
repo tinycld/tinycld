@@ -1,4 +1,4 @@
-// The ids of many rows, without the rows. At the pin, `db.find` has no choice of fields, and `db.aggregate` has no pages.
+// The ids of many rows, without the rows. `db.find` gives at most 10,000 rows, and `db.aggregate` has no pages.
 //
 // THE INDEX: the collection needs an index with the fields that the filter compares with `_eq` first, and then `id`. Without
 // one, each part reads all the rows again. In SQLite alone, all parts of 100,000 rules took 16.6 s without `enabled` in the

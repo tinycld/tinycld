@@ -50,24 +50,25 @@ export function replaceAliases(
     if (spec.pivot) labelled(spec.pivot)
     const targets = groupTargets(spec, sources, lookups)
 
-    const formula = (source: Source, node: SpecNode) => {
+    // The parts that wait are in a list: a local function that calls itself holds the definition until the end of the call
+    const waiting = formulasOf(spec).map(({ node, part, of = '' }) => {
+        if (part === 'fill') return { source: targets.get(of), node }
+        return { source: part === 'options' ? sources.get(of) : base, node }
+    })
+    for (let next = waiting.pop(); next; next = waiting.pop()) {
+        const { source, node } = next
         path(base, node.outer)
-        const read = lookups.get(node)
         if (node.op === 'lookup') {
             const looked = sources.get(node.source ?? '')
-            if (read) formula(looked, read)
-            if (node.where) formula(looked, node.where)
-            return
+            const read = lookups.get(node)
+            if (read) waiting.push({ source: looked, node: read })
+            if (node.where) waiting.push({ source: looked, node: node.where })
+            continue
         }
         path(node.record ? targets.get(node.record) : source, node.path)
-        for (const arg of node.args ?? []) formula(source, arg)
+        for (const arg of node.args ?? []) waiting.push({ source, node: arg })
         const end = path(source, node.link)
-        if (node.where) formula(end, node.where)
-    }
-
-    for (const { node, part, of = '' } of formulasOf(spec)) {
-        if (part === 'fill') formula(targets.get(of), node)
-        else formula(part === 'options' ? sources.get(of) : base, node)
+        if (node.where) waiting.push({ source: end, node: node.where })
     }
     for (const { optionsFrom: from } of spec.params ?? []) {
         if (!from) continue

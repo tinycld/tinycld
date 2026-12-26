@@ -8,6 +8,7 @@ import type { ReportViewModel } from '../hooks/useReportView'
 import type { RowDrill } from '../hooks/useRowLinks'
 import { shownRunKey, type TableLayout, useTableLayout } from '../hooks/useTableLayout'
 import { layoutNoticeOf } from '../lib/notices'
+import { TOO_LARGE_TO_RUN } from '../lib/run-client'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
 import { exportToolbarItem } from './export/ReportExportMenu'
 import { MessageBody } from './MessageBody'
@@ -112,6 +113,12 @@ function StateBodies({ model }: { model: ReportViewModel }) {
                 testID="report-timeout"
                 message="This report took too long to run"
                 action={retry}
+            />
+            <MessageBody
+                isVisible={state === 'too-large'}
+                testID="report-too-large"
+                message={TOO_LARGE_TO_RUN}
+                action={editAction(model)}
             />
             <MessageBody
                 isVisible={state === 'no-access'}
