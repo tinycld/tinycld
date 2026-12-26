@@ -139,7 +139,9 @@ The largest layouts that run with the free memory of the floor and 16 MiB, as a 
 
 A layout with lookups has larger statements, of 300 nodes, because each statement reads the rows of the lookups again. One with 100 rows and 36 columns, a value in each cell and a row of lookups runs, and one with 120 rows fails.
 
-`packages/core/server/internal/reports/run-size.test.ts` keeps smaller sizes than the largest: 50 rows and 24 columns, 100 rows and 36 columns with and without lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
+These sizes are those of the engine. The interim limit of 10,000 names and values refuses some of them before a run: 100 rows and 36 columns with a value in each cell have 15,926.
+
+`packages/core/server/internal/reports/run-size.test.ts` has its own higher limit, and keeps smaller sizes than the largest: 50 rows and 24 columns, 100 rows and 36 columns with and without lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
 
 ## The check
 

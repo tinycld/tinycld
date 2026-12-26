@@ -227,7 +227,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 | Links that one field path follows | 4 |
 | Title | 200 characters |
 | Description | 2,000 characters |
-| Size of a definition | 256 KiB, and 20,000 names and values |
+| Size of a definition | 128 KiB, and 10,000 names and values |
 | Shares of one report | 200 |
 | Rows in a CSV or Excel file | 50,000 |
 | Time to make a file | 60 seconds |
