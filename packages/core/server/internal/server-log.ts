@@ -80,9 +80,8 @@ export const linesOf = (directory: string, ...texts: string[]) =>
     linesWith(directory, line => texts.every(text => line.includes(text)))
 
 /**
- * Runs writes to a server of `startWithLog`, whose hooks must all end in time. After `hook_timeout`, the client sends a
- * write again for 31 s and says nothing (G127), and a job starts again too. So a write that passes at a second try looks
- * like a good one. The log tells it, and at once. An error of `run` is the `cause` of the error here, as in `withLog`.
+ * Runs writes to a server of `startWithLog`, whose hooks must all end in time. After `hook_timeout`, a job starts again,
+ * so a job that passes at a second try looks like a good one. The log tells it, and at once. An error of `run` is the `cause` of the error here, as in `withLog`.
  */
 export async function inTime<T>(
     server: Pick<TestServer, 'url'>,

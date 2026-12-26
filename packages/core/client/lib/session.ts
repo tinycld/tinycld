@@ -364,8 +364,8 @@ export function subscribeSession(listener: () => void): () => void {
  * Ends the session of `auth` on this device and on the server. With `everywhere`, the server ends each other session of
  * the user too. Each sign-out of the app goes through here. It never waits for the network and never rejects.
  *
- * `isEnded` tells later if the server did it. It is true only when the server said so. It is false after a refusal, and
- * after the time-out of a request with no answer (30 seconds). Ferrobase renews the token before the sign-out, to see
+ * `isEnded` tells later if the server did it. It is true when the server said so, and, without `everywhere`, when the
+ * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of a request with no answer (30 seconds). Ferrobase renews the token before the sign-out, to see
  * whose the cookie is, so there are two requests and that can take 60 seconds.
  */
 export async function signOutOf(

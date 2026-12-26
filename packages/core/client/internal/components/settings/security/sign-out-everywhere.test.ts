@@ -3,6 +3,7 @@ import { type Auth, createAuth, memoryStorage, type ServerSignOut } from '@ferro
 import { signOutEverywhere } from '@tinycld/core/client/internal/components/settings/security/sign-out-everywhere'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
+import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
 import { remove, rows } from '@tinycld/core/server/internal/schema-client'
@@ -224,7 +225,27 @@ test('a session with an old token asks for a new one, and then signs out each de
     expect(await isOtherSignedIn()).toBe(false)
 })
 
-// `user_changed` comes with a later version of Ferrobase: the sessions of the user on this browser were gone already
+// The tabs of a browser have one cookie, here one token store. The person of this tab must not end the sessions of the
+// user who signed in since
+test('after another tab signed in as another user, it ends no session of that user', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const otherTab = createAuth({
+        url: server.url,
+        storage: tokenStorage,
+        plainStorage: memoryStorage(),
+    })
+    await otherTab.signIn(OTHER_EMAIL, PASSWORD)
+    // The token in memory of this tab is old by then
+    const later = Date.now() + 24 * 60 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    const done = signOutEverywhere(own)
+    clock.mockRestore()
+    await done
+    expect(notice()).toBe(NOT_ENDED)
+    expect(await otherTab.listSessions()).not.toEqual([])
+})
+
+// The app says that it worked only for the exact result of a success
 test.each([
     [
         'the error user_changed',

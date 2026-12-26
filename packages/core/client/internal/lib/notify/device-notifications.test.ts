@@ -595,9 +595,15 @@ test('a removed server loses the phone when the app has only an expired token fo
     const reader = await readerOf()
     const sessions = (await reader.listSessions()).length
     network.answer = expired(bearer)
+    network.sent = []
     await removeSavedServer(url)
     expect(isInList(url)).toBe(false)
     expect(await devices()).toEqual([])
+    // The server removes the phone with the session too, so this proves that the app asked, with a new token
+    expect(network.sent.slice(0, 2)).toEqual([
+        'POST /api/auth/refresh',
+        expect.stringMatching(/^DELETE \/api\/push\/devices\//),
+    ])
     await untilPasses(async () => expect(await reader.listSessions()).toHaveLength(sessions - 1))
 })
 
@@ -676,6 +682,8 @@ test('a registration that is on its way when the server is removed leaves no pho
     await removed
     await device.idle()
     expect(await devices()).toEqual([])
+    // The server removes the phone with the session too, so this proves that the app asked for it
+    expect(network.sent.some(line => line.startsWith(`DELETE ${DEVICES}`))).toBe(true)
 })
 
 test('a removed server whose session is over leaves the list', async () => {

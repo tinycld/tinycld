@@ -125,6 +125,7 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${value})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'gadgets:note', 'params', json_object('title', \${text}))) FROM action
         ) WHERE id = \${id}\`)
+    // A large record with no event: the test makes its job itself
     if (op === 'large label') return db.transaction(async tx => {
         const { id } = await tx.create('core/labels', { name: 'eats', color: 'red', scope: 'shared' })
         await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(1850000)), '0', 'x') WHERE id = \${id}\`
@@ -433,9 +434,10 @@ const failuresOf = async (id: string) => {
     return { enabled: rule?.enabled, failed_runs: rule?.failed_runs }
 }
 
-// The hook of a write finds a text that is too long. A row that grows after the event still comes to a job: here the rows
-// are there before the rule, and the test makes the jobs
-test('20 records that fill the memory do not turn off a rule that a save takes', async () => {
+// The engine blames the item, and not the rule, only for a large record. Such a record alone cannot end a call, as the
+// read bound refuses a larger row. So the function of the package takes the memory for it. The records are there before
+// the rule, and the test makes the jobs
+test('20 large records at which the call runs out of memory do not turn off a rule that a save takes', async () => {
     const records: unknown[] = []
     for (let record = 0; record < 20; record++) records.push(await probe({ op: 'large label' }))
     await settleJobs(server)
