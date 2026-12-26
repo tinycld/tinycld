@@ -57,7 +57,7 @@ export function createDeviceNotifications(options: DeviceOptions) {
     const local = createLocalNotifications(notifications, permission)
     const useThisPhone = create<ThisPhone>()(() => NO_PHONE)
 
-    /** What each server got in this run, as `<user> <token>`. Each start of the app registers again. */
+    /** What each server got in this run, as `<session> <token>`. Each start of the app registers again. */
     const registered = new Map<string, string>()
     /** The servers that cannot push to this phone, because the last try to register did not work. */
     const failed = new Set<string>()
@@ -113,8 +113,10 @@ export function createDeviceNotifications(options: DeviceOptions) {
 
     async function register(db: Db, token: string): Promise<void> {
         const { url, userId, auth } = db
-        const isGone = () => auth.state !== 'signedIn' || auth.user?.id !== userId
-        const mark = `${userId} ${token}`
+        // The server keeps a row for one session: the same user in a new session has none
+        const session = auth.session?.id
+        const isGone = () => auth.state !== 'signedIn' || auth.session?.id !== session
+        const mark = `${session} ${token}`
         if (isGone() || savedDevice(url)?.isRemoved) return
         if (registered.get(url) !== mark) {
             const device = { platform, token, bundle: BUNDLE, environment }
@@ -210,10 +212,27 @@ export function createDeviceNotifications(options: DeviceOptions) {
         showThisPhone()
         local.cleanUp().catch(error => logFailure('core.notify.clean-up', error))
     })
+    let stopWatching: (() => void) | undefined
+
+    /** A sign-in over a live session gives no new `Db`, but the new session has no row on the server. */
+    function watchSession(): void {
+        stopWatching?.()
+        const auth = currentDb()?.auth
+        let session = auth?.session?.id
+        stopWatching = auth?.subscribe(() => {
+            const next = auth.session?.id
+            if (next === undefined || next === session) return
+            session = next
+            follow()
+        })
+    }
+
     subscribeDb(() => {
         showThisPhone()
+        watchSession()
         follow()
     })
+    watchSession()
     onFront(() => follow())
     // iOS also tells the token after each question for it, so a new question here would never end
     notifications.addPushTokenListener(({ data }) => follow(data))

@@ -255,6 +255,51 @@ test('a sign-in registers the phone, and the server removes it at the sign-out',
     expect(removals()).toEqual([])
 })
 
+// The row belongs to the session, and the server removed it with the first one
+test('a late answer for the session before does not stand in the way of the new one', async () => {
+    const devices = await devicesOf()
+    const answer = Promise.withResolvers<void>()
+    network.after = async request => {
+        if (request === `POST ${DEVICES}`) await answer.promise
+    }
+    const { auth } = await signIn()
+    await hasCount(devices, 1)
+    // The one answer stays held
+    network.after = async () => {}
+    await signOutOf(auth)
+    await hasCount(devices, 0)
+    await signIn()
+    answer.resolve()
+    await device.idle()
+    const rows = await devices()
+    expect(rows).toHaveLength(1)
+    expect(savedDevice(servers[0].url)?.id).toBe(rows[0]?.id)
+})
+
+test('a sign-in over a live session registers the phone for the new session', async () => {
+    const devices = await devicesOf()
+    const reader = await readerOf()
+    const { auth } = await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    const before = auth.session?.id ?? ''
+
+    network.sent = []
+    await signIn()
+    expect(auth.session?.id).not.toBe(before)
+    await device.idle()
+    expect(network.sent).toContain(`POST ${DEVICES}`)
+    const rows = await devices()
+    expect(rows).toHaveLength(1)
+    expect(savedDevice(servers[0].url)?.id).toBe(rows[0]?.id)
+
+    // The session before lives on. So the server removes the row here only when it is that of the new session
+    await signOutOf(auth)
+    expect((await reader.listSessions()).map(({ id }) => id)).toContain(before)
+    await hasCount(devices, 0)
+    expect(removals()).toEqual([])
+})
+
 test('a phone with no permission registers nothing, and one that lost it is removed', async () => {
     const devices = await devicesOf()
     phone.isGranted = false
