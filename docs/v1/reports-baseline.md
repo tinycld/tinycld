@@ -989,6 +989,29 @@ The last step has three parts: one read of the lines for the four lookups, each 
 
 - The change costs at most 3%. Both columns are up to 11% above the table of the pin `6fcd7676a`. Nobody looked for the cause of that.
 
+**At the pin `c3f57962b`**, measured on 2026-12-26 with a release build of it. Both slots of the machine were taken. The load was 7.3 to 10.8 before the change, and 5.5 to 7.3 after it. This pin puts a barrier on each collection whose rule hides rows, so no condition of a statement got to an index. The change gives the conditions to `read.table` as a filter ("A read rule that keeps the indexes" in `CONVERSION.md`). Medians of 5, in ms:
+
+| Case | Limit | Pin `fb8af7ebf` | New pin, no change | New pin, with the filters |
+|---|---|---|---|---|
+| Trial Balance, 300 lines | 100 | 65 | 12 | 11 |
+| Balance Sheet, 300 lines | 300 | 119 | 66 | 65 |
+| Trial Balance, 3,000 lines | 70 | 68 | 16 | 14 |
+| Balance Sheet, 3,000 lines | 350 | 127 | 73 | 72 |
+| Trial Balance, 30,000 lines | 400 | 92 | 39 | 38 |
+| Balance Sheet, 30,000 lines | 1,000 | 197 | 146 | 148 |
+| Ledger, 60 accounts | none | 113 | 53 | 63 |
+| Ledger, 200 accounts | none | 127 | 75 | 83 |
+| Year with a running balance, 50,000 lines | 2,000 | 228 | 250 | 211 |
+| One month of one account, 50,000 lines | 1,000 | 141 | 179 | 114 |
+| Year with a running balance, 500,000 lines | 2,000 | 1,635 | **2,053**, does not pass | 1,645 |
+| One month of one account, 500,000 lines | 1,000 | 476 | **1,478**, does not pass | 605 |
+| Balance Sheet, 500,000 lines | 2,000 | 1,396 | 1,505 | 1,429 |
+| CSV, 500,000 lines | 5,000 | 2,363 | 2,481 | 2,478 |
+| Excel, 500,000 lines | none | 4,435 | 4,642 | 4,576 |
+
+- The small reports are about 50 ms faster at this pin, which is not the work of the engine.
+- The month stays slower than at the old pin. A join whose ids are not known before the statement reads the whole joined collection.
+
 ### Make the data again
 
 `docs/v1/reports-baseline/` has all that is necessary (121 KB):
