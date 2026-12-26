@@ -93,8 +93,9 @@ export const BLOCK = 'block'
 
 // A call of the server holds one statement at a time, and a node of a formula takes up to 7 KiB of its memory
 const MOST_NODES = 150
-// Each statement reads the rows of its lookups again, which can be all lines of a ledger. So there are fewer of them
-const MOST_NODES_WITH_LOOKUPS = 300
+// Each statement reads the rows of its lookups again, which can be all lines of a ledger. So a layout with lookups has fewer
+// of them: one if it is small, because a small definition leaves more memory
+const MOST_NODES_WITH_LOOKUPS = { alone: 600, inPart: 300 }
 // SQLite takes 2,000 columns, and a cell has up to three: its value, its currency and its mark. One column of the report can
 // have more cells than a part
 const MOST_COLUMNS = 1900
@@ -159,8 +160,30 @@ export function layoutParts(plan: Plan, pivots: number): LayoutColumn[][] {
         ...(cell ? Array.from({ length: pivots }, (_, pivot) => ({ column: cell, pivot })) : []),
     ]
     const rows = computedRows(layout)
-    const most = plan.lookups.size > 0 ? MOST_NODES_WITH_LOOKUPS : MOST_NODES
-    const inPivot = pivots > 0 ? sizeOf(plan, rows) : 0
+    // Not `plan.lookups` alone: it also has those of the filter and of the rows, which no statement of the layout reads
+    const derived = plan.columns.filter(({ column }) => plan.derived.has(column.id))
+    const formulas = [
+        ...rows.flatMap(({ item }) => [item.formula, ...Object.values(item.cells ?? {})]),
+        ...derived.map(({ column }) => column.formula),
+    ]
+    if (!formulas.some(node => node && readsLookup(plan, node))) {
+        return divide(plan, rows, all, MOST_NODES)
+    }
+    const one = divide(plan, rows, all, MOST_NODES_WITH_LOOKUPS.alone)
+    return one.length === 1 ? one : divide(plan, rows, all, MOST_NODES_WITH_LOOKUPS.inPart)
+}
+
+const readsLookup = (plan: Plan, node: SpecNode): boolean =>
+    plan.lookups.has(node) || (node.args ?? []).some(arg => readsLookup(plan, arg))
+
+/** `all` in parts with at most `most` nodes. A column with more is a part of its own. */
+function divide(
+    plan: Plan,
+    rows: readonly ComputedRow[],
+    all: readonly LayoutColumn[],
+    most: number
+): LayoutColumn[][] {
+    const inPivot = all.some(({ pivot }) => pivot !== undefined) ? sizeOf(plan, rows) : 0
     const parts: LayoutColumn[][] = []
     let read = new Set<ColumnPlan>()
     let size = 0
@@ -197,8 +220,9 @@ function sizeOf(plan: Plan, rows: readonly ComputedRow[], column?: ColumnPlan): 
     }, 0)
 }
 
-/** The total of a section adds the rows in it. */
+/** The total of a section adds the rows in it. All cells of a statement share a lookup that reads no section. */
 function nodesOf(plan: Plan, row: ComputedRow, node: SpecNode): number {
+    if (plan.lookups.has(node) && !readsSection(plan, node)) return 1
     const parts = [...(node.args ?? []), node.where, plan.lookups.get(node)]
     const inside = row.within.get(node.subtotal ?? '')?.length ?? 0
     return parts.reduce((sum, part) => sum + (part ? nodesOf(plan, row, part) : 0), 1 + inside)

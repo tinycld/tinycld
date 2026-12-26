@@ -115,7 +115,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 ## Garbage in a cycle stays near the limit
 
-The engine frees an object at once when nothing points at it. Objects that point at each other wait for a collection, and it sets the start of the next one to 1.5 times the size after the last. The server sets no lower start. So above two thirds of the limit (about 10.9 of 16 MiB) no collection starts any more, and a call can end with "out of memory" while it holds garbage.
+The engine frees an object at once when nothing points at it. Objects that point at each other wait for a collection, and it sets the start of the next one to 1.5 times the size after the last. The server sets no lower start. So above two thirds of the limit (about 10.7 of 16 MiB) no collection starts any more, and a call can end with "out of memory" while it holds garbage.
 
 **A local function that calls itself is such a cycle,** also two local functions that call each other. It holds all that it uses from the function around it. Write it as a function of the module or as a method, with what it needs as arguments. It matters most in code that runs one time for each item of a large input.
 
@@ -137,7 +137,9 @@ The largest layouts that run with the free memory of the floor and 16 MiB, as a 
 | A sum of five values in each cell | 36 rows, 20 columns | larger ones not measured |
 | Accounts in rows, months in columns | 150 rows, 36 columns | larger ones not measured |
 
-`packages/core/server/internal/reports/run-size.test.ts` keeps four of these sizes. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
+A layout with lookups has larger statements, of 300 nodes, because each statement reads the rows of the lookups again. One with 100 rows and 36 columns, a value in each cell and a row of lookups runs, and one with 120 rows fails.
+
+`packages/core/server/internal/reports/run-size.test.ts` keeps smaller sizes than the largest: 50 rows and 24 columns, 100 rows and 36 columns with and without lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
 
 ## The check
 

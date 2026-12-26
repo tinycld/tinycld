@@ -52,11 +52,15 @@ const computed = (rows: number, columns: number, cell?: object) =>
 const months = (accounts: number, columns: number) => {
     const isOrder = { op: 'eq', args: [{ path: [{ field: 'title' }] }, { value: 'Alpha' }] }
     const formula = { op: 'if', args: [isOrder, { path: [{ field: 'amount' }] }, { value: 0 }] }
+    // Only Alpha has orders, and each total adds it
     const sections = many(accounts, i => ({ section: `s${i}`, title: `S${i}`, key: `S${i}` }))
     const totals = many(accounts / 5, r => ({
         row: `r${r}`,
         label: `Total ${r}`,
-        formula: { op: 'add', args: many(5, i => ({ subtotal: `s${r * 5 + i}` })) },
+        formula: {
+            op: 'add',
+            args: ['alpha', ...many(5, i => `s${r * 5 + i}`)].map(subtotal => ({ subtotal })),
+        },
     }))
     return report(amounts(columns, { formula }), [alpha, ...sections, ...totals])
 }
@@ -81,7 +85,7 @@ test.each([
         7,
     ],
     ['36 rows and 20 columns with a sum of five in each cell', computed(36, 20, sum), 36, 10],
-    ['100 accounts and 36 months', months(100, 36), 20, 0],
+    ['100 accounts and 36 months', months(100, 36), 20, 100],
 ])('a statement of %s runs and has a file', async (_, spec, rows, figure) => {
     const { admin, addReport } = world
     const { status, body, text } = await run(admin, { spec })

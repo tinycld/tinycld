@@ -6,6 +6,7 @@ const DRAFT_AGAIN = 'It is a draft again. Only its owner and the people with a s
 // The rules do not let this person read the shares, so the text cannot say which of the two happens
 const OWNER_REMOVED =
     'Its owner was removed. If nobody has a share, nobody can open this report as a draft. It is then deleted.'
+const OWNER_UNKNOWN = 'If its owner was removed and nobody has a share, the report is deleted.'
 
 interface UnpublishDialogProps {
     isVisible: boolean
@@ -25,8 +26,9 @@ export function UnpublishDialog({ isVisible, ...props }: UnpublishDialogProps) {
 function OpenUnpublishDialog(props: Omit<UnpublishDialogProps, 'isVisible'>) {
     const { title, owner, isSubmitting, onClose, onConfirm } = props
     const { record, isLoading } = useRecord(useUsers(), owner)
-    const isOwnerThere = record !== undefined && record.deleted !== true
-    const effect = isOwnerThere ? DRAFT_AGAIN : OWNER_REMOVED
+    const known = record?.deleted === true ? OWNER_REMOVED : DRAFT_AGAIN
+    // With no row, the load failed: a removed person keeps the row
+    const effect = record === undefined ? OWNER_UNKNOWN : known
     const message = isLoading ? undefined : `You lose this report. ${effect}`
     return (
         <ConfirmDialog
