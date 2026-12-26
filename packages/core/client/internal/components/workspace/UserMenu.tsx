@@ -56,22 +56,18 @@ export function UserMenu() {
 }
 
 function ServersSection({ onRemove }: { onRemove: (server: SavedServer) => void }) {
-    const { servers, activeOrigin, leaving, switchTo } = useSavedServers()
+    const { servers, activeOrigin, switchTo } = useSavedServers()
     if (servers.length < 2) return null
 
     // On web a row opens another page, so it is a link that a new tab can open too
     const hrefOf = (origin: string) =>
-        canSwitchInPlace() || leaving.includes(origin)
-            ? undefined
-            : switchUrlFor(origin, activeOrigin)
+        canSwitchInPlace() ? undefined : switchUrlFor(origin, activeOrigin)
     const rows = servers.map(({ origin, label }) => (
         <Menu.Item
             key={origin}
             label={label}
-            description={leaving.includes(origin) ? 'Removing…' : undefined}
             icon={Server}
             isSelected={origin === activeOrigin}
-            isDisabled={leaving.includes(origin)}
             href={hrefOf(origin)}
             onSelect={() => switchTo(origin)}
         />
@@ -84,7 +80,6 @@ function ServersSection({ onRemove }: { onRemove: (server: SavedServer) => void 
                 label={server.label}
                 icon={Server}
                 isDestructive
-                isDisabled={leaving.includes(server.origin)}
                 onSelect={() => onRemove(server)}
             />
         ))

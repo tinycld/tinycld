@@ -30,7 +30,6 @@ let now: number
 const open = vi.fn()
 const switchTo = vi.fn((url: string) => {
     current = url
-    return true
 })
 let change: () => void
 
@@ -137,7 +136,6 @@ test('a tap for the user of another saved server goes to that server first', () 
         current = url
         users[B] = undefined
         change()
-        return true
     })
     tell()
     expect(switchTo.mock.calls).toEqual([[B]])
@@ -154,23 +152,8 @@ test('a tap changes the server one time only', () => {
     switchTo.mockImplementationOnce(() => {
         // The user went back to the first server by hand
         current = A
-        return true
     })
     tell()
-    change()
-    expect(switchTo).toHaveBeenCalledOnce()
-    expect(open).not.toHaveBeenCalled()
-})
-
-test('a tap for a server that refuses the switch, as one that is leaving, opens nothing', () => {
-    start().setReady()
-    users[B] = 'u2'
-    users[A] = null
-    tap({ user: 'u2', path: PAGE })
-    switchTo.mockImplementationOnce(() => false)
-    tell()
-    // Also not when the same user id signs in on the server of the screen
-    users[A] = 'u2'
     change()
     expect(switchTo).toHaveBeenCalledOnce()
     expect(open).not.toHaveBeenCalled()
