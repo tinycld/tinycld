@@ -124,7 +124,19 @@ const isOtherSignedIn = () =>
         () => false
     )
 
+// Each sign-out renews first, so the server can get the two requests in each order. The normal one first ends the session,
+// and the sign-out on each device then has none: the app says so (the next test). Here the order is the other one
 test('a normal sign-out at the same time does not take its place', async () => {
+    const answered = Promise.withResolvers<void>()
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).endsWith('/sign-out')) await answered.promise
+        const answer = await realFetch(input, init)
+        if (String(input).endsWith('/sign-out-all')) answered.resolve()
+        return answer
+    })
+    // The normal one is refused then
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const everywhere = signOutEverywhere(own)
     await Promise.all([everywhere, signOutOf(own)])
     expect(notice()).toBe(ENDED)
