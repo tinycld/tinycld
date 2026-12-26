@@ -199,12 +199,16 @@ test.each([
     ],
 ])('a sign-out ends the session on the server: %s', async (_name, run) => {
     const token = await run()
-    const again = await fetch(`${first.url}/api/auth/refresh`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ refreshToken: token }),
+    // Ferrobase renews the token first, to see whose the session is. So the sign-out itself is the second request, and
+    // it can still run here
+    await vi.waitFor(async () => {
+        const again = await fetch(`${first.url}/api/auth/refresh`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ refreshToken: token }),
+        })
+        expect(again.status).toBe(401)
     })
-    expect(again.status).toBe(401)
     // The tests below start with no server
     await forgetAll()
 })

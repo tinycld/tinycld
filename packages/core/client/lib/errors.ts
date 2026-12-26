@@ -72,7 +72,8 @@ export const isUnreached = (error: unknown): boolean =>
         ? error.code === 'offline'
         : isRecord(error) && error.name === 'ServerUnreachableError'
 
-const SESSION_END_CODES = new Set(['closed', 'signed_out', 'other_user'])
+// `user_changed`: a refresh gave the session of another user, whom another tab signed in
+const SESSION_END_CODES = new Set(['closed', 'signed_out', 'other_user', 'user_changed'])
 
 /** The request ended because its user signed out, or because another user signed in. It is no failure to show. */
 export const isSessionEnd = (error: unknown): boolean =>

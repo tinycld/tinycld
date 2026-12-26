@@ -7,7 +7,7 @@ import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-va
 import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
-import { CALL_MEMORY, codeToFloor } from '@tinycld/core/server/internal/call-memory'
+import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import {
     insert,
     rows,
@@ -140,10 +140,9 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
-    const atFloor = await codeToFloor()
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
-    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER + atFloor })
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
     // The probe is the code of a package with full authority in a call
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
@@ -151,7 +150,6 @@ beforeAll(async () => {
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
     )
     clients = testClients(server)
-    // It looks for the free memory with about 14 calls first
 }, 120_000)
 
 afterAll(async () => {

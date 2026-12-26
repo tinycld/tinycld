@@ -442,7 +442,7 @@ describe('the Db of the app', () => {
     })
 
     // The refresh token of the browser is one cookie for all tabs, so another tab can change its user
-    test('follows a refresh that gives another user', async () => {
+    test('has no data after a refresh that gives another user', async () => {
         setActiveServer(server.url)
         const owner = await signIn(OWNER)
         const live = liveOf(owner, 'user_preferences')
@@ -464,8 +464,10 @@ describe('the Db of the app', () => {
         onTestFinished(() => clock.mockRestore())
         await auth?.accessToken()
 
+        // Ferrobase gives no session of another user to this `Auth`. The event of the other tab then opens a new one
         expect(currentSession()?.auth).toBe(auth)
-        expect(currentDb()?.userId).toBe(memberId)
+        expect(auth?.user).toBeNull()
+        expect(currentDb()).toBeNull()
         expect(live.size).toBe(0)
         expect(collectionOf(owner, 'user_preferences').size).toBe(0)
     })
@@ -590,11 +592,8 @@ describe('the Db of the app', () => {
         setActiveServer(server.url)
         const owner = await signIn(OWNER)
         const auth = currentSession()?.auth
-        const otherTab = createAuth({
-            url: server.url,
-            storage: tokenStorage,
-            plainStorage: memoryStorage(),
-        })
+        // With no `plainStorage`, the tab writes its user where this one reads it, as two tabs of a browser do
+        const otherTab = createAuth({ url: server.url, storage: tokenStorage })
         await otherTab.signIn(MEMBER, PASSWORD)
         const newValue = otherTab.user?.id
         browser.dispatchEvent(

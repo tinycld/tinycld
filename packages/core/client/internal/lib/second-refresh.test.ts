@@ -320,11 +320,19 @@ async function changeUser({ auth }: Session) {
 }
 
 test.each([
-    ['the late answer to the first one', [answerAfter(10_000)], [200]],
-    ['the refusal of the second one', [answerLost], [200, 401]],
-])('another user signs in while a renewal is open: %s changes nothing', async (_what, fates, statuses) => {
+    ['the late answer to the first one', [answerAfter(10_000)], [200], false],
+    ['the refusal of the second one', [answerLost], [200, 401], true],
+])('another user signs in while a renewal is open: %s changes nothing', async (_what, fates, statuses, endsFirst) => {
     const { seen, session, storedToken } = await startWith(...fates)
     await untilDone(seen, 1)
+    // The sign-out joins the open renewal, so the server ends the session only after it. For a refusal, it ends here
+    if (endsFirst) {
+        await fetch(`${server.url}/api/auth/sign-out`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ refreshToken: storedToken() }),
+        })
+    }
     await changeUser(session)
     const token = storedToken()
     await advance(15_000)

@@ -183,7 +183,8 @@ test('a request does not go out as the user that its own token renewal gives', a
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60 * 1000)
     const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
     await expect(request).rejects.toMatchObject({ code: 'other_user' })
-    expect(currentSession()?.auth.user?.id).toBe(otherTab.user?.id)
+    // The `Auth` of this tab keeps no session of another user
+    expect(currentSession()?.auth.user).toBeNull()
     expect(sent).toEqual([])
 })
 
@@ -230,17 +231,17 @@ async function renewAsMember(turn: number, answer: () => Response) {
         if (renewals !== turn) return real(input, init)
         return real(input, { ...init, body: JSON.stringify({ refreshToken: memberToken }) })
     })
-    return { sent, memberId: otherTab.user?.id }
+    return { sent }
 }
 
 test('a request does not go out again as the user that a renewal after a 401 gives', async () => {
     const serverFetch = fetchOfUser()
     const expired = () =>
         Response.json({ error: { code: 'token_expired', message: '' } }, { status: 401 })
-    const { sent, memberId } = await renewAsMember(1, expired)
+    const { sent } = await renewAsMember(1, expired)
     const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
     await expect(request).rejects.toMatchObject({ code: 'other_user' })
-    expect(currentSession()?.auth.user?.id).toBe(memberId)
+    expect(currentSession()?.auth.user).toBeNull()
     expect(sent).toHaveLength(1)
     expect(isReachable()).toBe(true)
 })
@@ -249,7 +250,7 @@ test('a request does not go out again as the user that a renewal after a 401 giv
 // clock that jumps at each read does, and then the token is renewed for each use.
 test('a request does not go out as the next user when the clock of the device jumps', async () => {
     const serverFetch = fetchOfUser()
-    const { sent, memberId } = await renewAsMember(2, () => new Response('ok'))
+    const { sent } = await renewAsMember(2, () => new Response('ok'))
     let now = Date.now()
     vi.spyOn(Date, 'now').mockImplementation(() => {
         now += 60 * 60 * 1000
@@ -257,7 +258,7 @@ test('a request does not go out as the next user when the clock of the device ju
     })
     const request = serverFetch(ROUTE, { method: 'POST', body: 'of the owner' })
     await expect(request).rejects.toMatchObject({ code: 'other_user' })
-    expect(currentSession()?.auth.user?.id).toBe(memberId)
+    expect(currentSession()?.auth.user).toBeNull()
     expect(sent).toEqual([])
 })
 

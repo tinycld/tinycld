@@ -130,13 +130,15 @@ test('a normal sign-out at the same time does not take its place', async () => {
     expect(await isOtherSignedIn()).toBe(false)
 })
 
-// The normal one took the token of the app, and the server ends the session before it gives a new one
+// The normal one took the token of the app, and the server ends the session before it gives a new one. Each sign-out
+// renews first, so only the renewal of the second one waits
 test('after a normal sign-out that the server did first, it says that the others can still be signed in', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const normal = Promise.withResolvers<void>()
     const realFetch = globalThis.fetch
+    let renewals = 0
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-        if (String(input).endsWith('/refresh')) await normal.promise
+        if (String(input).endsWith('/refresh') && ++renewals > 1) await normal.promise
         return realFetch(input, init)
     })
     const signedOut = signOutOf(own)

@@ -365,8 +365,8 @@ export function subscribeSession(listener: () => void): () => void {
  * the user too. Each sign-out of the app goes through here. It never waits for the network and never rejects.
  *
  * `isEnded` tells later if the server did it. It is true only when the server said so. It is false after a refusal, and
- * after the time-out of a request with no answer (30 seconds). With `everywhere` and an old token there are two requests,
- * so that can take 60 seconds.
+ * after the time-out of a request with no answer (30 seconds). Ferrobase renews the token before the sign-out, to see
+ * whose the cookie is, so there are two requests and that can take 60 seconds.
  */
 export async function signOutOf(
     auth: Auth,
@@ -375,7 +375,10 @@ export async function signOutOf(
     const { server, storage } = await (everywhere ? auth.signOutAll() : auth.signOut())
     const isEnded = server.then(({ serverEnded, error }) => {
         // Exact: a later version of Ferrobase can give a result that this code does not know
-        const isConfirmed = serverEnded === true && error === null
+        // A renewal that the server refuses means that there was no session to end. That is not true for the other
+        // sessions of the user
+        const isGone = !everywhere && error?.code === 'invalid_refresh'
+        const isConfirmed = isGone || (serverEnded === true && error === null)
         if (!isConfirmed) {
             const extra = { code: error?.code, everywhere }
             log.warn('core.session.sign-out', 'the server did not end the session', extra)

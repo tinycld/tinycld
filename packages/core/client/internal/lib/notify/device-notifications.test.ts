@@ -391,7 +391,7 @@ test('a removal that comes late does not take the phone from its next user', asy
     await second.push.removeDevice(next)
 })
 
-test('with no access token the sign-out ends the session, and the phone stays on the server', async () => {
+test('with no access token the sign-out ends the session, and the phone goes with it', async () => {
     const reader = await readerOf()
     const { url } = servers[0]
     const stores = { storage: memoryStorage(), plainStorage: memoryStorage(), fetch: sessionFetch }
@@ -408,8 +408,8 @@ test('with no access token the sign-out ends the session, and the phone stays on
     const { server } = await createAuth({ url, ...stores }).signOut()
     expect(await server).toEqual({ serverEnded: true, error: null })
     expect(await reader.listSessions()).toHaveLength(sessions - 1)
-    expect((await reader.push.devices()).map(row => row.id)).toEqual([id])
-    await reader.push.removeDevice(id)
+    // The server removes the phone with the session that registered it
+    expect((await reader.push.devices()).map(row => row.id)).not.toContain(id)
 })
 
 test('a phone whose session the server ended registers again at the next sign-in', async () => {
@@ -687,12 +687,11 @@ test('a removed server whose session is over leaves the list', async () => {
     }
     await removeSavedServer(url)
     expect(isInList(url)).toBe(false)
-    // Nobody can remove the device with a session that is over (G129)
-    const [{ id }] = await devices()
-    await reader.push.removeDevice(id)
+    // The server removed the device when the session ended
+    expect(await devices()).toEqual([])
 })
 
-test('a removed server where the phone is not registered gets no renewal', async () => {
+test('a removed server where the phone is not registered gets only the renewal of the sign-out', async () => {
     phone.isGranted = false
     await signIn()
     await signIn(EMAIL, servers[1])
@@ -700,7 +699,7 @@ test('a removed server where the phone is not registered gets no renewal', async
     network.sent = []
     await removeSavedServer(servers[0].url)
     expect(isInList(servers[0].url)).toBe(false)
-    expect(network.sent).not.toContain('POST /api/auth/refresh')
+    expect(network.sent.filter(line => line === 'POST /api/auth/refresh')).toHaveLength(1)
 })
 
 test('the channel of Android is there before any question', () => {

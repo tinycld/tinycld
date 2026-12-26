@@ -1,5 +1,20 @@
 # Memory of a call
 
+## Since the pin `c3f57962b`: the load does not count against a call
+
+The pin has G125. The limit of a call is the loaded size plus the call memory. A call without memory ends with `out_of_memory`, and no JavaScript sees it. The text below this part is from before.
+
+Measured on a Mac, in the app of the check:
+
+| Pin | Free for the data of a call (KiB) | Room left for the load (KiB) |
+|---|---|---|
+| `9a1fb8ef0` | 9,426 | not measured |
+| `c3f57962b` | 16,344 | 8,384 |
+
+- **The check of the floor cannot fail now.** Its new form waits for the owner. `FLOOR` stays.
+- **The load has a limit too.** It must fit in the call memory (16 MiB), for the server code of all packages together. Above that, the server does not start.
+- `codeToFloor()` is removed. Its buffer was made at load, so it did not take memory from a call. Tests of large data now have the 16 MiB of an installation.
+
 A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). This is the default. A package can give the calls of its routes and rpc functions another value with `routeMemoryMb` in its manifest. By default each call starts a new runtime. That runtime loads the server code of all packages, and the code counts against the 16 MiB. This page says what the code takes, and what we tried.
 
 **All numbers are from a Mac**, on 2026-12-24, with one exception: the number of the check on Linux. On Linux the engine counts 8 bytes more for each allocation, so less memory is left there. We counted 70,920 allocations after the load. That is 554 KiB, most of the difference of 660 KiB.

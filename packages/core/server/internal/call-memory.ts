@@ -19,17 +19,11 @@ export const KIB = 1024
  * than one on macOS, so a change can pass on a Mac and fail in CI.
  *
  * Remove or raise when the pin has G125.
+ *
+ * The pin has G125: a call has `CALL_MEMORY` for its data and the load does not count. So this check cannot fail now.
+ * The new form of the check waits for the owner.
  */
 export const FLOOR = 8500
-
-/**
- * Server code that leaves a call only the memory of the floor. With it, a test of large data has the same memory on each
- * system, and stays the same while the code of core grows. The server needs `CALL_MEMORY`, and no runtime that stays.
- */
-export async function codeToFloor(): Promise<string> {
-    const above = Math.max(0, (await freeCallMemory()) - FLOOR)
-    return `\nglobalThis.memoryAboveTheFloor = new Uint8Array(${above * KIB})\n`
-}
 
 // The buffer is one allocation, and the engine counts its size. So the largest one that a call can hold is the memory that
 // the engine, the server code of core and this package leave.

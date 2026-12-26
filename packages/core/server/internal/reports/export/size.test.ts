@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId } from '@ferrobase/client'
-import { CALL_MEMORY, codeToFloor } from '@tinycld/core/server/internal/call-memory'
+import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import {
     type RecordedFile,
     zooSources,
@@ -188,11 +188,9 @@ const ids = Object.fromEntries(Object.keys(SPECS).map(name => [name, newId()]))
 let app: LedgerApp
 let ledger: Ledger
 beforeAll(async () => {
-    // Else a test goes red when the code of core grows, and on Linux before a Mac (`docs/v1/call-memory.md`)
-    const atFloor = await codeToFloor()
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
-    app = buildLedgerApp(ledgerSources(), atFloor)
+    app = buildLedgerApp(ledgerSources())
     const reports = Object.entries(SPECS).map(([name, spec]) => ({ id: ids[name] ?? '', spec }))
     const rows = { ...benchLedger({ lines: LINES, accounts: ACCOUNTS }), entries: entries() }
     ledger = await startLedger(app, rows, reports)

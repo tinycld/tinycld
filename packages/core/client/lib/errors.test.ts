@@ -165,10 +165,11 @@ test('the end of the session is no message for the next user', () => {
     const logged = vi.spyOn(console, 'info').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
     const { setError, notices, handle } = setup({ rootMessage: true })
-    for (const code of ['closed', 'signed_out', 'other_user']) handle(new FerrobaseError(code, ''))
+    for (const code of ['closed', 'signed_out', 'other_user', 'user_changed'])
+        handle(new FerrobaseError(code, ''))
     expect(setError).not.toHaveBeenCalled()
     expect(notices).toEqual([])
-    expect(logged).toHaveBeenCalledTimes(3)
+    expect(logged).toHaveBeenCalledTimes(4)
 })
 
 test('a cancel of the user is no failure', () => {
