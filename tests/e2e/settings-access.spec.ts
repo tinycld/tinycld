@@ -37,7 +37,9 @@ for (const { layout, viewport } of SIZES) {
             await page.getByTestId('settings-link-account-about').click()
             await expect(page.getByRole('heading', { name: 'About' })).toBeVisible()
             await expect(page.getByTestId('about-server')).toContainText(new URL(server.url).host)
-            await expect(page.getByTestId('about-version')).toContainText(/\d+\.\d+\.\d+/)
+            await expect(page.getByTestId('about-version')).toContainText(
+                /\d+\.\d+\.\d+ \([0-9a-f]{7}\)$/
+            )
             await expect(page.getByRole('link', { name: 'Privacy policy' })).toBeVisible()
             await expect(page.getByRole('link', { name: 'Source code (AGPL-3.0)' })).toBeVisible()
 
