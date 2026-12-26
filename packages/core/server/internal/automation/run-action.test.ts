@@ -200,6 +200,19 @@ test('a check of a record that says no is not in the log', async () => {
     expect(log.error).not.toHaveBeenCalled()
 })
 
+test('a read above the limit of the server has a text in the history, and is no defect', async () => {
+    const tooLarge = Object.assign(new Error('4194305 bytes'), { code: 'result_too_large' })
+    const { run, log } = await prepare(async () => {
+        throw tooLarge
+    })
+    expect(await run()).toEqual({
+        ref: 'stub:act',
+        status: 'error',
+        message: 'This action needs more data than the server can read at one time.',
+    })
+    expect(log.error).not.toHaveBeenCalled()
+})
+
 test('an action gets no object with full authority', async () => {
     const names: string[] = []
     const { run } = await prepare(async ctx => void names.push(...Object.keys(ctx)))

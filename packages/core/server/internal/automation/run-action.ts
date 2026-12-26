@@ -105,6 +105,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
     not_found: 'The record does not exist, or the author of this rule may not see it.',
     invalid_row: 'The record does not accept these values.',
     conflict: RECORD_EXISTS,
+    result_too_large: 'This action needs more data than the server can read at one time.',
 }
 
 const DENIED_VALUE = 'The author of this rule may not do this with these values.'
@@ -153,9 +154,15 @@ async function recordFor(
     owner: Actor
 ): Promise<Row | null> {
     if (record === null || collection === null) return null
-    return rule.scope === 'personal'
-        ? await entry.parts.server.db.as(owner).get(collection as Address, record.id)
-        : await storedRow(entry, collection, record.id)
+    try {
+        return rule.scope === 'personal'
+            ? await entry.parts.server.db.as(owner).get(collection as Address, record.id)
+            : await storedRow(entry, collection, record.id)
+    } catch (error) {
+        // Another person can choose the size of the record, so it is no failure of the rule
+        if (kindOfError(error).code !== 'result_too_large') throw error
+        throw new AnswerToValue('The record is too large for this action.')
+    }
 }
 
 /** Whether `currentRecord` gives a record. It does not read the record, whose texts can fill the memory of the step. */

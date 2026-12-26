@@ -95,7 +95,7 @@ A scheduled report tries again only after `mail_deferred`. A person who sends by
 ## Interim
 
 - Reports, planned in Task 15 of lane 1c: `email-status` answers `{ canSend: false }`, and the client hides "Email".
-- Automation: a limit of mails for each rule in an hour (`packages/core/server/internal/automation/limits.ts`). `automaticHeaders` (`packages/core/server/internal/automation/automatic-headers.ts`) has the two headers, and nothing calls it yet.
+- Automation: a limit of mails for each rule in an hour (`packages/core/server/internal/automation/limits.ts`). It stays: a server that answers a mail with `Auto-Submitted` can still make a loop.
 
 ## Users
 

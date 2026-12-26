@@ -624,8 +624,7 @@ describe('many rules', () => {
         own: own.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
         other: other.replace(String(OFFBOARD_LIMITS.org), String(MOST_ORG)),
     })
-    // Near the most of one rule. The full row, with its other fields, has 150 to 600 characters more, so 131 rules are
-    // above `OFFBOARD_LIMITS.size` and 130 are not
+    // Near the most of one rule
     const LONG_TEXT = {
         actions: [{ uid: 'a', ref: 'core:notify', params: { title: 'x'.repeat(60_850) } }],
     }
@@ -664,31 +663,27 @@ describe('many rules', () => {
         copy(leaver, id, MOST_ORG + 1)
         await expectRefused(leaver, inCopy(org))
 
-        // The limit itself passes the check, and `offboard/order.test.ts` has a delete at the limit. Here the writes of so
-        // many rules need seconds, so the first ones, which are too large in all, end them. That text comes only after the
-        // ids of all the rules were read, and one aggregate cannot give so many
-        const title = 'x'.repeat(950_000)
-        const actions = JSON.stringify([{ uid: 'a', ref: 'core:notify', params: { title } }])
-        withDatabase(server, database =>
-            database
-                .prepare(
-                    `UPDATE core_rules SET size = NULL, actions = ? WHERE id IN (
-                        SELECT id FROM core_rules WHERE owner = ? AND id <> ? ORDER BY id LIMIT 9
-                    )`
-                )
-                .run(actions, leaver.id, id)
-        )
+        // The limit itself passes, with more rules than one aggregate gives
         await remove(boss, 'core/rules', id)
         expect(numbersOf(leaver)['org on']?.[0]).toBe(MOST_ORG)
-        await expectRefused(leaver, tooLarge)
+        const path = `admin/users/${leaver.id}`
+        expect(await removal(boss, path, { dryRun: true })).toMatchObject(
+            counted({ orgRulesOff: MOST_ORG })
+        )
         // Each manager gets the rules of the organization, and those of the later tests do not need these
         dropRulesOf(leaver)
     })
 
+    // The delete at the limit also proves that the server takes so many bytes in one transaction. A character of this text
+    // has three bytes, the most for a character that counts one time
     test('rules of the organization that are too large in all are refused', async () => {
-        const most = 130
         const leaver = await clients.signIn('admin')
-        const id = await make(leaver, LONG_TEXT)
+        const id = await make(leaver, {
+            actions: [{ uid: 'a', ref: 'core:notify', params: { title: '的'.repeat(60_850) } }],
+        })
+        const { size } = await ruleOf(id)
+        const most = Math.floor(OFFBOARD_LIMITS.size / Number(size))
+        expect(most).toBeGreaterThan(300)
         copy(leaver, id, most + 1)
         await expectRefused(leaver, tooLarge)
 

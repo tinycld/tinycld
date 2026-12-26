@@ -23,7 +23,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 // `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, to
 // the code below that has the objects of core too: the packages of an app share the globals.
 const PROBE = `
-import { auth, kv, rpc } from 'ferrobase:server'
+import { auth, jobs, kv, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { provideWebhookSource } from '@tinycld/core/server/webhooks/registry'
 
@@ -99,6 +99,10 @@ globalThis.provideWidgets = server =>
                     if (record.title === 'throws') throw new Error('the pin is ' + record.pin)
                     return record.title === 'automatic' ? 'This part is automatic.' : null
                 },
+                async users() {
+                    await hold('person')
+                    return null
+                },
             },
             recordLabels: {
                 async 'widgets/parts'({ title }) {
@@ -114,6 +118,14 @@ rpc.define('core.probeOutgoing', async ({ op, key, id, count, value }, ctx) => {
     if (op === 'set') return kv.set(key, value)
     if (op === 'delete') return kv.delete(key)
     if (op === 'remove user') return void (await auth.admin.remove(id))
+    // The command that makes a user here starts no hook, so this is the job of its hook
+    if (op === 'user joins') return void (await ctx.admin.db.transaction(() => jobs.enqueue('automation-dispatch', {
+        triggerRef: 'core:user-added',
+        changes: JSON.stringify([[id, null]]),
+        facts: { collection: 'users', operation: 'create', keys: ['name', 'username', 'email', 'role'] },
+        depth: 0,
+        sourceRule: null,
+    })))
     if (op === 'runs') return ctx.admin.db.find('core/rule_runs', { where: { rule: { _eq: id } } })
     if (op === 'fill') return kv.set(key, Array(count).fill(Date.now()))
     if (op === 'forget') return ctx.admin.db.transaction(async tx => {
@@ -475,6 +487,8 @@ describe('on a server that reaches the test servers', () => {
             expect(lastMail()?.data).toMatch(/^Subject: About ada$/m)
             expect(lastMail()?.data).not.toContain('text/html')
             expect(lastMail()?.data).toContain('Hello <b>ada</b>')
+            // An answering machine does not answer such a mail, so its answer cannot start the rule again
+            expect(lastMail()?.data).toMatch(/^Auto-Submitted: auto-generated$/m)
         })
 
         test('a value cannot add a header or a recipient', async () => {
@@ -1206,6 +1220,31 @@ describe('on a server that reaches the test servers', () => {
         }
         // The rule of a deleted person must not start for the parts of the next test
         if (scope === 'org') await remove(boss, 'core/rules', id)
+    })
+
+    const REMOVED = { status: 'skipped', message: 'The person of this email was removed.' }
+    test.each([
+        ['goes to a new person', '{{email}}', false, { status: 'ok' }],
+        ['does not go to a new person who is removed before it', '{{email}}', true, REMOVED],
+        ['still goes to another address then', 'boss@x.test', true, { status: 'ok' }],
+    ])('an email about a new user %s', async (_what, to, isRemoved, result) => {
+        const values = { scope: 'org', trigger_ref: 'core:user-added' }
+        const { id } = await makeRule(boss, emailTo(to, { subject: 'Welcome' }), values)
+        const before = smtp.messages.length
+        await probe(boss, { op: 'delete', key: 'held' })
+        await probe(boss, { op: 'set', key: 'hold', value: 'person' })
+        await probe(boss, { op: 'user joins', id: member.id })
+        await untilPasses(async () =>
+            expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
+        )
+        if (isRemoved) {
+            member.connection.close()
+            await probe(boss, { op: 'remove user', id: member.id })
+        }
+        await probe(boss, { op: 'delete', key: 'hold' })
+        expect(await resultsOf(boss, id)).toEqual([{ ref: 'core:send-email', ...result }])
+        expect(smtp.messages).toHaveLength(before + (result.status === 'ok' ? 1 : 0))
+        await remove(boss, 'core/rules', id)
     })
 })
 

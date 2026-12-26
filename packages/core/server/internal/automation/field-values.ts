@@ -30,8 +30,6 @@ import {
  * that is not Latin gives two bytes to each other one in it. So the bound is 625,000 characters.
  *
  * A step that reads a full text holds the full row, so the fields that the action does not use count too.
- *
- * It can rise when Ferrobase has G118 and G123.
  */
 export const MAX_STEP_TEXT = 1_250_000
 

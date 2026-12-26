@@ -1,6 +1,6 @@
 // What happens to the rules of a user who is deleted. "What offboard may delete" in CONVERSION.md is the rule of it.
 
-import { type OffboardContext, reject, type Tx } from 'ferrobase:server'
+import { type OffboardContext, reject } from 'ferrobase:server'
 import { OFFBOARD_LIMITS } from '@tinycld/core/server/internal/automation/limits'
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import { idPartsOf } from '@tinycld/core/server/internal/ids'
@@ -19,31 +19,23 @@ async function countRules({ user, db }: Pick<Context, 'user' | 'db'>) {
     const groups = await db.aggregate('core/rules', {
         where: { owner: { _eq: user.id } },
         groupBy: ['scope', 'enabled'],
-        measures: [{ fn: 'count', as: 'count' }],
+        measures: [
+            { fn: 'count', as: 'count' },
+            { fn: 'sum', field: 'size', as: 'size' },
+        ],
     })
-    const numberOf = (scope: string, isOn: boolean) => {
+    const totalOf = (scope: string, isOn: boolean) => {
         const found = groups.find(({ group }) => group[0] === scope && group[1] === isOn)
-        return Number(found?.values.count ?? 0)
+        // No size for a rule from raw SQL. `writes.maxChangeBytes` of the server is then the only limit
+        return { count: Number(found?.values.count ?? 0), size: Number(found?.values.size ?? 0) }
     }
-    const orgOn = numberOf('org', true)
+    const orgOn = totalOf('org', true)
+    const orgOff = totalOf('org', false)
     return {
-        personalOn: numberOf('personal', true),
+        personalOn: totalOf('personal', true).count,
         orgOn,
-        org: orgOn + numberOf('org', false),
+        org: { count: orgOn.count + orgOff.count, size: orgOn.size + orgOff.size },
     }
-}
-
-/**
- * Writes one rule at a time: a batch holds all its full rows in the memory of the hook (G118). `added` gets the size of
- * each one, because the commit holds all changed rules in the memory of the server.
- */
-async function updateEach(
-    db: Tx,
-    ids: string[],
-    set: { enabled: false } | { owner: string },
-    added: (size: number) => void
-) {
-    for (const id of ids) added(JSON.stringify(await db.update('core/rules', id, set)).length)
 }
 
 /**
@@ -53,9 +45,8 @@ async function updateEach(
  * - The rules of the organization go to `to`, and stay on or off. With no `to`, they go off and keep their secrets, and
  *   an admin who turns one on becomes its owner. The same happens when `to` is no owner or admin: the engine refuses each
  *   run of such a rule, so it would stay on and only fill the history with errors. `orgRulesNotMoved` counts these.
- *   Above `OFFBOARD_LIMITS`, it refuses the delete with a text that says what to do. The numbers come before the first
- *   write. The characters of the rules show only at the writes. The sum of the field `size` is no replacement: it is
- *   an estimate of the memory, not the characters that this limit counts, and an empty one means too large. When the time of all parts of core ends, `deadline` refuses the delete.
+ *   Above `OFFBOARD_LIMITS`, it refuses the delete with a text that says what to do, before the first write. When the time
+ *   of all parts of core ends, `deadline` refuses the delete.
  * - The personal rules stay with the leaver, and stop at the commit. The hook of core then calls `startCleanUp`, which
  *   turns them off and deletes their secrets, for the most part in a job. So their number and their size never refuse the
  *   delete.
@@ -71,7 +62,9 @@ export async function offboardRules(context: Context) {
     deadline.check()
 
     const { personalOn, orgOn, org } = await countRules(context)
-    if ((newOwner === null ? orgOn : org) > OFFBOARD_LIMITS.org) throw refusal('org', self)
+    const toWrite = newOwner === null ? orgOn : org
+    if (toWrite.count > OFFBOARD_LIMITS.org) throw refusal('org', self)
+    if (toWrite.size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
     deadline.check()
 
     const orgIds: string[] = []
@@ -87,18 +80,17 @@ export async function offboardRules(context: Context) {
         }
     }
     return async () => {
-        let size = 0
         const set = newOwner === null ? ({ enabled: false } as const) : { owner: newOwner }
-        await updateEach(db, orgIds, set, ofRule => {
-            size += ofRule
-            if (size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
+        // Not in a batch: the time is checked after each write, because a hook of a package can make each one slow
+        for (const id of orgIds) {
+            await db.update('core/rules', id, set, { record: false })
             deadline.check()
-        })
+        }
         return {
             personalRulesStopped: personalOn,
-            orgRulesMoved: newOwner === null ? 0 : org,
-            orgRulesOff: newOwner === null ? orgOn : 0,
-            orgRulesNotMoved: to !== null && newOwner === null ? org : 0,
+            orgRulesMoved: newOwner === null ? 0 : org.count,
+            orgRulesOff: newOwner === null ? orgOn.count : 0,
+            orgRulesNotMoved: to !== null && newOwner === null ? org.count : 0,
         }
     }
 }

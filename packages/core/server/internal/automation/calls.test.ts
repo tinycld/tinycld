@@ -21,6 +21,7 @@ import {
     settleJobs,
     startWithJobs,
     type TestServer,
+    withDatabase,
 } from '@tinycld/core/server/internal/test-server'
 import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
@@ -741,6 +742,37 @@ describe('the dry run', () => {
         const { total, matches } = await dryRun(by.owner, parts, 'widgets.automationDryRun')
         expect([total, matches.length]).toEqual([50, 50])
         expect(matches[0]?.summary.title).toBe(`long ${'😀'.repeat(195)}`)
+    })
+
+    // One read gives 4 MiB at most, and these are 7 MB together
+    test('reads 50 long records, and leaves out one that no read can give', async () => {
+        const title = `story ${'x'.repeat(140_000)}`
+        const parts = Array.from({ length: 50 }, () => ({ id: newId(), title, owner: by.owner.id }))
+        // A write of a client has 1 MiB at most
+        for (let start = 0; start < parts.length; start += 5) {
+            const some = parts.slice(start, start + 5)
+            await by.owner.connection.write(
+                some.map(row => ({ op: 'insert' as const, collection: 'widgets/parts', row }))
+            )
+        }
+        await settleJobs(server)
+        const request = {
+            trigger: 'widgets:part-added',
+            conditions: when('title', 'contains', 'story'),
+        }
+        const test = () => dryRun(by.owner, request, 'widgets.automationDryRun')
+        const { total, matches } = await test()
+        expect([total, matches.length]).toEqual([50, 50])
+
+        const largest = parts[7]?.id ?? ''
+        withDatabase(server, database =>
+            database
+                .prepare('UPDATE widgets_parts SET title = ? WHERE id = ?')
+                .run('x'.repeat(5 * 1024 * 1024), largest)
+        )
+        const without = await test()
+        expect(without.total).toBe(49)
+        expect(without.matches.map(({ id }) => id)).not.toContain(largest)
     })
 
     test('hides a field that the caller cannot read, and does not match on it', async () => {

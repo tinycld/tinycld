@@ -10,7 +10,7 @@ import {
 import { RateLimited, sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
-import { allEntries } from '@tinycld/core/server/internal/automation/entries'
+import { allEntries, COLLECTION_OF_SIGN_IN } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { EMAILS } from '@tinycld/core/server/internal/automation/limits'
 import {
@@ -79,6 +79,21 @@ async function checkGuards(step: PlannedStep) {
 }
 
 /**
+ * The job of a rule about a new user can wait, and an admin can remove that person before the send. Their address is a
+ * value of the plan, so the send would still find it. A mail to another address, such as to an admin, still goes.
+ */
+async function checkRecipient({ trigger, record, db }: PlannedStep, isOfValue: boolean) {
+    if (!isOfValue || trigger.collection !== COLLECTION_OF_SIGN_IN || record === null) return
+    const [found] = await db.aggregate('users', {
+        where: { id: { _eq: record.id }, deleted: { _eq: false } },
+        measures: [{ fn: 'count', as: 'count' }],
+    })
+    if (Number(found?.values.count ?? 0) === 0) {
+        throw new SkippedAction('The person of this email was removed.')
+    }
+}
+
+/**
  * A failed send with a filled param does not count as a failure of the rule. The mail server can refuse an address or a
  * content for good or for a time, and a mail server that is down is no fault of the rule.
  */
@@ -137,6 +152,7 @@ export const sendEmail: CoreSend = {
         // Owed: here an email of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before the
         // guards and the claim, so that it takes no place in the hour.
         await checkGuards(step)
+        await checkRecipient(step, isOfValue)
         await sendOnce(step, EMAILS, signal, () => send(message, step, isOfValue))
     },
 }

@@ -120,7 +120,10 @@ export async function turnOff(
                 await kv.delete(markOf(ruleId))
                 return null
             }
-            if (!isLast) await tx.update('core/rules', ruleId, { enabled: false })
+            // With its record back, the write alone would fill the memory of the job
+            if (!isLast) {
+                await tx.update('core/rules', ruleId, { enabled: false }, { record: false })
+            }
             const run = await tx.create('core/rule_runs', {
                 rule: ruleId,
                 fired_at: Date.now(),

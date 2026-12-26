@@ -5,7 +5,6 @@
 
 import { type Db, type JobContext, jobs, log, type Rec, type Tx } from 'ferrobase:server'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
-import { activePersons } from '@tinycld/core/server/internal/automation/owner'
 import { chunksOf, USERS_AT_ONCE } from '@tinycld/core/server/internal/classifier/chunks'
 import { endRequests } from '@tinycld/core/server/internal/classifier/end'
 import { findSource } from '@tinycld/core/server/internal/classifier/entries'
@@ -28,22 +27,16 @@ type Request = Rec<'core/classifier_requests'>
 async function endSome(tx: Tx, { app, collection, record_id: recordId }: Request, ids: string[]) {
     const rows = await tx.find('core/classifier_requests', { where: { id: { _in: ids } } })
     if (rows.length === 0) return 0
-    const active = await activePersons(
-        tx,
-        rows.map(({ user }) => user)
-    )
-    const users = new Set(active.map(({ id }) => id))
     const error = findSource(app) === undefined ? 'package_gone' : 'interrupted'
     // The cost of its requests is only in the spend of the month: the job that knew it is gone
     const result: ClassifyResult = { error, costUsd: 0 }
-    const results = rows.flatMap(({ id, user, preview }) =>
-        users.has(user) ? [{ request: id, user, result, preview: preview ?? false }] : []
-    )
+    const results = rows.map(({ id, user, preview }) => ({
+        request: id,
+        user,
+        result,
+        preview: preview ?? false,
+    }))
     await endRequests(tx, { app, collection, recordId }, results)
-    const others = rows.filter(({ user }) => !users.has(user))
-    if (others.length > 0) {
-        await tx.batch(others.map(({ id }) => ({ delete: 'core/classifier_requests', id })))
-    }
     return rows.length
 }
 
