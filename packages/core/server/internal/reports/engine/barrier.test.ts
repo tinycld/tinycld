@@ -46,7 +46,9 @@ const LINES = ['all_one', 'plain_one', 'covering_one', 'all_both', 'plain_both',
 
 const SERVER = `
 import { routes } from 'ferrobase:server'
-import { rawForms, reports } from '@tinycld/core/server/barrier-probe'
+import { outside, rawForms, reports } from '@tinycld/core/server/barrier-probe'
+
+routes.post('/outside', async (request, ctx) => Response.json(await outside(ctx, 'widgets/' + (await request.text()))))
 
 routes.post('/rows', async (request, ctx) => {
     const { names, company, id, value, hasEntry } = await request.json()
@@ -151,6 +153,24 @@ export async function rawForms(ctx, collection) {
         }))
     }
     return answers
+}
+
+/** The rows of the account a1, when a visible line of another account has an amount that the formula fails for. */
+export async function outside(ctx, collection) {
+    await ctx.db.create(collection, { company: 'c1', account: 'a2', date: '2026-03-09', debit: 424242 })
+    const v = alias('v')
+    const rows = rowsSql\`SELECT \${field(collection, 'debit')} AS debit FROM \${table(collection)} WHERE \${field(collection, 'account')} = \${'a1'}\`
+    const engine = statement([{ name: v, rows }], sql\`SELECT count(debit) AS a FROM \${v}
+        WHERE CASE WHEN debit = 424242 THEN abs(debit - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
+    return {
+        engine: await answerOf(() => all(ctx, engine)),
+        server: await answerOf(() => ctx.db.read(read => {
+            const amount = read.field(collection, 'debit')
+            return read.all(read.sql\`SELECT count(*) AS a FROM \${read.table(collection)}
+                WHERE CASE WHEN \${amount} = 424242 THEN abs(\${amount} - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1
+                AND \${read.field(collection, 'account')} = \${'a1'}\`)
+        })),
+    }
 }
 
 const asField = (key, type, column) => ({ key, label: key, type, ...(column && { column }) })
@@ -481,5 +501,15 @@ describe.each(LINES)('a formula that fails for a hidden row of %s only', name =>
         expect(Object.values(named(whoSees, false))).toEqual(
             Array(2).fill(expect.stringMatching(/^FAILS/))
         )
+    })
+})
+
+// The reader sees each of these rows, so the server lets the formula run on all of them. The report must not: it would fail
+// for a row that it does not show
+test('only the barrier of the engine keeps a formula from the visible rows outside of the report', async () => {
+    const answer = await post(ann, 'outside', 'plain_one')
+    expect(await answer.json()).toEqual({
+        engine: '[{"a":5}]',
+        server: expect.stringMatching(/^FAILS/),
     })
 })

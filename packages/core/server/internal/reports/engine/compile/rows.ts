@@ -12,10 +12,11 @@ import {
     type TablePart,
 } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { utcDay } from '@tinycld/core/server/internal/reports/engine/sql/days'
-import { usefulFilters } from '@tinycld/core/server/internal/reports/engine/sql/filters'
+import { filterSets } from '@tinycld/core/server/internal/reports/engine/sql/filters'
 import {
     alias,
     type FieldFilter,
+    type FieldValue,
     field,
     MOST_PRIOR_ROWS,
     type Name,
@@ -42,6 +43,7 @@ export class Names {
     #count = 0
     readonly #sets = new Map<Name, Name>()
     readonly #rows = new Map<Name, RowSet>()
+    #before?: Map<Place, Map<Branch, Before | undefined>>
 
     /** `set`: the rows that have the value of this name. */
     next(letter: string, set?: Name): Name {
@@ -64,6 +66,29 @@ export class Names {
         const set = this.setOf(name)
         return set && this.#rows.get(set)
     }
+
+    /** Writes the rows of the sets. No set changes in that time, so each statement before it is made one time. */
+    write<T>(make: () => T): T {
+        this.#before = new Map()
+        try {
+            return make()
+        } finally {
+            this.#before = undefined
+        }
+    }
+
+    once(place: Place, branch: Branch, make: () => Before | undefined): Before | undefined {
+        const known = this.#before?.get(place) ?? new Map<Branch, Before | undefined>()
+        this.#before?.set(place, known)
+        // Each link has the statement of the link before in it, so without this the work grows two times with each link
+        if (!known.has(branch)) known.set(branch, make())
+        return known.get(branch)
+    }
+}
+
+/** A statement that runs before, with all its values. */
+interface Before extends Omit<Prior, 'column'> {
+    readonly values: readonly Stored[]
 }
 
 /** The rows of another set, or of a step, that these rows belong to. */
@@ -136,6 +161,21 @@ function storedValue(column: Stored, { type, textDay }: SourceField): Stored {
     return type === 'select' || type === 'relation' ? selectValue(column) : column
 }
 
+const SCALARS: Partial<Record<SourceField['type'], string>> = {
+    number: 'number',
+    money: 'number',
+    bool: 'boolean',
+    text: 'string',
+    select: 'string',
+    relation: 'string',
+}
+
+/**
+ * The condition beside the rows finds the number 5 for the text '5', and the filter of the server does not. A day is a part
+ * of an instant, which no filter reads.
+ */
+const isOfType = ({ type }: SourceField, value: FieldValue) => typeof value === SCALARS[type]
+
 /** Rows of one source that the reader may see, each with the records that its `toOne` links name. */
 export class RowSet {
     readonly name: Name
@@ -195,11 +235,10 @@ export class RowSet {
             const value = field.type === 'date' ? storedValue(column, field) : column
             return rowsSql`${value} = ${equals}`
         })
-        // A day is a part of an instant, which no filter reads
         const scopeFilters = table.conditions.flatMap(({ field, equals }) =>
-            equals === undefined || field.type === 'date'
-                ? []
-                : [{ field: field.key, values: [equals] }]
+            equals !== undefined && isOfType(field, equals)
+                ? [{ field: field.key, values: [equals] }]
+                : []
         )
         return { ...place, scope, scopeFilters }
     }
@@ -293,6 +332,13 @@ export class RowSet {
      * then keeps more rows, and the tests beside the rows are still there.
      */
     #priorOf(place: Place, value: Stored, branch: Branch): Prior | undefined {
+        const found = this.names.once(place, branch, () => this.#before(place, branch))
+        if (!found) return
+        const { values, ...prior } = found
+        return { ...prior, column: values.indexOf(value) }
+    }
+
+    #before(place: Place, branch: Branch): Before | undefined {
         const base = this.#place([])
         const read = { place: base, bounds: this.#bounds, branch, hasParent: false }
         // It would read the first rows of a full read for nothing
@@ -307,14 +353,17 @@ export class RowSet {
         const columns = values.map((one, i) => rowsSql`${one} AS ${alias(`c${i}`)}`)
         const chain: Place[] = []
         for (let at: Place | undefined = place; at?.join; at = at.join.from) chain.unshift(at)
-        let from = rowsSql`${this.#rows(read)} AS ${base.name}`
+        const rows = this.#rows(read)
+        let from = rowsSql`${rows} AS ${base.name}`
         for (const one of chain) from = this.#joined(from, one, branch, false)
         const tests = [...base.scope, ...this.#tests(read)]
         const where = tests.length > 0 ? rowsSql`WHERE ${rowsSql.join(tests, ' AND ')}` : rowsSql``
         const statement = storedStatement(
             rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${from} ${where} LIMIT ${MOST_PRIOR_ROWS + 1}`
         )
-        return { statement, column: values.indexOf(value) }
+        const { join } = place
+        const inner = join && this.#priorOf(join.from, join.to, branch)?.statement
+        return { statement, values, base: rows, ...(inner && { inner }) }
     }
 
     #parentTest(column: Stored): Rows[] {
@@ -381,7 +430,7 @@ export class RowSet {
     #isNarrow(read: PlaceRead, part: TablePart): boolean {
         const { shape } = this.#partRows(read, part)
         if (shape.type !== 'table') return false
-        return shape.priors.length > 0 || usefulFilters(shape.filters).length > 0
+        return shape.priors.length > 0 || filterSets(shape.filters).length > 0
     }
 
     #unionRows(read: PlaceRead): Rows {

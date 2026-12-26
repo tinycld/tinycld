@@ -22,14 +22,21 @@ export interface FieldFilter {
     readonly end?: string | number
 }
 
-/** With more rows than this, the statement that needs them reads its table without a filter. */
-export const MOST_PRIOR_ROWS = 5000
+/**
+ * With more rows than this, the statement that needs them reads its table without a filter. Each hundred values are one more
+ * read of the table in the statement.
+ */
+export const MOST_PRIOR_ROWS = 2000
 
 /** A column of a statement that runs before this one. */
 export interface Prior {
     readonly statement: Statement
     /** Its place in the SELECT. */
     readonly column: number
+    /** The rows that the links of the statement start from. */
+    readonly base: Rows
+    /** The statement with one link less. This one has the same rows, or more. */
+    readonly inner?: Statement
 }
 
 /** A filter with the values of a statement before. */

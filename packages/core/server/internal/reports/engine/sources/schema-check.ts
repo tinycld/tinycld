@@ -108,9 +108,11 @@ function columnsRead(source: ReportSource, entries: Entries): [string, string][]
         )
     }
     const links = [...entries.values()].flatMap(entry =>
-        entry.links.flatMap(({ target, field, backField }) =>
-            entry.key === source.key ? field : target === source.key ? backField : undefined
-        )
+        // A link of the source to itself has both of them here
+        entry.links.flatMap(({ target, field, backField }) => [
+            entry.key === source.key ? field : undefined,
+            target === source.key ? backField : undefined,
+        ])
     )
     const names = [...source.fields.map(({ key, column = key }) => column), ...links]
     return collectionsOf(source).flatMap(collection =>

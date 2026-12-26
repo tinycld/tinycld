@@ -159,6 +159,22 @@ describe('a column with a read rule of its own', () => {
         ])
     })
 
+    test('needs a place in the source when its link to itself reads it', () => {
+        const tree = (maskedColumns?: string[]): ReportSource => ({
+            ...teams({ links: [toMany('children', 'zoo.teams', 'parent')] }),
+            maskedColumns,
+        })
+        const info = {
+            'zoo/teams': {
+                fields: { name: text, parent: { ...relation('zoo/teams'), isMasked: true } },
+            },
+        }
+        expect(buildSources([tree()], info).problems['zoo.teams']).toEqual([
+            'the column "parent" has a read rule, so it needs a place in `maskedColumns`',
+        ])
+        expect(buildSources([tree(['parent'])], info).problems).toEqual({})
+    })
+
     test('a name of another column is a problem', () => {
         expect(problemsWith(['note', 'currency'])).toEqual([
             '`maskedColumns` names "currency", and the source reads no such column with a read rule',

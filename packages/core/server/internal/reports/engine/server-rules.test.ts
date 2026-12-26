@@ -307,6 +307,26 @@ describe('tables whose rules hide rows', () => {
         )
     })
 
+    test('more records than one filter of the server takes are read by their keys too', async () => {
+        const create = (collection: string, values: object) =>
+            probe<{ id: string }>(admin, { op: 'create', collection, values })
+        // Less than one page of a run
+        const names = Array.from({ length: 150 }, (_, i) => `n${String(i).padStart(3, '0')}`)
+        for (const name of names) {
+            const head = await create('widgets/heads', { name, company: 'c0' })
+            const item = { account: 'many', head: head.id, company: 'c0', secret: name }
+            await create('widgets/items', item)
+        }
+        const answer = await linked({
+            source: 'widgets.items',
+            columns: [secret, headName],
+            filter: equals('account', 'many'),
+            sort: [{ col: 'secret' }],
+        })
+        expect(answer.cells).toEqual(names.map(name => ({ secret: name, head: name })))
+        expect(readsOf(answer).filter(step => step.startsWith('SCAN'))).toEqual([])
+    })
+
     test('a condition on a field with a read rule works, and its source names the field', async () => {
         const rest = {
             source: 'widgets.items',

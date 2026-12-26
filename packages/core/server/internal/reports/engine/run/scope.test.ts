@@ -200,6 +200,13 @@ describe('the source of the report', () => {
         expect(await gramsOf(() => [{ field: 'grams', equals: 300 }], {})).toEqual([300])
     })
 
+    // A value of the query is always a text
+    test('finds a number by its text', async () => {
+        const asText: Scope = ({ grams = '' }) => [{ field: 'grams', equals: grams }]
+        expect(await gramsOf(asText, { grams: '20' })).toEqual([20])
+        expect(await gramsOf(asText, { grams: 'x' })).toEqual([])
+    })
+
     test('a field that the source does not have is an error of the package', async () => {
         const wrong: Scope = () => [{ field: 'nope', equals: 'f1' }]
         await expect(gramsOf(wrong, {})).rejects.toThrow('nope')

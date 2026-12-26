@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import {
-    MOST_IN_LIST,
-    usefulFilters,
+    FilterBudget,
+    filterSets,
+    MOST_IN_STATEMENT,
 } from '@tinycld/core/server/internal/reports/engine/sql/filters'
 import {
     type FieldFilter,
@@ -9,6 +10,7 @@ import {
     field,
     MOST_PRIOR_ROWS,
     type PriorFilter,
+    type Rows,
     rowsSql,
     storedStatement,
     table,
@@ -27,10 +29,17 @@ function makeDatabase(meals: readonly (string | null)[]) {
     return db
 }
 
-const meals = storedStatement(
-    rowsSql`SELECT ${field('zoo/meals', 'id')} AS c0, ${field('zoo/meals', 'pen')} AS c1 FROM ${table('zoo/meals')}`
-)
-const ofPen: PriorFilter = { field: 'id', prior: { statement: meals, column: 1 }, use: 'values' }
+const readOf = (base: Rows) =>
+    storedStatement(
+        rowsSql`SELECT ${field('zoo/meals', 'id')} AS c0, ${field('zoo/meals', 'pen')} AS c1 FROM ${base}`
+    )
+const base = rowsSql`${table('zoo/meals', [{ field: 'id', start: 'm' }])}`
+const meals = readOf(base)
+const ofPen: PriorFilter = {
+    field: 'id',
+    prior: { statement: meals, column: 1, base },
+    use: 'values',
+}
 const pens = (...priors: PriorFilter[]) =>
     storedStatement(
         rowsSql`SELECT ${field('zoo/pens', 'id')} AS id FROM ${table('zoo/pens', [], priors)}`
@@ -76,6 +85,46 @@ test('more rows than a filter is good for give no filter, and the answer is whol
     expect(await read.all(pens(ofPen), { timeoutMs: 1000 })).toHaveLength(3)
 })
 
+describe('a statement that would read many rows for nothing does not run', () => {
+    /** The statements that ran, each with `count` rows. */
+    async function ranOf(count: number, ...priors: PriorFilter[]) {
+        const ran: unknown[] = []
+        await new Priors().load(pens(...priors), async statement => {
+            ran.push(statement)
+            return Array(count).fill({ c0: 'm', c1: 'p1' })
+        })
+        return ran
+    }
+
+    test('one whose own rows have no filter', async () => {
+        const all = rowsSql`${table('zoo/meals')}`
+        const prior = { statement: readOf(all), column: 1, base: all }
+        expect(await ranOf(1, { ...ofPen, prior })).toEqual([])
+    })
+
+    test('one with a link more than a statement with too many rows', async () => {
+        // Its table of the link needs the statement with one link less
+        const from = rowsSql`${base} JOIN ${table('zoo/pens', [], [ofPen])}`
+        const further = { statement: readOf(from), column: 0, base, inner: meals }
+        const filter = { ...ofPen, prior: further }
+        expect(await ranOf(1, filter)).toEqual([meals, further.statement])
+        expect(await ranOf(MOST_PRIOR_ROWS + 1, filter)).toEqual([meals])
+    })
+})
+
+test('an answer that is too large gives no filter, and another error is an error', async () => {
+    const load = async (code: string) => {
+        const priors = new Priors()
+        await priors.load(pens(ofPen), async () => {
+            throw Object.assign(new Error('refused'), { code })
+        })
+        const { shape } = table('zoo/pens', [], [ofPen])
+        return shape.type === 'table' && priors.filtersOf(shape)
+    }
+    expect(await load('too_many_rows')).toEqual([])
+    await expect(load('storage')).rejects.toThrow('refused')
+})
+
 describe('a table for the blank values', () => {
     const blank: PriorFilter = { ...ofPen, use: 'blank' }
 
@@ -100,26 +149,48 @@ describe('the filters that the server takes', () => {
         values: texts(count),
     })
 
-    test('a list of the most rows is there', () => {
-        expect(usefulFilters([list(MOST_PRIOR_ROWS)])).toHaveLength(1)
+    test('a long list is in parts of a hundred, each value in one part', () => {
+        const sets = filterSets([list(MOST_PRIOR_ROWS), { ...list(3), field: 'kind' }])
+        expect(sets).toHaveLength(MOST_PRIOR_ROWS / 100)
+        expect(sets.every(([part]) => part?.values?.length === 100)).toBe(true)
+        expect(sets.flatMap(([part]) => part?.values ?? [])).toEqual(texts(MOST_PRIOR_ROWS))
+        expect(sets.every(([, kind]) => kind?.values?.length === 3)).toBe(true)
+        expect(filterSets([list(MOST_PRIOR_ROWS + 1)])).toEqual([])
+    })
+
+    test('a value that is there two times is in one part only', () => {
+        const values = [...texts(100), ...texts(100)]
+        expect(filterSets([{ field: 'pen', values }])).toEqual([[list(100)]])
+    })
+
+    test('no values give one read with no row', () => {
+        expect(filterSets([list(0)])).toEqual([[list(0)]])
     })
 
     test('what goes above the limit of one filter is left out', () => {
-        const most = list(MOST_PRIOR_ROWS)
-        const small = list(MOST_IN_LIST, 'kind')
-        expect(usefulFilters([most, { ...most, field: 'other' }, small])).toEqual([most, small])
+        const second = list(100, 'kind')
+        expect(filterSets([list(100), second, list(100, 'other')])).toEqual([[list(100), second]])
+    })
+
+    test('a table that goes above the values of one statement has no filter', () => {
+        const budget = new FilterBudget()
+        const most = [list(MOST_PRIOR_ROWS)]
+        const counts = Array.from({ length: 6 }, () => budget.setsOf(most).length)
+        const inBudget = Math.floor(MOST_IN_STATEMENT / (MOST_PRIOR_ROWS * 1.02))
+        expect(counts.filter(count => count > 0)).toHaveLength(inBudget)
+        expect(budget.setsOf([list(1)])).toEqual([[list(1)]])
     })
 
     test('a text that the server refuses leaves the filter out', () => {
-        expect(usefulFilters([{ field: 'pen', values: ['x'.repeat(70_000)] }])).toEqual([])
+        expect(filterSets([{ field: 'pen', values: ['x'.repeat(70_000)] }])).toEqual([])
     })
 
     test('a range of many days is there only beside another filter', () => {
         const year = { field: 'day', start: '2025-01-01', end: '2026-01-01' }
         const month = { field: 'day', start: '2025-01-01', end: '2025-02-01' }
-        expect(usefulFilters([year])).toEqual([])
-        expect(usefulFilters([{ field: 'day', end: '2026-01-01' }])).toEqual([])
-        expect(usefulFilters([month])).toEqual([month])
-        expect(usefulFilters([year, list(1)])).toEqual([year, list(1)])
+        expect(filterSets([year])).toEqual([])
+        expect(filterSets([{ field: 'day', end: '2026-01-01' }])).toEqual([])
+        expect(filterSets([month])).toEqual([[month]])
+        expect(filterSets([year, list(1)])).toEqual([[list(1), year]])
     })
 })
