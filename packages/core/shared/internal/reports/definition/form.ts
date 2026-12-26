@@ -2,7 +2,7 @@ import type { z } from 'zod'
 import { Problems, type Refusal } from './problems'
 import { CURRENT_VERSION, type ReportSpec, reportSpecSchema } from './schema'
 
-// The form of a definition. The input comes from a user, so it can be 128 KiB of nested lists. zod goes down by recursion,
+// The form of a definition. The input comes from a user, so it can be 256 KiB of nested lists. zod goes down by recursion,
 // so a walk with its own stack looks at the depth first.
 
 /** A formula has at most 32 levels. Each level is an object in a list, below at most 12 levels of other parts. */

@@ -5,10 +5,7 @@ import { offboardNotifications } from '@tinycld/core/server/internal/notify/dele
 import { offboardAccount } from '@tinycld/core/server/internal/offboard/account'
 import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { removerOf } from '@tinycld/core/server/internal/offboard/remover'
-import { checkTransfer, offboardReports } from '@tinycld/core/server/internal/reports/offboard'
-
-// In the phase `before`, because Ferrobase gives the reports to the new owner after it
-hooks.offboard.before(({ user, to, db }) => checkTransfer({ user, to, db }))
+import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
 // The one `hooks.offboard` of core. It is in the transaction of the delete, so a refusal of a package takes all of it back.
 // A part of core with rows of a user adds the call of its own function here: see "A part of core" in CONVERSION.md.
