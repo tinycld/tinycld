@@ -21,7 +21,8 @@ const SWEEP_JOB = 'core.guest-groups'
  * only the rows of users whose role is or became guest, and a guest is in no group.
  *
  * It gives false when nothing is left. Call it in a transaction until then. The transactions need no key of their own: a
- * run again skips those that committed, gets their `true`, and goes on with the rows that are left (G130).
+ * run again of the hook skips those that committed, gets their `true`, and goes on with the rows that are left (G130). A
+ * run again of the sweep can skip a guest, when the guests changed in the meantime: the next sweep takes that guest.
  */
 async function removePart(db: Tx, userIds: readonly string[]): Promise<boolean> {
     const rows = await db.find('group_members', {
@@ -75,9 +76,10 @@ async function removeOfGuests(db: AdminDb, userIds: readonly string[]) {
 }
 
 /**
- * The first attempt looks at the roles of the event, and not of now: it runs at once, and a person who is a member again
- * in that moment must not keep the old memberships. A later attempt comes 10 s to some minutes after the event. The rows
- * do not say when they came, so it cannot know the new memberships of a person who is a member again, and deletes none.
+ * The first attempt looks at the roles of the event, and not of now: it comes at once, but for a server with much work, and
+ * a person who is a member again in that moment must not keep the old memberships. A later attempt can come some minutes
+ * after the event. The rows do not say when they came, so it cannot know the new memberships of a person who is a member
+ * again, and deletes none.
  */
 hooks.after('users', 'update', async ({ record, old, run, db }) => {
     if (old.role === 'guest' || record.role !== 'guest') return

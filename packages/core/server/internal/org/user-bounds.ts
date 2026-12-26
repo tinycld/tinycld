@@ -3,8 +3,8 @@ import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { type AvatarTextField, isAvatarText } from '@tinycld/core/shared/lib/avatar'
 
 // `find` and `get` of server code with no `fields` give whole rows of `users`. So one user with very large texts would stop
-// each such read that has their row, for everybody. Each client also loads these texts of all users. Ferrobase itself
-// bounds the name, the email, the username and the role.
+// each such read that has their row, for everybody. The client of each user who is no guest also loads these texts of all
+// users. Ferrobase itself bounds the name, the email, the username and the role.
 
 type AvatarTexts = { readonly [field in AvatarTextField]?: string | null }
 

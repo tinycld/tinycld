@@ -1,5 +1,5 @@
-// The size of what a user can write in the own row of `users`. Each client loads these texts, and a read of server code
-// with no `fields` gives the whole row.
+// The size of what a user can write in the own row of `users`. The client of each user who is no guest loads these
+// texts of all users, and a read of server code with no `fields` gives the whole row.
 import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
