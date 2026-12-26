@@ -18,6 +18,6 @@ A new version that arrives while the app starts opens at once. One that arrives 
 
 Some of these notices also say that the app cannot load or save your data. Your lists can then be empty, but your data is safe on the server. When a notice has a cross, the app works, and you can close the notice.
 
-To see the version that runs, open **Settings**, then **About**. The row **Version** has the version of the server's app. The letters and digits after it name the exact state of its source code: give them when you report an issue. On a phone, the row **Bundle** has the name of the version that runs on the phone.
+To see the version that runs, open **Settings**, then **About**. The row **Version** has the version of the app that runs now. The letters and digits after it name the exact state of its source code: give them when you report an issue. On a phone, the row **Bundle** has the name of the version that runs on the phone.
 
 In a browser, the page loads again by itself when the server has a new version.

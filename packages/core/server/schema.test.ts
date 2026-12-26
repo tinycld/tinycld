@@ -231,7 +231,7 @@ describe('the size of what a client stores', () => {
         }
     })
 
-    // The check of the storage limit refuses a text too. Each hook before the check of the size costs a copy of the value
+    // The check of the storage limit refuses a text too. A hook that reads the value before the check of the size costs a parse
     test('the size of a setting is checked before the other hooks', async () => {
         const large = { ...setting(STORAGE_LIMIT.name), value: jsonOf(64 * KIB + 1) }
         await expect(insert(admin, 'core/settings', large)).rejects.toMatchObject(

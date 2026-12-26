@@ -170,7 +170,7 @@ An operator who has a privacy policy of their own, or who runs changed code, set
 - A refused value has no effect: the app uses the default, and the log of the server names the setting, and not the value, in one line (`core.public-config`). The line does not come again for the same value, also after a new start.
 - The defaults are only in `packages/core/client/internal/lib/use-public-links.ts`.
 
-About and "Report an issue" also show the version of each package with the start of its git commit. The build reads the commit from the repository by itself. Give the day of the build in the environment of the build command, or the row "Built" is not there: `SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)`. A build with no `.git`, for example in an image, needs `FERROBASE_BUILD_COMMIT` too, which gives the commit of the app but not of a package.
+About also shows the version of each package with the start of its git commit. "Report an issue" shows the same for core and the chosen package. The build reads the commit from the repository by itself. Give the day of the build in the environment of the build command, or the row "Built" is not there: `SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)`. A build with no `.git`, for example in an image, needs `FERROBASE_BUILD_COMMIT` too, which gives the commit of the app but not of a package.
 
 ## Links in a mail
 

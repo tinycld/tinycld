@@ -20,16 +20,12 @@ async function checkRoom(user: string, db: Tx): Promise<void> {
 }
 
 hooks.before('core/user_preferences', 'create', async ({ record, db }) => {
-    refuseLargeValue(record.value, PREFERENCE.bytes)
+    refuseLargeValue(record, PREFERENCE.bytes)
     await checkRoom(record.user, db)
 })
 hooks.before('core/user_preferences', 'update', async ({ record, old, db }) => {
-    refuseLargeValue(record.value, PREFERENCE.bytes)
+    refuseLargeValue(record, PREFERENCE.bytes)
     if (record.user !== old.user) await checkRoom(record.user, db)
 })
-hooks.before('core/settings', 'create', ({ record }) =>
-    refuseLargeValue(record.value, SETTING_BYTES)
-)
-hooks.before('core/settings', 'update', ({ record }) =>
-    refuseLargeValue(record.value, SETTING_BYTES)
-)
+hooks.before('core/settings', 'create', ({ record }) => refuseLargeValue(record, SETTING_BYTES))
+hooks.before('core/settings', 'update', ({ record }) => refuseLargeValue(record, SETTING_BYTES))
