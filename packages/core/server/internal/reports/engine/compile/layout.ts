@@ -91,8 +91,10 @@ export interface LayoutColumn {
 /** The name of the place of a row in the list that the run gives. */
 export const BLOCK = 'block'
 
-// SQLite takes 2,000 columns, and a cell has up to three: its value, its currency and its mark
-const MOST_CELLS = 600
+// A call of the server holds one statement at a time, and a node of a formula takes up to 7 KiB of its memory
+const MOST_NODES = 150
+// SQLite takes 2,000 columns, and a cell has up to three: its value, its currency and its mark. One column of the report can
+// have more cells than a part
 const MOST_COLUMNS = 1900
 
 interface ComputedRow {
@@ -129,13 +131,15 @@ const isOnLevels = ({ nest, toneOf, column: { writeIn } }: ColumnPlan) =>
 function readsOf(plan: Plan, column: ColumnPlan, found = new Set<ColumnPlan>()) {
     if (found.has(column)) return found
     found.add(column)
-    const walkNode = ({ col, args = [] }: SpecNode) => {
-        const read = col ? plan.byId.get(col) : undefined
-        if (read) readsOf(plan, read, found)
-        for (const arg of args) walkNode(arg)
-    }
-    if (plan.derived.has(column.column.id) && column.column.formula) walkNode(column.column.formula)
+    const { id, formula } = column.column
+    if (plan.derived.has(id) && formula) addReads(plan, formula, found)
     return found
+}
+
+function addReads(plan: Plan, { col, args = [] }: SpecNode, found: Set<ColumnPlan>) {
+    const read = col ? plan.byId.get(col) : undefined
+    if (read) readsOf(plan, read, found)
+    for (const arg of args) addReads(plan, arg, found)
 }
 
 /** The columns that computed rows have figures in, in parts that one statement has room for. */
@@ -152,23 +156,49 @@ export function layoutParts(plan: Plan, pivots: number): LayoutColumn[][] {
         ...columns.map(column => ({ column })),
         ...(cell ? Array.from({ length: pivots }, (_, pivot) => ({ column: cell, pivot })) : []),
     ]
-    const rows = computedRows(layout).length
+    const rows = computedRows(layout)
+    const inPivot = pivots > 0 ? sizeOf(plan, rows) : 0
     const parts: LayoutColumn[][] = []
-    let read = new Set<ColumnPlan | number>()
+    let read = new Set<ColumnPlan>()
+    let size = 0
     for (const one of all) {
-        const more: Iterable<ColumnPlan | number> =
-            one.pivot === undefined ? readsOf(plan, one.column) : [one.pivot]
-        const next = new Set([...read, ...more])
+        const own = one.pivot === undefined ? readsOf(plan, one.column) : new Set<ColumnPlan>()
+        const sizeWithout = (known: ReadonlySet<ColumnPlan>) => {
+            const more = [...own].filter(column => !known.has(column))
+            const start = one.pivot === undefined ? 0 : inPivot
+            return more.reduce((sum, column) => sum + sizeOf(plan, rows, column), start)
+        }
+        const next = size + sizeWithout(read)
         const part = parts.at(-1)
-        if (part && next.size * rows <= MOST_CELLS) {
+        if (part && next <= MOST_NODES) {
             part.push(one)
-            read = next
+            read = new Set([...read, ...own])
+            size = next
         } else {
             parts.push([one])
-            read = new Set(more)
+            read = own
+            size = sizeWithout(new Set())
         }
     }
     return parts.length > 0 ? parts : [[]]
+}
+
+/** The nodes of the formulas of all rows in a column. Without `column`, in a column of the pivot. */
+function sizeOf(plan: Plan, rows: readonly ComputedRow[], column?: ColumnPlan): number {
+    const { id = '', formula } = column?.column ?? {}
+    const derived = plan.derived.has(id) ? formula : undefined
+    return rows.reduce((sum, row) => {
+        const { item } = row
+        const own = (column && partOf(item.cells, id)) ?? derived ?? item.formula
+        return sum + (own ? nodesOf(plan, row, own) : 1)
+    }, 0)
+}
+
+/** The total of a section adds the rows in it. */
+function nodesOf(plan: Plan, row: ComputedRow, node: SpecNode): number {
+    const parts = [...(node.args ?? []), node.where, plan.lookups.get(node)]
+    const inside = row.within.get(node.subtotal ?? '')?.length ?? 0
+    return parts.reduce((sum, part) => sum + (part ? nodesOf(plan, row, part) : 0), 1 + inside)
 }
 
 class LayoutCompiler {
@@ -291,15 +321,18 @@ class LayoutCompiler {
         if (plan.percents.has(id)) return false
         const derived = plan.derived.has(id) ? column.column.formula : undefined
         const formula = partOf(row.item.cells, id) ?? derived ?? row.item.formula
-        const reads = ({ subtotal, col, args = [] }: SpecNode): boolean => {
-            if (subtotal) {
-                const earlier = subtotal === EMPTY_SECTION ? undefined : this.row(subtotal)
-                return earlier ? this.#isBlank(earlier, column) : column.blankReadLevel > 1
-            }
-            const read = col ? plan.byId.get(col) : undefined
-            return read ? this.#isBlank(row, read) : args.some(reads)
+        return formula !== undefined && this.#readsBlank(row, column, formula)
+    }
+
+    #readsBlank(row: ComputedRow, column: ColumnPlan, node: SpecNode): boolean {
+        const { subtotal, col, args = [] } = node
+        if (subtotal) {
+            const earlier = subtotal === EMPTY_SECTION ? undefined : this.row(subtotal)
+            return earlier ? this.#isBlank(earlier, column) : column.blankReadLevel > 1
         }
-        return formula !== undefined && reads(formula)
+        const read = col ? this.plan.byId.get(col) : undefined
+        if (read) return this.#isBlank(row, read)
+        return args.some(arg => this.#readsBlank(row, column, arg))
     }
 
     /** `name`: the start of the names of the cell. */

@@ -348,20 +348,7 @@ function existsSql(
     placeOf: (rows: RowSet, end: SourceDefinition, hops: readonly Hop[]) => SqlPlace
 ): SqlValue {
     const { hops: own, end } = bindLinks(scope.checker.plan, source, link ?? [], at)
-
-    /** `test` is true or false, never null. `isOpen`: a record whose condition its currencies leave open is there. */
-    const find = (rows: RowSet, hops: readonly Hop[]): Found | undefined => {
-        const many = hops.findIndex(hop => hop.link.cardinality === 'toMany')
-        const toMany = hops[many]
-        if (toMany) {
-            const parents = hops.slice(0, many)
-            const linked = scope.linkedRows(rows, parents, toMany)
-            const inner = find(linked, hops.slice(many + 1))
-            if (!inner) return
-            const isLinked = (part: Expression) =>
-                sql`coalesce(${rows.id(parents)} IN (SELECT ${linked.parentId ?? null} FROM ${linked.name} WHERE ${part}), 0)`
-            return { test: isLinked(inner.test), isOpen: inner.isOpen && isLinked(inner.isOpen) }
-        }
+    const found = findLinked(scope, from, [...before, ...own], (rows, hops) => {
         const isThere = sql`${rows.id(hops)} IS NOT NULL`
         if (!where) return { test: sql`(${isThere})` }
         const condition = evaluate(placeOf(rows, end, hops), where, `${at}.where`)
@@ -371,9 +358,7 @@ function existsSql(
             test: sql`(${isThere} AND coalesce(${condition.fragment}, 0))`,
             isOpen: blank && sql`(${isThere} AND ${blank})`,
         }
-    }
-
-    const found = find(from, [...before, ...own])
+    })
     if (!found) return UNSET_CONDITION
     const { test, isOpen } = found
     if (!isOpen) return conditionOf(op === 'exists' ? test : sql`(NOT ${test})`)
@@ -383,9 +368,29 @@ function existsSql(
     return { ...conditionOf(fragment), isUnknown: sql`(${isOpen} AND NOT ${test})` }
 }
 
+/** `test` is true or false, never null. `isOpen`: a record whose condition its currencies leave open is there. */
 interface Found {
     readonly test: Expression
     readonly isOpen?: Expression
+}
+
+/** `testOf` gives the test of the records at the end, by the links after the last one to more than one record. */
+function findLinked(
+    scope: Scope,
+    rows: RowSet,
+    hops: readonly Hop[],
+    testOf: (rows: RowSet, hops: readonly Hop[]) => Found | undefined
+): Found | undefined {
+    const many = hops.findIndex(hop => hop.link.cardinality === 'toMany')
+    const toMany = hops[many]
+    if (!toMany) return testOf(rows, hops)
+    const parents = hops.slice(0, many)
+    const linked = scope.linkedRows(rows, parents, toMany)
+    const inner = findLinked(scope, linked, hops.slice(many + 1), testOf)
+    if (!inner) return
+    const isLinked = (part: Expression) =>
+        sql`coalesce(${rows.id(parents)} IN (SELECT ${linked.parentId ?? null} FROM ${linked.name} WHERE ${part}), 0)`
+    return { test: isLinked(inner.test), isOpen: inner.isOpen && isLinked(inner.isOpen) }
 }
 
 /** Which rows a part of a lookup reads. */

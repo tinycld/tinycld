@@ -126,19 +126,33 @@ function* detailFormulas({ columns, spec }: Plan) {
 }
 
 /** The running values and the percents that the detail rows read, each one time. */
-export function runningNodes(plan: Plan): { node: SpecNode; at: string }[] {
-    const found = new Map<string, { node: SpecNode; at: string }>()
+export function runningNodes(plan: Plan): FormulaPlace[] {
+    const found = new Map<string, FormulaPlace>()
     const seen = new Set<string>()
-    const read = (from: SpecNode, start: string) =>
-        walk(from, start, plan.lookups, (node, at) => {
-            if (isRunning(node)) found.set(JSON.stringify(node), { node, at })
-            const column = node.col ? plan.byId.get(node.col) : undefined
-            if (!column?.column.formula || seen.has(column.column.id)) return
-            seen.add(column.column.id)
-            read(column.column.formula, formulaAt(column))
-        })
-    for (const { node, at } of detailFormulas(plan)) read(node, at)
+    for (const place of detailFormulas(plan)) addRunning(plan, place, found, seen)
     return [...found.values()]
+}
+
+interface FormulaPlace {
+    readonly node: SpecNode
+    readonly at: string
+}
+
+/** `seen`: the columns that were read. */
+function addRunning(
+    plan: Plan,
+    { node: from, at: start }: FormulaPlace,
+    found: Map<string, FormulaPlace>,
+    seen: Set<string>
+) {
+    walk(from, start, plan.lookups, (node, at) => {
+        if (isRunning(node)) found.set(JSON.stringify(node), { node, at })
+        const column = node.col ? plan.byId.get(node.col) : undefined
+        const { id = '', formula } = column?.column ?? {}
+        if (!column || !formula || seen.has(id)) return
+        seen.add(id)
+        addRunning(plan, { node: formula, at: formulaAt(column) }, found, seen)
+    })
 }
 
 /** The rows of a report as one statement reads them: the sets behind the barrier, and the steps that compute on them. */
