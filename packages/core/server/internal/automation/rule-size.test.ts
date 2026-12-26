@@ -609,12 +609,14 @@ describe('a rule that is too large to run', () => {
 
     test('goes off also when its record does not fit in the job', async () => {
         const id = await makeTooLarge(member)
-        // One long text: many small values would take the time of the hook
+        // One long text, because many small values would take the time of the hook. The first character gives each other one
+        // two bytes in memory. With only such characters, the hook gets three times the bytes, and a slow machine passes
+        // its 100 ms (G120)
         withDatabase(server, database =>
             database
                 .prepare(
                     `UPDATE core_rules SET actions = json_array(json_object('uid', 'a', 'ref', 'gadgets:note', 'params',
-                        json_object('title', replace(hex(zeroblob(1000000)), '0', '的')))) WHERE id = ?`
+                        json_object('title', '的' || replace(hex(zeroblob(750000)), '0', 'x')))) WHERE id = ?`
                 )
                 .run(id)
         )
