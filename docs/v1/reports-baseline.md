@@ -975,6 +975,20 @@ The last step has three parts: one read of the lines for the four lookups, each 
 - The Trial Balance takes 60 ms with 300 lines and 62 ms with 3,000. So this is the fixed cost of a call, and not the work on the lines. For this reason the limit for 300 lines is 100 ms since 2026-12-25. It was 50 ms.
 - Not measured: the first call after a start of the server, the network, the drawing in the client, more than one user at the same time, and Linux.
 
+**After the engine reads a large statement in smaller parts**, measured on 2026-12-25 at 22:15 with a release build of the pin `fb8af7ebf`. Both slots of the machine were taken. The load was 5.8 to 7.9 for the change and 3.9 to 4.6 for `v1` before it (`f46cac2d6`). Medians of 5, in ms:
+
+| Case | Limit | Before | After |
+|---|---|---|---|
+| Trial Balance, 30,000 lines | 400 | 90 | 92 |
+| Balance Sheet, 500,000 lines | 2,000 | 1,434 | 1,462 |
+| Ledger, 200 accounts | none | 130 | 126 |
+| Year with a running balance, 500,000 lines | 2,000 | 1,587 | 1,608 |
+| One month of one account, 500,000 lines | 1,000 | 464 | 478 |
+| CSV, 500,000 lines | 5,000 | 2,302 | 2,325 |
+| Excel, 500,000 lines | none | 4,414 | 4,412 |
+
+- The change costs at most 3%. Both columns are up to 11% above the table of the pin `6fcd7676a`. Nobody looked for the cause of that.
+
 ### Make the data again
 
 `docs/v1/reports-baseline/` has all that is necessary (121 KB):
