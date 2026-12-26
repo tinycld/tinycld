@@ -172,7 +172,7 @@ const SCALARS: Partial<Record<SourceField['type'], string>> = {
 
 /**
  * The condition beside the rows finds the number 5 for the text '5', and the filter of the server does not. A day is a part
- * of an instant, which no filter reads.
+ * of an instant, which no filter reads, and nobody asks for one instant.
  */
 const isOfType = ({ type }: SourceField, value: FieldValue) => typeof value === SCALARS[type]
 

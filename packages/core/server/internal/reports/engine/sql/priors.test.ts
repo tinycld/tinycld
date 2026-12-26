@@ -172,6 +172,16 @@ describe('the filters that the server takes', () => {
         expect(filterSets([list(100), second, list(100, 'other')])).toEqual([[list(100), second]])
     })
 
+    test('many ranges beside a full list stay in the limit', async () => {
+        const db = new DatabaseSync(':memory:')
+        db.exec('CREATE TABLE zoo_pens (id TEXT, pen TEXT, kind TEXT, day TEXT)')
+        const day = { field: 'day', start: '2025-01-01', end: '2025-02-01' }
+        const filters = [list(100), list(100, 'kind'), ...Array(30).fill(day)]
+        const all = storedStatement(rowsSql`SELECT id FROM ${table('zoo/pens', filters)}`)
+        // The read of the tests refuses a filter as the server does
+        expect(await nodeRead(db).all(all, { timeoutMs: 1000 })).toEqual([])
+    })
+
     test('a table that goes above the values of one statement has no filter', () => {
         const budget = new FilterBudget()
         const most = [list(MOST_PRIOR_ROWS)]

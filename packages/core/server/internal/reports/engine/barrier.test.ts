@@ -39,6 +39,7 @@ export default defineSchema({
     all_both: lines(all, byBoth),
     plain_both: lines(plain, byBoth),
     covering_both: lines(covering, byBoth),
+    open: lines(covering, () => and()),
 })
 `
 
@@ -48,7 +49,7 @@ const SERVER = `
 import { routes } from 'ferrobase:server'
 import { outside, rawForms, reports } from '@tinycld/core/server/barrier-probe'
 
-routes.post('/outside', async (request, ctx) => Response.json(await outside(ctx, 'widgets/' + (await request.text()))))
+routes.post('/outside', async (request, ctx) => Response.json(await outside(ctx)))
 
 routes.post('/rows', async (request, ctx) => {
     const { names, company, id, value, hasEntry } = await request.json()
@@ -155,20 +156,29 @@ export async function rawForms(ctx, collection) {
     return answers
 }
 
-/** The rows of the account a1, when a visible line of another account has an amount that the formula fails for. */
-export async function outside(ctx, collection) {
-    await ctx.db.create(collection, { company: 'c1', account: 'a2', date: '2026-03-09', debit: 424242 })
+/**
+ * The lines of the branch b1, when one of the branch b2 has an amount that the formula fails for. The index has the amount and
+ * not the branch, so SQLite tries the formula first when nothing keeps it out.
+ */
+export async function outside(ctx) {
+    const line = { company: 'c1', account: 'a1', date: '2026-03-09' }
+    await ctx.db.create('widgets/open', { ...line, branch: 'b1', debit: 1 })
+    await ctx.db.create('widgets/open', { ...line, branch: 'b2', debit: 424242 })
     const v = alias('v')
-    const rows = rowsSql\`SELECT \${field(collection, 'debit')} AS debit FROM \${table(collection)} WHERE \${field(collection, 'account')} = \${'a1'}\`
+    const name = key => field('widgets/open', key)
+    const rows = rowsSql\`SELECT \${name('debit')} AS debit FROM \${table('widgets/open')}
+        WHERE \${name('account')} = \${'a1'} AND \${name('branch')} = \${'b1'}\`
     const engine = statement([{ name: v, rows }], sql\`SELECT count(debit) AS a FROM \${v}
         WHERE CASE WHEN debit = 424242 THEN abs(debit - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
     return {
         engine: await answerOf(() => all(ctx, engine)),
+        // The same text with no \`MATERIALIZED\` and no \`LIMIT -1\`
         server: await answerOf(() => ctx.db.read(read => {
-            const amount = read.field(collection, 'debit')
-            return read.all(read.sql\`SELECT count(*) AS a FROM \${read.table(collection)}
-                WHERE CASE WHEN \${amount} = 424242 THEN abs(\${amount} - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1
-                AND \${read.field(collection, 'account')} = \${'a1'}\`)
+            const at = key => read.field('widgets/open', key)
+            return read.all(read.sql\`WITH v AS (SELECT \${at('debit')} AS debit FROM \${read.table('widgets/open')}
+                WHERE \${at('account')} = \${'a1'} AND \${at('branch')} = \${'b1'})
+                SELECT count(debit) AS a FROM v
+                WHERE CASE WHEN debit = 424242 THEN abs(debit - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
         })),
     }
 }
@@ -504,12 +514,11 @@ describe.each(LINES)('a formula that fails for a hidden row of %s only', name =>
     })
 })
 
-// The reader sees each of these rows, so the server lets the formula run on all of them. The report must not: it would fail
-// for a row that it does not show
+// The rule hides no row here, so the server has no barrier. The report must not fail for a row that it does not show
 test('only the barrier of the engine keeps a formula from the visible rows outside of the report', async () => {
-    const answer = await post(ann, 'outside', 'plain_one')
+    const answer = await post(ann, 'outside', '')
     expect(await answer.json()).toEqual({
-        engine: '[{"a":5}]',
+        engine: '[{"a":1}]',
         server: expect.stringMatching(/^FAILS/),
     })
 })

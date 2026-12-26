@@ -42,6 +42,8 @@ function checkFilters(filters: readonly FieldFilter[]) {
     const nodes = filters.flatMap(({ values, start, end }) => [
         values ? 2 + values.length : 0,
         ...[start, end].map(side => (side === undefined ? 0 : 3)),
+        // The operator around two sides
+        start === undefined || end === undefined ? 0 : 1,
     ])
     const isLong = filters.some(({ values = [] }) => values.length > 100)
     if (isLong || nodes.reduce((sum, count) => sum + count, 1) > 256)

@@ -30,8 +30,11 @@ export function isWide({ start, end }: Pick<FieldFilter, 'start' | 'end'>): bool
 
 const isShort = (value: unknown) => typeof value !== 'string' || value.length <= LONGEST_TEXT
 
-const nodesOf = ({ values, start, end }: FieldFilter) =>
-    (values ? 2 + values.length : 0) + 3 * [start, end].filter(side => side !== undefined).length
+function nodesOf({ values, start, end }: FieldFilter) {
+    const sides = [start, end].filter(side => side !== undefined).length
+    // Two sides have an operator around them
+    return (values ? 2 + values.length : 0) + 3 * sides + (sides === 2 ? 1 : 0)
+}
 
 const lengthOf = ({ values = [] }: FieldFilter) => values.length
 
