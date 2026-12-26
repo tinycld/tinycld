@@ -238,19 +238,9 @@ interface Query {
 /**
  * A `db` of rules that each have more runs than stay: `old` of them are to delete, and one transaction takes 25. A test
  * server has no way to make a delete slow. One transaction that deletes runs takes `time`. The delete of the run `stuck`
- * throws `fault`.
+ * fails.
  */
-function fake(
-    ids: string[],
-    {
-        time = 0,
-        failing = '',
-        code = '',
-        old = 25,
-        stuck = '',
-        fault = new Error('this row stays') as unknown,
-    } = {}
-) {
+function fake(ids: string[], { time = 0, failing = '', code = '', old = 25, stuck = '' } = {}) {
     let now = 0
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     const pruned: string[] = []
@@ -284,7 +274,7 @@ function fake(
             where.id._in.map(id => ({ group: [id] })),
         async batch(deletes: readonly { id: string }[]) {
             now += time
-            if (deletes.some(({ id }) => id === stuck)) throw fault
+            if (deletes.some(({ id }) => id === stuck)) throw new Error('this row stays')
             sizes.push(deletes.length)
             pruned.push(deletes[0]?.id.split('-')[0] ?? '')
         },
@@ -317,14 +307,6 @@ describe('an error in the prune', () => {
             expect.any(String),
             { ruleId: 'r1', error: 'Error: this row stays' }
         )
-        vi.restoreAllMocks()
-    })
-
-    // The memory of the job ended: a job that ends well would leave the rows with no failed job
-    test('that is no value fails the job', async () => {
-        const { run, server } = fake(['r1'], { stuck: 'r1-0', fault: null })
-        await expect(run()).rejects.toBeNull()
-        expect(server.log.error).not.toHaveBeenCalled()
         vi.restoreAllMocks()
     })
 

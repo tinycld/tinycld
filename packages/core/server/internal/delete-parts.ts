@@ -2,7 +2,6 @@
 
 import type { Db, Where } from 'ferrobase:server'
 import type { DatedId } from '@tinycld/core/server/internal/ids'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 /**
  * For a write that did not happen because of a limit of time. A busy server is often busy for more than one try, so the
@@ -47,7 +46,6 @@ export async function deleteAll(
                 await deleteSome(db, collection, ids, still)
                 hasDeleted = true
             } catch (error) {
-                rethrowIfMemoryEnded(error)
                 onError(error)
                 hasFailed = true
             }
