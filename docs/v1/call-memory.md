@@ -147,7 +147,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 - A test read 5,000 whole notifications in one call. With the code, that takes 13.7 of the 16 MiB on a Mac (16 less the 2.31 of the table). Lane 1c measured 14 to 15 MiB with another method. The test passed on a Mac and failed on Linux.
 - A call without memory gives the status 500 "the server could not answer this request". Only the log says "out of memory".
-- **A `catch` is no protection.** The end of the memory ends the call, its writes roll back, and no `catch` sees it (G125, in the pin). So new code needs no guard. The calls of `rethrowIfMemoryEnded` (`packages/core/server/memory-ended.ts`) that remain are from before that, and go with their lanes.
+- **A `catch` is no protection.** The end of the memory ends the call, its writes roll back, and no `catch` sees it (G125, in the pin). So code needs no guard.
 - So read many rows in pages, and only the fields that the call needs. Do not write a read without a limit for a collection that grows.
 
 ## Garbage in a cycle stays near the limit

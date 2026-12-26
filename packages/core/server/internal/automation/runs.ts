@@ -69,8 +69,9 @@ export const TOO_SLOW = 'The server was too slow to run this rule. The rule did 
 export const JOB_TIME = 5_000
 
 /**
- * The most runs that one transaction writes for an event. A transaction can take 1 s, which is not enough for so many
- * on a slow or busy server: each new attempt of the job then takes a smaller part (`roomOf` in `dispatch.ts`).
+ * The most runs that one transaction writes for an event. A transaction can take 1 s of CPU time and 3 s of the
+ * clock, which is not enough for so many on a slow server or with slow hooks: each new attempt of the job then takes a
+ * smaller part (`roomOf` in `dispatch.ts`).
  */
 export const MAX_RUNS = 100
 

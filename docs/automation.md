@@ -231,9 +231,9 @@ the load of the server code, so you see it at the first start.
 | The conditions of one rule for one record | 500 ms |
 | The conditions of all the personal rules of one person for one event | 1 s |
 | One action | 8 s. Stop when `signal` aborts |
-| One transaction | 1 s, so keep `write` short |
-| The texts of one record that starts rules | About 2,400,000 characters of ASCII, 1,000,000 when one of them is no ASCII, or 800,000 Chinese ones. Above that, no rule runs: see "An event that is slow" |
-| The long texts of one action together, with the fields of the record that it does not use | 625,000 characters. Above that, it gets the start of a text |
+| One transaction | 1 s of CPU time, and 3 s of the clock, so keep `write` short |
+| The texts of one record that starts rules | About 3,490,000 characters of ASCII, 1,490,000 when one of them is no ASCII, or 1,160,000 Chinese ones. Above that, no rule runs: see "An event that is slow" |
+| The long texts of one action together, with the fields of the record that it does not use | 1,000,000 characters. Above that, it gets the start of a text |
 | The records of one collection in one write that rules wait for. A record counts one time for each trigger that has a rule | 2,000. Write at most 1,000: see "A large write" in `CONVERSION.md` |
 | One rule, with the config of its trigger, its conditions and all its actions | 100 actions, 1,500 JSON values and 65,536 characters of JSON. Each action is 4 values, and each param one more |
 | The runs in the history of a rule | 200 |
@@ -450,8 +450,9 @@ conditions do not use the text. `accepts`, `owners`, `wantsRule` and `onRun` get
 the record with the first 8 KiB of each text. It has a JSON value or files only in
 a field that the trigger or `ownerFields` names. `onRun` has the names of these
 texts in `cutFields`. A deleted record is different: its rules run, with the
-first 8 KiB of each text. A JSON value does not count
-for this limit, so a very large one ends the attempts as below.
+first 8 KiB of each text. JSON values count for this limit only beside long texts
+(from about 580,000 characters): the row can then have 4 MiB. With shorter texts, a
+JSON value of some MiB ends the attempts as below.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
   job does the rest, and its size grows again when the writes are fast. It stays

@@ -238,7 +238,7 @@ interface Query {
 /**
  * A `db` of rules that each have more runs than stay: `old` of them are to delete, and one transaction takes 25. A test
  * server has no way to make a delete slow. One transaction that deletes runs takes `time`. The delete of the run `stuck`
- * fails.
+ * throws.
  */
 function fake(ids: string[], { time = 0, failing = '', code = '', old = 25, stuck = '' } = {}) {
     let now = 0

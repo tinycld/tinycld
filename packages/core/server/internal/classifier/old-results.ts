@@ -10,12 +10,11 @@ import {
     type Watch,
 } from '@tinycld/core/server/internal/delete-parts'
 import { datedPartsOf } from '@tinycld/core/server/internal/ids'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 export const OLD_RESULTS_JOB = 'classifier-old-results'
 const RESULTS = 'core/classifications'
 const KEPT_TIME = 90 * 24 * 60 * 60 * 1000
-/** The most rows that one transaction deletes: a transaction can take 1 s. */
+/** The most rows that one transaction deletes: a transaction can take 1 s of CPU time. */
 const BATCH = 100
 
 export interface OldResultsPayload {
@@ -60,7 +59,6 @@ export async function deleteOldResults(
         const parts = datedPartsOf(db, RESULTS, old, 'created')
         hasMore = await deleteAll(db, RESULTS, parts, partOf(round, BATCH), watch, old)
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         watch.onError(error)
     }
     if (hasMore) {
