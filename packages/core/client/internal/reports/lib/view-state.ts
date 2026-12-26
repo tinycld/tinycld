@@ -8,6 +8,7 @@ export type ViewState =
     | 'incomplete'
     | 'error'
     | 'timeout'
+    | 'too-large'
     | 'invalid'
     | 'missing'
     | 'no-access'

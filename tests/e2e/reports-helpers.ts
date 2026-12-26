@@ -131,16 +131,21 @@ export async function seedReports(
     return rows.map(row => row.id)
 }
 
-/** A share of a report with a person or a group, written by the seeded owner. It returns the id of the share. */
+/** A share of a report with a person or a group, written by the seeded owner or by `email`. It returns the id of the share. */
 export async function seedShares(
     server: TestServer,
     shares: readonly ({ report: string; role: 'viewer' | 'editor' } & (
         | { user: string }
         | { group_id: string }
-    ))[]
+    ))[],
+    email?: string
 ): Promise<string[]> {
     const rows = shares.map(share => ({ id: newRowId(), ...share }))
-    await insertAs(server, () => rows.map(row => ({ collection: 'core/report_shares', row })))
+    await insertAs(
+        server,
+        () => rows.map(row => ({ collection: 'core/report_shares', row })),
+        email
+    )
     return rows.map(row => row.id)
 }
 

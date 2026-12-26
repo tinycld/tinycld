@@ -10,6 +10,7 @@ export type RunState =
     | 'missing'
     | 'no-access'
     | 'timeout'
+    | 'too-large'
     | 'refused'
     | 'ready'
 

@@ -5,7 +5,7 @@
 // left.
 //
 // A draft with a share stays. When its last share goes later, nobody can open it either, so it goes then (owner decision,
-// 2026-12-25).
+// 2026-12-25). It is the same when somebody published it, its last share went, and it is then unpublished.
 
 import { type AggregateDb, type Db, hooks, jobs, log, type Tx } from 'ferrobase:server'
 import { auditEvent } from '@tinycld/core/server/audit'
@@ -173,16 +173,16 @@ const SHARES_JOB = 'reports-last-shares'
 const JOB_REPORTS = 500
 
 export interface LastSharesPayload {
-    /** The reports that lost a share. */
+    /** The reports that lost a share, or that are not published any more. */
     reports: string[]
-    /** Who removed the shares, for the audit log. */
+    /** Who did it, for the audit log. */
     actor: string | null
 }
 
 /**
- * Looks after the commit which of `reports` are kept drafts that lost their last share, and deletes these. Call it in the
- * transaction that removes the shares. A job for all of them, and not an `after` hook: that stores a run for each share, and
- * the runs for a large group stop the other writes.
+ * Looks after the commit which of `reports` are kept drafts with no share, and deletes these. Call it in the transaction
+ * that removes the shares or unpublishes. A job for all of them, and not an `after` hook: that stores a run for each share,
+ * and the runs for a large group stop the other writes.
  */
 export async function afterSharesRemoved(reports: readonly string[], actor: string | null) {
     const all = [...new Set(reports)]
@@ -198,6 +198,13 @@ hooks.beforeCommit('core/report_shares', async ({ changes, user }) => {
         record?.report === old?.report ? [] : (old?.report ?? [])
     )
     await afterSharesRemoved(lost, user?.id ?? null)
+})
+
+hooks.beforeCommit('core/reports', async ({ changes, user }) => {
+    const unpublished = changes.flatMap(({ id, record, old }) =>
+        old?.published && record && !record.published ? [id] : []
+    )
+    await afterSharesRemoved(unpublished, user?.id ?? null)
 })
 
 /** The drafts among `ids` whose owner is removed. */

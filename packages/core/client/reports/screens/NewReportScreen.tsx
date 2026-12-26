@@ -31,6 +31,7 @@ const DRAFT_ACCESS: ReportAccess = {
     canEdit: true,
     canShare: false,
     canPublish: false,
+    losesOnUnpublish: false,
     canDelete: false,
     isShipped: false,
 }

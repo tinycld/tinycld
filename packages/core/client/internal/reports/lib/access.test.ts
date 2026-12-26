@@ -154,6 +154,9 @@ describe('reportAccess', () => {
                 canPublish: access.canPublish,
                 canDelete: access.canDelete,
             }).toEqual(c.want)
+            // Only an admin with no share, on the published report of another person
+            const isManagedOnly = c.isAdmin && c.published && c.owner !== 'me'
+            expect(access.losesOnUnpublish).toBe(isManagedOnly && c.roles.length === 0)
             expect(access.isOwner).toBe(c.owner === 'me')
             expect(access.isShipped).toBe(c.shippedKey !== '')
         })

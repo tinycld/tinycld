@@ -204,7 +204,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 ## When a person is removed
 
 - If the admin chooses a new owner, all reports of the removed person go to that owner.
-- With no new owner, the published reports go to an owner or an admin of the organization. The other reports are drafts. A shared draft stays with the removed account, and persons with a share can still open it. When its last share goes, the draft is deleted. **A draft that is not shared is deleted.**
+- With no new owner, the published reports go to an owner or an admin of the organization. The other reports are drafts. A shared draft stays with the removed account, and persons with a share can still open it. When its last share goes, the draft is deleted. If somebody published it, it stays until it is unpublished. **A draft that is not shared is deleted.**
 - The shares of the removed person are deleted.
 
 ## When a report cannot run
@@ -212,6 +212,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 - **Broken** means that the report uses something that is not there now, for example after an app was removed. Open the report to see what is missing. If only a part is missing, the owner or an editor can fix it with **Edit report**.
 - **This kind of report is not installed** means that you cannot fix it until the app is installed again.
 - **You no longer have access to this report** means that the share is gone.
+- **This report is too large to run**: choose a shorter period, or use fewer rows, columns or formulas.
 - **This report took too long to run**, or **The report reads too many rows**: add a filter or choose a shorter period.
 
 ## Limits

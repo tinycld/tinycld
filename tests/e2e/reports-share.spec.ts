@@ -1,12 +1,14 @@
 import type { Page } from '@playwright/test'
-import { setPackageAccess } from './harness/accounts'
+import { type NewMember, setPackageAccess, signInOnDevice } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import {
     login,
     loginAs,
+    PHONE,
     signInAsCollaborator,
     TEST_COLLABORATOR_NAME,
     TEST_USER_EMAIL,
+    TEST_USER_PASSWORD,
 } from './helpers'
 import { pressToolbar } from './report-view-helpers'
 import {
@@ -222,6 +224,76 @@ test.describe('sharing reports', () => {
             await close()
         }
     })
+
+    // `member-remove.spec.ts` removes a person through the screens, and `offboard.test.ts` proves the delete of the report
+    for (const { layout, viewport } of [
+        { layout: 'wide', viewport: { width: 1280, height: 720 } },
+        { layout: 'phone', viewport: PHONE },
+    ]) {
+        test(`an admin with no share is asked before the unpublish, ${layout}`, async ({
+            page,
+            server,
+            newMember,
+        }) => {
+            const admin = await server.signInAs(TEST_USER_EMAIL)
+            const sharedBy = async (author: NewMember, title: string) => {
+                const reports = [{ title, source: FLOORS_SOURCE }]
+                const [report = ''] = await seedReports(server, reports, author.email)
+                const share = { report, role: 'editor' as const, user: admin.id }
+                await seedShares(server, [share], author.email)
+                return title
+            }
+            const kept = await sharedBy(await newMember(), uniqueName('Of a member'))
+            const leaver = await newMember()
+            const left = await sharedBy(leaver, uniqueName('Of a removed person'))
+            const owner = { id: admin.id, email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }
+            await (await signInOnDevice(server, owner)).admin.remove(leaver.id, {})
+
+            await login(page)
+            await openReportsHub(page)
+            await page.setViewportSize(viewport)
+            await page.getByTestId('reports-hub-tab-shared').click()
+
+            // In the share dialog, the admin publishes each report, and removes the share that made them an editor
+            const publish = page.getByTestId('report-share-publish')
+            const confirm = page.getByTestId('report-unpublish-confirm')
+            const question = page.getByTestId('confirm-dialog-body')
+            const loseShare = async (title: string) => {
+                await rowMenu(page, title).click()
+                await page.getByTestId('reports-hub-action-share').click()
+                await publish.click()
+                await expect(publish).toBeChecked()
+                await page
+                    .getByTestId('report-share-dialog')
+                    .locator('[data-testid^="report-share-row-remove-"]')
+                    .click()
+                await expect(page.getByTestId('report-share-search')).toHaveCount(0)
+            }
+            await loseShare(left)
+            await publish.click()
+            await expect(question).toHaveText(
+                'You lose this report. Its owner was removed. If nobody has a share, nobody can open this report as a draft. It is then deleted.'
+            )
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+            await expect(confirm).toHaveCount(0)
+            await expect(publish).toBeChecked()
+            await publish.click()
+            await confirm.click()
+            await expect(page.getByTestId('report-share-gone')).toBeVisible()
+            await page.getByTestId('report-share-done').click()
+
+            await loseShare(kept)
+            await page.getByTestId('report-share-done').click()
+            await page.getByTestId('reports-hub-tab-published').click()
+            await rowMenu(page, kept).click()
+            await page.getByTestId('reports-hub-action-unpublish').click()
+            await expect(question).toHaveText(
+                'You lose this report. It is a draft again. Only its owner and the people with a share can open it.'
+            )
+            await confirm.click()
+            await expect(hubRow(page, kept)).toHaveCount(0)
+        })
+    }
 
     test('Duplicate opens a copy, and Delete removes it after a confirm', async ({ page }) => {
         const title = await ownerReport(page, uniqueName('Copied customer'))

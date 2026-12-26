@@ -78,6 +78,8 @@ export type RunRefusal =
     | { kind: 'missing'; message: string; problems: Problem[] }
     | { kind: 'no-access' }
     | { kind: 'timeout' }
+    /** The call of the server had not enough memory for this report. */
+    | { kind: 'too-large' }
     /** A source does not let this reader run it. The message says why, in the words of its package. */
     | { kind: 'refused'; message: string }
 
@@ -170,6 +172,12 @@ export function problemsOf(data: unknown): Problem[] {
     return out.sort((a, b) => a.path.localeCompare(b.path))
 }
 
+/** The code of a call that used all its memory. The server sends it from gap G125 on, and `server_error` before. */
+export const OUT_OF_MEMORY = 'out_of_memory'
+
+export const TOO_LARGE_TO_RUN =
+    'This report is too large to run. Choose a shorter period, or use fewer rows, columns or formulas.'
+
 /** The refusal that a status and its answer mean, or null for a failure. */
 export function refusalOf(status: number, answer: unknown): RunRefusal | null {
     const body = isRecord(answer) ? answer : {}
@@ -179,6 +187,8 @@ export function refusalOf(status: number, answer: unknown): RunRefusal | null {
     if (code === 'reader_refused' && status >= 400 && status < 500) {
         return { kind: 'refused', message }
     }
+    // The same request ends the same way, so it is no failure to try again
+    if (code === OUT_OF_MEMORY) return { kind: 'too-large' }
     // These two name no part of the report, or are not a name that is gone: the reason is the message
     if (code === 'too_many_rows' || code === 'amount_too_large') {
         const problems = problemsOf(body.problems)

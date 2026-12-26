@@ -99,6 +99,11 @@ describe('refusalOf', () => {
         })
     })
 
+    it('reads the end of the memory of the call as a report that is too large', () => {
+        const error = { code: 'out_of_memory', message: 'The server could not answer.' }
+        expect(refusalOf(500, { error })).toEqual({ kind: 'too-large' })
+    })
+
     it('leaves every other status to be thrown', () => {
         expect(refusalOf(500, {})).toBeNull()
         expect(refusalOf(404, {})).toBeNull()

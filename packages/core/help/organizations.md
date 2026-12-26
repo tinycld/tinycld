@@ -134,9 +134,10 @@ You can remove only a person whose role is below your own.
 An owner or an admin can change, unpublish and delete each published report, also the
 report of another person. Nobody can delete a report that comes with an app.
 
-**When you unpublish the report of another person, you lose all rights to it at once.**
-It is a draft again, and only its owner and the people with a share can open it. You
-cannot publish it again.
+**When you unpublish the report of another person and you have no share of it, you lose all
+rights to it at once.** It is a draft again, and only its owner and the people with a share
+can open it. You cannot publish it again. If its owner was removed and nobody has a share,
+the report is deleted. The app asks you before.
 
 ## User limit
 

@@ -7,13 +7,14 @@ import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import { Switch } from '@tinycld/core/client/ui/switch'
 import { Trash2 } from 'lucide-react-native'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { type ReportShares, useReportShares } from '../../hooks/useReportShares'
 import { SHARE_ROLES, type ShareRole } from '../../lib/access'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportUIStore } from '../../stores/report-ui-store'
 import { MessageBody } from '../MessageBody'
+import { UnpublishDialog } from './UnpublishDialog'
 
 type DirectShare = ReportShares['direct'][number]
 type Candidate = ReportShares['people']['candidates'][number]
@@ -180,7 +181,18 @@ function People({ share }: { share: ReportShares }) {
 }
 
 function PublishRow({ share }: { share: ReportShares }) {
+    const [isAsking, setIsAsking] = useState(false)
     if (!share.access.canPublish) return null
+    const onChange = (published: boolean) => {
+        // An editor can remove their own share here, and then has the report only because it is published
+        if (!published && share.access.losesOnUnpublish) setIsAsking(true)
+        else share.setPublished(published)
+    }
+    const close = () => setIsAsking(false)
+    const onConfirm = () => {
+        close()
+        share.setPublished(false)
+    }
     return (
         <View className="flex-row items-center gap-3 border-t border-border pt-3">
             <View className="min-w-0 flex-1">
@@ -191,9 +203,17 @@ function PublishRow({ share }: { share: ReportShares }) {
             </View>
             <Switch
                 value={share.published}
-                onValueChange={share.setPublished}
+                onValueChange={onChange}
                 accessibilityLabel="Publish to everyone"
                 testID="report-share-publish"
+            />
+            <UnpublishDialog
+                isVisible={isAsking}
+                title={share.title}
+                owner={share.owner}
+                isSubmitting={false}
+                onClose={close}
+                onConfirm={onConfirm}
             />
         </View>
     )

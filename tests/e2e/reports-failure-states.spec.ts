@@ -95,6 +95,20 @@ test.describe('report failure states', () => {
         await expect(page.getByTestId('report-timeout')).toHaveCount(0)
     })
 
+    // The browser gives the answer: the server sends this code only from a later version of its framework on
+    test('a run that needs too much memory says that the report is too large', async ({ page }) => {
+        await seedTeam(page)
+        await failUntilLifted(page, '**/api/salesstub/reports/run', {
+            status: 500,
+            json: { error: { code: 'out_of_memory', message: 'The server could not answer.' } },
+        })
+        await openTeamTotals(page)
+        await expect(page.getByTestId('report-too-large-message')).toHaveText(
+            'This report is too large to run. Choose a shorter period, or use fewer rows, columns or formulas.'
+        )
+        await expect(page.getByTestId('report-retry')).toHaveCount(0)
+    })
+
     test('options that fail to load say so in the picker, and its Retry loads them', async ({
         page,
     }) => {

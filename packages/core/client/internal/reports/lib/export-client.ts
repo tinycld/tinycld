@@ -16,11 +16,13 @@ import type { ExportFormat } from '@tinycld/core/shared/internal/reports/export-
 import type { DisplayOptions } from '@tinycld/core/shared/internal/reports/format'
 import { packageOfSource } from '@tinycld/core/shared/internal/reports/source-key'
 import { fileNameFromDisposition } from '@tinycld/core/shared/lib/file-naming'
-import type { RunBody, RunOptions } from './run-client'
+import { OUT_OF_MEMORY, type RunBody, type RunOptions } from './run-client'
 import type { ViewState } from './view-state'
 
 // The export route of a package: the whole report as a file, made on the server with the view's state. The client never
 // makes a file. The email routes send that file as an attachment.
+
+const TOO_LARGE_FOR_A_FILE = 'This report is too large for a file. Choose a shorter period.'
 
 /** The run's options as an export sends them: no page, and the reader's display. */
 export type ExportOptions = Omit<RunOptions, 'cursor' | 'limit' | 'display'> & {
@@ -106,7 +108,9 @@ export async function fetchExport(
     })
     if (!response.ok) {
         const answer: unknown = await response.json().catch(() => null)
-        throw new ExportRefusal(response.status, textOf(errorOf(answer).message))
+        const { code, message } = errorOf(answer)
+        const text = code === OUT_OF_MEMORY ? TOO_LARGE_FOR_A_FILE : textOf(message)
+        throw new ExportRefusal(response.status, text)
     }
     const bytes = new Uint8Array(await response.arrayBuffer())
     const named = fileNameFromDisposition(response.headers.get('Content-Disposition'))

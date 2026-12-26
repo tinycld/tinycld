@@ -15,6 +15,8 @@ export interface ReportAccess {
     canShare: boolean
     /** An admin who may also edit (Ruling P4). After an unpublish, an admin with no share does not see the report. */
     canPublish: boolean
+    /** An admin who has the report only because it is published: with no share, and not its owner. */
+    losesOnUnpublish: boolean
     /** The owner, or an admin on a published report; a shipped report only when it is broken. */
     canDelete: boolean
     isShipped: boolean
@@ -25,6 +27,7 @@ export const NO_ACCESS: ReportAccess = {
     canEdit: false,
     canShare: false,
     canPublish: false,
+    losesOnUnpublish: false,
     canDelete: false,
     isShipped: false,
 }
@@ -49,6 +52,7 @@ export function reportAccess(input: {
         canEdit,
         canShare,
         canPublish: input.isAdmin && canEdit,
+        losesOnUnpublish: isManaged && !isOwner && input.roles.length === 0,
         canDelete: (!isShipped || input.isBroken) && (isOwner || isManaged),
         isShipped,
     }
