@@ -49,7 +49,8 @@ function endOf(read: Promise<unknown>): Promise<void> {
  *
  * A write of a key starts after the reads of it that run (G141). The key store of Android removes the key of an item
  * with the item, so a read that still decrypts it fails: at a sign-out, the server then gets no token and keeps the
- * session. A read that hangs holds a write back for `READ_WAIT_MS` only.
+ * session. A read that hangs holds a write back for `READ_WAIT_MS` only. The client of Ferrobase now runs the calls of
+ * one key of one `Auth` in order itself, so this wait acts only between two `Auth`s.
  *
  * The app has one for the whole process: two would not know the writes of each other.
  */
