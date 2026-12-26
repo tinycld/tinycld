@@ -170,7 +170,9 @@ test('a text counts with its escapes', async () => {
 })
 
 test('the params of an action share the bound', async () => {
-    const { values } = valuesOf({ body: 'x'.repeat(200_000) })
+    // Three copies have room, and four do not
+    const length = Math.floor(MOST * 0.32)
+    const { values } = valuesOf({ body: 'x'.repeat(length) })
     const params = ['a', 'b', 'c', 'd'].map(key => ({ key, label: key, type: 'text' }))
     const action = { id: 'send', params }
     const found = { entry: { parts: { schema: {} } }, action } as unknown as FoundAction
@@ -178,7 +180,7 @@ test('the params of an action share the bound', async () => {
     const options = { triggerRef: 'gadgets:gone', values, secret: null }
     const filled = await filledParams(found, given, options)
     const lengths = Object.values(filled).map(text => text.length)
-    expect(lengths).toEqual([200_000, 200_002, 200_000, START + 1])
+    expect(lengths).toEqual([length, length + 2, length, START + 1])
 })
 
 test('an address gets the start, and the text beside it all of it', async () => {

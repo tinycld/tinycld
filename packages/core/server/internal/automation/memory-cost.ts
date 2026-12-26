@@ -57,18 +57,27 @@ const READ_OF_ASCII = 3
 /** With the bytes of UTF-8 on top, which are three at most. */
 const READ_OF_OTHER = 6
 
+/** The stored bytes that one read gives, less some for the numbers, the dates and the ids of the row. */
+const MAX_STORED = 4 * 1024 * 1024 - 10_000
+
+const bytesOf = (texts: string[]) =>
+    texts.reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0)
+
 /**
- * Whether a job has too little memory to read the row. Only the texts count, and with no escapes: the hook of a write of
- * many records has no time for more.
+ * Whether a job cannot read the row. The texts count with no escapes, and the JSON values only beside long texts: the
+ * hook of a write of many records has no time for more. So a row with short texts and some MiB of JSON is not found here.
  */
 export function isTooLargeToRead(row: Readonly<Record<string, unknown>>): boolean {
-    const texts = Object.values(row).filter(value => typeof value === 'string')
+    const values = Object.values(row)
+    const texts = values.filter(value => typeof value === 'string')
     const characters = texts.reduce((sum, text) => sum + text.length, 0)
-    if (characters * (READ_OF_OTHER + 3) <= MAX_ROW_READ) return false
-    const bytes = texts.reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0)
+    if (characters * (READ_OF_OTHER + 3) <= MAX_ROW_READ / 2) return false
+    const bytes = bytesOf(texts)
     const isAscii = bytes === characters
     const read = isAscii ? READ_OF_ASCII * characters : READ_OF_OTHER * characters + bytes
-    return read > MAX_ROW_READ
+    if (read > MAX_ROW_READ) return true
+    const objects = values.filter(value => typeof value === 'object' && value !== null)
+    return bytes + bytesOf(objects.map(value => JSON.stringify(value))) > MAX_STORED
 }
 
 const STEP_OF_SIZE = 10_000

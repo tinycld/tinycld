@@ -450,8 +450,9 @@ conditions do not use the text. `accepts`, `owners`, `wantsRule` and `onRun` get
 the record with the first 8 KiB of each text. It has a JSON value or files only in
 a field that the trigger or `ownerFields` names. `onRun` has the names of these
 texts in `cutFields`. A deleted record is different: its rules run, with the
-first 8 KiB of each text. A JSON value does not count
-for this limit, so a very large one ends the attempts as below.
+first 8 KiB of each text. JSON values count for this limit only beside long texts
+(from about 580,000 characters): the row can then have 4 MiB. With shorter texts, a
+JSON value of some MiB ends the attempts as below.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
   job does the rest, and its size grows again when the writes are fast. It stays

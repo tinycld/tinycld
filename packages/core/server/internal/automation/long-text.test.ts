@@ -25,10 +25,10 @@ import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-si
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const SCHEMA = `
-import { and, bool, collection, defineSchema, eq, relation, text, user } from '@ferrobase/client/schema'
+import { and, bool, collection, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     notes: collection({
-        fields: { title: text(), body: text(), secret: text(), owner: relation('users'), is_open: bool() },
+        fields: { title: text(), body: text(), secret: text(), extra: json(), owner: relation('users'), is_open: bool() },
         rules: { read: row => eq(row.owner, user.id) },
         fieldRules: { secret: { read: row => eq(row.is_open, true) } },
     }),
@@ -94,6 +94,7 @@ provideAutomation(
                     title: { type: 'text' },
                     body: { type: 'text' },
                     secret: { type: 'text', hasReadRule: true },
+                    extra: { type: 'json' },
                     owner: { type: 'relation', target: 'users' },
                     is_open: { type: 'boolean' },
                 },
@@ -125,7 +126,7 @@ provideAutomation(
     }
 )
 
-rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret }, ctx) => {
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret, ofJson = 0 }, ctx) => {
     if (op === 'get') return kv.get(key)
     if (op === 'two') {
         const textOf = ({ char, count }) => char.repeat(count)
@@ -133,7 +134,8 @@ rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tai
     }
     // With no record back: a large one does not fit in the call, and the write then throws \`written_not_sent\`
     if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }, { record: false }))
-    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
+    const extra = ofJson === 0 ? null : { list: ['z'.repeat(ofJson)] }
+    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, extra, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
 })
 `
 
@@ -192,7 +194,7 @@ async function addRule(client: SignedInClient, values: Row) {
 
 async function addNote(
     client: SignedInClient,
-    text: { char: string; count: number; tail?: string; title?: string },
+    text: { char: string; count: number; tail?: string; title?: string; ofJson?: number },
     field = 'body'
 ) {
     await probe(client, { op: 'add', id: newId(), owner: client.id, field, ...text })
@@ -291,6 +293,24 @@ test.each(longest)('one text that is longer, $what, gives each rule a clear erro
     // The event is not of this person
     expect(await runOf(boss, ofBoss)).toBeUndefined()
     await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: ofOrg }])
+})
+
+// One read gives 4 MiB of a row, so without the limit the job that starts the rules would fail in each attempt
+test.each([
+    { what: 'above the bound of one read', ofJson: 1_000_000, isRead: false },
+    { what: 'below it', ofJson: 600_000, isRead: true },
+])('a long text beside a JSON value, $what, is read or gives a clear error', async given => {
+    const member = await clients.signIn('member')
+    const rule = await addRule(member, { actions: [change('nothing')] })
+    await addNote(member, { char: 'x', count: 3_400_000, ofJson: given.ofJson })
+    expect(await runOf(member, rule)).toMatchObject(
+        given.isRead
+            ? { matched: true, error: null, results: [{ status: 'ok' }] }
+            : {
+                  matched: false,
+                  error: expect.stringMatching(/^The texts of this item are too long/),
+              }
+    )
 })
 
 // The conditions still see the end of the text

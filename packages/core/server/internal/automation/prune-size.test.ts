@@ -138,7 +138,7 @@ test('deletes 100 old deliveries of 1 MiB, and the old runs after them', async (
     expect({ deliveries: deliveries(), runs: runsOf(FIRST) }).toEqual({ deliveries: 0, runs: 200 })
 })
 
-// The full rows are more than one read may give, and the log then has its error
+// A prune that read the full rows would pass the bound of one read, and its error would be in the log
 test('deletes the old runs with 100 results each', async () => {
     addRuns(FIRST, 300, 100)
     expect(await prune()).toEqual([])
