@@ -37,7 +37,7 @@ const BROKEN = 'broken' as 'title'
 const GC_MS = 2_000
 
 /**
- * The fields of the list, with no definition: one can have 256 KiB. A group is one report, so each `max` is the value of
+ * The fields of the list, with no definition: one can have 128 KiB. A group is one report, so each `max` is the value of
  * that report. The server takes 8 measures, 1,000 reports and 1 MiB in one answer.
  */
 function reportsOf({ connection }: Db, filter: HubFilter) {
