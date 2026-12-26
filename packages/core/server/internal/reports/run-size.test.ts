@@ -61,11 +61,25 @@ const months = (accounts: number, columns: number) => {
     return report(amounts(columns, { formula }), [alpha, ...sections, ...totals])
 }
 
+/** A statement with lookups has more formulas in each part: one more row, with the total of all orders in each column. */
+const withLookup = (spec: ReturnType<typeof report>) => {
+    const isPriced = { op: 'gte', args: [{ path: [{ field: 'amount' }] }, { value: 0 }] }
+    const value = { path: [{ field: 'amount' }] }
+    const all = { op: 'lookup', source: 'widgets.orders', where: isPriced, value, pick: 'sum' }
+    return { ...spec, layout: [...spec.layout, { row: 'all', label: 'All', formula: all }] }
+}
+
 const sum = { op: 'add', args: many(5, i => ({ value: i })) }
 
 test.each([
     ['50 rows and 24 columns with no formula in a cell', computed(50, 24), 50, 100],
     ['100 rows and 36 columns with a value in each cell', computed(100, 36, { value: 7 }), 100, 7],
+    [
+        '100 rows and 36 columns with a value in each cell, and a row of lookups',
+        withLookup(computed(100, 36, { value: 7 })),
+        100,
+        7,
+    ],
     ['36 rows and 20 columns with a sum of five in each cell', computed(36, 20, sum), 36, 10],
     ['100 accounts and 36 months', months(100, 36), 20, 0],
 ])('a statement of %s runs and has a file', async (_, spec, rows, figure) => {
@@ -74,7 +88,7 @@ test.each([
     expect(status, text.slice(0, 300)).toBe(200)
     const found = body.rows?.filter(({ kind }) => kind === 'computed') ?? []
     const last = `c${spec.columns.length - 2}`
-    expect(found.map(({ cells }) => [cells.c0, cells[last]])).toEqual(
+    expect(found.slice(0, rows).map(({ cells }) => [cells.c0, cells[last]])).toEqual(
         many(rows, () => [figure, figure])
     )
     const reportId = await addReport(admin, spec)

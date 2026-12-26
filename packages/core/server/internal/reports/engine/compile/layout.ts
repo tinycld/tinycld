@@ -93,6 +93,8 @@ export const BLOCK = 'block'
 
 // A call of the server holds one statement at a time, and a node of a formula takes up to 7 KiB of its memory
 const MOST_NODES = 150
+// Each statement reads the rows of its lookups again, which can be all lines of a ledger. So there are fewer of them
+const MOST_NODES_WITH_LOOKUPS = 300
 // SQLite takes 2,000 columns, and a cell has up to three: its value, its currency and its mark. One column of the report can
 // have more cells than a part
 const MOST_COLUMNS = 1900
@@ -157,6 +159,7 @@ export function layoutParts(plan: Plan, pivots: number): LayoutColumn[][] {
         ...(cell ? Array.from({ length: pivots }, (_, pivot) => ({ column: cell, pivot })) : []),
     ]
     const rows = computedRows(layout)
+    const most = plan.lookups.size > 0 ? MOST_NODES_WITH_LOOKUPS : MOST_NODES
     const inPivot = pivots > 0 ? sizeOf(plan, rows) : 0
     const parts: LayoutColumn[][] = []
     let read = new Set<ColumnPlan>()
@@ -170,7 +173,7 @@ export function layoutParts(plan: Plan, pivots: number): LayoutColumn[][] {
         }
         const next = size + sizeWithout(read)
         const part = parts.at(-1)
-        if (part && next <= MOST_NODES) {
+        if (part && next <= most) {
             part.push(one)
             read = new Set([...read, ...own])
             size = next
