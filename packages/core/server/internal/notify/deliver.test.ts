@@ -387,19 +387,33 @@ const copyUsers = (role: string, count: number, disabled = 0): User[] =>
         return users
     })
 
-/** Copies of the device of `original`, for each of the users. */
+/**
+ * Copies of the device of `original`, for each of the users. A device gets a push only while the session of its user that
+ * registered it lives, so each user gets a copy of that session too.
+ */
 const copyDevices = (users: User[], count: number) =>
     withDatabase(database => {
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM _push_devices WHERE false')
+        database.exec('CREATE TEMP TABLE signed AS SELECT * FROM _sessions WHERE false')
         database.exec('BEGIN IMMEDIATE')
         database
             .prepare('INSERT INTO one SELECT * FROM _push_devices WHERE user = ?')
             .run(original.id)
+        database.exec(
+            'INSERT INTO signed SELECT * FROM _sessions WHERE id = (SELECT session FROM one LIMIT 1)'
+        )
+        // Two sessions cannot have one refresh token, and no copy needs one
+        database.exec('UPDATE signed SET refresh_hash = NULL, prev_hash = NULL')
         for (const user of users) {
+            const session = newId()
+            database.prepare('UPDATE signed SET id = ?, user = ?').run(session, user.id)
+            database.exec('INSERT INTO _sessions SELECT * FROM signed')
             for (let made = 0; made < count; made += 1) {
                 const id = newId()
                 // Two devices cannot have one token
-                database.prepare('UPDATE one SET id = ?, user = ?, token = ?').run(id, user.id, id)
+                database
+                    .prepare('UPDATE one SET id = ?, user = ?, token = ?, session = ?')
+                    .run(id, user.id, id, session)
                 database.exec('INSERT INTO _push_devices SELECT * FROM one')
             }
         }
