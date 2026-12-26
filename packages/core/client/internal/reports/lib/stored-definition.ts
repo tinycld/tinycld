@@ -48,7 +48,9 @@ export function refuseTooLarge(spec: ReportSpec): void {
         )
     }
     if (hasTooManyParts(spec)) {
-        const parts = MOST_DEFINITION_PARTS / 1000
-        throw tooLarge(`The definition of a report has at most ${parts},000 parts.`)
+        const most = `${MOST_DEFINITION_PARTS / 1000},000 names and values`
+        throw tooLarge(
+            `The definition of a report has at most ${most}. Remove some of its columns, filters or groups.`
+        )
     }
 }
