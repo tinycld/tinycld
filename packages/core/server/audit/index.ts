@@ -158,7 +158,7 @@ async function actorOf(db: AuditDb, actor: string | null) {
 }
 
 // The sessions in which another program or another person acts with the name of the user
-const VIA: ReadonlySet<string> = new Set(['api_token', 'impersonation'])
+const VIA: ReadonlySet<string> = new Set(['api_token', 'impersonation', 'package'])
 
 /**
  * Writes an entry in the log for each change of a record of `address` that a user makes. Call it in the server entry

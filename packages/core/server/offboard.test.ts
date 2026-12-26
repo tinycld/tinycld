@@ -130,11 +130,12 @@ test('a delete of a user runs each after hook, and no beforeCommit hook', async 
             ['made by offboard', heir.id],
         ])
     )
-    // No beforeCommit, and no before for the row that Ferrobase gives to the heir. No after hook knows the caller (G82)
+    // No beforeCommit, and no before for the row that Ferrobase gives to the heir. The after hooks know the caller of the
+    // delete, and the before hook of a write of the offboard does not (G82)
     expect(told(added)).toEqual([
-        'after create: made by offboard, by nobody',
-        'after of users update: a deleted user, by nobody',
-        'after update: of the leaver, by nobody',
+        'after create: made by offboard, by owner',
+        'after of users update: a deleted user, by owner',
+        'after update: of the leaver, by owner',
         'before create: made by offboard, by nobody',
     ])
 })

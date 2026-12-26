@@ -29,8 +29,19 @@ export function errorToString(error: unknown, fallback = 'An unexpected error oc
     if (error instanceof FerrobaseError && error.code === 'unknown_outcome') {
         return UNKNOWN_OUTCOME_MESSAGE
     }
+    // The message of the server has byte counts and the name of a setting
+    if (error instanceof FerrobaseError && error.code === 'write_too_large') {
+        return WRITE_TOO_LARGE_MESSAGE
+    }
+    // The bounds of a read of the server. Its message has byte counts and names a part of the server code.
+    if (error instanceof FerrobaseError && READ_BOUND_CODES.has(error.code)) {
+        return 'There is too much data to show at one time.'
+    }
     return textForUser(error) ?? fallback
 }
+
+const WRITE_TOO_LARGE_MESSAGE = 'This change is too large to save in one step. Nothing changed.'
+const READ_BOUND_CODES = new Set(['too_many_rows', 'result_too_large'])
 
 /** The messages of the fields at fault, or null when the error names no field. */
 export function extractValidationErrors(error: unknown): Record<string, string> | null {

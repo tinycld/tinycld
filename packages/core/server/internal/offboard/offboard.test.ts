@@ -568,6 +568,8 @@ const WHAT_TO_DO =
 test('each place that names a user is in the list of what goes, moves or stays', async () => {
     const leaver = await clients.signIn('member')
     const heir = await clients.signIn('member')
+    // The runs of the `after` hooks of a new user, and their jobs, are rows with its id until they end
+    await settleJobs(server)
     withDatabase(database => {
         for (const column of columnsOfUsers(database)) {
             if (!holds(database, column, leaver.id)) addRow(database, column, leaver.id)

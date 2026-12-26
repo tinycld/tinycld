@@ -22,12 +22,28 @@ export interface SignedInClient extends Client {
 
 export function testClients(server: TestServer) {
     const connections: Connection[] = []
+    const emails = new Map<string, string>()
+    const connected = async (user: Awaited<ReturnType<TestServer['signIn']>>) => {
+        const connection = await connectAs(server, user)
+        connections.push(connection)
+        return { id: user.id, connection, fetch: user.fetch }
+    }
     return {
         async signIn(role: Role): Promise<SignedInClient> {
             const user = await server.signIn({ role })
-            const connection = await connectAs(server, user)
-            connections.push(connection)
-            return { id: user.id, connection, fetch: user.fetch }
+            const me = await (await user.fetch('/api/auth/me')).json()
+            emails.set(user.id, me.user.email)
+            return connected(user)
+        },
+        /**
+         * The same user with a new session, after a test moved the clock of the server past the end of the access token.
+         * The token of `signIn` is not renewed.
+         */
+        async signInAgain({ id, connection }: Client): Promise<SignedInClient> {
+            const email = emails.get(id)
+            if (email === undefined) throw new Error(`these clients did not sign in ${id}`)
+            connection.close()
+            return connected(await server.signInAs(email))
         },
         close() {
             for (const connection of connections) connection.close()

@@ -1,6 +1,6 @@
 // The types of what a package gives for its triggers and actions. `server/automation/registry` makes them public.
 
-import type { ReadDb, UserDb } from 'ferrobase:server'
+import type { Address, New, ReadDb, Rec, UserDb } from 'ferrobase:server'
 import type { FieldType, TriggerConfig } from '@tinycld/core/shared/lib/automation/types'
 
 /** A record of a collection that core does not know. */
@@ -77,8 +77,18 @@ export interface FieldsContext extends ReadContext {
     record: Row
 }
 
-/** The transaction of an action. It has no `batch`: a batch does not give the versions of its records. */
-export type ActionTx = Pick<UserDb, 'get' | 'find' | 'create' | 'update' | 'delete'>
+/**
+ * The transaction of an action. It has no `batch`: a batch does not give the versions of its records. For the same
+ * reason `create` and `update` take no `record: false`: each gives its record, whose version the mark of the rule needs.
+ */
+export type ActionTx = Pick<UserDb, 'get' | 'find' | 'delete'> & {
+    create<A extends Address>(collection: A, record: New<NoInfer<A>>): Promise<Rec<A>>
+    update<A extends Address>(
+        collection: A,
+        id: string,
+        set: Partial<New<NoInfer<A>>>
+    ): Promise<Rec<A>>
+}
 
 export interface ActionContext {
     readonly rule: { id: string; name: string; scope: 'personal' | 'org' }

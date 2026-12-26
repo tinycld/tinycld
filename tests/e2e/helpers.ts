@@ -236,7 +236,7 @@ export const newInvitedUser = (label: string): InvitedUser => ({
     password: NEW_PASSWORD,
 })
 
-/** The path of the page of the app for the link on the screen. The link itself has no port (`global-setup.ts`). */
+/** The path of the page of the app for the link on the screen. */
 export async function shownInvitePath(page: Page): Promise<string> {
     // Not `innerText`: it is empty while the dialog fades in
     const link = await page.getByTestId('invite-link-url').textContent()

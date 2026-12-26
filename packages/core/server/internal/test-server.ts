@@ -15,10 +15,13 @@ export const app = resolve(import.meta.dirname, '../../../..')
 export const coreBinary = () => process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
 
 /** The server of a server test of core, with the seed of `env`. The test stops it in `afterAll`. */
-export async function startCoreServer(env = 'test'): Promise<TestServer> {
+export async function startCoreServer(
+    env = 'test',
+    settings?: Record<string, string>
+): Promise<TestServer> {
     const binary = coreBinary()
     const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
-    return startServer({ app, env, binary, prebuilt })
+    return startServer({ app, env, binary, prebuilt, settings })
 }
 
 /**

@@ -47,7 +47,7 @@ A new change does not move the rows that you read. When there are new changes, t
 
 Select **Sign-in events**. The list has the sign-ins, the failed sign-ins, and the changes of accounts, such as a new password or another role.
 
-- An owner or an admin sees their own events, and those of the persons whose account they may change. The events of other owners and admins do not show.
+- An owner or an admin sees their own events, and the events of each person who does not manage the server, also of other owners and admins. A member or a guest does not see the events of other persons.
 - A person who manages the server sees the events of each account.
 - **Network** is a part of the address of the computer. It helps you to find a sign-in from an unknown place. It does not name a person or an exact place, and it does not show for each event.
 

@@ -93,7 +93,7 @@ function Header({ list }: { list: AuthEventList }) {
     const touchTarget = useTouchTarget()
     const scope = isSuperuser
         ? 'You manage the server, so you see the events of each account.'
-        : 'You see your own events, and those of the persons whose account you may change. The events of other owners and admins do not show.'
+        : 'You see your own events, and those of each person who does not manage the server, also of other owners and admins.'
     return (
         <ListColumn>
             <View className="gap-3 pb-4">

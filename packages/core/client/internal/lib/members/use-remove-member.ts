@@ -27,6 +27,9 @@ const REFUSALS = {
         text: 'An app could not do its part of the removal, so nothing changed. Try again later.',
     },
     server_busy: { text: 'The server is busy, and nothing changed. Try again.' },
+    write_too_large: {
+        text: 'This person has too much data to remove in one step. Nothing changed. A disabled account keeps its data and cannot sign in.',
+    },
 }
 
 export interface Removal {

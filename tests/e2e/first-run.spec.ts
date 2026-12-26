@@ -26,7 +26,7 @@ function firstMatch(stream: NodeJS.ReadableStream, pattern: RegExp): Promise<str
 }
 
 const test = base.extend<{ firstRun: FirstRun }>({
-    // Not `startServer`: it does not give the stderr of the server, and only that has the setup token
+    // Not `startServer`: the token of its server is for its own calls, and this state needs no other server call
     firstRun: async ({ seedEnv }, use) => {
         const binary = process.env.FERROBASE_BIN ?? 'ferrobase'
         // The global setup always gives it
@@ -35,10 +35,10 @@ const test = base.extend<{ firstRun: FirstRun }>({
         const child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'] })
         const ended = new Promise(resolve => child.once('close', resolve))
         try {
-            const [url, token] = await Promise.all([
-                firstMatch(child.stdout, /"url":"([^"]+)"/),
-                firstMatch(child.stderr, /\/api\/auth\/open\/setup#token=(\S+)/),
-            ])
+            // The ready line has both. The log goes to stderr, which must not fill
+            child.stderr.resume()
+            const ready = JSON.parse(await firstMatch(child.stdout, /^(\{"event":"ready".*)$/))
+            const { url, setupToken: token } = ready
             await use({ url, token })
         } finally {
             child.stdin.end()

@@ -1348,7 +1348,7 @@ auditCollection({ hooks }, 'widgets/order_lines', { label: 'note' })
 - **For "a user may not do this, and server code may", test `authority === 'user'`,** and not `user !== null`: that also stops your own function that writes through `ctx.admin.db`. Use `user` for who answers for the change, such as the actor of a log. `user` can be null when `authority` is `user`.
 - For a column that no client writes, use a field write rule, not a hook: see "Computed field".
 - **In a `beforeCommit` and an `after` hook**, `authority` and `origin` are those of the write that started the transaction, so `origin` is never `hook` there.
-- **In an `after` hook**, `user` is the user whose write started it. But for a write of `/api/auth`, it is `null`, also when a manager made the call (G82).
+- **In an `after` hook**, `user` is the user whose write started it. For a write of an admin route on `users` and for a delete of a user, it is the manager (`packages/core/server/org-audit.test.ts` and `internal/automation/offboard.test.ts`). For each other write of `/api/auth`, it is `null`.
 - **One change for each record.** In `beforeCommit`, several changes of one record in a transaction are one change, from the first `old` to the last `record`. A create and a delete of the same record give none.
 - **A cascade.** A row that goes with its parent (`onDelete: 'cascade'`) is in `beforeCommit` and `after`, but no `before` hook runs for it. The same is true for a row that loses its relation (`onDelete: 'setNull'`): it is an update. Put a cascade that you write yourself in `beforeCommit` too.
 - **Raw SQL** runs no hook. The rows that go with a user whom a seed removes run none either. When a hook keeps a number that comes from other records, such as a sum, also define a job that computes it again. Do the read and the write in one `db.transaction`, so that no write comes between. Example: `packages/core/server/internal/quota/recount.ts`.
@@ -4539,6 +4539,10 @@ export const widgetFiles = collection(
 
 ## Available at this pin
 
+**The pin `fb8af7eb`: delete the data directory of each clone.** The server does not start on a data directory of an older pin (code `storage`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. Then run `../ferrobase/ferrobase types --app .`.
+
+**At this pin, a read of server code has bounds** (G123). A `db.find` with no `limit` fails with `too_many_rows` when more than 10,000 rows match: it never gives a part. Each `db.get` and `db.find` fails with `result_too_large` above a quarter of the memory of the call: 4 MiB in a job or a route, 32 MiB in a hook. So a read of many rows has a `limit` and pages by an `orderBy` cursor, and a read of large rows names its `fields`. The full rules are in "db.find" of the `README.md` of Ferrobase.
+
 The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL read: `packages/core/server/internal/quota/use-by-user.ts` is an example of it. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
 
 **In each clone, one time after the merge that brings this pin:**
@@ -4670,7 +4674,7 @@ hooks.offboard(async ({ user, to, db }) => {
 | A marked field goes to the new owner | No | No | Yes |
 | A write of your `hooks.offboard` | Yes | No | Yes |
 
-- **The `after` hooks run after the commit, and their `user` is null** for all three rows of the table, also when a manager made the call (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null too. Ferrobase says that from its #152, which is not in the pin, `user` of the `after` hooks is the signed-in caller of the delete route. No test of ours proves that yet. Until then, only `actor` of `hooks.offboard` says who deletes.
+- **The `after` hooks run after the commit, and their `user` is the signed-in caller of the delete route** for all three rows of the table (G82, the same test). The `before` hook of a write of `hooks.offboard` gets null. An `after` hook of a write of an admin route on `users` also gets the manager (`packages/core/server/org-audit.test.ts`).
 - **So an `after` hook that sends a mail or a notification also does it here,** for each row that goes to the new owner. Look at each `after` hook of a marked collection. The hook cannot know that the write is a part of an offboard. A mark for that is planned in Ferrobase.
 - **What a `beforeCommit` hook keeps does not follow,** because no such hook sees these rows. Do that work in `hooks.offboard`, which is in the transaction. It runs after the marked fields change: a query there for the rows of the leaver finds none, and a query by the new owner also gets the rows that the new owner had before. So work for each record must read the rows in `hooks.offboard.before`. An `after` hook can lose its work when the server stops, and a `notifyUsers` in it needs a `key`: see "`after` is wrong for it" in the recipe of `notifyUsers`. This is so for a row that goes to the new owner and for a write of `hooks.offboard`. **No `notifyUsers` in a `beforeCommit` hook runs, so no such notification goes out, and no automation rule starts.** The audit log gets no entry for these rows. The storage counter of `registerStorageSources` stays with the leaver until the recount of the night: when a marked field is its `ownerField`, enqueue `storage-recount` in `hooks.offboard`.
 

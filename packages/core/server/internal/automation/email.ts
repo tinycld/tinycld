@@ -103,13 +103,24 @@ async function send(
             throw failedSend('The mail server refused this email.', step)
         }
         // `mail.send` can refuse an address that our check takes
-        if (kind.code === 'invalid_request' && isOfValue) throw new SkippedAction(NO_ADDRESS)
+        const isRefusedAddress = kind.code === 'invalid_email' || kind.code === 'invalid_request'
+        if (isRefusedAddress && isOfValue) throw new SkippedAction(NO_ADDRESS)
         step.server.log.error('automation.email', 'an email of a rule was not sent', {
             ruleId: step.rule.id,
             ...kind,
         })
         const failed = 'The email could not be sent.'
-        throw kind.code === 'mail_failed' ? failedSend(failed, step) : new Error(failed)
+        // The mail server can have the mail, so the text must not say that it was not sent
+        if (kind.code === 'mail_failed') {
+            const unknown =
+                'The mail server did not confirm this email, so it is not known if it was sent.'
+            throw failedSend(unknown, step)
+        }
+        // A send leaves one time at most (`sendOnce`), so nothing sends a deferred mail again
+        if (kind.code === 'mail_deferred') {
+            throw failedSend('The email was not sent, and it is not tried again.', step)
+        }
+        throw new Error(failed)
     }
 }
 

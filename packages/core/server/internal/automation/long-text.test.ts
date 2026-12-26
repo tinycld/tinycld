@@ -127,10 +127,11 @@ rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tai
     if (op === 'get') return kv.get(key)
     if (op === 'two') {
         const textOf = ({ char, count }) => char.repeat(count)
-        return void (await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, body: textOf(body), secret: textOf(secret) }))
+        return void (await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, body: textOf(body), secret: textOf(secret) }, { record: false }))
     }
-    if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }))
-    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, [field]: char.repeat(count) + tail + ' the end.' })
+    // With no record back: a large one does not fit in the call, and the write then throws \`written_not_sent\`
+    if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }, { record: false }))
+    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
 })
 `
 

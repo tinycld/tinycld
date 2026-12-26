@@ -4,6 +4,7 @@
 import type { Db, Tx } from 'ferrobase:server'
 import { CLAIM_TTL_MS, dropClaim } from '@tinycld/core/server/internal/automation/budget'
 import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/entries'
+import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import {
     countEnd,
     countFailure,
@@ -294,7 +295,12 @@ export async function runStep(
     try {
         await tryStep(payload, runId, attempt, db, server)
     } catch (error) {
-        await mark(errorKey(runId, payload.action))
+        // A read over the byte bound of the server stands for the end of the memory: the run is too large in each try.
+        // The history of the rule then shows the run with the text of `NOT_FINISHED`, and it counts as a failure, so
+        // after enough of them the rule goes off and its owner gets a notice
+        if (kindOfError(error).code !== 'result_too_large') {
+            await mark(errorKey(runId, payload.action))
+        }
         throw error
     }
 }

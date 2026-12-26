@@ -9,7 +9,7 @@ export interface ActingUser {
 
 export interface TargetUser extends ActingUser {
     /** Null while the server did not tell it yet. */
-    state: 'invited' | 'active' | 'disabled' | 'deleted' | null
+    state: 'invited' | 'active' | 'disabled' | 'deleted' | 'package' | null
 }
 
 export interface MemberActions {
@@ -55,8 +55,11 @@ export const canActOn = (me: ActingUser, member: ActingUser) =>
  * disabled.
  *
  * It only keeps a control that the server always refuses off the screen. The server is the guard, and `org-roles.test.ts`
- * compares its answers with this function. Two answers are "no" where the server says "yes": the sign-in help for a user
+ * compares its answers with this function. Some answers are "no" where the server says "yes": the sign-in help for a user
  * who cannot sign in, and a superuser who signs out or removes the own account here.
+ *
+ * An account of the state `package` has no password: an app signs its person in. A manager does the same with it as
+ * with an active account. It has no invite to send again.
  */
 export function memberActions(
     me: ActingUser,
@@ -68,7 +71,7 @@ export function memberActions(
     const { role, state } = member
     const isLastOwner = role === 'owner' && state === 'active' && ownerCount <= 1
     const given = me.isSuperuser ? ROLE_ORDER : rolesBelow(me.role)
-    const isActive = state === 'active'
+    const isActive = state === 'active' || state === 'package'
     return {
         roles: isLastOwner ? [] : given.filter(other => other !== role),
         canDisable: state !== 'disabled' && !isLastOwner,

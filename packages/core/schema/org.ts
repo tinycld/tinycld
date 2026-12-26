@@ -106,8 +106,8 @@ export const org = {
             actor: relation('users', { onDelete: 'setNull' }),
             // A copy: an old entry must name the person after the row of the user is gone
             actor_name: text(),
-            // `api_token` or `impersonation`, when the person did not make the change in their own session. An entry from
-            // before this field has null too.
+            // `api_token`, `impersonation` or `package`, when the person did not make the change in their own session. An
+            // entry from before this field has null too.
             via: text(),
             // Not an enum: a package adds verbs of its own, and core does not know them
             verb: text({ required: true }),

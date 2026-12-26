@@ -626,6 +626,7 @@ describe('users', () => {
             role: '',
             superuser: false,
             metadata: null,
+            demo_package: null,
         }
         const avatar = {
             avatar: file,

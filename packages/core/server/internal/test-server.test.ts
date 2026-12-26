@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { type SignedIn, startServer } from '@ferrobase/client/testing'
+import { startServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import {
     checkJobsTable,
@@ -46,7 +46,6 @@ const TIME_LIMIT = 'the transaction has ended'
 
 let app: ScratchApp
 let server: TestServer
-let user: SignedIn
 
 beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': SERVER })
@@ -54,7 +53,6 @@ beforeAll(async () => {
     server = await startWithJobs(() =>
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
     )
-    user = await server.signIn()
 })
 
 afterAll(async () => {
@@ -64,12 +62,16 @@ afterAll(async () => {
 
 async function start(name: string, values: object = {}) {
     const body = JSON.stringify({ name, failures: 0, error: TIME_LIMIT, ...values })
-    const answer = await user.fetch('/api/widgets/start', { method: 'POST', body })
+    const answer = await (await freshUser()).fetch('/api/widgets/start', { method: 'POST', body })
     expect(answer.ok, await answer.text()).toBe(true)
 }
 
+/** A new session: a test before can have moved the clock of the server past the end of an access token. */
+const freshUser = () => server.signIn()
+
 /** The number of times that the job ran, or null. */
-const runsOf = async (name: string) => (await user.fetch(`/api/widgets/runs/${name}`)).json()
+const runsOf = async (name: string) =>
+    (await (await freshUser()).fetch(`/api/widgets/runs/${name}`)).json()
 const now = () => server.clock.advance(0)
 
 test('a job that failed gets its next tries, and `idle` does not wait for them', async () => {

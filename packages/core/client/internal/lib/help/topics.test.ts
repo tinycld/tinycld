@@ -25,7 +25,7 @@ function topic(
 
 function entry(name: string, help: PackageHelpTopic[], label?: string): ClientPackageEntry {
     const nav = label === undefined ? null : { label, icon: 'box', order: 1 }
-    return { name, version: '1.0.0', mount: null, nav, settings: [], help }
+    return { name, version: '1.0.0', mount: null, publicMount: null, nav, settings: [], help }
 }
 
 const PACKAGES = [

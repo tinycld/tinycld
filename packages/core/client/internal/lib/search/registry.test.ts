@@ -7,6 +7,7 @@ const installed = (name: string, nav: ClientPackageEntry['nav']): ClientPackageE
     name,
     version: '1.0.0',
     mount: `/${name}`,
+    publicMount: null,
     nav,
     settings: [],
     help: [],

@@ -437,6 +437,9 @@ async function newUsers(count: number) {
 }
 
 beforeEach(async () => {
+    // A test before can have moved the clock of the server past the end of these sessions
+    boss = await clients.signInAgain(boss)
+    member = await clients.signInAgain(member)
     await request('core/probe/reset', {})
     asked.length = 0
     replies.length = 0
@@ -534,10 +537,15 @@ const save = (name: string, value: number | string) =>
 const usage = () => rows(boss, 'core/classifier_usage')
 const costOf = (saved: Row[]) => saved.reduce((sum, row) => sum + Number(row.cost_usd), 0)
 const stages = () => asked.map(({ stage }) => stage)
-const verify = async (to: SignedInClient = boss) =>
-    to.connection.call('core.classifierVerify', null)
-const status = async (to: SignedInClient = boss) =>
-    to.connection.call('core.classifierStatus', null)
+/** A new session of the owner: a test can move the clock of the server past the end of the old one. */
+const freshBoss = async () => {
+    boss = await clients.signInAgain(boss)
+    return boss
+}
+const verify = async (to?: SignedInClient) =>
+    (to ?? (await freshBoss())).connection.call('core.classifierVerify', null)
+const status = async (to?: SignedInClient) =>
+    (to ?? (await freshBoss())).connection.call('core.classifierStatus', null)
 
 const SURE = 'A thing [jev:Junk]'
 const UNSURE = 'A thing [jev:Reply] [conf:0.4]'

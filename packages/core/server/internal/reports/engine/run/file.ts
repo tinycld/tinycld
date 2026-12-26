@@ -252,6 +252,7 @@ class FileRun {
             flat: { group: { ...FLAT, trail: [{ cnt: count }] }, page },
             pageOf: async () => page,
             reserve: () => {},
+            release: () => {},
             facts,
         }
     }
@@ -307,6 +308,7 @@ class FileRun {
             pageOf: (leaves: LeafRows['leaves'], limit: number) =>
                 this.#compileDetails(leaves, limit, wholesOf(plan.wholes, count, totals)),
             reserve: (bytes: number) => rows.reserve(bytes),
+            release: () => rows.release(),
             facts,
         }
     }
@@ -390,6 +392,8 @@ class FileRun {
                     }
                 } catch (error) {
                     throw runError(error)
+                } finally {
+                    parts.release()
                 }
             },
             notices: () => {

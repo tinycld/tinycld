@@ -237,7 +237,9 @@ describe('the hook', () => {
             const values = { package: 'depot', decision: 'declined', decided_at }
             await insert(owner, address, decisionOf(owner, values))
         }
-        const after = await server.clock.advance(0)
+        // Node's: a write of a client gets the real time, and the clock of a test server is some milliseconds behind it
+        // (Ferrobase G142)
+        const after = Date.now()
         const found = await ofPackage(owner, 'depot')
         expect(found).toHaveLength(3)
         for (const { decided_at } of found) {

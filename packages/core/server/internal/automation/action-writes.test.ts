@@ -89,6 +89,10 @@ provideAutomation(
                     const box = ctx.record.id
                     await ctx.write(async tx => {
                         const all = await tx.find('widgets/items', { where: { box: { _eq: box } } })
+                        // The options of a read go on to the transaction
+                        const [first] = await tx.find('widgets/items', { where: { box: { _eq: box } }, fields: ['box'] })
+                        const one = await tx.get('widgets/items', first.id, { fields: ['box'] })
+                        if ('times' in first || 'times' in one) throw new Error('a read lost its fields')
                         for (const item of all) await finish(tx, item)
                         await tx.create('widgets/visits', { box, owner: ctx.owner.id })
                     })
