@@ -129,15 +129,11 @@ const failuresOf = async (rule: string) => {
     return state
 }
 
-// Older than the age of a lost run
-const LONG_AGO = 1000
-
-// The default is now: the night job of the lost runs can fire during a test, and it ends an old run with no end
 const addRuns = (
     rule: string,
     count: number,
     size: number,
-    at = Date.now(),
+    at = 1000,
     ended: number | null = null
 ) => probe({ op: 'add', rule, count, size, at, ended })
 
@@ -241,8 +237,8 @@ test('the prune reads no body of a delivery, so the runs are pruned too', async 
 
 test('the job of the lost runs reads no values, so it ends all of them', async () => {
     const [large, next] = [await addRule('F'), await addRule('G')]
-    await addRuns(large, 60, 500_000, LONG_AGO)
-    await addRuns(next, 1, 2, LONG_AGO)
+    await addRuns(large, 60, 500_000)
+    await addRuns(next, 1, 2)
     const errors = await job('automation-lost-runs', {})
     const open = [...(await runsOf(large)), ...(await runsOf(next))].filter(run => !run.ended)
     expect([open.length, errors.join()]).toEqual([0, ''])
