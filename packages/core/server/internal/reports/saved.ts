@@ -31,9 +31,11 @@ function sourceOf(spec: unknown) {
  */
 function isNewSpec(record: Report, old: Report, isMove: boolean) {
     if (jsonBytes(record, 'spec') !== jsonBytes(old, 'spec')) return true
-    // The same definition with its keys in another order has another text too. That matters only for `broken`
-    return !isMove && JSON.stringify(record.spec) !== JSON.stringify(old.spec)
+    // The same definition with its keys in another order is no change
+    return !isMove && !isSame(record.spec, old.spec)
 }
+
+const isBroken = ({ broken }: Report) => (broken ?? null) !== null
 
 /** The report in the text of a refusal. Server code can write many, so it gets the name. */
 const nameOf = (record: Report, isOfPerson: boolean) =>
@@ -113,7 +115,7 @@ hooks.before('core/reports', 'create', ({ record, user, authority }) => {
 
 // The next build would make a shipped report again. One that cannot run can go, such as after its package is gone
 hooks.before('core/reports', 'delete', ({ record, authority }) => {
-    if (authority !== 'user' || !record.shipped_key || (record.broken ?? null) !== null) return
+    if (authority !== 'user' || !record.shipped_key || isBroken(record)) return
     const message =
         'This report ships with a package. An admin who owns or edits it can unpublish it instead.'
     throw reject('shipped', message, { field: 'shipped_key' })
@@ -130,11 +132,7 @@ hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     if (record.owner !== old.owner) {
         throw reject('read_only', 'The owner of a report does not change.', { field: 'owner' })
     }
-    if (isNew) {
-        // `isSame` is slow for a large definition, so not for each save
-        const isBroken = (record.broken ?? null) !== null
-        if (isBroken && !isSame(record.spec, old.spec)) record.broken = null
-    }
+    if (isNew && isBroken(record)) record.broken = null
     record.updated = Date.now()
     if (record.published !== old.published) {
         record.published_by = record.published ? (user?.id ?? null) : null

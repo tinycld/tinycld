@@ -56,7 +56,7 @@ describe('refuseTooLarge', () => {
     it('refuses too many bytes as the server does', () => {
         const emptyText = 'é'.repeat(MOST_DEFINITION_BYTES / 2)
         expect(refusalOf(spec({ emptyText }))).toEqual([
-            { path: 'spec', code: '', message: 'The definition of a report has at most 256 KiB.' },
+            { path: 'spec', code: '', message: 'The definition of a report has at most 128 KiB.' },
         ])
     })
 
@@ -69,7 +69,8 @@ describe('refuseTooLarge', () => {
             {
                 path: 'spec',
                 code: '',
-                message: 'The definition of a report has at most 20,000 parts.',
+                message:
+                    'The definition of a report has at most 10,000 names and values. Remove some of its columns, filters or groups.',
             },
         ])
     })
