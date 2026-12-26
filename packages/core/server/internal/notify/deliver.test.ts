@@ -1948,7 +1948,7 @@ describe('with a limit for a transaction', () => {
         // Between two tries
         await idle()
         // The second text is of a read that runs at the end of the limit
-        const atLimit = /the transaction has ended|could not do this write in time/
+        const atLimit = /the transaction has ended|could not do this (read|write) in time/
         expect(failedRuns()).toEqual([expect.stringMatching(atLimit)])
         expect(await titled('Group that waits', reader)).toEqual([])
         await setMode(null)

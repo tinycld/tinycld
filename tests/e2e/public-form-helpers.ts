@@ -262,7 +262,7 @@ export async function postSubmissions(
 }
 
 /** The protocol of the sync socket. The server refuses another one, and names the ones that it takes. */
-const SYNC_PROTOCOL = 8
+const SYNC_PROTOCOL = 9
 
 type Row = Record<string, unknown> & { id: string }
 

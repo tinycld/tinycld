@@ -631,9 +631,8 @@ test('a removed server that does not answer leaves the list after 10 s, and no t
     expect(writes).toHaveBeenCalled()
     writes.mockRestore()
 
-    // The device stays there (G129)
-    const [{ id }] = await devices()
-    await (await readerOf()).push.removeDevice(id)
+    // The sign-out ends the session, and the server removes the device with it
+    await untilPasses(async () => expect(await devices()).toEqual([]))
 })
 
 test('a server that gave no answer at its removal gets the phone again after the next sign-in', async () => {

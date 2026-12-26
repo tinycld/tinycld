@@ -176,7 +176,8 @@ test('a double press sends one request, and gives one text', async ({ page, newM
     await expect(notice(page)).toHaveText(WAITING)
     goOn()
     await expect(notice(page)).toHaveText(ENDED)
-    expect(sent).toEqual(['/api/auth/sign-out-all'])
+    // Ferrobase renews the token first, to see whose the cookie is
+    expect(sent).toEqual(['/api/auth/refresh', '/api/auth/sign-out-all'])
 })
 
 test.describe('a sign-out in another tab while the dialog is open', () => {
