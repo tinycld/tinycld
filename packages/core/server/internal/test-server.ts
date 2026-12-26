@@ -100,6 +100,7 @@ const LIMITS_OF_TIME = [
     'timeout: ',
     'ran past its time limit',
     'could not do this write in time',
+    'could not do this read in time',
     'the transaction has ended',
     'the call ended before its',
     'the server is busy',

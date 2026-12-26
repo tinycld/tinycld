@@ -776,7 +776,7 @@ describe('past a limit of time', () => {
         await start(ORG_LIMIT, { BEFORE_COMMIT_LIMIT_MS: 500, TRANSACTION_LIMIT_MS: 5000 })
     })
 
-    test('a write leaves no file and no bytes, and counts one time when it is sent again', async () => {
+    test('a write that a limit ends is refused, and leaves no file and no bytes', async () => {
         await addFile(a, 1)
         await insert(a, 'widgets/folders', { id: newId(), name: SLOW })
         const write = settled(addFile(a, SLOW_SIZE))
@@ -790,17 +790,15 @@ describe('past a limit of time', () => {
                     .filter(line => line.includes('a hook did not end in time; its batch fails'))
                 expect(refusals.join('\n')).toMatch(/collection="widgets\/files" .*limit="commit"/)
             })
-            // The client sends the write again, but the server refuses it for as long as the folder is there
             expect(stored()).toEqual({ '': 1, [a.id]: 1 })
             expect(countedBytes()).toEqual([1, 1])
         } finally {
-            // Also after a failure: else the client sends the file in the next test
+            // Also after a failure: the next test has no slow count
             withDatabase(database => database.exec('DELETE FROM widgets_folders'))
-            await write
         }
-        expect(await write).toBe('fulfilled')
-        const size = SLOW_SIZE + 1
-        expect(await counters()).toEqual({ '': size, [a.id]: size })
+        // The client does not send a write again after `hook_timeout`
+        expect(await write).toBe('rejected')
+        expect(await counters()).toEqual({ '': 1, [a.id]: 1 })
         expect(stored()).toEqual(await counters())
     })
 
@@ -813,7 +811,7 @@ describe('past a limit of time', () => {
         expect(log.join('\n')).toContain('the total is open')
         const [failure] = log.filter(line => line.includes('a recount of the storage failed'))
         expect(failure.replaceAll('\\', '')).toMatch(
-            /"part":"storage-recount-total".*"reason":"db_transaction"/
+            /"part":"storage-recount-total".*"reason":"db_transaction_wall"/
         )
         await nextRunEndsWell()
     })

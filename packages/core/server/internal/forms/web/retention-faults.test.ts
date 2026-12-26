@@ -19,7 +19,7 @@ const DAY = 24 * HOUR
 // takes too long: the server cannot stop one, so its work takes longer than the test on a busy machine
 const ENDLESS = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
-    BEGIN SELECT RAISE(ABORT, hex(zeroblob(9000000))); END`
+    BEGIN SELECT RAISE(ABORT, hex(zeroblob(7000000))); END`
 const REFUSED = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
     BEGIN SELECT RAISE(ABORT, 'the probe fails the delete'); END`

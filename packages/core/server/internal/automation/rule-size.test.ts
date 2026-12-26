@@ -91,6 +91,8 @@ provideAutomation(
                 owners: async () => (await kv.get('owners')) ?? [],
                 wantsRule: (_config, { name }) => {
                     while (name === 'hangs') {}
+                    // More than a call has: the server ends the call for such a record
+                    if (name === 'eats') return new Uint8Array(32 * 1024 * 1024).length > 0
                     return true
                 },
                 onRun: ({ rule }) => kv.set('told:' + rule.id, rule.name.length),
@@ -124,7 +126,7 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'gadgets:note', 'params', json_object('title', \${text}))) FROM action
         ) WHERE id = \${id}\`)
     if (op === 'large label') return db.transaction(async tx => {
-        const { id } = await tx.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
+        const { id } = await tx.create('core/labels', { name: 'eats', color: 'red', scope: 'shared' })
         await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(1850000)), '0', 'x') WHERE id = \${id}\`
         return id
     })
