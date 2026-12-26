@@ -11,6 +11,7 @@ import {
 } from '@tinycld/core/server/internal/reports/engine/compile/group-page'
 import { currencyName, keyName } from '@tinycld/core/server/internal/reports/engine/compile/keys'
 import {
+    type ComputedPlan,
     EMPTY_SECTION,
     sectionTotal,
 } from '@tinycld/core/server/internal/reports/engine/compile/layout'
@@ -153,6 +154,17 @@ function figureOf({ cells, rest = [], origin }: Figures, column: ColumnPlan): Ce
     return cell ? (origin[cell.value] ?? null) : null
 }
 
+/** The values of one computed row. Not the whole block: it has those of all of them, and each entry keeps its row. */
+function valuesOf({ cells, rest, pivot }: ComputedPlan, block: RawRow): RawRow {
+    const names = [
+        ...[...cells, ...rest].flatMap(({ value, codeName, mixed }) => [value, codeName, mixed]),
+        ...pivot.flatMap(({ value, mixed }) => [value, mixed]),
+    ]
+    return Object.fromEntries(
+        names.flatMap(name => (name === undefined ? [] : [[name, block[name] ?? null]]))
+    )
+}
+
 /** The rows of the levels, where the assembly finds the groups inside a group. */
 export interface LevelSource {
     readonly totals: readonly RawRow[]
@@ -244,23 +256,20 @@ export class Assembly {
             const key = keyText(this.#key(row, 1))
             if (named.has(key)) groups.set(key, row)
         }
-        const sections = new Map(
-            layout.flatMap(item => {
-                if (!item.section) return []
-                const key = sectionKeyOf(item.key, total, codes.length)
-                const row = groups.get(keyText(key))
-                return [[item.section, this.#section(item, key, codes, row)] as const]
-            })
-        )
+        // One at a time: a layout can have hundreds of sections, and each has a cell for each column
+        const sectionOf = (item: LayoutItem) => {
+            const key = sectionKeyOf(item.key, total, codes.length)
+            return this.#section(item, key, codes, groups.get(keyText(key)))
+        }
         this.#bases.clear()
         for (const [id, { of, section }] of plan.percents) {
-            const { values } = sections.get(section) ?? {}
-            this.#bases.set(id, values ? figureOf(values, of) : null)
+            const item = layout.find(one => one.section === section)
+            this.#bases.set(id, item ? figureOf(sectionOf(item).values, of) : null)
         }
         for (const item of layout) {
-            const section = sections.get(item.section ?? '')
             const parent = { key: codes, depth: 0, trail: [] }
-            if (section) {
+            if (item.section) {
+                const section = sectionOf(item)
                 yield* this.#group(parent, section.values.origin, 1, first.group, section)
             } else if (!item.within) yield this.#computed(item, parent)
         }
@@ -278,7 +287,7 @@ export class Assembly {
         const names = [keyName(0), ...codes.map((_, i) => currencyName(i))]
         const own = row ?? Object.fromEntries(names.map((name, i) => [name, key[i] ?? null]))
         const block = sums && layout?.blocks.get(keyText(codes))
-        const origin = { ...block, ...own }
+        const origin = { ...(sums && block && valuesOf(sums, block)), ...own }
         const { cells = [], rest = [], pivot = [] } = level ?? {}
         const isOwn = ({ plan }: LevelCell) => !sums?.cells.some(cell => cell.plan === plan)
         const isPercent = ({ plan }: LevelCell) => this.shape.plan.percents.has(plan.column.id)

@@ -366,12 +366,16 @@ class LayoutCompiler {
     #levelCell(select: Select, value: SqlValue, plan: ColumnPlan, name: string): LevelCell {
         const { code, fragment } = value
         const blank = blankFor(value)
+        const shown = select.add(`v${name}`, fragment)
+        const codeName = this.#codeName(select, code, plan, `k${name}`)
+        const mixed = blank && select.add(`m${name}`, blank)
+        // A layout can have thousands of cells, so none has an empty property
         return {
             plan,
-            value: select.add(`v${name}`, fragment),
-            code,
-            codeName: this.#codeName(select, code, plan, `k${name}`),
-            mixed: blank && select.add(`m${name}`, blank),
+            value: shown,
+            ...(code && { code }),
+            ...(codeName && { codeName }),
+            ...(mixed && { mixed }),
         }
     }
 

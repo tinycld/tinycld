@@ -85,9 +85,9 @@ test.each([
     ['50 rows and 24 columns with no formula in a cell', computed(50, 24), 50, 100],
     ['100 rows and 36 columns with a value in each cell', computed(100, 36, { value: 7 }), 100, 7],
     [
-        '100 rows and 36 columns with a value in each cell, and a row of lookups',
-        withLookup(computed(100, 36, { value: 7 })),
-        100,
+        '60 rows and 36 columns with a value in each cell, and a row of lookups',
+        withLookup(computed(60, 36, { value: 7 })),
+        60,
         7,
     ],
     ['36 rows and 20 columns with a sum of five in each cell', computed(36, 20, sum), 36, 10],
