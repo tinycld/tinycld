@@ -1,5 +1,10 @@
 import type { TablePart } from '@tinycld/core/server/internal/reports/engine/sources/build'
-import { type Stored, storedSql } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import { isWide } from '@tinycld/core/server/internal/reports/engine/sql/filters'
+import {
+    type FieldFilter,
+    type Stored,
+    storedSql,
+} from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { listRows } from '@tinycld/core/server/internal/reports/engine/sql/text'
 import type { SourceField } from '@tinycld/core/shared/internal/reports/definition/sources'
 import { dayBounds, type Zone } from '@tinycld/core/shared/internal/reports/zone'
@@ -13,6 +18,12 @@ export interface StoredField {
     readonly key: string
     readonly isLink: boolean
     readonly field: SourceField
+}
+
+/** What a bound says of a column. A bound against other rows says nothing here: a filter has only values. */
+export function filterOf({ values, range }: ColumnBound, column: string): FieldFilter[] {
+    if (values.length === 0 && Object.keys(range).length === 0) return []
+    return [{ field: column, ...(values.length > 0 && { values }), ...range }]
 }
 
 export interface ColumnBound {
@@ -39,9 +50,9 @@ interface Range {
 const isAround = (one: readonly ColumnBound[], other: readonly ColumnBound[]) =>
     one.every(bound => other.some(inner => bound.canHoldAll(inner)))
 
-/** All rows up to a day are most rows of a table: SQLite reads them with an index in three times the time of a full read. */
+/** The bounds do not tell which rows are few enough for an index. */
 export const hasMostRows = (bounds: readonly ColumnBound[]) =>
-    bounds.every(({ range }) => range.start === undefined && range.end !== undefined)
+    bounds.every(({ range, values }) => values.length === 0 && isWide(range))
 
 /** Of two sets of bounds, the one whose rows have all rows of the other, or nothing. */
 export function widest(

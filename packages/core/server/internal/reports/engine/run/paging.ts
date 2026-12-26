@@ -52,9 +52,7 @@ export function decoded(text: string): unknown {
     try {
         const bytes = Uint8Array.fromBase64(text, { alphabet: 'base64url' })
         return JSON.parse(new TextDecoder().decode(bytes))
-    } catch (error) {
-        // With no memory left, the server ends the call, and the error can be null
-        if (error === null) throw error
+    } catch {
         throw badCursor()
     }
 }

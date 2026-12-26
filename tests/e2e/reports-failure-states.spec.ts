@@ -95,7 +95,7 @@ test.describe('report failure states', () => {
         await expect(page.getByTestId('report-timeout')).toHaveCount(0)
     })
 
-    // The browser gives the answer: the server sends this code only from a later version of its framework on
+    // The browser gives the answer: a route of the server does not send this code yet (`routes.test.ts` of the reports)
     test('a run that needs too much memory says that the report is too large', async ({ page }) => {
         await seedTeam(page)
         await failUntilLifted(page, '**/api/salesstub/reports/run', {

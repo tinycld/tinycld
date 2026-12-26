@@ -21,8 +21,17 @@ const lines = read => collection({
     rules: read && { read },
 })
 
+const ofCompany = row => exists(grants, grant => and(eq(grant.user, user.id), eq(grant.company, row.company)))
+
 export default defineSchema({
     grants,
+    heads: collection({ fields: { company: text(), name: text() }, rules: { read: ofCompany } }),
+    items: collection({
+        fields: { company: text(), account: text(), secret: text(), head: relation('heads') },
+        indexes: [{ fields: ['account'] }, { fields: ['head'] }],
+        rules: { read: ofCompany },
+        fieldRules: { secret: { read: () => eq(user.role, 'member') } },
+    }),
     by_role: lines(() => eq(user.role, 'member')),
     by_any_grant: lines(() => exists(grants, grant => eq(grant.user, user.id))),
     by_company: lines(row => exists(grants, grant => and(eq(grant.user, user.id), eq(grant.company, row.company)))),
@@ -47,7 +56,7 @@ const options = { timeoutMs: 5000 }
 
 /** The read of the server, which also keeps the plan of each statement. */
 const watched = (read, plans) => ({
-    table: name => read.table(name),
+    table: (name, where) => read.table(name, where),
     field: (collection, name) => read.field(collection, name),
     alias: name => read.alias(name),
     join: (parts, separator) => read.join(parts, separator),
@@ -84,6 +93,24 @@ export async function report(ctx, name, rest) {
         fields: [asField('account', 'text'), asField('day', 'text'), { ...asField('amount', 'number'), aggregates: ['sum'] }],
     }], null)
     const spec = { version: 4, source: key, columns: [{ id: 'amount', path: [{ field: 'amount' }], aggregate: 'sum' }], ...rest }
+    return runOf(ctx, sources, spec)
+}
+
+/** A report of the items or of their heads. Each table has a read rule that hides rows. */
+export function linked(ctx, spec, maskedColumns) {
+    const text = key => ({ key, label: key, type: 'text' })
+    const link = { key: 'head', label: 'Head', target: 'widgets.heads', cardinality: 'toOne', field: 'head' }
+    const back = { key: 'items', label: 'Items', target: 'widgets.items', cardinality: 'toMany', backField: 'head' }
+    const items = { key: 'widgets.items', label: 'Items', reads: { collection: 'widgets/items' }, maskedColumns }
+    const heads = { key: 'widgets.heads', label: 'Heads', reads: { collection: 'widgets/heads' } }
+    const sources = buildSources([
+        { ...items, fields: [text('account'), text('secret')], links: [link] },
+        { ...heads, fields: [text('name')], links: [back] },
+    ], null)
+    return runOf(ctx, sources, { version: 4, noTotal: true, ...spec })
+}
+
+async function runOf(ctx, sources, spec) {
     const loaded = loadSpec(spec, sources.sources)
     if (loaded.refusal) throw new Error(JSON.stringify(loaded.refusal))
     const plans = []
@@ -91,19 +118,20 @@ export async function report(ctx, name, rest) {
     const result = await ctx.db.read(read => runReport({
         spec: loaded.spec, params: {}, options: {}, reader, reading: serverRead(watched(read, plans)), sources,
     }))
-    return { rows: result.rows.length, plans }
+    return { rows: result.rows.length, cells: result.rows.map(row => row.cells), plans }
 }
 `
 
 const SERVER = `
 import { routes } from 'ferrobase:server'
-import { during, ids, report } from '@tinycld/core/server/rules-probe'
+import { during, ids, linked, report } from '@tinycld/core/server/rules-probe'
 
 routes.post('/probe', async (request, ctx) => {
     const { op, collection, values, name, rest } = await request.json()
     const { db } = ctx.admin
     if (op === 'ids') return Response.json(await ids(ctx, collection))
     if (op === 'report') return Response.json(await report(ctx, name, rest))
+    if (op === 'linked') return Response.json(await linked(ctx, rest, values))
     if (op === 'create') return Response.json(await db.create(collection, values))
     const own = await db.find('widgets/grants', { where: { user: { _eq: ctx.user.id } } })
     const change = async () => { for (const { id } of own) await db.delete('widgets/grants', id) }
@@ -218,6 +246,80 @@ describe('the statements of a report', () => {
     test.each(['by_owner', 'by_owner_or_role'])('%s: the rule reads its row', async kind => {
         const read = [`SEARCH r USING INDEX ix_widgets_${kind}:owner (owner=?)`]
         expect(await readsOf(kind)).toEqual([read, read])
+    })
+})
+
+describe('tables whose rules hide rows', () => {
+    type Linked = { cells: object[]; plans: string[][] }
+    const linked = (rest: object, values: string[] = ['secret']) =>
+        probe<Linked>(ann, { op: 'linked', rest, values })
+    const equals = (name: string, value: string) => ({
+        op: 'eq',
+        args: [{ path: [{ field: name }] }, { value }],
+    })
+    const secret = { id: 'secret', path: [{ field: 'secret' }] }
+    const headName = { id: 'head', path: [{ link: 'head' }, { field: 'name' }] }
+    /** The steps that read a table and not the rows of the statement itself. */
+    const readsOf = ({ plans }: Linked) => plans.flat().filter(step => / r( |$)/.test(step))
+
+    beforeAll(async () => {
+        const create = (collection: string, values: object) =>
+            probe<{ id: string }>(admin, { op: 'create', collection, values })
+        for (const [name, company] of [
+            ['Seen', 'c0'],
+            ['Hidden', 'c9'],
+        ]) {
+            const head = await create('widgets/heads', { name, company })
+            const item = { account: 'a0', head: head.id, company: 'c0' }
+            await create('widgets/items', { ...item, secret: `of ${name}` })
+            await create('widgets/items', { ...item, company: 'c9', secret: 'of nobody' })
+        }
+    })
+
+    test('a joined table is read by its key, and a hidden record is no record', async () => {
+        const answer = await linked({
+            source: 'widgets.items',
+            columns: [secret, headName],
+            filter: equals('account', 'a0'),
+            sort: [{ col: 'secret' }],
+        })
+        expect(answer.cells).toEqual([
+            { secret: 'of Hidden', head: null },
+            { secret: 'of Seen', head: 'Seen' },
+        ])
+        expect(readsOf(answer).filter(step => step.startsWith('SCAN'))).toEqual([])
+        expect(readsOf(answer).join('\n')).toMatch(/SEARCH r USING .*widgets_heads.* \(id=\?\)/)
+    })
+
+    test('the rows of a parent are read by the index of their link', async () => {
+        const answer = await linked({
+            source: 'widgets.heads',
+            columns: [
+                { id: 'name', path: [{ field: 'name' }] },
+                { id: 'secret', path: [{ link: 'items', mode: 'nest' }, { field: 'secret' }] },
+            ],
+            filter: equals('name', 'Seen'),
+        })
+        expect(JSON.stringify(answer.cells)).toContain('of Seen')
+        expect(JSON.stringify(answer.cells)).not.toMatch(/of (Hidden|nobody)/)
+        expect(readsOf(answer).join('\n')).toContain(
+            'SEARCH r USING INDEX ix_widgets_items:head (head=?)'
+        )
+    })
+
+    test('a condition on a field with a read rule works, and its source names the field', async () => {
+        const rest = {
+            source: 'widgets.items',
+            columns: [secret],
+            filter: equals('secret', 'of Seen'),
+        }
+        expect((await linked(rest)).cells).toEqual([{ secret: 'of Seen' }])
+        // `pnpm run check` finds such a source
+        const answer = await ann.fetch('/api/widgets/probe', {
+            method: 'POST',
+            body: JSON.stringify({ op: 'linked', rest, values: [] }),
+        })
+        expect(answer.status).toBe(500)
     })
 })
 

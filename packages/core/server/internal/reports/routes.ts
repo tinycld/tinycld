@@ -2,7 +2,6 @@
 import { log, type RouteContext } from 'ferrobase:server'
 import { provideReportHandler, type ReportRoute } from '@tinycld/core/server/internal/reports/bind'
 import { startReportsCurrent } from '@tinycld/core/server/internal/reports/current'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 type Run = (request: Request, ctx: RouteContext) => Promise<Response>
 
@@ -11,7 +10,6 @@ async function answered(name: ReportRoute, load: () => Promise<Run>, ...call: Pa
         const run = await load()
         return await run(...call)
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         const { answerOf, refusalOf } = await import(
             '@tinycld/core/server/internal/reports/answers'
         )

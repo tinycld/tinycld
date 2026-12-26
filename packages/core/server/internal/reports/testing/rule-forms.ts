@@ -66,6 +66,9 @@ const inBoth = (row: Row) =>
         and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.branch, row.branch))
     )
 
+const atRate = (row: Row) =>
+    exists(grants, grant => and(eq(grant.user, user.id), eq(grant.rate, row.rate)))
+
 export default defineSchema({
     grants,
     teams,
@@ -87,19 +90,29 @@ export default defineSchema({
             ],
         })
     ),
-    slow_two_fields: withRule(inBoth),
-    slow_owner_or_two_fields: withRule(row => or(eq(row.owner, user.id), inBoth(row))),
-    slow_not: withRule(row => not(inBoth(row))),
-    slow_after_a_grant: withRule(row => and(inCompany(row), inBoth(row))),
-    slow_for_members: withRule(row => or(eq(user.role, 'admin'), inBoth(row))),
-    slow_for_admins: withRule(row => and(eq(user.role, 'admin'), inBoth(row))),
-    slow_real: withRule(row =>
-        exists(grants, grant => and(eq(grant.user, user.id), eq(grant.rate, row.rate)))
+    fast_two_fields: withRule(inBoth),
+    fast_owner_or_two_fields: withRule(row => or(eq(row.owner, user.id), inBoth(row))),
+    fast_not_two_fields: withRule(row => not(inBoth(row))),
+    fast_text_and_int: withRule(row =>
+        exists(grants, grant =>
+            and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.year, row.year))
+        )
+    ),
+    slow_real: withRule(atRate),
+    slow_owner_or_real: withRule(row => or(eq(row.owner, user.id), atRate(row))),
+    slow_not: withRule(row => not(atRate(row))),
+    slow_after_a_grant: withRule(row => and(inCompany(row), atRate(row))),
+    slow_for_members: withRule(row => or(eq(user.role, 'admin'), atRate(row))),
+    slow_for_admins: withRule(row => and(eq(user.role, 'admin'), atRate(row))),
+    slow_text_and_real: withRule(row =>
+        exists(grants, grant =>
+            and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.rate, row.rate))
+        )
     ),
     slow_int_against_real: withRule(row =>
         exists(grants, grant => and(eq(grant.user, user.id), eq(grant.rate, row.year)))
     ),
-    slow_through: withRule(row =>
+    fast_through_two_fields: withRule(row =>
         exists(teams, team => and(eq(team.company, row.company), eq(team.branch, row.branch)), {
             through: [
                 team_members,

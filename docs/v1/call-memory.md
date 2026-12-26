@@ -2,7 +2,7 @@
 
 ## Since the pin `c3f57962b`: the load does not count against a call
 
-The pin has G125. The limit of a call is the loaded size plus the call memory. A call without memory ends with `out_of_memory`, and no JavaScript sees it. The text below this part is from before.
+The pin has G125. The limit of a call is the loaded size plus the call memory. A call without memory ends with `out_of_memory`, whatever its code catches or returns. A job and a hook have this code. **A route still answers 500 with the code `server_error`,** so a client cannot see the cause; only the log says "ran out of memory". The text below this part is from before.
 
 Measured on a Mac, in the app of the check:
 
@@ -160,6 +160,8 @@ The free memory that a run needs, on a Mac, in steps of 250 KiB:
 | 36 rows, 20 columns, a sum of five values in each cell | 7,000 |
 | 100 accounts in rows, 36 months in columns | 6,750 or less |
 | 150 accounts in rows, 36 months in columns | 7,250 |
+
+**At the pin `c3f57962b`** the same runs need more, and a call has 16,344 KiB for them. The filters of the read (see "A read rule that keeps the indexes" in `CONVERSION.md`) came at the same time, and nobody measured the two apart. In the steps 7,000, 7,750, 8,250, 8,750 and 9,250 KiB: 60 rows and 36 columns with values 7,750; 100 rows and 36 columns with values 8,750; the same with a row of lookups 9,250; 160 rows and 36 columns with no formula 9,250; 100 accounts and 36 months 7,750. So there is much more room than before.
 
 **On Linux a run needs about 1.1 times as much,** as the code does. So with the floor of 8,500 KiB, the most that fits there is a need of about 7,700 on a Mac. In CI, the 100 rows and 36 columns with values ran, with little room. The same with a row of lookups failed, and so did the 100 accounts before the correction above. Do not take a size that only passes on a Mac.
 

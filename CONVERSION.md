@@ -2960,38 +2960,40 @@ The entry is about the sources of its own package, and all properties are option
 - **A report that the server would refuse is left out,** with a line in the log (`reports.shipped`). `pnpm run check` finds it.
 - **A shipped report cannot be deleted while it can run.** The same job marks each saved report that cannot run (`broken`), also a shipped one whose package is gone, and then it can be deleted. A change of the check of a definition needs a higher `CHECK_VERSION` in `internal/reports/build-hash.ts`, so that the job looks at each report again. A report whose check ends the memory of the call gets no mark: a note in `kv` makes each later check pass it, until a save gives it another version.
 
-**A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. One form of the rule lets SQLite use the indexes, and the other form stops all of them for this collection. On 500,000 lines ("The speed gate" in `docs/v1/reports-baseline.md`), whole call in ms:
+**A read rule that keeps the indexes.** Valid from the pull request of the report engine. A report reads the collection of a source with `read.table`, so the read rule of the collection is a part of each statement. The text below is right from the pin `c3f57962b` on.
 
-| The rule | One month, one account | Balance Sheet (limit 2,000) |
-|---|---|---|
-| Each `exists` names ONE field of the row | 47 | 332 |
-| An `exists` names TWO fields of the row | 541 | 2,171, does not pass |
+- **A collection whose rule hides rows from the reader has a barrier.** The server puts it there for each statement that can raise an error, and each statement of a report can. So no expression of the statement runs on a hidden row, and no error tells that such a row exists. But no condition of the statement gets to an index of the table either.
+- **So the engine gives its conditions to `read.table` as a filter,** the second argument. The server puts it beside the rule, below the barrier, where an index can serve it. A package has nothing to do for it, with one exception: `maskedColumns`, below.
+- **For a joined collection, the engine reads the ids first.** A join on a key of a collection with a barrier and no filter reads the whole collection: about 170 ms for 250,000 rows, for each join, also when the report has 100 rows. So a small statement before gives the ids, and they are the filter. This is only for a report with a condition that an index can serve, and at most 5,000 rows. With more rows, the engine reads the joined collection whole, one time.
+- **A range of more than 100 days, or up to a day, uses no index** when no other condition is there. For so many rows, SQLite needed three times as long with an index that starts with another field.
+
+One form of a rule is slow in a different way: the server cannot make a plain filter from it, and it runs a subquery for each row that it reads.
 
 ```ts
-// Slow: two fields of the row in one `exists`
+// Fast: each field of the row is compared directly with a field of the grant
 read: row =>
     exists(access, grant =>
         and(eq(grant.user, user.id), eq(grant.company, row.company), eq(grant.branch, row.branch))
     )
 
-// Fast: one field of the row. `scope` is `<company>:<branch>`, in the row and in the grant
-read: row => exists(access, grant => and(eq(grant.user, user.id), eq(grant.scope, row.scope)))
+// Slow: `rate` is a `real`
+read: row => exists(access, grant => and(eq(grant.user, user.id), eq(grant.rate, row.rate)))
 ```
 
-- **Why.** For one field, the server reads the grants of the user one time, and the rule is then a plain filter: `company IN (…)`. For two fields, the rule stays a subquery that SQLite runs for each row. The server then also puts a barrier around the collection, so that no expression of the statement runs on a hidden row. Because of the barrier, no filter of the statement gets to the table. So SQLite reads all rows of the table (`SCAN`), runs the subquery for each of them, and builds a temporary index of the result, also for a report of one month.
-- **These forms are fast too:** `eq(row.owner, user.id)`, an `or` or an `and` of fast parts, and an `exists` with `through` and one field of the row. Two `exists`, one for the company and one for the branch, are fast, but they are not the same rule: a grant for company A, branch 1 and a grant for company B, branch 2 then also open company A, branch 2.
-- **`scope` decides who reads the row, so a client must never set it.** Server code sets it in a `before` hook, at each create and each update of the row and of the grant, from the company and the branch. Refuse it to clients with `fieldRules: { scope: { write: () => or() } }` in both collections. When only the company changes and `scope` stays, the wrong readers see the row.
-- **`scope` is never empty, in a row or in a grant.** An `exists` matches null with null, and an empty text with an empty text. So a grant with an empty `scope` opens each row with an empty `scope`. The hook refuses a row or a grant with no company or no branch. When the field is `required`, give it a default: `text({ required: true, default: '' })`. The server looks for a missing field before the hook runs, so without the default it refuses each create of a client (`field "scope" is missing`). The rule for `scope` in `fieldRules` does not refuse a create that leaves the field out. `packages/core/server/reports/registry.test.ts` proves both. Fill `scope` in all old rows and grants before the rule changes to it.
-- **Write a test for each of these:** a client that sends `scope`, a row that moves to another branch, a grant that changes, a row and a grant with no company or no branch, and old rows and grants after the fill.
-- **The two compared fields must be stored in the same way,** both as text or both as an integer (`int`, `date`, `bool`). A `real` gives the slow form.
+- **Why.** For the fast form, the server reads the grants of the user one time, and the rule is then a plain filter: `company IN (…)`, or a list of pairs for two fields. For the slow form, the rule stays a subquery.
+- **These forms are fast too:** `eq(row.owner, user.id)`, an `or` or an `and` of fast parts, and an `exists` with `through` whose fields of the row are all outside of the `through`. Two `exists`, one for the company and one for the branch, are not the same rule as one with both: a grant for company A, branch 1 and a grant for company B, branch 2 then also open company A, branch 2.
+- **An empty field of a grant opens rows.** An `exists` matches null with null, and an empty text with an empty text. So a grant with no branch opens each row with no branch. When this is wrong, a `before` hook refuses such a row and such a grant.
+- **A field that only server code sets** needs `fieldRules: { scope: { write: () => or() } }`. When it is `required` too, give it a default, `text({ required: true, default: '' })`: the server looks for a missing field before the `before` hook runs (`field "scope" is missing`). `packages/core/server/reports/registry.test.ts` proves both.
+- **The two compared fields must be stored in the same way,** both as text or both as an integer (`int`, `date`, `bool`). A `real` gives the slow form, and so does a field of the row in the `through`.
 - **A slow part that is not used for a role does no harm for that role.** `or(eq(user.role, 'admin'), <slow part>)` is fast for an admin and slow for a member.
-- **A small collection** can have the slow form: the cost is one read of all its rows for each use in the statement.
-- **An error can tell that a hidden row exists.** The fast form has no barrier, so an expression of the statement can run on a hidden row, and its error then shows. So an expression that a user writes, for example a formula in a report, never stands beside the rule. It reads only from a common table expression of the rows that passed the rule, and that expression has two barriers: `WITH v AS MATERIALIZED (SELECT … FROM ${read.table(…)} … WHERE <stored fields against bound values> LIMIT -1) SELECT <the user's expressions> FROM v …`. `MATERIALIZED` and `LIMIT -1` each keep SQLite from moving an outer condition into `v`. Do not put a user's expression in the `WHERE` of `v`. Each collection that the expression reads needs its own `v`.
+- **A small collection** can have the slow form: the cost is one subquery for each of its rows for each use in the statement.
+- **A column with a `read` rule of its own needs a place in `maskedColumns` of the source.** The server refuses a filter on such a column (`invalid_request`), and server code cannot read the schema. The report then works, and a condition on this column uses no index. `pnpm run check` finds a column that is not in the list, and one that is there for nothing.
+- **An expression that a user writes never stands beside the rule,** for example a formula in a report. The barrier of the server keeps it from a hidden row. But it would also run on rows that the report leaves out, and an error for one of them would stop the report. So it reads only from a common table expression of the rows of the report, and that expression has two barriers of its own: `WITH v AS MATERIALIZED (SELECT … FROM ${read.table(…)} … WHERE <stored fields against bound values> LIMIT -1) SELECT <the user's expressions> FROM v …`. `MATERIALIZED` and `LIMIT -1` each keep SQLite from moving an outer condition into `v`. Do not put a user's expression in the `WHERE` of `v`. Each collection that the expression reads needs its own `v`.
 
 The indexes of a large collection of lines:
 
 - Start with the fields that each report filters: the account, then the date. For totals, add each field that the totals read, and the field of the rule. The totals then come from the index alone. `id` can be only the last field.
-- For the reports, do not make an index of only the field of the row that an `exists` names (`scope` above). The server keeps this filter out of the choice of the index.
+- For the reports, do not make an index of only the field of the row that an `exists` names (`company` above). The server keeps this filter out of the choice of the index.
 - For the same reason, do not put this field FIRST in an index: SQLite does not use such an index for the filters of a report. Put it after the account and the date.
 - The two items above are not for a plain rule such as `eq(row.owner, user.id)`. SQLite can use an index that starts with `owner` for it.
 - The longer index saved little in the one report that measured it: the Balance Sheet takes 332 ms with it and 363 ms without it. Other reports are not measured. For a new collection, start with `(account, date)`, and add the longer one when a measurement shows a gain. This is no reason to remove an index that a package has.
@@ -3005,10 +3007,10 @@ The start of the server cannot refuse a slow rule: the build refuses an import o
 | In the plan | Meaning |
 |---|---|
 | `SEARCH r USING INDEX …` | Good. `COVERING INDEX`: the table itself is not read |
-| `CORRELATED SCALAR SUBQUERY` with the same `parent` as a `SCAN r` | The slow form of the rule |
+| `CORRELATED SCALAR SUBQUERY` with the same `parent` as a `SCAN r` or a `SEARCH r` | The slow form of the rule |
 | `CORRELATED SCALAR SUBQUERY` with another `parent` | A subquery of the statement itself. It says nothing about the rule |
 | `SEARCH (subquery-N) USING AUTOMATIC COVERING INDEX` | SQLite made a temporary index, because it could not use one of the collection |
-| `SCAN r` alone | All rows are read. This is right for a report of all lines |
+| `SCAN r` alone | All rows are read. This is right for a report of all lines, and it is the cost of a join with no filter |
 
 **Make a registry of form (b).** Look at `packages/core/server/internal/automation/`:
 
@@ -4757,8 +4759,8 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
     - Only server code, or an admin who removes a user, makes a person the owner of a shipped report: no client writes `shipped_key`, and no client changes `owner`. `packages/core/server/internal/reports/schema.test.ts` proves both ("the fields that only the server writes", "create and the owner").
 - **The definition of a report** has at most 128 KiB and at most 10,000 parts, also from server code: `spec_too_large`, with a text that names the limit. Each value is a part, and each key of an object is one. The largest report of the old packages has 40 KB and 7,253 parts. Both limits are an interim:
     - The hooks of a write have 100 ms of CPU time, and the hook of core parses a new definition. The slowest definition inside the limits is saved with a limit of 14 ms on an M4 Pro (load average 15 to 25), a factor of 7. With 256 KiB and 20,000 parts it needed 33 ms, and saves failed on a CI runner. The parts set the time, not the bytes.
-    - The job that checks the saved reports has 16 MiB. With the least free memory that CI permits, it loads a statement with 21,631 parts, and not one with 26,906 (G125). So it sets a limit too, above the present one.
-    - **A report inside the limits can still be too large to run.** The plan of the engine uses the 16 MiB of the route. A statement of 130 rows and 36 columns with no formula in a cell runs, and one of 190 rows and 32 columns fails with a 500. `docs/v1/call-memory.md` has the need of more sizes. No `catch` can see the end of the memory. The client shows "This report is too large to run" for the code `out_of_memory`, which Ferrobase sends from G125 on. Until then the person sees the general text.
+    - The job that checks the saved reports has 16 MiB. With the least free memory that CI permitted before the pin `c3f57962b`, it loads a statement with 21,631 parts, and not one with 26,906. So it sets a limit too, above the present one.
+    - **A report inside the limits can still be too large to run.** The plan of the engine uses the 16 MiB of the route. A statement of 130 rows and 36 columns with no formula in a cell runs, and one of 190 rows and 32 columns fails with a 500. `docs/v1/call-memory.md` has the need of more sizes. No `catch` can see the end of the memory. The client shows "This report is too large to run" for the code `out_of_memory`. At the pin `c3f57962b`, a route still answers `server_error` for it, so the person sees the general text. The two sizes above are from before this pin, which leaves more memory for a call.
     - Check both in the client before you send, with `MOST_DEFINITION_BYTES` and `hasTooManyParts` of `@tinycld/core/shared/internal/reports/limits`.
     - On a slow server, a client that sends far more parts than the limit, below 128 KiB, can get `hook_timeout` after its repeats (about 31 s), and not `spec_too_large`. It harms only that client.
 - **A screen writes one report in each write,** also when a person deletes many. The hook of the audit log gets all changes of a write, and has 100 ms. At the pin `6fcd7676`, with 128 KiB of small objects in each, 5 renames in one write needed 180 ms, and 20 deletes needed 90 ms.

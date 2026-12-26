@@ -31,9 +31,9 @@ function storageOf({ collections }: CompiledSchema, collection: string, field: s
 }
 
 /**
- * Why the read rule of a collection stops the indexes in a SQL read as a user, or null when it does not. The server makes
- * a plain filter only from an `exists` with one field of the row, compared with a field that is stored in the same way.
- * Each other `exists` with a field of the row stays a subquery for each row, and no filter of a report gets to an index.
+ * Why the read rule of a collection costs a subquery for each row in a SQL read as a user, or null when it does not. The
+ * server makes a plain filter from an `exists` when each field of the row is compared directly with a field that is stored in
+ * the same way. Each other `exists` with a field of the row stays a subquery, which runs for each row that is read.
  *
  * It reads the rule and not a query plan: the server leaves out a part that is known for the reader, so the plan of a
  * reader with no grant can hide a slow part. It does not know the type of a field of another package, and takes it as
@@ -50,18 +50,14 @@ export function slowRuleOf(
         return `The read rule of "${collection}" reads the record of each row`
     for (const { _collection, _on, _through } of existsIn(own.rules.read)) {
         const start = `The read rule of "${collection}" has an exists on "${_collection}"`
-        const pairs = rowPairs(_on)
-        const fields = [...pairs, ...rowPairs(_through?._on)].map(([, field]) => field)
-        if (fields.length === 0) continue
-        if (fields.length > 1)
-            return `${start} with ${fields.length} fields of the row: ${fields.join(', ')}`
-        const [pair] = pairs
-        if (!pair) return `${start} with a field of the row in its "through": ${fields[0]}`
-        const [other, field] = pair
-        const stored = storageOf(compiled, collection, field)
-        const otherStored = storageOf(compiled, _collection, other) ?? stored
-        if (stored !== otherStored || (stored !== 'text' && stored !== 'integer'))
-            return `${start} that compares ${other} (${otherStored}) with ${field} (${stored})`
+        const [step] = rowPairs(_through?._on)
+        if (step) return `${start} with a field of the row in its "through": ${step[1]}`
+        for (const [other, field] of rowPairs(_on)) {
+            const stored = storageOf(compiled, collection, field)
+            const otherStored = storageOf(compiled, _collection, other) ?? stored
+            if (stored !== otherStored || (stored !== 'text' && stored !== 'integer'))
+                return `${start} that compares ${other} (${otherStored}) with ${field} (${stored})`
+        }
     }
     return null
 }

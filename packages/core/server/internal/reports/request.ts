@@ -1,6 +1,5 @@
 // The body of a request to the routes that run a report. Only these routes load this file: its schemas take memory.
 import { RouteRefused, wrongPart } from '@tinycld/core/server/internal/reports/answers'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { isIsoDay } from '@tinycld/core/shared/internal/reports/dates'
 import { MAX_CHOICE_VALUES } from '@tinycld/core/shared/internal/reports/params'
@@ -121,8 +120,7 @@ const noObject = () =>
 function parsed(text: string): unknown {
     try {
         return JSON.parse(text)
-    } catch (error) {
-        rethrowIfMemoryEnded(error)
+    } catch {
         // Also for a text with too many levels, which ends the stack of the parser
         throw noObject()
     }

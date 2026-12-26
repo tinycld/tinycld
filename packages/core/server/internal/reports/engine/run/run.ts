@@ -433,7 +433,6 @@ export function runError(error: unknown): unknown {
             problems: { spec: { code: 'amount_too_large', message } },
         })
     }
-    // Also null, of a call with no memory left
     return error
 }
 

@@ -569,9 +569,10 @@ describe('what stops a file', () => {
     test('the end of the memory is a failure and no file', async () => {
         const { member, addReport } = world
         const reportId = await addReport(member, plainOrders('widgets.hungry'))
-        const answer = await ask(member, bodyOf(reportId))
-        expect(answer.status).toBe(500)
-        expect(await answer.text()).not.toContain('Title')
+        const answer = await refusalOf(member, bodyOf(reportId))
+        // `routes.test.ts` has the same for a run
+        expect(answer).toMatchObject({ status: 500, body: { error: { code: 'server_error' } } })
+        expect(answer.text).not.toContain('Title')
     })
 
     test('an error after the first bytes breaks the stream, and no file is cut short', async () => {

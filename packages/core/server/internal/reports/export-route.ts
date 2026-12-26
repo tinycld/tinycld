@@ -25,7 +25,6 @@ import {
 } from '@tinycld/core/server/internal/reports/request'
 import { contentDisposition } from '@tinycld/core/server/internal/sharing/content-disposition'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 import { headerLinesOf } from '@tinycld/core/shared/internal/reports/definition/view'
 import {
     type ExportFormat,
@@ -199,7 +198,6 @@ function streamOf({ first, rest }: OpenFile, { signal }: Request): ReadableStrea
                 if (done) controller.close()
                 else controller.enqueue(value)
             } catch (error) {
-                rethrowIfMemoryEnded(error)
                 if (!signal.aborted) {
                     log.error('reports.export', 'the file broke after its first bytes', {
                         error: String(error),
@@ -240,7 +238,6 @@ export async function exportRoute(request: Request, ctx: RouteContext): Promise<
             metadata: { format, rows: file.count },
         })
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         // First the end of the file: after an abort, its open statement fails, and that error would hide this one
         await file?.rest.return(undefined)
         end.abort()

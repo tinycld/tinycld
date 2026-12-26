@@ -1,12 +1,15 @@
 import { fold, natural } from '@ferrobase/client/text'
 import { failureOf } from '@tinycld/core/server/internal/reports/engine/failure'
 import type { Read, StreamOptions } from '@tinycld/core/server/internal/reports/engine/read'
+import { usefulFilters } from '@tinycld/core/server/internal/reports/engine/sql/filters'
 import {
+    type FieldFilter,
     isFragment,
     type Shape,
     type Statement,
     type Value,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
+import { Priors } from '@tinycld/core/server/internal/reports/engine/sql/priors'
 
 type Bound = null | string | number | bigint
 
@@ -35,19 +38,36 @@ const tableName = (collection: string) => quoted(collection.replace('/', '_'))
 /** The ids that the reader may see, by collection. A collection that is not here has no hidden row. */
 export type Visible = Readonly<Record<string, readonly string[]>>
 
-function plainShape(shape: Shape, visible: Visible): PlainStatement {
+/** The filter that the server puts beside the read rule. */
+function filterText({ field, values, start, end }: FieldFilter): PlainStatement {
+    const name = quoted(field)
+    const tests = [
+        ...(values ? [{ text: `${name} IN (${values.map(() => '?').join(', ')})`, values }] : []),
+        ...(start === undefined ? [] : [{ text: `${name} >= ?`, values: [start] }]),
+        ...(end === undefined ? [] : [{ text: `${name} < ?`, values: [end] }]),
+    ]
+    const text = tests.map(test => test.text).join(' AND ')
+    return { text: `(${text})`, values: tests.flatMap(test => test.values) }
+}
+
+function plainShape(shape: Shape, visible: Visible, priors: Priors | null): PlainStatement {
     if (shape.type === 'alias') return { text: quoted(shape.name), values: [] }
     if (shape.type === 'field') return { text: quoted(shape.field), values: [] }
     if (shape.type === 'table') {
         const name = tableName(shape.collection)
         const ids = visible[shape.collection]
-        if (!ids) return { text: name, values: [] }
-        const text = `(SELECT * FROM ${name} WHERE id IN (SELECT value FROM json_each(?)))`
-        return { text, values: [JSON.stringify(ids)] }
+        const tests = usefulFilters(priors?.filtersOf(shape) ?? []).map(filterText)
+        if (ids) {
+            const text = 'id IN (SELECT value FROM json_each(?))'
+            tests.push({ text, values: [JSON.stringify(ids)] })
+        }
+        if (tests.length === 0) return { text: name, values: [] }
+        const text = `(SELECT * FROM ${name} WHERE ${tests.map(test => test.text).join(' AND ')})`
+        return { text, values: tests.flatMap(test => test.values) }
     }
     const isList = shape.type === 'list'
     const pieces = (isList ? shape.items : shape.parts).map(part =>
-        isFragment(part) ? plainShape(part.shape, visible) : { text: '?', values: [part] }
+        isFragment(part) ? plainShape(part.shape, visible, priors) : { text: '?', values: [part] }
     )
     // The server puts a space between two pieces too
     const text = isList
@@ -56,8 +76,12 @@ function plainShape(shape: Shape, visible: Visible): PlainStatement {
     return { text, values: pieces.flatMap(piece => piece.values) }
 }
 
-export const plainStatement = ({ shape }: Statement, visible: Visible = {}) =>
-    plainShape(shape, visible)
+/** Without `priors`, a table has no filter: the text is what the engine wrote. */
+export const plainStatement = (
+    { shape }: Statement,
+    visible: Visible = {},
+    priors: Priors | null = null
+) => plainShape(shape, visible, priors)
 
 // Node binds each number as a real one, and the server binds a whole number as an integer
 function boundOf(value: Value): Bound {
@@ -90,14 +114,21 @@ export function nodeRead(db: NodeDatabase, visible: Visible = {}): Read {
         known.add(db)
     }
     const seen = new Set<string>()
+    const priors = new Priors()
     function prepared(statement: Statement) {
         for (const collection of collectionsOf(statement.shape)) seen.add(collection)
-        const { text, values } = plainStatement(statement, visible)
+        const { text, values } = plainStatement(statement, visible, priors)
         return { run: db.prepare(text), values: values.map(boundOf) }
     }
+    const readPriors = (statement: Statement) =>
+        priors.load(statement, async prior => {
+            const { run, values } = prepared(prior)
+            return run.all(...values) as object[]
+        })
     return {
         async all<R>(statement: Statement) {
             try {
+                await readPriors(statement)
                 const { run, values } = prepared(statement)
                 return run.all(...values) as R[]
             } catch (error) {
@@ -106,6 +137,7 @@ export function nodeRead(db: NodeDatabase, visible: Visible = {}): Read {
         },
         async *stream<R>(statement: Statement, { batch: most }: StreamOptions) {
             try {
+                await readPriors(statement)
                 const { run, values } = prepared(statement)
                 let batch: R[] = []
                 for (const row of run.iterate(...values)) {

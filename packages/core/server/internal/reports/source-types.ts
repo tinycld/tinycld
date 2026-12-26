@@ -57,6 +57,11 @@ export interface ReportSource {
     notLive?: boolean
     /** Why a slow read rule does no harm here, such as "it has less than 100 rows". Without it, `pnpm run check` fails. */
     slowRule?: string
+    /**
+     * The columns of this source that have a read rule of their own, by their name in the collection. A condition on one of them
+     * uses no index. The server cannot read the schema, so without this list a report with such a condition fails.
+     */
+    maskedColumns?: readonly string[]
     /** Throws a `ReaderRefused` for a reader whom the package cannot serve. It runs before the report reads a row. */
     admit?(reader: ReportReader): Promise<void>
     /** The name above the title of a report that starts from this source. Without it, the name of the organization. */

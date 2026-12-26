@@ -3,7 +3,6 @@ import { type Db, kv, log, type WriteOptions } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { idPagesOf } from '@tinycld/core/server/internal/ids'
 import { specOf } from '@tinycld/core/server/internal/reports/stored'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 import type { ShippedReports } from '@tinycld/core/shared/internal/reports/definition/binding'
 import type { BrokenMark } from '@tinycld/core/shared/internal/reports/definition/broken'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
@@ -84,7 +83,6 @@ async function checkOne(id: string, work: CheckWork): Promise<boolean> {
         await removeNote()
         return isFull
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         await removeNote()
         throw error
     }
@@ -100,7 +98,6 @@ async function markOne(row: Row, work: CheckWork): Promise<boolean> {
         const loaded = loadSpec(spec, sources, params)
         mark = 'refusal' in loaded ? markFor(loaded.refusal) : null
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         // A fault of the check, not of the report: its mark stays, and the other reports are checked
         log.error('reports.check', 'a report could not be checked', { id, error: String(error) })
         return false

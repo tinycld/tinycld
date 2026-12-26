@@ -24,7 +24,6 @@ function codeOf({ code, reason, message }: SqlError): FailureCode {
 
 /** The error that the engine throws for an error of a statement. */
 export function failureOf(error: unknown, signal?: AbortSignal): unknown {
-    // With no memory left, the server ends the call, and the error can be null
     if (!(error instanceof Error) || signal?.aborted) return error
     const { code } = error as SqlError
     if (typeof code === 'string' && KEPT.includes(code)) return error

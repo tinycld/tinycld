@@ -6,7 +6,6 @@ import {
     rowsAfter,
     type SortKey,
 } from '@tinycld/core/server/internal/reports/engine/run/paging'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 import { shownType } from '@tinycld/core/shared/internal/reports/definition/paths'
 import type {
     BoundPath,
@@ -62,7 +61,6 @@ function afterCursor(keys: readonly SortKey[], cursor: string) {
     try {
         return rowsAfter(keys, readCursor(keys, cursor))
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         // The request has its cursor at another path than a run
         if (error instanceof Refused) {
             throw new Refused('after', 'the cursor is not one this list gave')

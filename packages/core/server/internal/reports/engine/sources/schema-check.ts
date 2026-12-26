@@ -99,6 +99,43 @@ function* linkProblems(
     }
 }
 
+/** Each column that a condition of a report can be on: the collection, and the column. */
+function columnsRead(source: ReportSource, entries: Entries): [string, string][] {
+    const parts = partsOf(source)
+    if (parts) {
+        return parts.flatMap(({ collection, columns = {} }) =>
+            Object.values(columns).map((column): [string, string] => [collection, column])
+        )
+    }
+    const links = [...entries.values()].flatMap(entry =>
+        entry.links.flatMap(({ target, field, backField }) =>
+            entry.key === source.key ? field : target === source.key ? backField : undefined
+        )
+    )
+    const names = [...source.fields.map(({ key, column = key }) => column), ...links]
+    return collectionsOf(source).flatMap(collection =>
+        names.flatMap((name): [string, string][] => (name ? [[collection, name]] : []))
+    )
+}
+
+/** The server refuses a filter on a field with a read rule, and only this check knows which fields have one. */
+function* maskedProblems(source: ReportSource, entries: Entries, schema: SchemaInfo) {
+    const { maskedColumns = [] } = source
+    const masked = new Set(
+        columnsRead(source, entries).flatMap(([collection, column]) =>
+            infoOf(schema, collection, column)?.isMasked ? [column] : []
+        )
+    )
+    for (const name of masked) {
+        if (!maskedColumns.includes(name))
+            yield `the column "${name}" has a read rule, so it needs a place in \`maskedColumns\``
+    }
+    for (const name of maskedColumns) {
+        if (!masked.has(name))
+            yield `\`maskedColumns\` names "${name}", and the source reads no such column with a read rule`
+    }
+}
+
 export function* schemaProblems(source: ReportSource, entries: Entries, schema: SchemaInfo) {
     const collections = collectionsOf(source)
     const missing = collections.filter(collection => !own(schema, collection))
@@ -107,6 +144,7 @@ export function* schemaProblems(source: ReportSource, entries: Entries, schema: 
         if (!own(schema, collection)) yield `there is no collection "${collection}" to watch`
     }
     if (missing.length > 0) return
+    yield* maskedProblems(source, entries, schema)
     const parts = partsOf(source)
     for (const field of source.fields) {
         const columns = parts
