@@ -152,16 +152,16 @@ describe('the definition of a report', () => {
         )
     })
 
-    const MOST = 256 * 1024
-    const MOST_PARTS = 20_000
+    const MOST = 128 * 1024
+    const MOST_PARTS = 10_000
     const FEWER = 'Remove some of its columns, filters or groups.'
     const tooLarge = (message: string) => ({ ...refused('spec_too_large', 'spec'), message })
-    const TOO_MANY_BYTES = tooLarge('The definition of a report has at most 256 KiB.')
+    const TOO_MANY_BYTES = tooLarge('The definition of a report has at most 128 KiB.')
     const TOO_MANY_PARTS = tooLarge(
-        `The definition of a report has at most 20,000 names and values. ${FEWER}`
+        `The definition of a report has at most 10,000 names and values. ${FEWER}`
     )
 
-    /** A definition of 256 KiB with `count` parts, of values that have `parts` each. `end` is its last character. */
+    /** A definition of 128 KiB with `count` parts, of values that have `parts` each. `end` is its last character. */
     const dense = (
         count: number,
         parts: number,
@@ -182,7 +182,7 @@ describe('the definition of a report', () => {
         ['empty objects', 1, () => ({})],
         ['lists in lists', 5, () => [[[[[]]]]]],
         ['objects with a new key', 3, index => ({ [index.toString(36)]: {} })],
-    ])('256 KiB with 20,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
+    ])('128 KiB with 10,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
         const save = (id: string, set: Row) =>
             inTime(server, () => update(publisher, REPORTS, id, set))
         const spec = dense(MOST_PARTS, parts, valueAt)
@@ -190,9 +190,10 @@ describe('the definition of a report', () => {
         expect(bytesOf(spec)).toBe(MOST)
         await save(id, { title: 'Changed' })
         await save(id, { published: true })
-        await inTime(server, () => serverUpdate(id, { broken: { reason: 'gone' } }))
-        // Only the end differs, so a comparison goes through all parts. A broken report has the most work
+        // Only the end differs, so a comparison goes through all parts
         await save(id, { spec: dense(MOST_PARTS, parts, valueAt, 'y') })
+        await inTime(server, () => serverUpdate(id, { broken: { reason: 'gone' } }))
+        await save(id, { spec })
         expect((await stored(publisher, id)).broken).toBeNull()
 
         const over = dense(MOST_PARTS + 1, parts, valueAt)
@@ -222,7 +223,7 @@ describe('the definition of a report', () => {
         const spec = { ...SPEC, rows: Array.from({ length: MOST_PARTS }, () => 0) }
         await expect(serverUpdate(id, { spec })).rejects.toMatchObject(
             tooLarge(
-                `The definition of the report ${id} has at most 20,000 names and values. ${FEWER}`
+                `The definition of the report ${id} has at most 10,000 names and values. ${FEWER}`
             )
         )
     })
@@ -239,7 +240,7 @@ describe('the definition of a report', () => {
         const spec = { ...SPEC, text: 'x'.repeat(MOST) }
         const nameOf = (name: string) => ({
             ...refused('spec_too_large', 'spec'),
-            message: `The definition of the report ${name} has at most 256 KiB.`,
+            message: `The definition of the report ${name} has at most 128 KiB.`,
         })
         const shipped = report(publisher, { shipped_key: 'widgets.large' })
         await expect(serverCreate({ ...shipped, spec })).rejects.toMatchObject(

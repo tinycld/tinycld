@@ -1239,10 +1239,10 @@ describe('a user with too many or very large reports', () => {
     })
 
     // 25 MiB with many small objects. A server that builds each value of them needs some GiB of memory
-    test('100 of the largest reports go, with a new owner and with none', async () => {
-        const count = 100
-        const rows = Array.from({ length: 19_900 }, () => ({}))
-        const spec = { ...SPEC, text: 'x'.repeat(200_000), rows }
+    test('200 of the largest reports go, with a new owner and with none', async () => {
+        const count = 200
+        const rows = Array.from({ length: 9_900 }, () => ({}))
+        const spec = { ...SPEC, text: 'x'.repeat(100_000), rows }
         for (const to of [undefined, heir]) {
             const leaver = await org.signIn('admin')
             // Not with the probe: a function has too little memory for so many objects and its answer
