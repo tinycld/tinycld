@@ -146,6 +146,14 @@ describe('the rules', () => {
         await expect(
             insert(owner, address, decisionOf(owner, { decision: 'maybe' }))
         ).rejects.toMatchObject({ code: 'invalid_row' })
+        const long: Row[] = [{ package: 'x'.repeat(401) }, { terms_version: 'x'.repeat(51) }]
+        for (const values of long) {
+            const [field] = Object.keys(values)
+            await expect(insert(owner, address, decisionOf(owner, values))).rejects.toMatchObject({
+                code: 'invalid_row',
+                field,
+            })
+        }
     })
 
     test('nobody updates or deletes a decision', async () => {

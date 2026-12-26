@@ -1,13 +1,12 @@
-// An interim for G133 (`maxBytes` in the schema): Ferrobase then refuses the value before it parses the row for a hook, and
-// this file goes away.
+// An interim for the open part of G133: a `text` field has `maxBytes` in the schema, and a `json` field has none. With one,
+// Ferrobase refuses the value before it parses the row for a hook, and this file goes away.
 //
 // All `before` hooks of a record share 100 ms of CPU time. The smallest limit with which the refusal of 256 KB of `{}` still
 // comes, measured on the real server (M4 Pro, 2026-12-24): 10 ms with this function in the first hook. With the JSON text
 // of the whole value it was 20 ms for a preference, and 140 ms for a setting, where the other hooks ran first. So the user
 // got `hook_timeout` after many repeats, and no reason. What stays is the parse of the row, before our code runs.
 //
-// Call it before the hook waits for the database. A hook that ends at its limit in the answer of a database call leaves its
-// runtime behind (G132), and some of these stop the server.
+// Call it before the hook reads from the database, so that a value that is too large costs no read.
 import { reject } from 'ferrobase:server'
 import { isJsonLarger } from '@tinycld/core/shared/lib/json-size'
 

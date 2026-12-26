@@ -1,4 +1,5 @@
 import { connect, FerrobaseError, newId, type Row } from '@ferrobase/client'
+import { NAME_BYTES } from '@tinycld/core/schema/limits'
 import {
     type Client,
     denied,
@@ -176,10 +177,11 @@ describe('settings', () => {
 /** A value whose JSON has this number of bytes. An `é` has two, so a count of characters is not enough. */
 const jsonOf = (bytes: number) => `é${'x'.repeat(bytes - 4)}`
 const KIB = 1024
-// An emoji is one character, and its `length` is 2
-const LONGEST_NAME = '🙂'.repeat(100)
-// The server looks at the `length` first, and counts the characters only up to a `length` of 200
-const LONG_NAMES = [`${LONGEST_NAME}n`, 'n'.repeat(101)]
+// An emoji has four bytes
+const LONGEST_NAME = '🙂'.repeat(NAME_BYTES / 4)
+const LONG_NAMES = [`${LONGEST_NAME}n`, 'n'.repeat(NAME_BYTES + 1)]
+/** The refusal of a text above the `maxBytes` of its field. These clients do not know the schema, so it is the server's. */
+const tooLongFor = (field: string) => ({ code: 'invalid_row', field })
 const refusal = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
 describe('the size of what a client stores', () => {
@@ -207,7 +209,7 @@ describe('the size of what a client stores', () => {
         await update(client, address, row.id, { value: null })
     })
 
-    test.each(cases)('$address takes an app and a name of 100 characters', async ({
+    test.each(cases)('$address takes an app and a name up to their limit', async ({
         address,
         writer,
     }) => {
@@ -218,7 +220,7 @@ describe('the size of what a client stores', () => {
             const longest = { [field]: LONGEST_NAME }
             await insert(client, address, { ...rowFor(address, client, 'inserted'), ...longest })
             await update(client, address, row.id, longest)
-            const tooLong = refusal('name_too_long', field)
+            const tooLong = tooLongFor(field)
             for (const name of LONG_NAMES) {
                 const long = { [field]: name }
                 await expect(
@@ -255,14 +257,14 @@ describe('the size of what a client stores', () => {
         ).rejects.toMatchObject(refusal('value_too_large', 'value'))
     })
 
-    test('hidden_apps takes a name of 100 characters, and not one more', async () => {
+    test('hidden_apps takes a name up to its limit', async () => {
         const row = { id: newId(), package: LONGEST_NAME }
         await insert(owner, 'core/hidden_apps', row)
         await remove(owner, 'core/hidden_apps', row.id)
         for (const name of LONG_NAMES) {
             await expect(
                 insert(owner, 'core/hidden_apps', { id: newId(), package: name })
-            ).rejects.toMatchObject(refusal('name_too_long', 'package'))
+            ).rejects.toMatchObject(tooLongFor('package'))
         }
     })
 

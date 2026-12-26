@@ -45,7 +45,7 @@ interface TestFiles {
 const PACKAGE_MODULES = new Map([
     [
         'ferrobase:packages',
-        'export const packages = []; export const slots = {}; export const slot = () => []; export default packages',
+        'export const packages = []; export const slots = {}; export const slot = () => []; export const build = { app: { commit: null, builtAt: null }, server: { version: "" }, packages: {} }; export default packages',
     ],
     ['ferrobase:packages/schemas', 'export const schemas = {}; export default schemas'],
 ])

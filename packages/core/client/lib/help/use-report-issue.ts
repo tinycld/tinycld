@@ -1,3 +1,4 @@
+import { versionText } from '@tinycld/core/client/internal/lib/build-text'
 import { openIssue } from '@tinycld/core/client/internal/lib/help/report-issue'
 import { useIssueAddress } from '@tinycld/core/client/internal/lib/help/use-issue-address'
 import { runningBuild } from '@tinycld/core/client/internal/lib/running-build'
@@ -13,9 +14,14 @@ export function useReportIssue(name: string): (() => void) | null {
     const packages = usePackages()
     // Before the press: a browser can block a window that opens after a wait
     const address = useIssueAddress(name)
-    const version = packages.find(entry => entry.name === name)?.version
-    if (version === undefined) return null
-    const coreVersion = packages.find(entry => entry.name === 'core')?.version ?? 'unknown'
-    const platform = Platform.OS
-    return () => openIssue({ address, name, version, coreVersion, build: runningBuild, platform })
+    if (!packages.some(entry => entry.name === name)) return null
+    return () =>
+        openIssue({
+            address,
+            name,
+            version: versionText(name),
+            coreVersion: versionText('core'),
+            build: runningBuild,
+            platform: Platform.OS,
+        })
 }
