@@ -32,6 +32,7 @@ A row with **An administrator, as you** is a person who manages the server and w
 4. Revoke the app passwords that the device used. **Sign out everywhere** does not stop them.
 
 To sign out only one device that you know, for example a computer that you borrowed, select **Sign out** beside it.
+
 ## To delete your account
 
 **Settings → Account access** deletes your account. This is final: nobody can bring
