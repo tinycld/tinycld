@@ -575,6 +575,26 @@ describe('the reports of a user who is deleted', () => {
             expect(await isThere(draft)).toBe(false)
         })
 
+        test.each<[string, (report: string) => Row]>([
+            ['is published', id => ({ update: REPORTS, id, set: { published: true } })],
+            ['is shipped', id => ({ update: REPORTS, id, set: { shipped_key: `widgets.${id}` } })],
+            [
+                'got another share',
+                report => ({
+                    create: SHARES,
+                    record: { id: newId(), report, user: boss.id, role: 'viewer' },
+                }),
+            ],
+        ])('a kept report stays when its share goes and it %s', async (_name, changeOf) => {
+            const draft = await keptDraft({ user: other.id })
+            const [share] = await org.shareIds(draft)
+            const writes = [changeOf(draft), { delete: SHARES, id: share ?? '' }]
+            await org.probe({ op: 'batch', writes })
+            await org.settled()
+            expect(await org.shareIds(draft)).not.toContain(share)
+            expect(await isThere(draft)).toBe(true)
+        })
+
         test('the draft of a person who is there stays with no share', async () => {
             const author = await org.signIn('member')
             const draft = await org.report(author)

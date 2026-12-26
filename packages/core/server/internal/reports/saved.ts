@@ -26,7 +26,8 @@ function sourceOf(spec: unknown) {
 
 /**
  * Whether a write changes the definition. The hook pays for the parse of a large one, so first the sizes, which cost none.
- * With `isMove`, the same size is the same definition: a move to a new owner writes only the owner.
+ * With `isMove`, the same size is the same definition. So server code must not change the owner and the definition in one
+ * write: a new definition of the same size would get no check and no source.
  */
 function isNewSpec(record: Report, old: Report, isMove: boolean) {
     if (jsonBytes(record, 'spec') !== jsonBytes(old, 'spec')) return true
