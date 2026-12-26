@@ -376,7 +376,13 @@ export default defineManifest({
 })
 `
     const SERVER = `
-import { routes } from 'ferrobase:server'
+import { hooks, reject, routes } from 'ferrobase:server'
+
+// It makes an attempt of core fail
+hooks.before('group_members', 'delete', async ({ record, db }) => {
+    const group = await db.get('user_groups', record.group_id)
+    if (group?.description === 'locked') throw reject('locked', 'This group is locked.')
+})
 
 const open = { public: true }
 routes.post('/role', async (request, { admin: { db } }) => {
@@ -465,6 +471,54 @@ routes.post('/add', async (request, { admin: { db } }) => {
         expect(await auditOf(owner, membership.id)).toMatchObject([
             { resource_type: 'group_members', actor: null, metadata: { reason: 'guest' } },
         ])
+    })
+
+    test('a late attempt removes the groups of a guest, and none of a person who is a member again', async () => {
+        const guest = await server.signIn({ role: 'member' })
+        const again = await server.signIn({ role: 'member' })
+        const before = await makeGroup(owner, guest.id, again.id)
+        await update(owner, 'user_groups', before, { description: 'locked' })
+        const { afterAttemptsFailed } = await server.hooks.settled()
+        await giveRole(guest.id, 'guest', false)
+        await giveRole(again.id, 'guest', false)
+        expect(await server.hooks.settled()).toMatchObject({
+            afterAttemptsFailed: afterAttemptsFailed + 2,
+        })
+
+        await giveRole(again.id, 'member', false)
+        const later = await makeGroup(owner, again.id)
+        await update(owner, 'user_groups', before, { description: null })
+        // The delay of the second attempt
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+
+        expect(await groupsOf(owner, guest.id)).toEqual([])
+        expect((await groupsOf(owner, again.id)).sort()).toEqual([before, later].sort())
+    })
+
+    // A run again skips the first transactions of the run before it, and does not compare them (G130)
+    test('a late attempt goes on after the parts that the first one deleted', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        const groups = Array.from({ length: 201 }, () => ({ id: newId(), name: newId() }))
+        // The memberships go in the order of their ids, so the locked one is alone in the third part
+        const locked = groups.at(-1)?.id ?? expect.fail('no group')
+        await owner.connection.write(
+            groups.map(row => ({ op: 'insert' as const, collection: 'user_groups', row }))
+        )
+        const seats = groups.map(group => seat(group.id, id)).sort((a, b) => (a.id < b.id ? -1 : 1))
+        for (const part of [seats.slice(0, 100), seats.slice(100)]) {
+            await owner.connection.write(
+                part.map(row => ({ op: 'insert' as const, collection: 'group_members', row }))
+            )
+        }
+        await update(owner, 'user_groups', locked, { description: 'locked' })
+        await giveRole(id, 'guest', false)
+        expect(await groupsOf(owner, id)).toEqual([locked])
+
+        await update(owner, 'user_groups', locked, { description: null })
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+        expect(await groupsOf(owner, id)).toEqual([])
     })
 
     test('a role by a record write of server code takes the groups away at once', async () => {

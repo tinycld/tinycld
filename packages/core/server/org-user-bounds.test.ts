@@ -1,5 +1,5 @@
-// The size of what a user can write in the own row of `users`. Server code reads whole rows, and a call has a memory of
-// 16 MiB. So one user with very large texts could stop the list of persons for everybody.
+// The size of what a user can write in the own row of `users`. The client of each user who is no guest loads these
+// texts of all users, and a read of server code with no `fields` gives the whole row.
 import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,7 +49,6 @@ afterAll(async () => {
 
 // One character that is not Latin: then the runtime takes two bytes for each character of the text
 const LARGE = `€${'x'.repeat(900_000)}`
-const TEXTS = ['avatar_crop', 'avatar_color', 'avatar_emoji'] as const
 
 const personsFor = async ({ connection }: Client) =>
     (await connection.call('core.persons', null)) as Rpc['core.persons']['result']
@@ -58,14 +57,6 @@ const userRow = async (client: Client, id: string) =>
     (await rows(client, 'users')).find(row => row.id === id)
 
 const refused = (field: string) => ({ code: 'rejected', reason: `${field}_invalid`, field })
-
-test('a member with very large texts does not stop the list of persons', async () => {
-    const member = await clients.signIn('member')
-    for (const field of TEXTS) {
-        await update(member, 'users', member.id, { [field]: LARGE }).catch(() => {})
-    }
-    expect((await personsFor(owner)).map(({ id }) => id)).toContain(member.id)
-})
 
 test.each([
     ['avatar_crop', 'x'.repeat(201)],
@@ -187,34 +178,15 @@ test('a wrong value that is stored already does not stop a change of another fie
 })
 
 // A row that a version with no bound stored. No released version did.
-test('a very large row that is stored already stops the list, until the user clears it or a manager disables the user', async () => {
+test('a very large row that is stored already does not stop the list of persons', async () => {
     const member = await clients.signIn('member')
-    const store = openDatabase().prepare(STORE)
     const large = { id: member.id, crop: LARGE, color: LARGE, emoji: LARGE }
-    const none = { avatar_crop: null, avatar_color: null, avatar_emoji: null }
-
-    store.run(large)
-    await expect(personsFor(owner)).rejects.toMatchObject({ code: 'server_error' })
-    await update(member, 'users', member.id, none)
+    openDatabase().prepare(STORE).run(large)
     expect((await personsFor(owner)).map(({ id }) => id)).toContain(member.id)
-
-    store.run(large)
-    await expect(personsFor(owner)).rejects.toMatchObject({ code: 'server_error' })
-    const answer = await owner.fetch(`/api/auth/admin/users/${member.id}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ disabled: true }),
-    })
-    expect(answer.status).toBe(200)
-    expect((await personsFor(owner)).map(({ id }) => id)).not.toContain(member.id)
 })
 
-/** The largest `metadata`: 500 values and 16 KiB, with a text that is not Latin. Small objects take the most memory. */
-function largestMetadata() {
-    const jsonOf = (text: string) =>
-        JSON.stringify({ text, list: Array.from({ length: 497 }, () => ({})) })
-    return jsonOf(`€${'x'.repeat(16 * 1024 - Buffer.byteLength(jsonOf('€')))}`)
-}
+/** The largest `metadata`: 16 KiB of small objects, which take the most memory when they are parsed. */
+const largestMetadata = () => JSON.stringify(Array.from({ length: 5_461 }, () => ({})))
 
 /** Stores persons with the most that each field can have, for the time of the test. It gives their ids. */
 function addLargestPersons(count: number) {
