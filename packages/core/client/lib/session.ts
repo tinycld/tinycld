@@ -12,6 +12,7 @@ import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
+import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-values'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     getResolvedAddress,
@@ -100,7 +101,7 @@ function plainStorage(): TokenStorage {
 }
 
 const sharedPlainStorage = checkedStorage(plainStorage())
-const sharedTokenStorage = checkedStorage(tokenStorage)
+const sharedTokenStorage = keepUnsavedValues(checkedStorage(tokenStorage))
 
 const authOf = (url: string, storage: TokenStorage): Auth =>
     createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: sessionFetch })
@@ -217,7 +218,8 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
  */
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
     const url = requireAddress(options.url)
-    return sessionOf(url, authOf(url, checkedStorage(options.storage)), () => {})
+    const storage = keepUnsavedValues(checkedStorage(options.storage))
+    return sessionOf(url, authOf(url, storage), () => {})
 }
 
 // One for each server, for the life of the process. A second `Auth` on one key store must never exist: the client keeps
@@ -326,8 +328,8 @@ function followAddress(): void {
 export const currentSession = (): Session | null => current
 
 /**
- * Calls `listener` when `currentSession()`, its `auth` or its `problem` changes. A sign-in or a sign-out in this tab is
- * no such change: `session.auth` has its own `subscribe`.
+ * Calls `listener` when `currentSession()` or its `problem` changes. A new `Auth` comes with a new `Session`. A sign-in
+ * or a sign-out in this tab is no such change: `session.auth` has its own `subscribe`.
  */
 export function subscribeSession(listener: () => void): () => void {
     listeners.add(listener)

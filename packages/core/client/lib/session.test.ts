@@ -49,6 +49,7 @@ const device = vi.hoisted(() => {
         isHeld: false,
         running: [] as (() => void)[],
         lastToken: null as string | null,
+        refusesRemovals: false,
         store: {
             get: (key: string): Promise<string | null> => {
                 const found = values.get(key) ?? null
@@ -63,6 +64,7 @@ const device = vi.hoisted(() => {
             },
             set: async (key: string, value: string | null) => {
                 if (value === null) {
+                    if (device.refusesRemovals) throw new Error('the key store is busy')
                     removals += 1
                     values.delete(key)
                 } else {
@@ -348,30 +350,132 @@ async function startWithHungWrite() {
     return { session, store }
 }
 
-test('a write of a renewed token that lands late does not take the place of a newer one', async () => {
+/** The refresh tokens that the server gives at a renewal, in their order. No request is changed. */
+function givenTokens(): string[] {
     const send = globalThis.fetch
-    let renewed: string | null = null
-    const requests = vi.spyOn(globalThis, 'fetch')
-    onTestFinished(() => requests.mockRestore())
-    const { session, store } = await startWithHungWrite()
-    // The next renewal goes with the token that the store did not take, so the server gives a newer one
-    requests.mockImplementation(async (input, init) => {
-        if (!String(input).endsWith('/api/auth/refresh') || renewed !== null) {
-            return send(input, init)
+    const given: string[] = []
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const answer = await send(input, init)
+        if (String(input).endsWith('/api/auth/refresh') && answer.ok) {
+            given.push((await answer.clone().json()).refreshToken)
         }
-        const body = JSON.stringify({ refreshToken: store.hung.token })
-        const answer = await send(input, { ...init, body })
-        renewed = (await answer.clone().json()).refreshToken
         return answer
     })
+    onTestFinished(() => requests.mockRestore())
+    return given
+}
+
+test('a write of a renewed token that lands late does not take the place of a newer one', async () => {
+    const given = givenTokens()
+    const { session, store } = await startWithHungWrite()
     await vi.advanceTimersByTimeAsync(1_000)
     await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
-    expect(renewed).not.toBeNull()
-    expect(renewed).not.toBe(store.hung.token)
-    expect(store.values()).toEqual([renewed])
+    const newest = given.at(-1)
+    expect(newest).not.toBe(store.hung.token)
+    expect(store.values()).toEqual([newest])
 
     store.hung.land()
-    await untilPasses(() => expect(store.values()).toEqual([renewed]))
+    await untilPasses(() => expect(store.values()).toEqual([newest]))
+})
+
+/** A key store that refuses the next writes of a value. */
+function refusingStore() {
+    const values = new Map<string, string>()
+    let refusals = 0
+    const storage: TokenStorage = {
+        get: async key => values.get(key) ?? null,
+        set: async (key, value) => {
+            if (value === null) {
+                values.delete(key)
+                return
+            }
+            if (refusals > 0) {
+                refusals -= 1
+                throw new Error('the key store is busy')
+            }
+            values.set(key, value)
+        },
+    }
+    return {
+        storage,
+        values: () => [...values.values()],
+        refuse: (count: number) => {
+            refusals = count
+        },
+    }
+}
+
+// The server permits one second use of a token in 30 s, and then ends the session
+test('a start whose new token the key store refuses three times stays signed in', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const store = refusingStore()
+    await open(first.url, store.storage).auth.signIn(EMAIL, PASSWORD)
+    const given = givenTokens()
+    store.refuse(3)
+    const session = open(first.url, store.storage)
+    await untilPasses(() => expect(session.auth.state).not.toBe('unknown'))
+    expect(session.auth.state).toBe('signedIn')
+    expect(store.values()).toEqual([given.at(-1)])
+})
+
+test('a token that the key store did not take goes with the next renewal', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    // A server of its own: its clock moves
+    const server = await startCoreServer()
+    onTestFinished(() => server.stop())
+    const store = refusingStore()
+    const session = open(server.url, store.storage)
+    await session.auth.signIn(EMAIL, PASSWORD)
+
+    const realNow = Date.now.bind(Date)
+    let ahead = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead)
+    onTestFinished(() => clock.mockRestore())
+    const pass = async (time: number) => {
+        ahead += time
+        await server.clock.advance(time)
+    }
+    const given = givenTokens()
+
+    await pass(3_600_000)
+    store.refuse(1)
+    await expect(session.auth.accessToken()).rejects.toMatchObject({ code: 'storage' })
+    await pass(3_600_000)
+    await expect(session.auth.accessToken()).resolves.toEqual(expect.any(String))
+    expect(session.auth.state).toBe('signedIn')
+    expect(store.values()).toEqual([given.at(-1)])
+})
+
+// The next `Auth` reads the store, and must not send the token of the session that was signed out
+test('a removal that the key store refused leaves no token to read', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const token = await signedInToken(first.url)
+    device.refusesRemovals = true
+    onTestFinished(() => {
+        device.refusesRemovals = false
+    })
+    const signOut = await signOutHere()
+    expect(await signOut.isEnded).toBe(true)
+
+    const requests = vi.spyOn(globalThis, 'fetch')
+    onTestFinished(() => requests.mockRestore())
+    const before = currentSession()?.auth
+    // A sign-in in another tab takes the mark of the sign-out away, and the app makes a new `Auth` that reads the store
+    const otherTab = createAuth({ url: first.url, storage: memoryStorage(), plainStorage })
+    await otherTab.signIn('collaborator@tinycld.org', PASSWORD)
+    tellOfOtherTab(first.url)
+    await untilPasses(() => {
+        expect(currentSession()?.auth).not.toBe(before)
+        expect(currentSession()?.auth.state).not.toBe('unknown')
+    })
+    const sent = requests.mock.calls.map(([, init]) => String(init?.body))
+    expect(sent.filter(body => body.includes(String(token)))).toEqual([])
+    device.refusesRemovals = false
+    await (await otherTab.signOut()).storage
+    await forgetServer(first.url)
 })
 
 test('a write of a renewed token that lands late leaves no token after a sign-out', async () => {
