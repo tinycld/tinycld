@@ -29,11 +29,11 @@ export default extendUsers({
         // The limit is the one of the old app
         avatar: file({ types: ['image/*'], maxBytes: 5 * 1024 * 1024, thumbs: AVATAR_THUMBS }),
         // Each user writes them, and a text field has no maximum length: `server/internal/org/user-bounds.ts` checks them.
-        // A new field that a user writes needs its check there too, because server code reads whole rows.
+        // A new field that a user writes needs its check there too: the clients load it for each user.
         avatar_crop: text(),
         avatar_color: text(),
         avatar_emoji: text(),
-        // Server code writes it, and the same file permits 16 KiB of JSON and 500 values
+        // Server code writes it, and the same file permits 16 KiB of JSON
         metadata: json(),
     },
     fieldRules: {

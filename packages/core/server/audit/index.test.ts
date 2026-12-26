@@ -21,7 +21,7 @@ function change(config: AuditConfig) {
     return run?.({
         changes: [{ id: '1', old: null, record: { id: '1', title: 'Bolt', token: null } }],
         user: { id: 'u', session: { kind: 'user' } },
-        db: { get: unused, aggregate: unused, batch: unused },
+        db: { get: unused, find: unused, batch: unused },
     })
 }
 
