@@ -9,6 +9,7 @@ import {
     packageOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { isReadTooLarge } from '@tinycld/core/server/internal/automation/error-kind'
 import { BYTES_OF_CHARACTER, sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import { type OfOwner, readAsOwner } from '@tinycld/core/server/internal/automation/owner-reads'
@@ -175,7 +176,7 @@ export function fieldValues(step: FieldsOfStep, readRecord: () => Promise<Row | 
         return makeSafe('…')
     }
 
-    /** Null for a record that is gone, or that the owner of the rule may not see. */
+    /** Null for a record that is gone, that the owner of the rule may not see, or that is too large to read. */
     function relatedName(key: string, id: string) {
         const known = names.get(key)
         if (known !== undefined) return known
@@ -191,8 +192,14 @@ export function fieldValues(step: FieldsOfStep, readRecord: () => Promise<Row | 
         if (shape?.type !== 'relation') return null
         return await readAsOwner(step, async owner => {
             const reader: ReadDb = server.db.as(owner)
-            const record: Row | null = await reader.get(shape.target as Address, id)
-            return record && (await nameOf(shape.target, record, owner))
+            try {
+                const record: Row | null = await reader.get(shape.target as Address, id)
+                return record && (await nameOf(shape.target, record, owner))
+            } catch (error) {
+                // Another person can choose the size of the related record, and the action can go on with no name
+                if (isReadTooLarge(error)) return null
+                throw error
+            }
         })
     }
 

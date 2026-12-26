@@ -16,7 +16,7 @@ import {
     DRY_RUN_TIME,
 } from '@tinycld/core/server/internal/automation/condition-time'
 import type { TestConditions } from '@tinycld/core/server/internal/automation/entries'
-import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { isReadTooLarge, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import {
     BAD_VALUES,
     dynamicFields,
@@ -122,8 +122,8 @@ async function recordsFor(test: Test, { user, db }: Context): Promise<string[]> 
 
 /**
  * One full record: the functions of the package can read each field. A long mail or note in each of 50 records is more
- * than one read may give. Null for a record that is gone, or that is too large for the server to read: no rule runs for
- * such a record, so the test does not count it.
+ * than one read may give. Null for a record that is gone, or that is too large for the server to read: no rule runs when
+ * such a record is made or changed, so the test does not count it.
  */
 async function readRecord({ trigger: { trigger } }: Test, id: string, { db }: Context) {
     if ('synthetic' in trigger) return null
@@ -131,7 +131,7 @@ async function readRecord({ trigger: { trigger } }: Test, id: string, { db }: Co
         const record: Row | null = await db.get(trigger.collection as Address, id)
         return record
     } catch (error) {
-        if (kindOfError(error).code === 'result_too_large') return null
+        if (isReadTooLarge(error)) return null
         throw error
     }
 }
@@ -171,18 +171,19 @@ export const dryRun: TestConditions = async (pkg, args, context): Promise<DryRun
     if ('synthetic' in test.trigger.trigger) throw noRecord()
     const ids = await recordsFor(test, context)
     const inTime = conditionTime(DRY_RUN_TIME)
-    return ofPackage(test, async () => {
-        const matches: DryRunMatch[] = []
-        let total = 0
-        for (const id of ids) {
-            const record = await readRecord(test, id, context)
-            // The JSON of a large record took a part of the time of this turn
-            await newTurn()
-            if (record === null || !(await isAbout(test, record, context))) continue
+    const matches: DryRunMatch[] = []
+    let total = 0
+    for (const id of ids) {
+        const record = await readRecord(test, id, context)
+        // The JSON of a large record took a part of the time of this turn
+        await newTurn()
+        if (record === null) continue
+        await ofPackage(test, async () => {
+            if (!(await isAbout(test, record, context))) return
             total += 1
             const match = await matchOf(test, record, context, inTime)
             if (match !== null) matches.push(match)
-        }
-        return { total, matches }
-    })
+        })
+    }
+    return { total, matches }
 }

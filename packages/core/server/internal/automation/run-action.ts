@@ -19,7 +19,7 @@ import {
     findAction,
     findTrigger,
 } from '@tinycld/core/server/internal/automation/entries'
-import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import { isReadTooLarge, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { storedRow } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import { fieldValues } from '@tinycld/core/server/internal/automation/field-values'
 import { markedTransaction, RecordInUse } from '@tinycld/core/server/internal/automation/marked-tx'
@@ -160,7 +160,7 @@ async function recordFor(
             : await storedRow(entry, collection, record.id)
     } catch (error) {
         // Another person can choose the size of the record, so it is no failure of the rule
-        if (kindOfError(error).code !== 'result_too_large') throw error
+        if (!isReadTooLarge(error)) throw error
         throw new AnswerToValue('The record is too large for this action.')
     }
 }
@@ -259,7 +259,14 @@ async function perform(
     const triggerRef = step.trigger.ref
     const values = fieldValues(step, async () => {
         const trigger = findTrigger(triggerRef)
-        return trigger ? currentRecord(step, trigger.entry) : null
+        if (trigger === undefined) return null
+        try {
+            return await currentRecord(step, trigger.entry)
+        } catch (error) {
+            // The record grew since the event. The action then gets the starts of the long texts
+            if (error instanceof AnswerToValue) return null
+            throw error
+        }
     })
     const send = ownValue(entry.sends, action.id)
     const params = await filledParams(found, step.action.params, {

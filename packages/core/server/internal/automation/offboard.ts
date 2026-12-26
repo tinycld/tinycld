@@ -19,23 +19,31 @@ async function countRules({ user, db }: Pick<Context, 'user' | 'db'>) {
     const groups = await db.aggregate('core/rules', {
         where: { owner: { _eq: user.id } },
         groupBy: ['scope', 'enabled'],
-        measures: [
-            { fn: 'count', as: 'count' },
-            { fn: 'sum', field: 'size', as: 'size' },
-        ],
+        measures: [{ fn: 'count', as: 'count' }],
     })
-    const totalOf = (scope: string, isOn: boolean) => {
+    const numberOf = (scope: string, isOn: boolean) => {
         const found = groups.find(({ group }) => group[0] === scope && group[1] === isOn)
-        // No size for a rule from raw SQL. `writes.maxChangeBytes` of the server is then the only limit
-        return { count: Number(found?.values.count ?? 0), size: Number(found?.values.size ?? 0) }
+        return Number(found?.values.count ?? 0)
     }
-    const orgOn = totalOf('org', true)
-    const orgOff = totalOf('org', false)
+    const orgOn = numberOf('org', true)
     return {
-        personalOn: totalOf('personal', true).count,
+        personalOn: numberOf('personal', true),
         orgOn,
-        org: { count: orgOn.count + orgOff.count, size: orgOn.size + orgOff.size },
+        org: orgOn + numberOf('org', false),
     }
+}
+
+/**
+ * The sum of `size` of the rules of the organization. The index does not have this field, so the server reads each of
+ * these rules: call it after the check of their number, and not for the personal ones, which have no limit. A rule from
+ * raw SQL can have no size and counts as 0. Then only the limit of the server is left.
+ */
+async function sizeOfOrgRules(user: string, enabled: readonly boolean[], db: Context['db']) {
+    const [found] = await db.aggregate('core/rules', {
+        where: { owner: { _eq: user }, scope: { _eq: 'org' }, enabled: { _in: enabled } },
+        measures: [{ fn: 'sum', field: 'size', as: 'size' }],
+    })
+    return Number(found?.values.size ?? 0)
 }
 
 /**
@@ -62,13 +70,17 @@ export async function offboardRules(context: Context) {
     deadline.check()
 
     const { personalOn, orgOn, org } = await countRules(context)
-    const toWrite = newOwner === null ? orgOn : org
-    if (toWrite.count > OFFBOARD_LIMITS.org) throw refusal('org', self)
-    if (toWrite.size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
+    if ((newOwner === null ? orgOn : org) > OFFBOARD_LIMITS.org) throw refusal('org', self)
+    deadline.check()
+
+    /** Which rules need a write. */
+    const states = newOwner === null ? [true] : [true, false]
+    const size = await sizeOfOrgRules(user.id, states, db)
+    if (size > OFFBOARD_LIMITS.size) throw refusal('tooLarge', self)
     deadline.check()
 
     const orgIds: string[] = []
-    for (const enabled of newOwner === null ? [true] : [true, false]) {
+    for (const enabled of states) {
         const where = {
             owner: { _eq: user.id },
             scope: { _eq: 'org' },
@@ -88,9 +100,9 @@ export async function offboardRules(context: Context) {
         }
         return {
             personalRulesStopped: personalOn,
-            orgRulesMoved: newOwner === null ? 0 : org.count,
-            orgRulesOff: newOwner === null ? orgOn.count : 0,
-            orgRulesNotMoved: to !== null && newOwner === null ? org.count : 0,
+            orgRulesMoved: newOwner === null ? 0 : org,
+            orgRulesOff: newOwner === null ? orgOn : 0,
+            orgRulesNotMoved: to !== null && newOwner === null ? org : 0,
         }
     }
 }

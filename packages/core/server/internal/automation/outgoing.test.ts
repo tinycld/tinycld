@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { type Connection, newId, type Row } from '@ferrobase/client'
 import { EMAILS, POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
@@ -460,11 +461,13 @@ describe('on a server that reaches the test servers', () => {
     let member: Client
     let signIn: Awaited<ReturnType<typeof serve>>['signIn']
     let url: string
+    let data: string
 
     beforeAll(async () => {
         smtp = await smtpServer()
         hook = await httpServer()
-        ;({ signIn, url } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
+        data = dataDirectory()
+        ;({ signIn, url } = await serve({ ...LOOPBACK, ...mailTo(smtp) }, { data }))
         boss = await signIn('owner')
     })
 
@@ -1220,6 +1223,57 @@ describe('on a server that reaches the test servers', () => {
         }
         // The rule of a deleted person must not start for the parts of the next test
         if (scope === 'org') await remove(boss, 'core/rules', id)
+    })
+
+    /** Past the server, which takes 1 MiB in one write of a client. One read in a job gives 4 MiB at most. */
+    function makeTooLarge(id: string) {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        try {
+            database.exec('PRAGMA busy_timeout = 10000')
+            database
+                .prepare('UPDATE widgets_parts SET title = ? WHERE id = ?')
+                .run('x'.repeat(5 * 1024 * 1024), id)
+        } finally {
+            database.close()
+        }
+    }
+
+    test('a related record that is too large to read has no name, and the action goes on', async () => {
+        const whole = part(member)
+        await fire(member, [whole])
+        makeTooLarge(whole.id)
+        const action = emailTo('ada@x.test', { subject: 'Of [{{whole}}]' })
+        expect(await run(member, action, { whole: whole.id })).toEqual({
+            ref: 'core:send-email',
+            status: 'ok',
+        })
+        expect(lastMail()?.data).toMatch(/^Subject: Of \[\]$/m)
+    })
+
+    test('a record that grows too large after the event is no failure of the rule', async () => {
+        const first = emailTo('ada@x.test')
+        const { id } = await makeRule(member, first, {
+            actions: [first, { ...first, uid: 'b' }],
+        })
+        await probe(boss, { op: 'delete', key: 'held' })
+        await probe(boss, { op: 'set', key: 'hold', value: 'guard' })
+        const row = part(member)
+        await fire(member, [row])
+        await untilPasses(async () =>
+            expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
+        )
+        makeTooLarge(row.id)
+        await probe(boss, { op: 'delete', key: 'hold' })
+        expect(await resultsOf(member, id)).toEqual([
+            { ref: 'core:send-email', status: 'ok' },
+            {
+                ref: 'core:send-email',
+                status: 'error',
+                message: 'The record is too large for this action.',
+                ofValue: true,
+            },
+        ])
+        await remove(member, 'core/rules', id)
     })
 
     const REMOVED = { status: 'skipped', message: 'The person of this email was removed.' }

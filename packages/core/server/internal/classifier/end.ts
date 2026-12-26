@@ -29,7 +29,8 @@ export async function endRequests(
     await tx.batch(
         results.map(({ request }) => ({ delete: 'core/classifier_requests', id: request }))
     )
-    // The job can run a long time after the answer. A user who is removed since then gets no new row
+    // The job can run a long time after the answer. A user who was removed or disabled since then, or is a
+    // guest now, gets no new row
     const users = results.map(({ user }) => user)
     const active = new Set((await activePersons(tx, users)).map(({ id }) => id))
     const kept = results.filter(({ user }) => active.has(user))
