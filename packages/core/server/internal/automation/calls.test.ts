@@ -673,6 +673,15 @@ describe('the dry run', () => {
     const trigger = 'gadgets:label-added'
     const namesOf = ({ matches }: DryRunResponse) => matches.map(({ summary }) => summary.name)
 
+    // A test starts no rule. Those that the other tests left would run for each of the many records of these tests
+    beforeAll(() => {
+        withDatabase(server, database =>
+            database
+                .prepare("UPDATE core_rules SET enabled = 0 WHERE trigger_ref LIKE 'widgets:%'")
+                .run()
+        )
+    })
+
     test('gives the matches of the caller, newest first, and writes nothing', async () => {
         const [good, bad] = [
             await addLabel(by.member, 'dry good'),
@@ -746,16 +755,21 @@ describe('the dry run', () => {
 
     // One read gives 4 MiB at most, and these are 7 MB together
     test('reads 50 long records, and leaves out one that no read can give', async () => {
-        const title = `story ${'x'.repeat(140_000)}`
-        const parts = Array.from({ length: 50 }, () => ({ id: newId(), title, owner: by.owner.id }))
-        // A write of a client has 1 MiB at most
-        for (let start = 0; start < parts.length; start += 5) {
-            const some = parts.slice(start, start + 5)
-            await by.owner.connection.write(
-                some.map(row => ({ op: 'insert' as const, collection: 'widgets/parts', row }))
-            )
-        }
+        const parts = Array.from({ length: 50 }, () => ({
+            id: newId(),
+            title: 'story',
+            owner: by.owner.id,
+        }))
+        await by.owner.connection.write(
+            parts.map(row => ({ op: 'insert' as const, collection: 'widgets/parts', row }))
+        )
         await settleJobs(server)
+        // Past the server, because a write of a client has 1 MiB at most
+        withDatabase(server, database =>
+            database
+                .prepare("UPDATE widgets_parts SET title = title || ? WHERE title = 'story'")
+                .run('x'.repeat(140_000))
+        )
         const request = {
             trigger: 'widgets:part-added',
             conditions: when('title', 'contains', 'story'),
