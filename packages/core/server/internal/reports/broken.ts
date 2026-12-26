@@ -1,5 +1,4 @@
-// The mark `broken` of a saved report: why it cannot run. A definition can have 128 KiB, so one report is in memory at a
-// time.
+// The mark `broken` of a saved report: why it cannot run. A definition can be large, so one report is in memory at a time.
 import { type Db, kv, log, type WriteOptions } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { idPagesOf } from '@tinycld/core/server/internal/ids'
@@ -52,7 +51,8 @@ export interface CheckWork {
     writeOptions?: (step: Step, id: string, version: number) => Promise<WriteOptions>
 }
 
-const rowOf = (db: Db, id: string) => db.get('core/reports', id)
+const rowOf = (db: Db, id: string) =>
+    db.get('core/reports', id, { fields: ['title', 'spec', 'broken'] })
 type Row = NonNullable<Awaited<ReturnType<typeof rowOf>>>
 
 /**
@@ -109,10 +109,10 @@ async function markOne(row: Row, work: CheckWork): Promise<boolean> {
         const text = JSON.stringify(spec)
         await db.transaction(
             async tx => {
-                const now = await tx.get('core/reports', id)
+                const now = await tx.get('core/reports', id, { fields: ['spec'] })
                 // A save between the check and here has another definition, which this mark says nothing about
                 if (now === null || JSON.stringify(specOf(now)) !== text) return
-                await tx.update('core/reports', id, { broken: mark })
+                await tx.update('core/reports', id, { broken: mark }, { record: false })
             },
             await writeOptions?.('mark', id, row._version)
         )

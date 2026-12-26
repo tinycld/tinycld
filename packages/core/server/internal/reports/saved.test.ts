@@ -4,7 +4,6 @@ import { type JsonValue, newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import {
     type Client,
-    denied,
     insert,
     remove,
     rows,
@@ -101,19 +100,21 @@ const serverUpdate = (id: string, set: Row) => probe({ op: 'update', id, set })
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 
 describe('the definition of a report', () => {
-    test('a create and a change give the source and the size', async () => {
-        const spec = { source: 'widgets.orders', note: 'é' }
-        const { id } = await make(author, { spec })
-        expect(await stored(author, id)).toMatchObject({
-            source: 'widgets.orders',
-            spec_size: bytesOf(spec),
-        })
-        const next = { source: 'widgets.lines', columns: ['a', 'b'] }
-        await update(author, REPORTS, id, { spec: next })
-        expect(await stored(author, id)).toMatchObject({
-            source: 'widgets.lines',
-            spec_size: bytesOf(next),
-        })
+    test('a create and a change give the source', async () => {
+        const { id } = await make(author)
+        expect((await stored(author, id)).source).toBe('widgets.orders')
+        await update(author, REPORTS, id, { spec: { source: 'widgets.lines', columns: ['a'] } })
+        expect((await stored(author, id)).source).toBe('widgets.lines')
+    })
+
+    // The hook compares the sizes before it parses
+    test('a change to a definition of the same size gives the source and clears `broken`', async () => {
+        const { id } = await make(author, { spec: { source: 'widgets.a' } })
+        await serverUpdate(id, { broken: { reason: 'gone' } })
+        await update(author, REPORTS, id, { spec: { source: 'widgets.b' } })
+        expect(await stored(author, id)).toMatchObject({ source: 'widgets.b', broken: null })
+        await serverUpdate(id, { spec: { source: 'widgets.c' } })
+        expect((await stored(author, id)).source).toBe('widgets.c')
     })
 
     test.each([
@@ -151,16 +152,16 @@ describe('the definition of a report', () => {
         )
     })
 
-    const MOST = 128 * 1024
-    const MOST_PARTS = 10_000
+    const MOST = 256 * 1024
+    const MOST_PARTS = 20_000
     const FEWER = 'Remove some of its columns, filters or groups.'
     const tooLarge = (message: string) => ({ ...refused('spec_too_large', 'spec'), message })
-    const TOO_MANY_BYTES = tooLarge('The definition of a report has at most 128 KiB.')
+    const TOO_MANY_BYTES = tooLarge('The definition of a report has at most 256 KiB.')
     const TOO_MANY_PARTS = tooLarge(
-        `The definition of a report has at most 10,000 names and values. ${FEWER}`
+        `The definition of a report has at most 20,000 names and values. ${FEWER}`
     )
 
-    /** A definition of 128 KiB with `count` parts, of values that have `parts` each. `end` is its last character. */
+    /** A definition of 256 KiB with `count` parts, of values that have `parts` each. `end` is its last character. */
     const dense = (
         count: number,
         parts: number,
@@ -181,12 +182,12 @@ describe('the definition of a report', () => {
         ['empty objects', 1, () => ({})],
         ['lists in lists', 5, () => [[[[[]]]]]],
         ['objects with a new key', 3, index => ({ [index.toString(36)]: {} })],
-    ])('128 KiB with 10,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
+    ])('256 KiB with 20,000 parts of %s are saved, and one part more is refused', async (_name, parts, valueAt) => {
         const save = (id: string, set: Row) =>
             inTime(server, () => update(publisher, REPORTS, id, set))
         const spec = dense(MOST_PARTS, parts, valueAt)
         const { id } = await inTime(server, () => make(publisher, { spec }))
-        expect((await stored(publisher, id)).spec_size).toBe(MOST)
+        expect(bytesOf(spec)).toBe(MOST)
         await save(id, { title: 'Changed' })
         await save(id, { published: true })
         await inTime(server, () => serverUpdate(id, { broken: { reason: 'gone' } }))
@@ -202,14 +203,14 @@ describe('the definition of a report', () => {
         await remove(publisher, REPORTS, id)
     })
 
-    // One text: far more parts than the limit end in `hook_timeout` on a slow server, before the hook runs (G120). A frame
-    // of a client has at most 1 MiB, so nobody sends much more than the last
+    // The hook sees the size with no parse, so small objects are refused as one text is. A frame of a client has at most
+    // 1 MiB, so nobody sends much more than the last
     test.each([
-        MOST + 1,
-        256 * 1024,
-        1_040_000,
-    ])('a definition of %i bytes is refused', async bytes => {
-        const spec = { ...SPEC, text: '' }
+        [MOST + 1, 0],
+        [1_040_000, 0],
+        [1_040_000, 300_000],
+    ])('a definition of %i bytes with %i objects is refused', async (bytes, objects) => {
+        const spec = { ...SPEC, rows: Array.from({ length: objects }, () => ({})), text: '' }
         spec.text = 'x'.repeat(bytes - bytesOf(spec))
         const { id } = await make(author)
         await expect(make(author, { spec })).rejects.toMatchObject(TOO_MANY_BYTES)
@@ -221,7 +222,7 @@ describe('the definition of a report', () => {
         const spec = { ...SPEC, rows: Array.from({ length: MOST_PARTS }, () => 0) }
         await expect(serverUpdate(id, { spec })).rejects.toMatchObject(
             tooLarge(
-                `The definition of the report ${id} has at most 10,000 names and values. ${FEWER}`
+                `The definition of the report ${id} has at most 20,000 names and values. ${FEWER}`
             )
         )
     })
@@ -238,7 +239,7 @@ describe('the definition of a report', () => {
         const spec = { ...SPEC, text: 'x'.repeat(MOST) }
         const nameOf = (name: string) => ({
             ...refused('spec_too_large', 'spec'),
-            message: `The definition of the report ${name} has at most 128 KiB.`,
+            message: `The definition of the report ${name} has at most 256 KiB.`,
         })
         const shipped = report(publisher, { shipped_key: 'widgets.large' })
         await expect(serverCreate({ ...shipped, spec })).rejects.toMatchObject(
@@ -249,12 +250,6 @@ describe('the definition of a report', () => {
         await expect(serverUpdate(id, { spec })).rejects.toMatchObject(nameOf('widgets.large'))
         const { id: other } = await make(author)
         await expect(serverUpdate(other, { spec })).rejects.toMatchObject(nameOf(other))
-    })
-
-    test('no client writes the size', async () => {
-        await expect(make(boss, { spec_size: 1 })).rejects.toMatchObject(denied)
-        const { id } = await make(boss)
-        await expect(update(boss, REPORTS, id, { spec_size: 1 })).rejects.toMatchObject(denied)
     })
 
     test('a new definition clears `broken`, and another change does not', async () => {
@@ -363,7 +358,7 @@ describe('a write of server code', () => {
         expect((await stored(author, id)).published).toBe(false)
     })
 
-    test('a shipped report passes with its own values, and gets the source and the size', async () => {
+    test('a shipped report passes with its own values, and gets the source', async () => {
         const values = {
             shipped_key: 'widgets.orders',
             shipped_revision: 1,
@@ -376,13 +371,11 @@ describe('a write of server code', () => {
         expect(await stored(boss, id)).toMatchObject({
             ...values,
             source: 'widgets.orders',
-            spec_size: bytesOf(SPEC),
         })
         const spec = { source: 'widgets.lines' }
         await serverUpdate(id, { spec, shipped_revision: 2, broken: { reason: 'gone' } })
         expect(await stored(boss, id)).toMatchObject({
             source: 'widgets.lines',
-            spec_size: bytesOf(spec),
             shipped_revision: 2,
             broken: { reason: 'gone' },
             updated: 5,

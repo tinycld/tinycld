@@ -38,8 +38,6 @@ const reportFields = {
     // Null for a report of a user: a unique index takes each null
     shipped_key: text({ unique: true }),
     shipped_revision: int(),
-    // The bytes of the JSON text of `spec`. The delete of a user sums it: no aggregate measures a json field
-    spec_size: int({ required: true, default: 0 }),
     // The server sets it at each save of a person, whatever the client sends. The default lets a client leave it out
     updated: date({ required: true, default: 0 }),
 }
@@ -78,7 +76,6 @@ const reports: CollectionDefinition<typeof reportFields, never, never, never> = 
         published: { write: () => isOwnerOrAdmin() },
         // `or()` of nothing is false: only server code writes these
         source: { write: () => or() },
-        spec_size: { write: () => or() },
         published_by: { write: () => or() },
         broken: { write: () => or() },
         shipped_key: { write: () => or() },

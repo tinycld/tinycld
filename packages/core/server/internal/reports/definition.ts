@@ -49,7 +49,7 @@ async function storedOf({ spec, reportId }: DefinitionBody, { db }: RouteContext
         throw request('The request has no spec and no reportId.')
     }
     if (isDraft) throw request('The request has a spec or a reportId, not both.')
-    const row = await db.get('core/reports', reportId)
+    const row = await db.get('core/reports', reportId, { fields: ['title', 'spec', 'shipped_key'] })
     if (row === null) throw noAccess()
     return { spec: specOf(row), isLive: liveOfShipped(row), title: row.title }
 }

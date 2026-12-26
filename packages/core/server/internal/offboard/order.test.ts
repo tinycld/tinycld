@@ -58,7 +58,7 @@ beforeAll(async () => {
     addPage(app)
     change('automation/limits.ts', 'const MOST_ORG = 5_000\n', `const MOST_ORG = ${MOST_RULES}\n`)
     change('automation/limits.ts', 'size: 40_000_000,', `size: ${MOST_SIZE},`)
-    change('reports/move-bound.ts', 'count: 3_000,', `count: ${MOST_REPORTS},`)
+    change('reports/offboard.ts', 'MOST_MOVED = 3_000', `MOST_MOVED = ${MOST_REPORTS}`)
     directory = mkdtempSync(join(tmpdir(), 'tinycld-order-'))
     // The server makes its data directory there
     vi.stubEnv('TMPDIR', directory)

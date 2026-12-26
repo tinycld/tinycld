@@ -5,31 +5,28 @@ import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
 import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { removerOf, SERVER_MANAGER } from '@tinycld/core/server/internal/offboard/remover'
-import { startDraftRemoval, unsharedDrafts } from '@tinycld/core/server/internal/reports/drafts'
-import { isTooMuchToMove } from '@tinycld/core/server/internal/reports/move-bound'
+import {
+    afterSharesRemoved,
+    startDraftRemoval,
+    unsharedDrafts,
+} from '@tinycld/core/server/internal/reports/drafts'
 
+/**
+ * The most published and shipped reports that a delete with no new owner moves. All offboard hooks have 5 s together, and a
+ * server can be slow. Below the 10,000 rows that `find` gives.
+ */
+const MOST_MOVED = 3_000
 /** The most values that `_in` takes. */
 const MOST_VALUES = 100
 /** The most rows that `find` gives. With no limit, it fails above this number. */
 const PAGE = 10_000
 /** The shares that go before the next look at the time. */
 const SHARES_PART = 1_000
-/** The most groups that an aggregate gives. */
-const MOST_GROUPS = 1_000
-const ID_LENGTH = 26
-const ID_CHARACTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const BY_ID = [{ field: 'id', direction: 'asc' }] as const
 
 // The refusal comes only when there is no other owner or admin, so nobody in the organization can remove the account
 const OWN_ACCOUNT = `You own published reports, and no admin can take them. Ask ${SERVER_MANAGER} to remove your account.`
 const OTHER_PERSON = 'This user owns published reports. Choose a person who takes them.'
-const MIB = 1024 * 1024
-/**
- * The most bytes of the definitions of all reports, also the drafts, that go to a new owner. Ferrobase has no limit there,
- * and 20 MiB of small objects cost 3.4 GiB of memory of the server. A leaver with a shipped report has no bound: see
- * `transferOf`.
- */
-const MOST_REASSIGNED = 20 * MIB
 
 interface Context extends Pick<OffboardContext, 'user' | 'to' | 'actor' | 'self' | 'db'> {
     deadline: OffboardDeadline
@@ -99,133 +96,35 @@ async function ownedOfShared(userId: string, work: Work): Promise<ReadonlySet<st
     const ids = shares.flatMap(({ report }) => report ?? [])
     const owned = new Set<string>()
     for (let start = 0; start < ids.length; start += MOST_VALUES) {
-        // Groups by id, not rows: a row has its spec
-        const groups = await db.aggregate('core/reports', {
+        const found = await db.find('core/reports', {
             where: { id: { _in: ids.slice(start, start + MOST_VALUES) }, owner: { _eq: userId } },
-            groupBy: ['id'],
-            measures: [{ fn: 'count', as: 'reports' }],
+            fields: ['id'],
         })
-        for (const { group } of groups) owned.add(String(group[0]))
+        for (const { id } of found) owned.add(id)
         deadline.check()
     }
     return owned
 }
 
-/** A shipped key that is null or empty is none. */
-const SHIPPED = { shipped_key: { _neq: '' } }
-/** A published or a shipped report. */
-const OPEN = { _or: [{ published: { _eq: true } }, SHIPPED] }
+/** A published or a shipped report. A shipped key that is null or empty is none. */
+const OPEN = { _or: [{ published: { _eq: true } }, { shipped_key: { _neq: '' } }] }
 
-type Filter = typeof SHIPPED | typeof OPEN | Record<string, never>
-
-/** The count of the reports of `userId` and the bytes of their definitions, with no row in memory. */
-async function ownedBy(userId: string, db: Tx, filter: Filter = {}) {
+async function countOf(userId: string, db: Tx, filter: typeof OPEN | Record<string, never> = {}) {
     const [all] = await db.aggregate('core/reports', {
         where: { owner: { _eq: userId }, ...filter },
-        measures: [
-            { fn: 'count', as: 'reports' },
-            { fn: 'sum', field: 'spec_size', as: 'size' },
-        ],
+        measures: [{ fn: 'count', as: 'reports' }],
     })
-    return { count: Number(all?.values.reports ?? 0), size: Number(all?.values.size ?? 0) }
-}
-
-/**
- * Whether the reports of `userId` can go to a new owner, and the bytes of their definitions.
- *
- * Nobody can delete a shipped report, and on a slow server the move of one can take too long. So with one shipped report a
- * new owner always works, with no bound. With none, an owner or an admin can delete each published report, and the drafts
- * do not move.
- */
-async function transferOf(userId: string, db: Tx) {
-    const { size } = await ownedBy(userId, db)
-    if (size <= MOST_REASSIGNED) return { isPossible: true, isOverBound: false, size }
-    const shipped = await ownedBy(userId, db, SHIPPED)
-    return { isPossible: shipped.count > 0, isOverBound: true, size }
-}
-
-const tooMany = (message: string) => reject('too_many_reports', message)
-
-/**
- * Call it in the `hooks.offboard.before` of core, because the mark `offboard: 'reassign'` moves the reports after it.
- * Refuses a new owner when the definitions are too large. Each text names a way that works for this user.
- */
-export async function checkTransfer({ user, to, db }: Pick<Context, 'user' | 'to' | 'db'>) {
-    if (to === null) return
-    const { isPossible, isOverBound, size } = await transferOf(user.id, db)
-    if (isPossible) {
-        if (isOverBound) log.warn('reports.offboard', 'large reports go to a new owner', { size })
-        return
-    }
-    throw tooMany(
-        isTooMuchToMove(await ownedBy(user.id, db, OPEN))
-            ? 'The reports of this user are too large to move at once. Delete published reports of this user, then remove the user with no new owner.'
-            : 'The reports of this user are too large to move at once. Remove the user with no new owner. The drafts that are not shared are then deleted.'
-    )
+    return Number(all?.values.reports ?? 0)
 }
 
 /** The refusal of a delete with no new owner. `remover` is who can remove the own account, and null for another person. */
-function tooManyToMove(remover: string | null, isPossible: boolean) {
-    if (remover !== null) {
-        const way = isPossible
-            ? `Ask ${remover} to remove your account.`
-            : 'Delete some of them, then try again.'
-        return tooMany(`Your published reports are too many or too large to move at once. ${way}`)
-    }
-    const way = isPossible
-        ? 'Choose a person who takes them.'
-        : 'Delete some of them, then try again.'
-    return tooMany(
-        `The published reports of this user are too many or too large to move at once. ${way}`
+const tooManyToMove = (remover: string | null) =>
+    reject(
+        'too_many_reports',
+        remover === null
+            ? 'The published reports of this user are too many to move at once. Choose a person who takes them.'
+            : `Your published reports are too many to move at once. Ask ${remover} to remove your account.`
     )
-}
-
-/**
- * The ids of the published and the shipped reports of `userId`, with no row in memory. An aggregate gives at most
- * `MOST_GROUPS` groups and has no pages, so a range of ids with more reports is split at the next character. An id is
- * a ULID.
- */
-async function openReports(userId: string, { db, deadline }: Work) {
-    const open: string[] = []
-
-    async function under(prefix: string) {
-        const where = {
-            owner: { _eq: userId },
-            id: { _gte: prefix.padEnd(ID_LENGTH, '0'), _lte: prefix.padEnd(ID_LENGTH, 'Z') },
-            ...OPEN,
-        }
-        const [all] = await db.aggregate('core/reports', {
-            where,
-            measures: [
-                { fn: 'count', as: 'reports' },
-                { fn: 'min', field: 'id', as: 'first' },
-                { fn: 'max', field: 'id', as: 'last' },
-            ],
-        })
-        deadline.check()
-        const count = Number(all?.values.reports ?? 0)
-        if (count === 0) return
-        if (count <= MOST_GROUPS) {
-            const groups = await db.aggregate('core/reports', {
-                where,
-                groupBy: ['id'],
-                measures: [{ fn: 'count', as: 'reports' }],
-            })
-            deadline.check()
-            open.push(...groups.map(({ group }) => String(group[0])))
-            return
-        }
-        // Each id of the range starts as the first and the last id both do
-        const first = String(all?.values.first)
-        const last = String(all?.values.last)
-        let shared = 0
-        while (first[shared] === last[shared]) shared += 1
-        for (const next of ID_CHARACTERS) await under(first.slice(0, shared) + next)
-    }
-
-    await under('')
-    return open
-}
 
 /**
  * The published and shipped reports of a leaver with no new owner go to an heir. The others are the drafts. It
@@ -233,23 +132,24 @@ async function openReports(userId: string, { db, deadline }: Work) {
  */
 async function planMoves(context: Context) {
     const { user, self, db, deadline } = context
-    const all = await ownedBy(user.id, db)
     // A shipped report is never removed: the next start would make it again, published
-    const toMove = await ownedBy(user.id, db, OPEN)
+    const toMove = await countOf(user.id, db, OPEN)
+    const draftsKept = (await countOf(user.id, db)) - toMove
     deadline.check()
-    const draftsKept = all.count - toMove.count
-    if (toMove.count === 0) return { heir: null, open: [], draftsKept }
+    if (toMove === 0) return { heir: null, open: [], draftsKept }
     const heir = await heirOf(context)
     if (heir === null) throw reject('reports_need_owner', self ? OWN_ACCOUNT : OTHER_PERSON)
     // The writes of more reports can pass the time limit, and then the work is for nothing
-    if (isTooMuchToMove(toMove)) {
-        const { isPossible } = await transferOf(user.id, db)
-        throw tooManyToMove(self ? await removerOf(user.id, db) : null, isPossible)
-    }
-    return { heir, open: await openReports(user.id, context), draftsKept }
+    if (toMove > MOST_MOVED) throw tooManyToMove(self ? await removerOf(user.id, db) : null)
+    const open = await db.find('core/reports', {
+        where: { owner: { _eq: user.id }, ...OPEN },
+        fields: ['id'],
+    })
+    deadline.check()
+    return { heir, open: open.map(({ id }) => id), draftsKept }
 }
 
-/** One row in each batch: a batch holds its rows in memory, and `Tx` has no update by a filter. */
+/** One row in each batch, so the time is seen after each one. `Tx` has no update by a filter. */
 async function moveEach(open: string[], heir: string, { db, deadline }: Work) {
     for (const [index, id] of open.entries()) {
         await db.batch([{ update: 'core/reports', id, set: { owner: heir } }])
@@ -286,7 +186,8 @@ export async function offboardReports(context: Context) {
     const drafts = draftsKept === 0 ? [] : await unsharedDrafts(db, user.id, () => deadline.check())
     const ofHeir = to === null ? new Set(open) : await ownedOfShared(to.id, context)
     const covered = heir === null ? [] : await directShares(heir, ofHeir, context)
-    const removed = [...covered, ...(await sharesOfUser(user.id, context))]
+    const ofLeaver = await sharesOfUser(user.id, context)
+    const removed = [...covered, ...ofLeaver]
     return async () => {
         if (heir !== null) await moveEach(open, heir, context)
         // In parts: past the 5 s, Ferrobase ends the hook, and that failure has no reason for the user
@@ -295,6 +196,8 @@ export async function offboardReports(context: Context) {
             await db.batch(part.map(({ id }) => ({ delete: 'core/report_shares', id })))
             deadline.check()
         }
+        const lost = ofLeaver.flatMap(({ report }) => report ?? [])
+        await afterSharesRemoved(lost, actor?.id ?? null)
         const removal = { user: user.id, actor: actor?.id ?? null, drafts, deadline }
         await startDraftRemoval(db, removal)
         deadline.check()
