@@ -11,13 +11,8 @@ export interface Person {
 
 const SEES_EMAILS: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
 
-/**
- * The rows in memory at one time. A read gives whole rows, and `user-bounds.ts` keeps the texts of one below about 1,500
- * characters, and its metadata at 16 KiB and 500 values. A call has 16 MiB for the page, its answer as text and the page
- * before it. With the largest rows, a page of 54 passes and one of 55 ends the call (measured). An aggregate gives no
- * whole rows, but it cannot give `email`, which has a read rule.
- */
-const PAGE = 40
+/** The rows of one read. The three fields take about 1 KiB at most, and a read of server code can give 4 MiB. */
+const PAGE = 1_000
 
 const byName = (a: Person, b: Person) => {
     if (a.name === b.name) return 0
@@ -42,6 +37,7 @@ export const persons = rpc.define(
             const page = await db.find('users', {
                 where: { id: { _gt: last }, disabled: { _eq: false } },
                 orderBy: [{ field: 'id', direction: 'asc' }],
+                fields: ['name', 'email', 'role'],
                 limit: PAGE,
             })
             for (const { id, name, email, role } of page) {

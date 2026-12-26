@@ -1,4 +1,4 @@
-// The size of `users.metadata`. Only server code writes it, and each read of whole rows of `users` has it.
+// The size of `users.metadata`. Only server code writes it, and the browser of each manager loads it for each user.
 import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -74,8 +74,6 @@ const refused = {
     message: expect.stringContaining('16384 bytes'),
 }
 
-const tooMany = { ...refused, message: expect.stringContaining('500 values') }
-
 const setUser = (id: string, set: object) =>
     owner.connection.call('widgets.setUser', { id, set: JSON.parse(JSON.stringify(set)) })
 
@@ -114,44 +112,21 @@ test('the limit counts bytes, and not characters', async () => {
     await setUser(id, { metadata: { text: '€'.repeat(5_000) } })
 })
 
-test.each([
-    ['in one list', (count: number) => Array.from({ length: count - 1 }, () => ({}))],
-    [
-        'at each depth',
-        (count: number) => ({
-            // The object, the list, and in each part of it four values
-            list: Array.from({ length: Math.floor((count - 2) / 4) }, () => ({ a: [1, null] })),
-            ...Object.fromEntries(
-                Array.from({ length: (count - 2) % 4 }, (_, index) => [`rest${index}`, false])
-            ),
-        }),
-    ],
-])('500 values are permitted, and 501 are not: %s', async (_, ofValues) => {
+test('the number of the values has no limit of its own', async () => {
     const { id } = await clients.signIn('member')
-    await setUser(id, { metadata: ofValues(500) })
-    expect(await metadataOf(id)).toEqual(ofValues(500))
-    await expect(setUser(id, { metadata: ofValues(501) })).rejects.toMatchObject(tooMany)
-    expect(await metadataOf(id)).toEqual(ofValues(500))
+    // Three bytes each, with the comma
+    const values = Array.from({ length: 5_000 }, () => ({}))
+    await setUser(id, { metadata: values })
+    expect(await metadataOf(id)).toEqual(values)
 })
 
-test('many values that are stored already stay until they change', async () => {
-    const { id } = await clients.signIn('member')
-    const stored = Array.from({ length: 600 }, () => ({}))
-    store(id, stored)
-    await setUser(id, { metadata: stored, avatar_color: 'teal' })
-    expect(await userRow(id)).toMatchObject({ metadata: stored, avatar_color: 'teal' })
-    await expect(setUser(id, { metadata: stored.slice(1) })).rejects.toMatchObject(tooMany)
-})
-
-test('a new user has the same limits', async () => {
+test('a new user has the same limit', async () => {
     const make = (values: object) => {
         const record = { id: newId(), name: 'New User', role: 'member', ...values }
         return owner.connection.call('widgets.makeUser', record).then(() => record.id)
     }
     expect(await metadataOf(await make({ metadata: LARGEST }))).toEqual(LARGEST)
     await expect(make({ metadata: TOO_LARGE })).rejects.toMatchObject(refused)
-    const many = Array.from({ length: 500 }, () => 1)
-    await expect(make({ metadata: many })).rejects.toMatchObject(tooMany)
     expect(await userRow(await make({ avatar_color: 'teal' }))).toMatchObject({
         avatar_color: 'teal',
     })
