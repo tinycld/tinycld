@@ -214,7 +214,6 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `lib/key-value-storage.native.ts` | `client/internal/lib/key-value-storage.native.ts` | client | internal | Only core and the shell use it |
 | `lib/key-value-storage.ts` | `client/internal/lib/key-value-storage.ts` | client | internal | Only core and the shell use it |
 | `lib/landing-redirect.ts` | `client/lib/landing-redirect.ts` | client | public | A feature imports it |
-| `lib/latest-writes.ts` | `client/internal/lib/latest-writes.ts` | client | internal | Only core and the shell use it |
 | `lib/launch-rollback.native.ts` | `client/internal/lib/launch-rollback.native.ts` | client | internal | Only core and the shell use it |
 | `lib/launch-rollback.ts` | `client/internal/lib/launch-rollback.ts` | client | internal | Only core and the shell use it |
 | `lib/leave-public-page.ts` | `client/internal/lib/leave-public-page.ts` | client | internal | Only core and the shell use it |
