@@ -38,7 +38,7 @@ routes.post('/create', async (request, { admin: { db } }) => {
 /** The limits in the copy of the app, so that few rows pass them. */
 const MOST_RULES = 4
 const MOST_REPORTS = 4
-const MOST_CHARACTERS = 20_000
+const MOST_SIZE = 40_000
 
 let app: ScratchApp
 let server: TestServer
@@ -57,7 +57,7 @@ beforeAll(async () => {
     app = makeScratchApp({ 'server/index.ts': SERVER })
     addPage(app)
     change('automation/limits.ts', 'const MOST_ORG = 5_000\n', `const MOST_ORG = ${MOST_RULES}\n`)
-    change('automation/limits.ts', 'size: 8_000_000,', `size: ${MOST_CHARACTERS},`)
+    change('automation/limits.ts', 'size: 40_000_000,', `size: ${MOST_SIZE},`)
     change('reports/offboard.ts', 'MOST_MOVED = 3_000', `MOST_MOVED = ${MOST_REPORTS}`)
     directory = mkdtempSync(join(tmpdir(), 'tinycld-order-'))
     // The server makes its data directory there
@@ -247,12 +247,11 @@ test('too many reports are refused before each write', async () => {
     expect(started).toEqual([NOTHING, NOTHING])
 })
 
-// The third rule is over the limit of the characters, which shows only at its write
-test('rules that are too large are refused after writes of rules, and before each write of a report', async () => {
-    const work = { rules: 3, characters: 0.45 * MOST_CHARACTERS, reports: 2 }
+test('rules that are too large in all are refused before each write', async () => {
+    // Two bytes for each character: the third rule is over the limit
+    const work = { rules: 3, characters: 0.2 * MOST_SIZE, reports: 2 }
     const started = await refuse(work, 'too_many_rules')
-    const ofRules = { ...NOTHING, rules: 3 }
-    expect(started).toEqual([ofRules, ofRules])
+    expect(started).toEqual([NOTHING, NOTHING])
 })
 
 // Without this, the tests above pass also when no write gets into the log

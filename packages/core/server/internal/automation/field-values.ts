@@ -9,6 +9,7 @@ import {
     packageOf,
 } from '@tinycld/core/server/internal/automation/checks'
 import { allEntries, findTrigger } from '@tinycld/core/server/internal/automation/entries'
+import { isReadTooLarge } from '@tinycld/core/server/internal/automation/error-kind'
 import { BYTES_OF_CHARACTER, sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { Actor } from '@tinycld/core/server/internal/automation/owner'
 import { type OfOwner, readAsOwner } from '@tinycld/core/server/internal/automation/owner-reads'
@@ -30,8 +31,6 @@ import {
  * that is not Latin gives two bytes to each other one in it. So the bound is 625,000 characters.
  *
  * A step that reads a full text holds the full row, so the fields that the action does not use count too.
- *
- * It can rise when Ferrobase has G118 and G123.
  */
 export const MAX_STEP_TEXT = 1_250_000
 
@@ -177,7 +176,7 @@ export function fieldValues(step: FieldsOfStep, readRecord: () => Promise<Row | 
         return makeSafe('…')
     }
 
-    /** Null for a record that is gone, or that the owner of the rule may not see. */
+    /** Null for a record that is gone, that the owner of the rule may not see, or that is too large to read. */
     function relatedName(key: string, id: string) {
         const known = names.get(key)
         if (known !== undefined) return known
@@ -193,7 +192,13 @@ export function fieldValues(step: FieldsOfStep, readRecord: () => Promise<Row | 
         if (shape?.type !== 'relation') return null
         return await readAsOwner(step, async owner => {
             const reader: ReadDb = server.db.as(owner)
-            const record: Row | null = await reader.get(shape.target as Address, id)
+            const record: Row | null = await reader
+                .get(shape.target as Address, id)
+                .catch((error: unknown) => {
+                    // Another person can choose the size of this record, and the action can go on with no name
+                    if (isReadTooLarge(error)) return null
+                    throw error
+                })
             return record && (await nameOf(shape.target, record, owner))
         })
     }

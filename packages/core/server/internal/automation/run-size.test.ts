@@ -188,8 +188,9 @@ test('a rule whose actions do not fit in a plan does nothing, and goes off after
 test('a run that no try can read ends and counts, and the next run of its event starts', async () => {
     const large = await addRule('A', { failed_runs: 19 })
     const next = await addRule('B')
-    await addRuns(large, 1, 7_000_000)
-    await addRuns(next, 1, 2)
+    // Of now: the tries move the clock, which can pass 03:37, and then the job of the lost runs ends old ones that wait
+    await addRuns(large, 1, 7_000_000, Date.now())
+    await addRuns(next, 1, 2, Date.now())
     const runIds = [...(await runsOf(large)), ...(await runsOf(next))].map(({ id }) => id)
     const errors = await job('automation-step', { runIds, action: 0 })
     expect(errors.join()).toContain('memory')
@@ -212,7 +213,7 @@ test.each([
     ['K', 'small actions', Math.floor((2 * MAX_PLAN_COST) / memoryCost(smallActions(1))), 2],
 ])('a run with two times the largest plan does its last action (%s, %s)', async (letter, _what, actions, size) => {
     const rule = await addLargeRule(letter, smallActions(actions))
-    await addRuns(rule, 1, size)
+    await addRuns(rule, 1, size, Date.now())
     await probe({ op: 'done', rule, count: actions - 1 })
     const runIds = (await runsOf(rule)).map(({ id }) => id)
     expect(await job('automation-step', { runIds, action: actions - 1 })).toEqual([])

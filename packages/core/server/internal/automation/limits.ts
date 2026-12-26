@@ -96,19 +96,19 @@ const MOST_ORG = 5_000
  * The personal rules have no limit: `deleted-owner.ts` cleans them up in a job. The limit of the time is one for all parts
  * of core, in `offboard/deadline.ts`.
  *
- * These limits are interim, until G118 is solved: then the commit does not hold each changed rule in memory.
+ * Time, measured at `6fcd7676` in dry runs on an M4 Pro with other work on it: 5,000 rules went to a new owner in 1.0 to
+ * 2.0 s, and 10,000 in 2.6 to 3.3 s. 20,000 took 3.7 s or failed at 5 s.
  *
- * Measured on an M4 Pro with other work on it (load average 10 to 80), two runs at most for each:
- * - Time, in dry runs: 5,000 rules went to a new owner in 1.0 to 2.0 s, and 10,000 in 2.6 to 3.3 s. 20,000 took 3.7 s or
- *   failed at 5 s.
- * - Memory of the server, in real deletes: the commit holds each changed rule. 8 rules with 1 MiB of small actions added
- *   about 220 MiB, and 20 added 610 MiB. 40 with one long text added 60 MiB.
+ * Size: one transaction may change 256 MiB (`writes.maxChangeBytes`), with the old and the new bytes of each row. The
+ * delete then fails with `write_too_large` and no word of the rules. `size` of a rule has two bytes for each character, and
+ * a character of a text has three bytes in UTF-8 at most, so the rules at this limit have 60 MB. `offboard.test.ts` deletes
+ * a user who owns them.
  */
 export const OFFBOARD_LIMITS = {
     /** The rules that need a write. */
     org: MOST_ORG,
-    /** The characters of all the rules that need a write, as JSON. */
-    size: 8_000_000,
+    /** The sum of the field `size` of the rules that need a write. */
+    size: 40_000_000,
     /** `own` is for the delete of the own account. */
     texts: {
         org: {

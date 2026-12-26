@@ -46,7 +46,8 @@ function markedTx(tx: UserDb, kv: EngineServer['kv'], mark: Mark, keys: Set<stri
             return row
         },
         async delete(collection, id) {
-            const row = await tx.get(collection, id)
+            // Only the version, which each read gives: the record itself can be large
+            const row = await tx.get(collection, id, { fields: ['id'] })
             try {
                 await tx.delete(collection, id)
             } catch (error) {

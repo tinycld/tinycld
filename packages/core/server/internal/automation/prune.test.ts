@@ -236,7 +236,7 @@ interface Query {
 }
 
 /**
- * A `db` of rules that each have more runs than stay: `old` of them are to delete, and one transaction takes 3. A test
+ * A `db` of rules that each have more runs than stay: `old` of them are to delete, and one transaction takes 25. A test
  * server has no way to make a delete slow. One transaction that deletes runs takes `time`. The delete of the run `stuck`
  * throws `fault`.
  */
@@ -246,7 +246,7 @@ function fake(
         time = 0,
         failing = '',
         code = '',
-        old = 3,
+        old = 25,
         stuck = '',
         fault = new Error('this row stays') as unknown,
     } = {}
@@ -309,9 +309,9 @@ describe('an error in the prune', () => {
     })
 
     test('of one part of a rule does not stop the parts after it', async () => {
-        const { run, server, sizes } = fake(['r1'], { old: 9, stuck: 'r1-5' })
+        const { run, server, sizes } = fake(['r1'], { old: 75, stuck: 'r1-30' })
         await run()
-        expect(sizes).toEqual([3, 3])
+        expect(sizes).toEqual([25, 25])
         expect(server.log.error).toHaveBeenCalledExactlyOnceWith(
             'automation.prune',
             expect.any(String),
@@ -343,7 +343,7 @@ describe('an error in the prune', () => {
         const good = fake(['r1', 'r2'])
         await good.run()
         expect(good.server.kv.delete).toHaveBeenCalledExactlyOnceWith('automation.daily-work:prune')
-        const { run, server } = fake(['r1', 'r2', 'r3'], { time: 6_000, old: 6, stuck: 'r1-1' })
+        const { run, server } = fake(['r1', 'r2', 'r3'], { time: 6_000, old: 50, stuck: 'r1-1' })
         await run()
         const next = { afterRule: 'r1', hasFailed: true } as const
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-prune', next)
@@ -384,7 +384,7 @@ describe('a delete that passes a limit of time', () => {
             largest.push(Math.max(...sizes.splice(0)))
         }
         expect(server.jobs.enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
-        expect(largest).toEqual([3, 1, 1, 1])
+        expect(largest).toEqual([25, 6, 1, 1])
         // The job of the next day is the last net
         await run(payload)
         expect(server.jobs.enqueue).toHaveBeenCalledTimes(ROUND_WAITS.length)
@@ -416,7 +416,7 @@ describe('the time of a job', () => {
 
     // Else the rest of a rule would wait for the next day, and the log would name a wrong cause
     test('a prune that cannot make the new job fails, and passes no rule', async () => {
-        const { run, server, pruned } = fake(['r1', 'r2'], { time: 6_000, old: 15 })
+        const { run, server, pruned } = fake(['r1', 'r2'], { time: 6_000, old: 125 })
         server.jobs.enqueue.mockRejectedValue(new Error('the disk is full'))
         await expect(run()).rejects.toThrow('the disk is full')
         expect(pruned).toEqual(['r1'])
@@ -425,7 +425,7 @@ describe('the time of a job', () => {
     })
 
     test('a prune with more to do goes on in a new job', async () => {
-        const { run, server, pruned } = fake(['r2', 'r3'], { time: 3_000, old: 15 })
+        const { run, server, pruned } = fake(['r2', 'r3'], { time: 3_000, old: 125 })
         await run({ afterRule: 'r1' })
         expect(pruned).toEqual(['r2', 'r2'])
         expect(server.jobs.enqueue).toHaveBeenCalledWith('automation-prune', { afterRule: 'r1' })

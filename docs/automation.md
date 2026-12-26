@@ -288,12 +288,15 @@ address.
   hour of a person, and the other personal rules of that person then send no
   email. The history of each rule names the limit. For work of the organization,
   make a rule of the organization: `limitReached` of `onRun` tells its package.
-- **An email of a rule has no `Auto-Submitted` header until G14 closes,**
-  because `mail.send` takes no headers. So the automatic reply of another
-  server can answer it, and can start the rule again. Until then, the limit of
-  the rule is what stops such a loop. `automaticHeaders()` in
-  `packages/core/server/internal/automation/automatic-headers.ts` has the
-  headers for that time.
+- An email of a rule has the header `Auto-Submitted: auto-generated`, which
+  `mail.send` writes by default. So a correct automatic reply of another server
+  does not answer it. For a server that answers all the same, the limit of the
+  rule stops the loop.
+- A send that fails is final: nothing sends the email again. The history says
+  if the mail server refused the email, did not take it, or did not confirm it.
+  In the last case the email was possibly sent.
+- A rule about a new user sends no email to the address of that user when the
+  person was removed before the send. The email is skipped.
 
 **`core:post-webhook`** (`url`, `secret`) sends one `POST` with a JSON body:
 

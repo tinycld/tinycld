@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { type Connection, newId, type Row } from '@ferrobase/client'
 import { EMAILS, POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
@@ -94,10 +95,15 @@ globalThis.provideWidgets = server =>
             },
             sendGuards: {
                 async 'widgets/parts'(record) {
-                    await kv.set('guarded', record)
+                    // A value of the store has a limit of size
+                    await kv.set('guarded', { ...record, title: record.title.slice(0, 100) })
                     await hold('guard')
                     if (record.title === 'throws') throw new Error('the pin is ' + record.pin)
                     return record.title === 'automatic' ? 'This part is automatic.' : null
+                },
+                async users() {
+                    await hold('person')
+                    return null
                 },
             },
             recordLabels: {
@@ -448,11 +454,13 @@ describe('on a server that reaches the test servers', () => {
     let member: Client
     let signIn: Awaited<ReturnType<typeof serve>>['signIn']
     let url: string
+    let data: string
 
     beforeAll(async () => {
         smtp = await smtpServer()
         hook = await httpServer()
-        ;({ signIn, url } = await serve({ ...LOOPBACK, ...mailTo(smtp) }))
+        data = dataDirectory()
+        ;({ signIn, url } = await serve({ ...LOOPBACK, ...mailTo(smtp) }, { data }))
         boss = await signIn('owner')
     })
 
@@ -475,6 +483,8 @@ describe('on a server that reaches the test servers', () => {
             expect(lastMail()?.data).toMatch(/^Subject: About ada$/m)
             expect(lastMail()?.data).not.toContain('text/html')
             expect(lastMail()?.data).toContain('Hello <b>ada</b>')
+            // An answering machine does not answer such a mail, so its answer cannot start the rule again
+            expect(lastMail()?.data).toMatch(/^Auto-Submitted: auto-generated$/m)
         })
 
         test('a value cannot add a header or a recipient', async () => {
@@ -1206,6 +1216,104 @@ describe('on a server that reaches the test servers', () => {
         }
         // The rule of a deleted person must not start for the parts of the next test
         if (scope === 'org') await remove(boss, 'core/rules', id)
+    })
+
+    /** Past the server, which takes 1 MiB in one write of a client. One read in a job gives 4 MiB at most. */
+    function makeTooLarge(id: string) {
+        const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+        try {
+            database.exec('PRAGMA busy_timeout = 10000')
+            database
+                .prepare('UPDATE widgets_parts SET title = ? WHERE id = ?')
+                .run('x'.repeat(5 * 1024 * 1024), id)
+        } finally {
+            database.close()
+        }
+    }
+
+    test('a related record that is too large to read has no name, and the action goes on', async () => {
+        const whole = part(member)
+        await fire(member, [whole])
+        makeTooLarge(whole.id)
+        const action = emailTo('ada@x.test', { subject: 'Of [{{whole}}]' })
+        expect(await run(member, action, { whole: whole.id })).toEqual({
+            ref: 'core:send-email',
+            status: 'ok',
+        })
+        expect(lastMail()?.data).toMatch(/^Subject: Of \[\]$/m)
+    })
+
+    test('a record that grows too large after the event is no failure of the rule', async () => {
+        const first = emailTo('ada@x.test')
+        const { id } = await makeRule(member, first, {
+            actions: [first, { ...webhookTo(hook.url), uid: 'b' }, { ...first, uid: 'c' }],
+        })
+        await probe(boss, { op: 'delete', key: 'held' })
+        await probe(boss, { op: 'set', key: 'hold', value: 'guard' })
+        // The plan keeps the first 64 KiB of a text
+        const row = part(member, { title: 'a'.repeat(70_000) })
+        await fire(member, [row])
+        await untilPasses(async () =>
+            expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
+        )
+        makeTooLarge(row.id)
+        await probe(boss, { op: 'delete', key: 'hold' })
+        expect(await resultsOf(member, id)).toEqual([
+            { ref: 'core:send-email', status: 'ok' },
+            { ref: 'core:post-webhook', status: 'ok' },
+            {
+                ref: 'core:send-email',
+                status: 'error',
+                message: 'The record is too large for this action.',
+                ofValue: true,
+            },
+        ])
+        const { record } = lastPost()?.body as { record: Row }
+        expect(record.title).toBe(`${'a'.repeat(64 * 1024)}…`)
+        await remove(member, 'core/rules', id)
+    })
+
+    const REMOVED = { status: 'skipped', message: 'The person of this email was removed.' }
+    test.each([
+        ['goes to a new person', '{{email}}', false, { status: 'ok' }],
+        ['does not go to a new person who is removed before it', '{{email}}', true, REMOVED],
+        ['still goes to another address then', 'boss@x.test', true, { status: 'ok' }],
+    ])('an email about a new user %s', async (_what, to, isRemoved, result) => {
+        // The hook for the member of this test can run after the rule is there, so the rule is only for this person
+        const isNew = { field: 'name', op: 'equals', value: 'Newcomer' }
+        const values = {
+            scope: 'org',
+            trigger_ref: 'core:user-added',
+            conditions: { match: 'all', groups: [{ match: 'all', conditions: [isNew] }] },
+        }
+        const { id } = await makeRule(boss, emailTo(to, { subject: 'Welcome' }), values)
+        const before = smtp.messages.length
+        await probe(boss, { op: 'delete', key: 'held' })
+        await probe(boss, { op: 'set', key: 'hold', value: 'person' })
+        const person = await signIn('member', ['--name', 'Newcomer'])
+        await untilPasses(async () =>
+            expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
+        )
+        if (isRemoved) {
+            person.connection.close()
+            await probe(boss, { op: 'remove user', id: person.id })
+        }
+        await probe(boss, { op: 'delete', key: 'hold' })
+        await untilPasses(async () => {
+            const runs = await runsOf(boss, id)
+            // A rule that does not match also has a run
+            const own = runs.filter(run => run.record_id === person.id)
+            expect(own).toMatchObject([{ finished_at: expect.any(Number) }])
+            expect(own[0]?.results).toEqual([{ ref: 'core:send-email', ...result }])
+        })
+        // Each mail with its text, so that a failure tells where a wrong one is from
+        const sent = smtp.messages.slice(before)
+        const welcome = {
+            to: [to.replace('{{email}}', `${person.id.toLowerCase()}@example.test`)],
+            data: expect.stringMatching(/^Subject: Welcome$/m),
+        }
+        expect(sent).toEqual(result.status === 'ok' ? [welcome] : [])
+        await remove(boss, 'core/rules', id)
     })
 })
 

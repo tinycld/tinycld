@@ -2,8 +2,8 @@
 //
 // A person writes the texts and the actions of a rule, so its size is the choice of this person. A read that fills the
 // memory ends the full job, and then the rules of all other people do not run. No `catch` can help: at this pin it can get
-// `null` for the end of the memory, and with G125 it gets nothing. So no job may use `db.find('core/rules', ...)`, which
-// gives full rows.
+// `null` for the end of the memory, and with G125 it gets nothing. So no job may use `db.find('core/rules', ...)` with no
+// `fields`, which gives full rows.
 
 import type { AggregateDb, Where } from 'ferrobase:server'
 import type { Rule } from '@tinycld/core/server/internal/automation/runs'
