@@ -37,7 +37,8 @@ function tableOf(
     if (!first) return read.table(collection)
     if (others.length === 0) return first
     const parts = [first, ...others].map(part => read.sql`SELECT * FROM ${part}`)
-    return read.sql`(${read.join(parts, ' UNION ALL ')})`
+    // Without the limit, SQLite writes the statement around it one time for each part, with all its joins
+    return read.sql`(${read.join(parts, ' UNION ALL ')} LIMIT -1)`
 }
 
 /**

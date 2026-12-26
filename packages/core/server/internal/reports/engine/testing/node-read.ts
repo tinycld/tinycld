@@ -87,7 +87,8 @@ function plainTable(collection: string, sets: readonly FieldFilter[][], ids?: re
         const text = `SELECT * FROM ${name} WHERE ${tests.map(test => test.text).join(' AND ')}`
         return { text, values: tests.flatMap(test => test.values) }
     })
-    const text = `(${reads.map(read => read.text).join(' UNION ALL ')})`
+    const isUnion = reads.length > 1
+    const text = `(${reads.map(read => read.text).join(' UNION ALL ')}${isUnion ? ' LIMIT -1' : ''})`
     return { text, values: reads.flatMap(read => read.values) }
 }
 

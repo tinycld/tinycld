@@ -325,6 +325,20 @@ describe('tables whose rules hide rows', () => {
         })
         expect(answer.cells).toEqual(names.map(name => ({ secret: name, head: name })))
         expect(readsOf(answer).filter(step => step.startsWith('SCAN'))).toEqual([])
+
+        // The ids of the parents are a long list too. SQLite must not repeat the join for each part of it
+        const toHead = [{ link: 'items', mode: 'nest' }, { link: 'head' }, { field: 'name' }]
+        const parents = await linked({
+            source: 'widgets.heads',
+            columns: [
+                { id: 'name', path: [{ field: 'name' }] },
+                { id: 'head', path: toHead },
+            ],
+            filter: { op: 'in', args: [{ path: [{ field: 'name' }] }, { value: names }] },
+        })
+        expect(parents.cells).toHaveLength(2 * names.length)
+        const joinsOf = (plan: string[]) => plan.filter(step => step.endsWith('LEFT-JOIN')).length
+        expect(Math.max(...parents.plans.map(joinsOf))).toBe(1)
     })
 
     test('a condition on a field with a read rule works, and its source names the field', async () => {
