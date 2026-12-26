@@ -90,7 +90,8 @@ for a time, choose **Disable the account** instead.
 3. Choose what happens to the work:
    - **Keep their work**: the records stay, with the name of the person. Published
      reports go to an owner or an admin. A shared report draft stays, and only the
-     people with a share can open it. **A report draft that is not shared is deleted.**
+     people with a share can open it. When its last share goes, the draft is deleted.
+     **A report draft that is not shared is deleted.**
      The dialog shows the number of these drafts before the removal. If the app cannot
      count them, the dialog says so, and you can count again or remove. The shared links of
      the person close, and the rules that the person owns stop.

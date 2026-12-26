@@ -15,15 +15,11 @@ const MOST_LISTED = 100
 
 const bodySchema = z.object({ after: z.string().optional() })
 
-/** The ids of these reports that the user of `db` can read. No row is read: one can have 128 KiB. */
-async function readableIds(db: Pick<Db, 'aggregate'>, ids: string[]): Promise<ReadonlySet<string>> {
+/** The ids of these reports that the user of `db` can read. */
+async function readableIds(db: Pick<Db, 'find'>, ids: string[]): Promise<ReadonlySet<string>> {
     if (ids.length === 0) return new Set()
-    const groups = await db.aggregate('core/reports', {
-        where: { id: { _in: ids } },
-        groupBy: ['id'],
-        measures: [{ fn: 'count', as: 'count' }],
-    })
-    return new Set(groups.map(({ group }) => String(group[0])))
+    const rows = await db.find('core/reports', { where: { id: { _in: ids } }, fields: ['id'] })
+    return new Set(rows.map(({ id }) => id))
 }
 
 /**
@@ -31,7 +27,7 @@ async function readableIds(db: Pick<Db, 'aggregate'>, ids: string[]): Promise<Re
  * `db`, which reads all reports. The title and the problems of a report are only for a user of `caller` who can read
  * it, else the answer has its id alone: a draft belongs to its owner, and a problem can quote its definition.
  */
-export async function validateSaved(db: Db, caller: Pick<Db, 'aggregate'>, input: unknown) {
+export async function validateSaved(db: Db, caller: Pick<Db, 'find'>, input: unknown) {
     const body = bodySchema.safeParse(input)
     if (!body.success) return null
     const broken: { id: string; title: string; problems: unknown }[] = []

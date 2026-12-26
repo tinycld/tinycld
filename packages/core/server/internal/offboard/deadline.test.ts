@@ -59,7 +59,7 @@ beforeAll(async () => {
     const checks = '    const writeRules = await offboardRules('
     const reports = '    const reports = await writeReports('
     const notifications = '    await offboardNotifications('
-    const start = '// In the phase `before`'
+    const start = '// The one `hooks.offboard` of core.'
     changeCore(app, 'offboard/index.ts', [
         [start, `${importClock('pass')}\n${start}`],
         ['hooks.offboard(async ({ user,', 'hooks.offboard(async ({ options, user,'],

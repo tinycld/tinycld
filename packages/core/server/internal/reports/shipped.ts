@@ -28,7 +28,11 @@ export async function firstManager(db: Pick<Db, 'find'>): Promise<string | null>
 }
 
 const storedOf = async (db: Pick<Tx, 'find'>, key: string) => {
-    const [row] = await db.find('core/reports', { where: { shipped_key: { _eq: key } }, limit: 1 })
+    const [row] = await db.find('core/reports', {
+        where: { shipped_key: { _eq: key } },
+        fields: ['shipped_revision'],
+        limit: 1,
+    })
     return row
 }
 
@@ -48,15 +52,16 @@ async function save(tx: Tx, report: ShippedReport, owner: string) {
     }
     const row = await storedOf(tx, key)
     if (row === undefined) {
-        await tx.create('core/reports', {
+        const record = {
             ...values,
             owner,
             shipped_key: key,
             published: !unpublished,
             published_by: unpublished ? null : owner,
-        })
+        }
+        await tx.create('core/reports', record, { record: false })
     } else if (!isCurrent(row, report)) {
-        await tx.update('core/reports', row.id, values)
+        await tx.update('core/reports', row.id, values, { record: false })
     }
 }
 

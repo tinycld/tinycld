@@ -204,7 +204,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 ## When a person is removed
 
 - If the admin chooses a new owner, all reports of the removed person go to that owner.
-- With no new owner, the published reports go to an owner or an admin of the organization. The other reports stay with the removed account, and persons with a share can still open them.
+- With no new owner, the published reports go to an owner or an admin of the organization. The other reports are drafts. A shared draft stays with the removed account, and persons with a share can still open it. When its last share goes, the draft is deleted. **A draft that is not shared is deleted.**
 - The shares of the removed person are deleted.
 
 ## When a report cannot run
@@ -226,7 +226,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 | Links that one field path follows | 4 |
 | Title | 200 characters |
 | Description | 2,000 characters |
-| Size of a definition | 128 KiB, and 10,000 names and values |
+| Size of a definition | 256 KiB, and 20,000 names and values |
 | Shares of one report | 200 |
 | Rows in a CSV or Excel file | 50,000 |
 | Time to make a file | 60 seconds |

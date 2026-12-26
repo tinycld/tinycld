@@ -1,6 +1,6 @@
 // What the server does when a report is saved. The rules of the schema run before these hooks.
 
-import { hooks, type Rec, reject } from 'ferrobase:server'
+import { hooks, jsonBytes, type Rec, reject } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import {
     hasTooManyParts,
@@ -24,20 +24,28 @@ function sourceOf(spec: unknown) {
     return typeof source === 'string' && source.trim() !== '' ? source : null
 }
 
-const bytesOf = (text: string) => new TextEncoder().encode(text).length
+/**
+ * Whether a write changes the definition. The hook pays for the parse of a large one, so first the sizes, which cost none.
+ * With `isMove`, the same size is the same definition: a move to a new owner writes only the owner.
+ */
+function isNewSpec(record: Report, old: Report, isMove: boolean) {
+    if (jsonBytes(record, 'spec') !== jsonBytes(old, 'spec')) return true
+    // The same definition with its keys in another order has another text too. That matters only for `broken`
+    return !isMove && JSON.stringify(record.spec) !== JSON.stringify(old.spec)
+}
 
 /** The report in the text of a refusal. Server code can write many, so it gets the name. */
 const nameOf = (record: Report, isOfPerson: boolean) =>
     isOfPerson ? 'a report' : `the report ${record.shipped_key ?? record.id}`
 
 /**
- * Checks a new definition with the JSON text `text`, and sets the fields that follow from it. Also for server code: a seed
- * or a shipped report with a wrong definition must fail there, and not at the first save of a user.
+ * Checks a new definition, and sets the source that follows from it. Also for server code: a seed or a shipped report with a
+ * wrong definition must fail there, and not at the first save of a user.
  */
-function takeSpec(record: Report, text: string, isOfPerson: boolean) {
+function takeSpec(record: Report, isOfPerson: boolean) {
     const name = nameOf(record, isOfPerson)
-    // First, because the other work costs time for a large definition. A text has at least as many bytes as characters
-    if (text.length > MOST_DEFINITION_BYTES || bytesOf(text) > MOST_DEFINITION_BYTES) {
+    // First, because it does not parse the definition
+    if (jsonBytes(record, 'spec') > MOST_DEFINITION_BYTES) {
         const message = `The definition of ${name} has at most ${MOST_DEFINITION_BYTES / 1024} KiB.`
         throw reject('spec_too_large', message, { field: 'spec' })
     }
@@ -57,7 +65,6 @@ function takeSpec(record: Report, text: string, isOfPerson: boolean) {
         throw reject('invalid_spec', message, { field: 'spec' })
     }
     record.source = source
-    record.spec_size = bytesOf(text)
 }
 
 /**
@@ -95,7 +102,7 @@ function keepPublisher(record: Report) {
 
 hooks.before('core/reports', 'create', ({ record, user, authority }) => {
     const isOfPerson = authority === 'user'
-    takeSpec(record, JSON.stringify(record.spec), isOfPerson)
+    takeSpec(record, isOfPerson)
     // Server code can give another time, such as a seed. 0 is the default of the schema
     if (isOfPerson || record.updated === 0) record.updated = Date.now()
     checkTexts(record, null, isOfPerson)
@@ -114,17 +121,15 @@ hooks.before('core/reports', 'delete', ({ record, authority }) => {
 // Server code gives its own `updated`, `published_by` and `broken`, and can change `owner`: the delete of a user does
 hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     const isOfPerson = authority === 'user'
-    const text = JSON.stringify(record.spec)
-    // The same definition with its keys in another order has another text too. That matters only for `broken`
-    const isNewText = text !== JSON.stringify(old.spec)
-    if (isNewText) takeSpec(record, text, isOfPerson)
+    const isNew = isNewSpec(record, old, !isOfPerson && record.owner !== old.owner)
+    if (isNew) takeSpec(record, isOfPerson)
     checkTexts(record, old, isOfPerson)
     if (!isOfPerson) return keepPublisher(record)
     // The rules let an owner who is also in an editor group of the report do it
     if (record.owner !== old.owner) {
         throw reject('read_only', 'The owner of a report does not change.', { field: 'owner' })
     }
-    if (isNewText) {
+    if (isNew) {
         // `isSame` is slow for a large definition, so not for each save
         const isBroken = (record.broken ?? null) !== null
         if (isBroken && !isSame(record.spec, old.spec)) record.broken = null

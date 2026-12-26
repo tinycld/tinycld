@@ -1,18 +1,19 @@
-// The limits of the definition of a report. Check both before you send a definition: the server parses a larger one before
-// it can refuse it, and that can end in a time limit with no reason.
+// The limits of the definition of a report. Check both before you send a definition: the refusal of the client needs no
+// server, and a save that is much too large ends in a time limit with no reason.
 //
-// Both are an interim for G120 in FERROBASE-GAPS.md: Ferrobase copies the whole record into and out of each `before` hook,
-// and the hooks have 100 ms. The number of parts sets that cost, much more than the bytes.
+// Both are an interim. The hook of a save parses a new definition, and has 100 ms. The slowest definition inside the limits
+// needs less than 33 ms on an M4 Pro, and a CI runner needed 2.5 times as long for the save of a rule. The job that checks
+// the saved reports sets the parts too: in 16 MiB, it loads a definition with 21,600 parts, and not one with 26,900 (G125
+// in FERROBASE-GAPS.md).
 
 /** The most bytes of the JSON text. */
-export const MOST_DEFINITION_BYTES = 128 * 1024
+export const MOST_DEFINITION_BYTES = 256 * 1024
 
 /**
  * The most parts: each object, list, text, number, boolean and null is one, with the definition itself, and each key of an
- * object is one. An interim: with G120 in the pin, it goes back to 16,000 or away. With 16,000, a save most probably passed
- * the 100 ms on a slow CI runner: the client sends it again for 31 s with no message. The largest old report has 7,253.
+ * object is one. The largest old report has 7,253.
  */
-export const MOST_DEFINITION_PARTS = 10_000
+export const MOST_DEFINITION_PARTS = 20_000
 
 /** The most characters of the title and of the description. */
 export const MOST_TITLE = 200
