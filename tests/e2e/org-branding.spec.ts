@@ -78,15 +78,24 @@ test('refuses an empty name and a long one', async ({ page }) => {
     await nameInput(page).fill('  ')
     await nameSave(page).click()
     await expect(page.getByText('Enter a name')).toBeVisible()
-    await nameInput(page).fill('🦷'.repeat(256))
-    await nameInput(page).press('Enter')
-    await expect(page.getByText('The name can have at most 255 characters.')).toBeVisible()
+    // The second one has more bytes than the field of the schema takes, and the person reads the same reason
+    for (const letters of [256, 2000]) {
+        await nameInput(page).fill('Harbor')
+        await expect(page.getByText('The name can have at most 255 characters.')).toHaveCount(0)
+        await nameInput(page).fill('🦷'.repeat(letters))
+        await nameInput(page).press('Enter')
+        await expect(page.getByText('The name can have at most 255 characters.')).toBeVisible()
+    }
     await expect(page).toHaveTitle('TinyCld: Test Organization — Settings — Branding')
 })
 
 test('refuses a color that is not # and six hex digits', async ({ page }) => {
     await login(page)
     await openSettingsItem(page, 'Branding')
+    // More bytes than the field of the schema takes
+    await colorInput(page).fill(`#${'0'.repeat(100)}`)
+    await colorSave(page).click()
+    await expect(page.getByText('Enter # and six hex digits, like #0d9488')).toBeVisible()
     await colorInput(page).fill('#12zz45')
     await colorSave(page).click()
     await expect(page.getByText('Enter # and six hex digits, like #0d9488')).toBeVisible()

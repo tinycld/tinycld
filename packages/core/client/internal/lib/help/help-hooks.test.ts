@@ -55,7 +55,12 @@ vi.mock('ferrobase:packages', () => {
         entry('stock', []),
     ]
     const entries = [{ slot: 'core.issueAddress', package: 'shop', order: 0, load: loadAddress }]
-    return { packages, slot: (name: string) => (name === 'core.issueAddress' ? entries : []) }
+    const built = { version: '2.0.0', commit: '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567' }
+    return {
+        packages,
+        slot: (name: string) => (name === 'core.issueAddress' ? entries : []),
+        build: { packages: { core: built, shop: built, stock: built } },
+    }
 })
 
 const answered = vi.fn<(path: string) => Promise<Response>>()
@@ -410,7 +415,9 @@ describe('useReportIssue', () => {
         const url = new URL(openURL.mock.calls[0][0])
         expect(url.origin + url.pathname).toBe('https://github.com/tinycld/tinycld/issues/new')
         expect(url.searchParams.get('title')).toBe('[stock] ')
-        expect(url.searchParams.get('body')).toContain('- **Package:** stock 2.0.0')
+        const body = url.searchParams.get('body')
+        expect(body).toContain('- **Package:** stock 2.0.0 (0a1b2c3)')
+        expect(body).toContain('- **Core:** 2.0.0 (0a1b2c3)')
         expect(loadAddress).not.toHaveBeenCalled()
     })
 

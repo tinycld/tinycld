@@ -7,8 +7,10 @@ import { isOwnerOrAdmin } from './roles'
 export const branding = {
     org_branding: collection({
         fields: {
+            // `normalizeBranding` has the limits for a person, with their messages. These bytes hold each text that it
+            // takes: a name of 255 characters has at most 1,020.
             // Empty means that nobody chose a name
-            name: text(),
+            name: text({ maxBytes: 1024 }),
             // Public: the sign-in page and a share page show the logo with no session
             logo: file({
                 public: true,
@@ -17,8 +19,8 @@ export const branding = {
                 thumbs: AVATAR_THUMBS,
             }),
             // The form of `avatar_crop` of `users`
-            logo_crop: text(),
-            brand_color: text(),
+            logo_crop: text({ maxBytes: 1024 }),
+            brand_color: text({ maxBytes: 64 }),
         },
         // No client deletes the row. A client with no session gets the values from `/api/core/public-config`.
         rules: {

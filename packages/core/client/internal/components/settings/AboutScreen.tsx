@@ -1,5 +1,6 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { appBinary } from '@tinycld/core/client/internal/lib/app-binary'
+import { builtText, versionText } from '@tinycld/core/client/internal/lib/build-text'
 import { usePublicLinks } from '@tinycld/core/client/internal/lib/use-public-links'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -19,14 +20,13 @@ function AboutContent() {
     const address = useServerAddress()
     const { privacyUrl, sourceUrl } = usePublicLinks()
     const { bundle, build } = appBinary()
-    const packages = usePackages()
-    const version = packages.find(entry => entry.name === 'core')?.version ?? 'unknown'
-    const features = packages.filter(entry => entry.name !== 'core')
+    const features = usePackages().filter(entry => entry.name !== 'core')
     return (
         <>
             <Box>
                 <Row testID="about-server" label="Server" value={address ?? 'Not connected'} />
-                <Row testID="about-version" label="Version" value={version} />
+                <Row testID="about-version" label="Version" value={versionText('core')} />
+                <OptionalRow testID="about-built" label="Built" value={builtText()} />
                 <OptionalRow testID="about-bundle" label="Bundle" value={bundle} />
                 <OptionalRow testID="about-build" label="App build" value={build} />
                 <ExternalLink label="Privacy policy" url={privacyUrl} />
@@ -39,8 +39,8 @@ function AboutContent() {
 
 function IncludedPackages({ features }: { features: ReturnType<typeof usePackages> }) {
     if (features.length === 0) return null
-    const rows = features.map(({ name, version }) => (
-        <Row key={name} testID={`about-package-${name}`} label={name} value={version} />
+    const rows = features.map(({ name }) => (
+        <Row key={name} testID={`about-package-${name}`} label={name} value={versionText(name)} />
     ))
     return (
         <View className="gap-2">

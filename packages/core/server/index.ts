@@ -1,6 +1,6 @@
 // The server code of core: each area has a directory here, and this file imports it.
-// The first one: the hooks run in the order of the imports, and each `before` hook that passes costs a copy of the row. So a
-// value that is too large is refused before the other hooks of the row run.
+// The first one: the hooks run in the order of the imports, and the first read of a `json` field parses it. So a value
+// that is too large is refused before another hook of the row reads it.
 import './internal/shell/stored-size'
 import './internal/automation'
 import './internal/automation/rules-guard'
