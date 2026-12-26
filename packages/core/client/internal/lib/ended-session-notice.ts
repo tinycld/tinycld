@@ -3,6 +3,7 @@ import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/s
 import { showSignInNotice } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import {
     currentSession,
+    isOtherTabUser,
     subscribeSession,
     subscribeTabSignOuts,
     subscribeUsers,
@@ -46,6 +47,8 @@ export function tellEndedSessions(): void {
         // Another object is there after a sign-out in another tab. A sign-out of the user clears the id of the last
         // user, and an end by the server keeps it.
         if (auth.state !== 'signedOut' || auth.lastUserId !== before.userId) return
+        // The session of this user can live on: the cookie is of the user that another tab signed in
+        if (isOtherTabUser(before.userId)) return
         ended.add(url)
         showNotice()
     })

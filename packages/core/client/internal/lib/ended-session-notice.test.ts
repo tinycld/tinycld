@@ -1,16 +1,19 @@
 import { tellEndedSessions } from '@tinycld/core/client/internal/lib/ended-session-notice'
 import { useSignInNoticeStore } from '@tinycld/core/client/internal/lib/stores/sign-in-notice-store'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 const fake = vi.hoisted(() => ({
     session: null as { url: string; auth: { state: string; lastUserId: string | null } } | null,
     tellUser: (_url: string, _userId: string | null) => {},
     tellSession: () => {},
     tellSignOutOfTab: () => {},
+    userOfOtherTab: null as string | null,
 }))
 
 vi.mock('@tinycld/core/client/lib/session', () => ({
     currentSession: () => fake.session,
+    isOtherTabUser: (userId: string) =>
+        fake.userOfOtherTab !== null && fake.userOfOtherTab !== userId,
     subscribeUsers: (listener: typeof fake.tellUser) => {
         fake.tellUser = listener
     },
@@ -55,6 +58,16 @@ it('tells that the server ended the session, and nothing after a sign-out of the
     const auth = signedIn('https://a.test')
     expect(notice()).toBeNull()
     auth.lastUserId = null
+    endByServer('https://a.test', auth)
+    expect(notice()).toBeNull()
+})
+
+it('shows no notice when a renewal gave the user that another tab signed in', () => {
+    const auth = signedIn('https://a.test')
+    fake.userOfOtherTab = 'bob'
+    onTestFinished(() => {
+        fake.userOfOtherTab = null
+    })
     endByServer('https://a.test', auth)
     expect(notice()).toBeNull()
 })

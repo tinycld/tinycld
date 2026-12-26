@@ -5,6 +5,7 @@ import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
     appShell,
+    expectSignedInAs,
     loginAs,
     openAccountSecurity,
     openSettingsItem,
@@ -153,6 +154,46 @@ test.describe('another tab of the browser is signed out, and has no text at the 
         await tab.evaluate(() => window.releaseTabEvents?.())
         await expect(notice(tab)).toHaveCount(0)
         await expect(form(tab)).toBeVisible()
+    })
+
+    test('when its renewal gives another user before it hears of the sign-in', async ({
+        page,
+        context,
+        newMember,
+    }) => {
+        const first = await newMember()
+        const second = await newMember()
+        await loginAs(page, first.email, first.password)
+        const tab = await context.newPage()
+        await holdTabEvents(tab)
+        await tab.clock.install()
+        let closeConnection = () => {}
+        await tab.routeWebSocket('**/ws', socket => {
+            const server = socket.connectToServer()
+            closeConnection = () => {
+                server.close()
+                socket.close()
+            }
+        })
+        await tab.goto('/a/settings')
+        await expectSignedInAs(tab, first.email)
+
+        // The server never gets this sign-out. Else it ends the connection of `tab`, which is a true end by the server
+        await page.route(SIGN_OUT, route => route.abort())
+        await signOut(page)
+        await signInWith(page, second.email, second.password)
+        await expect(appShell(page)).toBeVisible()
+
+        // The access token of `tab` is then too old, so its next connection asks for a renewal with the cookie
+        const renewal = tab.waitForResponse('**/api/auth/refresh')
+        await tab.clock.setSystemTime(Date.now() + 60 * 60 * 1000)
+        closeConnection()
+        expect((await (await renewal).json()).user.email).toBe(second.email)
+        await expect(form(tab)).toBeVisible()
+        await expect(notice(tab)).toHaveCount(0)
+
+        await tab.evaluate(() => window.releaseTabEvents?.())
+        await expectSignedInAs(tab, second.email)
     })
 })
 

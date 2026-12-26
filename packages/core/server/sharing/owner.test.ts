@@ -50,14 +50,4 @@ describe('a read that fails', () => {
             ['widgets.share', 'share_owner_unreadable', { error: 'Error: the database is busy' }],
         ])
     })
-
-    test('the end of the memory goes on, with no line in the log', async () => {
-        const warn = vi.fn()
-        const get = async () => {
-            throw null
-        }
-        const read = shareOwnerCanHold({ db: { get }, log: { warn } }, 'user-1', 'widgets.share')
-        await expect(read).rejects.toBeNull()
-        expect(warn).not.toHaveBeenCalled()
-    })
 })

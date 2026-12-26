@@ -3,7 +3,6 @@
 // disable with no `before` and no `beforeCommit` hook, and an `after` hook can be lost.
 
 import type { log } from 'ferrobase:server'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 // Not "all but a guest": a role that is not known holds nothing
 const HOLDERS = new Set(['owner', 'admin', 'member'])
@@ -42,7 +41,6 @@ export async function shareOwnerCanHold(
         if (user?.disabled !== false || user.deleted !== false) return false
         return user.role !== undefined && HOLDERS.has(user.role)
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         log.warn(context, 'share_owner_unreadable', { error: String(error) })
         throw error
     }

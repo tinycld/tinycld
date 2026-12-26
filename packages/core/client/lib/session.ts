@@ -6,13 +6,13 @@ import {
     type SignedIn,
     type TokenStorage,
 } from '@ferrobase/client/auth'
-import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-storage'
-import { type LatestWrites, latestWrites } from '@tinycld/core/client/internal/lib/latest-writes'
+import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
+import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-values'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     getResolvedAddress,
@@ -30,10 +30,6 @@ export type SessionProblem = 'unreachable' | 'storage'
 export interface Session {
     /** The origin of the server. */
     readonly url: string
-    /**
-     * Not always the same object: after a failure of a store it is a new one. Read it again in each call of a
-     * `subscribeSession` listener.
-     */
     readonly auth: Auth
     /**
      * Null while the first attempt runs, after only one failure of the key store, and when the server told who the user
@@ -42,8 +38,8 @@ export interface Session {
     readonly problem: SessionProblem | null
     /**
      * Runs a step that can end in a sign-in: a password, a second factor, a provider, an invite, the first setup. Each
-     * one needs it: `auth` stays the same object until `work` ends, so the answer is not lost. A sign-in or a sign-out in
-     * another tab takes effect after it.
+     * one needs it: no other `Auth` takes the place of `auth` until `work` ends, so the answer is not lost. A sign-in or a
+     * sign-out in another tab takes effect after it.
      */
     runSignIn<T>(work: (auth: Auth) => Promise<T>): Promise<T>
     /** `auth.signIn` in `runSignIn`. */
@@ -105,19 +101,10 @@ function plainStorage(): TokenStorage {
 }
 
 const sharedPlainStorage = checkedStorage(plainStorage())
-const sharedTokenStorage = latestWrites(checkedStorage(tokenStorage))
+const sharedTokenStorage = keepUnsavedValues(checkedStorage(tokenStorage))
 
-interface OpenAuth {
-    auth: Auth
-    /** Another `Auth` takes its place: from now on it writes no token. */
-    retire: () => void
-}
-
-function authOf(url: string, writes: LatestWrites): OpenAuth {
-    const { storage, retire } = writes.open()
-    const plainStorage = sharedPlainStorage
-    return { auth: createAuth({ url, storage, plainStorage, fetch: sessionFetch }), retire }
-}
+const authOf = (url: string, storage: TokenStorage): Auth =>
+    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: sessionFetch })
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
 let runningSignIns = 0
@@ -149,16 +136,14 @@ function followMissedChange(): void {
     }
 }
 
-function sessionOf(
-    url: string,
-    writes: LatestWrites,
-    first: OpenAuth,
-    onChange: (opened: OpenAuth) => void
-): Session {
-    let { auth, retire } = first
+/** `onChange` tells that `problem` changed. */
+function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
     let problem: SessionProblem | null = null
     /** Of the last attempt. `problem` is the one that the app shows. */
     let failure: SessionProblem | null = null
+    // `start` can keep the failure of its first read of a store, and give it again at each call. `accessToken` asks the
+    // server again, so after a failure of a store each attempt takes it, also when a failure of the network came between
+    let hasStoreFailed = false
     let loggedCode: string | null = null
     let isClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -166,13 +151,17 @@ function sessionOf(
     /** One attempt. The answer tells why the user is not known, when that is so after it. */
     async function attempt(): Promise<SessionProblem> {
         try {
-            await auth.start()
+            await (hasStoreFailed ? auth.accessToken() : auth.start())
         } catch (error) {
-            // Not a failure of the network, which `start` does not throw. One line, not one for each attempt.
-            const code = error instanceof FerrobaseError ? error.code : 'unknown'
-            if (code !== loggedCode) log.error('core.session.start', error)
-            loggedCode = code
-            if (code === 'storage') return 'storage'
+            // Ferrobase takes each other error for the network
+            if (!(error instanceof FerrobaseError)) return 'unreachable'
+            // One line, not one for each attempt
+            if (error.code !== loggedCode) log.error('core.session.start', error)
+            loggedCode = error.code
+            if (error.code === 'storage') {
+                hasStoreFailed = true
+                return 'storage'
+            }
         }
         return 'unreachable'
     }
@@ -187,7 +176,7 @@ function sessionOf(
         // its user must not get the form. A store that is lost fails again.
         if (found === problem || (found === 'storage' && !isRepeated)) return
         problem = found
-        onChange({ auth, retire })
+        onChange()
     }
 
     function retryLater(count: number): void {
@@ -201,14 +190,6 @@ function sessionOf(
             retryLater(count)
             return
         }
-        if (failure === 'storage') {
-            // An `Auth` keeps the failure of its first read, and gives it again at each start
-            retire()
-            const next = authOf(url, writes)
-            auth = next.auth
-            retire = next.retire
-            onChange(next)
-        }
         running = start(count + 1)
     }
 
@@ -216,9 +197,7 @@ function sessionOf(
 
     return {
         url,
-        get auth() {
-            return auth
-        },
+        auth,
         get problem() {
             return auth.state === 'unknown' ? problem : null
         },
@@ -239,13 +218,16 @@ function sessionOf(
  */
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
     const url = requireAddress(options.url)
-    const writes = latestWrites(checkedStorage(options.storage))
-    return sessionOf(url, writes, authOf(url, writes), () => {})
+    const storage = keepUnsavedValues(checkedStorage(options.storage))
+    return sessionOf(url, authOf(url, storage), () => {})
 }
 
-// One for each server, for the life of the process. Two could refresh with the same token at the same time, and the
-// server ends a session whose old token comes back too often.
-const auths = new Map<string, OpenAuth>()
+// One for each server, for the life of the process. A second `Auth` on one key store must never exist: the client keeps
+// the calls of one key in order, and repairs a write that lands late, within one `Auth` only, so an old token of one
+// could stay over the token or the sign-out of the other. Two could also refresh with one token, and the server ends a
+// session whose old token comes back too often. A web page replaces its `Auth` after a change in another tab
+// (`followStoredUser`): its key store stays empty, because the cookie has the token, so the two need no order.
+const auths = new Map<string, Auth>()
 
 type UserListener = (url: string, userId: string | null) => void
 
@@ -282,7 +264,7 @@ function followSteps(auth: Auth): void {
 function tellUser(url: string, auth: Auth, to: Iterable<UserListener>): void {
     const userId = userOf(auth)
     // A replaced `Auth` still says who its user was
-    if (userId === undefined || auths.get(url)?.auth !== auth) return
+    if (userId === undefined || auths.get(url) !== auth) return
     tellEach(to, listener => listener(url, userId))
 }
 
@@ -305,24 +287,24 @@ function tellEach<T>(to: Iterable<T>, tell: (listener: T) => void): void {
  */
 export function subscribeUsers(listener: UserListener): () => void {
     userListeners.add(listener)
-    for (const [url, { auth }] of auths) tellUser(url, auth, [listener])
+    for (const [url, auth] of auths) tellUser(url, auth, [listener])
     return () => {
         userListeners.delete(listener)
     }
 }
 
-function share(url: string, opened: OpenAuth): OpenAuth {
-    auths.set(url, opened)
+function share(url: string, auth: Auth): Auth {
+    auths.set(url, auth)
     const tell = () => {
-        followSteps(opened.auth)
-        tellUser(url, opened.auth, [...userListeners])
+        followSteps(auth)
+        tellUser(url, auth, [...userListeners])
     }
-    opened.auth.subscribe(tell)
+    auth.subscribe(tell)
     tell()
-    return opened
+    return auth
 }
 
-const sharedAuth = (url: string): OpenAuth =>
+const sharedAuth = (url: string): Auth =>
     auths.get(url) ?? share(url, authOf(url, sharedTokenStorage))
 
 let current: Session | null = null
@@ -332,11 +314,7 @@ function notify(): void {
     for (const listener of [...listeners]) listener()
 }
 
-const openShared = (url: string) =>
-    sessionOf(url, sharedTokenStorage, sharedAuth(url), opened => {
-        share(url, opened)
-        notify()
-    })
+const openShared = (url: string) => sessionOf(url, sharedAuth(url), notify)
 
 function followAddress(): void {
     const url = getResolvedAddress()
@@ -350,8 +328,8 @@ function followAddress(): void {
 export const currentSession = (): Session | null => current
 
 /**
- * Calls `listener` when `currentSession()`, its `auth` or its `problem` changes. A sign-in or a sign-out in this tab is
- * no such change: `session.auth` has its own `subscribe`.
+ * Calls `listener` when `currentSession()` or its `problem` changes. A new `Auth` comes with a new `Session`. A sign-in
+ * or a sign-out in this tab is no such change: `session.auth` has its own `subscribe`.
  */
 export function subscribeSession(listener: () => void): () => void {
     listeners.add(listener)
@@ -403,7 +381,7 @@ async function signOutForGood(auth: Auth): Promise<void> {
 export async function forgetServer(address: string): Promise<void> {
     const url = normalizeAddress(address)
     if (url === null) return
-    if (pageOrigin() === null || current?.url === url) await signOutForGood(sharedAuth(url).auth)
+    if (pageOrigin() === null || current?.url === url) await signOutForGood(sharedAuth(url))
     removeServer(url)
 }
 
@@ -414,7 +392,7 @@ function signOutOfDropped(servers: SavedServer[], before: SavedServer[]): void {
     const kept = new Set(servers.map(({ origin }) => origin))
     for (const { origin } of before) {
         if (kept.has(origin)) continue
-        const { auth } = sharedAuth(origin)
+        const auth = sharedAuth(origin)
         // Null: nobody is signed in there, and the listeners know it
         if (userOf(auth) !== null) void signOutForGood(auth)
     }
@@ -429,6 +407,25 @@ function storedUser(hash: string): string | null {
     return store.getItem(`${SIGNED_OUT_KEY}${hash}`) === null
         ? store.getItem(`${USER_KEY}${hash}`)
         : null
+}
+
+/**
+ * True when another tab of this browser is signed in as another user than `userId`. A renewal can tell this before the
+ * event of that tab arrives: it then gives the other user, and `auth` looks as after an end by the server.
+ */
+export function isOtherTabUser(userId: string): boolean {
+    if (pageOrigin() === null) return false
+    try {
+        // A web page has the keys of its own server only
+        const key = storedKeys().find(key => key.startsWith(USER_KEY))
+        if (key === undefined) return false
+        const stored = storedUser(key.slice(USER_KEY.length))
+        return stored !== null && stored !== userId
+    } catch (error) {
+        // A browser can block its store, and then no tab tells another one anything
+        log.error('core.session.other-tab', error)
+        return false
+    }
 }
 
 const tabSignOutListeners = new Set<() => void>()
@@ -464,7 +461,6 @@ function followStoredUser(id: string | null): void {
 
     const { url } = current
     void current.close()
-    auths.get(url)?.retire()
     auths.delete(url)
     current = openShared(url)
     notify()
