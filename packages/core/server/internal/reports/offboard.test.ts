@@ -224,8 +224,8 @@ async function start(directory?: string, memoryMb?: number) {
         shareIds,
         everything,
         remove: removeUser,
-        /** Waits for the `after` hooks of the writes before it. */
-        settled: () => server.hooks.settled(),
+        /** Waits for the jobs of the writes before it. */
+        settled: () => server.jobs.idle(),
         stop,
     }
 }
@@ -564,6 +564,21 @@ describe('the reports of a user who is deleted', () => {
             await org.settled()
             expect(await isThere(draft)).toBe(false)
             expect(await deletions(draft)).toMatchObject([{ actor: youngAdmin.id }])
+        })
+
+        test('a kept draft goes when the last person with a share deletes the own account', async () => {
+            const reader = await org.signIn('member')
+            const draft = await keptDraft({ user: reader.id })
+            expect((await org.remove(reader)).status).toBe(200)
+            expect(await isThere(draft)).toBe(false)
+            expect(await deletions(draft)).toMatchObject([{ actor: reader.id }])
+        })
+
+        test('a dry run of a removal deletes no kept draft', async () => {
+            const reader = await org.signIn('member')
+            const draft = await keptDraft({ user: reader.id })
+            expect((await org.remove(reader, youngAdmin, undefined, true)).status).toBe(200)
+            expect(await isThere(draft)).toBe(true)
         })
 
         test('a kept draft goes when the last group with a share is deleted', async () => {

@@ -5,7 +5,11 @@ import { log, type OffboardContext, reject, type Tx } from 'ferrobase:server'
 import { isManager } from '@tinycld/core/server/internal/automation/owner'
 import type { OffboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { removerOf, SERVER_MANAGER } from '@tinycld/core/server/internal/offboard/remover'
-import { startDraftRemoval, unsharedDrafts } from '@tinycld/core/server/internal/reports/drafts'
+import {
+    afterSharesRemoved,
+    startDraftRemoval,
+    unsharedDrafts,
+} from '@tinycld/core/server/internal/reports/drafts'
 
 /**
  * The most published and shipped reports that a delete with no new owner moves. All offboard hooks have 5 s together, and a
@@ -182,7 +186,8 @@ export async function offboardReports(context: Context) {
     const drafts = draftsKept === 0 ? [] : await unsharedDrafts(db, user.id, () => deadline.check())
     const ofHeir = to === null ? new Set(open) : await ownedOfShared(to.id, context)
     const covered = heir === null ? [] : await directShares(heir, ofHeir, context)
-    const removed = [...covered, ...(await sharesOfUser(user.id, context))]
+    const ofLeaver = await sharesOfUser(user.id, context)
+    const removed = [...covered, ...ofLeaver]
     return async () => {
         if (heir !== null) await moveEach(open, heir, context)
         // In parts: past the 5 s, Ferrobase ends the hook, and that failure has no reason for the user
@@ -191,6 +196,8 @@ export async function offboardReports(context: Context) {
             await db.batch(part.map(({ id }) => ({ delete: 'core/report_shares', id })))
             deadline.check()
         }
+        const lost = ofLeaver.flatMap(({ report }) => report ?? [])
+        await afterSharesRemoved(lost, actor?.id ?? null)
         const removal = { user: user.id, actor: actor?.id ?? null, drafts, deadline }
         await startDraftRemoval(db, removal)
         deadline.check()

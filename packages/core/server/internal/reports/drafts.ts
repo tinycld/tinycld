@@ -168,15 +168,69 @@ jobs.define<DraftsPayload>(DRAFTS_JOB, ({ payload, db }) =>
     removeDrafts(payload, db, { jobs, log })
 )
 
-// Not in the write that removes the share: the removal of a person or of a group takes many shares, and has little time.
-// The run can come late and more than one time, so it reads all again. Full authority: it skips the rule that only the owner
-// deletes a draft. This is safe, because that owner is gone and nobody has a share.
-hooks.after('core/report_shares', 'delete', async ({ record, user, db }) => {
-    if (!record.report) return
-    const report = await db.get('core/reports', record.report, { fields: ['owner', 'published'] })
-    if (!report?.owner || report.published) return
-    const owner = await db.get('users', report.owner, { fields: ['deleted'] })
-    if (!owner?.deleted) return
-    const removed = { user: owner.id, actor: user?.id ?? null }
-    await db.transaction(tx => deleteUnshared(tx, report.id, removed))
+const SHARES_JOB = 'reports-last-shares'
+/** The most reports of one job. The server stops a job at 10 s. */
+const JOB_REPORTS = 500
+
+export interface LastSharesPayload {
+    /** The reports that lost a share. */
+    reports: string[]
+    /** Who removed the shares, for the audit log. */
+    actor: string | null
+}
+
+/**
+ * Looks after the commit which of `reports` are kept drafts that lost their last share, and deletes these. Call it in the
+ * transaction that removes the shares. A job for all of them, and not an `after` hook: that stores a run for each share, and
+ * the runs for a large group stop the other writes.
+ */
+export async function afterSharesRemoved(reports: readonly string[], actor: string | null) {
+    const all = [...new Set(reports)]
+    for (let start = 0; start < all.length; start += JOB_REPORTS) {
+        await jobs.enqueue(SHARES_JOB, { reports: all.slice(start, start + JOB_REPORTS), actor })
+    }
+}
+
+// The delete of a user runs no such hook, so `offboardReports` calls `afterSharesRemoved` itself
+hooks.beforeCommit('core/report_shares', async ({ changes, user }) => {
+    // A share that the write deletes and makes again with its id is one change, and can be of another report
+    const lost = changes.flatMap(({ record, old }) =>
+        record?.report === old?.report ? [] : (old?.report ?? [])
+    )
+    await afterSharesRemoved(lost, user?.id ?? null)
+})
+
+/** The drafts among `ids` whose owner is removed. */
+async function draftsOfRemoved(db: Db, ids: string[]) {
+    const drafts = await db.find('core/reports', {
+        where: { id: { _in: ids }, published: { _eq: false } },
+        fields: ['owner'],
+    })
+    const owners = [...new Set(drafts.flatMap(({ owner }) => owner ?? []))]
+    if (owners.length === 0) return []
+    const removed = await db.find('users', {
+        where: { id: { _in: owners }, deleted: { _eq: true } },
+        fields: ['id'],
+    })
+    const gone = new Set(removed.map(({ id }) => id))
+    return drafts.flatMap(({ id, owner }) => (owner && gone.has(owner) ? [{ id, owner }] : []))
+}
+
+// It can come late and run again, so it reads all again. Full authority: it skips the rule that only the owner deletes a
+// draft. This is safe, because that owner is gone and nobody has a share.
+jobs.define<LastSharesPayload>(SHARES_JOB, async ({ payload: { reports, actor }, db }) => {
+    let failure: { error: unknown } | undefined
+    for (let start = 0; start < reports.length; start += PART) {
+        for (const { id, owner } of await draftsOfRemoved(db, reports.slice(start, start + PART))) {
+            try {
+                await db.transaction(tx => deleteUnshared(tx, id, { user: owner, actor }), {
+                    key: `draft-${id}`,
+                })
+            } catch (error) {
+                // The others go first
+                failure ??= { error }
+            }
+        }
+    }
+    if (failure !== undefined) throw failure.error
 })
