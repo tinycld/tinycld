@@ -11,9 +11,32 @@ Measured on a Mac, in the app of the check:
 | `9a1fb8ef0` | 9,426 | not measured |
 | `c3f57962b` | 16,344 | 8,384 |
 
-- **The check of the floor cannot fail now.** Its new form waits for the owner. `FLOOR` stays.
-- **The load has a limit too.** It must fit in the call memory (16 MiB), for the server code of all packages together. Above that, the server does not start.
-- `codeToFloor()` is removed. Its buffer was made at load, so it did not take memory from a call. Tests of large data now have the 16 MiB of an installation.
+
+### The limit of the load
+
+As Ferrobase states it for this pin:
+
+- The server code of **all packages together** must load in the call memory (`--shared-call-memory-mb`, 16 MiB). It is the sum of the packages. Above that, the server does not start.
+- A chunk that a call loads with `import()` counts against that call.
+- **G148** (`FERROBASE-GAPS.md`) makes the limit of the load its own setting, with a default that fits core and nine packages.
+
+### The check
+
+`packages/core/server/call-memory.test.ts` measures the room that the load leaves: 16 MiB less the load of the server code of core, with one small package. It fails below `FLOOR`: **6,000 KiB. The number is interim, the owner decides it.** It is in `packages/core/server/internal/call-memory.ts` with `roomAtLoad()`. The measurement is the largest buffer that a module can also make when it loads, in steps of 16 KiB. No number is measured on Linux, where the engine takes more.
+
+`CALL_MEMORY_PARTS=1` prints what the load of each import of `server/index.ts` takes. "The check" further down, with the floor of 8,500 KiB, is the old form.
+
+### Tests of large data
+
+`codeToFloor()` is removed. Its buffer was made at load, so it took no memory from a call. These tests run with the 16 MiB of an installation:
+
+| Test | What it proves now |
+|---|---|
+| `internal/automation/long-text.test.ts` | The long texts of a record fit in a call of 16 MiB. |
+| `internal/reports/export/size.test.ts` | The largest export files fit in a call of 16 MiB. |
+| `internal/reports/run-size.test.ts` | The listed sizes of a report run in a call of 16 MiB. |
+
+They do not prove a margin below 16 MiB.
 
 A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). This is the default. A package can give the calls of its routes and rpc functions another value with `routeMemoryMb` in its manifest. By default each call starts a new runtime. That runtime loads the server code of all packages, and the code counts against the 16 MiB. This page says what the code takes, and what we tried.
 
