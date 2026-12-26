@@ -192,14 +192,14 @@ export function fieldValues(step: FieldsOfStep, readRecord: () => Promise<Row | 
         if (shape?.type !== 'relation') return null
         return await readAsOwner(step, async owner => {
             const reader: ReadDb = server.db.as(owner)
-            try {
-                const record: Row | null = await reader.get(shape.target as Address, id)
-                return record && (await nameOf(shape.target, record, owner))
-            } catch (error) {
-                // Another person can choose the size of the related record, and the action can go on with no name
-                if (isReadTooLarge(error)) return null
-                throw error
-            }
+            const record: Row | null = await reader
+                .get(shape.target as Address, id)
+                .catch((error: unknown) => {
+                    // Another person can choose the size of this record, and the action can go on with no name
+                    if (isReadTooLarge(error)) return null
+                    throw error
+                })
+            return record && (await nameOf(shape.target, record, owner))
         })
     }
 

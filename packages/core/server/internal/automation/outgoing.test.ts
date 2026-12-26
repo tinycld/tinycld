@@ -95,7 +95,8 @@ globalThis.provideWidgets = server =>
             },
             sendGuards: {
                 async 'widgets/parts'(record) {
-                    await kv.set('guarded', record)
+                    // A value of the store has a limit of size
+                    await kv.set('guarded', { ...record, title: record.title.slice(0, 100) })
                     await hold('guard')
                     if (record.title === 'throws') throw new Error('the pin is ' + record.pin)
                     return record.title === 'automatic' ? 'This part is automatic.' : null
@@ -1253,11 +1254,12 @@ describe('on a server that reaches the test servers', () => {
     test('a record that grows too large after the event is no failure of the rule', async () => {
         const first = emailTo('ada@x.test')
         const { id } = await makeRule(member, first, {
-            actions: [first, { ...first, uid: 'b' }],
+            actions: [first, { ...webhookTo(hook.url), uid: 'b' }, { ...first, uid: 'c' }],
         })
         await probe(boss, { op: 'delete', key: 'held' })
         await probe(boss, { op: 'set', key: 'hold', value: 'guard' })
-        const row = part(member)
+        // The plan keeps the first 64 KiB of a text
+        const row = part(member, { title: 'a'.repeat(70_000) })
         await fire(member, [row])
         await untilPasses(async () =>
             expect(await probe(boss, { op: 'get', key: 'held' })).toBe(true)
@@ -1266,6 +1268,7 @@ describe('on a server that reaches the test servers', () => {
         await probe(boss, { op: 'delete', key: 'hold' })
         expect(await resultsOf(member, id)).toEqual([
             { ref: 'core:send-email', status: 'ok' },
+            { ref: 'core:post-webhook', status: 'ok' },
             {
                 ref: 'core:send-email',
                 status: 'error',
@@ -1273,6 +1276,8 @@ describe('on a server that reaches the test servers', () => {
                 ofValue: true,
             },
         ])
+        const { record } = lastPost()?.body as { record: Row }
+        expect(record.title).toBe(`${'a'.repeat(64 * 1024)}…`)
         await remove(member, 'core/rules', id)
     })
 
