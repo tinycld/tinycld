@@ -166,6 +166,27 @@ describe.each(['owner', 'admin'] as const)('the branding, which an %s creates', 
         expect(await stored(manager)).toEqual(before)
     })
 
+    test('the schema takes the longest name, and refuses a text that is far too long', async () => {
+        const { name: before } = await stored(manager)
+        const set = (texts: Row) => update(manager, 'core/org_branding', ORG_ROW_ID, texts)
+        const longest = '🦷'.repeat(255)
+        await set({ name: longest })
+        expect(await stored(manager)).toMatchObject({ name: longest })
+        // Without a logo, the server drops the crop and does not look at it
+        const logo = await upload(manager, 'image/png', PNG)
+        for (const [field, bytes, others] of [
+            ['name', 1024, {}],
+            ['logo_crop', 1024, { logo }],
+            ['brand_color', 64, {}],
+        ] as const) {
+            // The hook has the message for a person, and still answers for a text up to the limit of the schema
+            const ofBytes = (count: number) => set({ ...others, [field]: 'x'.repeat(count) })
+            await expect(ofBytes(bytes)).rejects.toMatchObject({ code: 'rejected', field })
+            await expect(ofBytes(bytes + 1)).rejects.toMatchObject({ code: 'invalid_row', field })
+        }
+        await set({ name: before })
+    })
+
     test('a member and a guest read the row and do not update it', async () => {
         for (const client of [member, guest]) {
             expect(await stored(client)).toEqual(await stored(manager))

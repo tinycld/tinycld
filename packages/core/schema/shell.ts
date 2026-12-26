@@ -9,10 +9,14 @@ import {
     text,
     user,
 } from '@ferrobase/client/schema'
+import { NAME_BYTES } from './limits'
 import { isOwnerOrAdmin, notGuest } from './roles'
 
 // `name` was `key` in the old schema: Ferrobase refuses a SQLite keyword as the name of a field.
-const names = { app: text({ required: true }), name: text({ required: true }) }
+const names = {
+    app: text({ required: true, maxBytes: NAME_BYTES }),
+    name: text({ required: true, maxBytes: NAME_BYTES }),
+}
 
 // `required` refuses only null, not an empty text.
 const hasNames = (row: Pick<RowProxy<typeof names>, 'app' | 'name'>) =>
