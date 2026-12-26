@@ -47,9 +47,8 @@ function checkLoading(what: string) {
 }
 
 // The sign-in system makes a user with no `before` and no `beforeCommit` hook, so an event on `users` comes from an
-// `after` hook, which `engine.ts` binds. It can be lost: when the server stops between the commit and the hook, when the
-// hook reaches its time limit, or when Ferrobase gives up the shared thread that runs it, which a burst of new users can
-// cause (G105). The rule then does not run, and the history has no row. Each other collection has the sure hook.
+// `after` hook, which `engine.ts` binds. The commit stores the run, and a run that fails runs again, but after 5
+// attempts it is given up. The rule then does not run, and the history has no row. Each other collection has the sure hook.
 export const COLLECTION_OF_SIGN_IN = 'users'
 
 /** A trigger of a changed record, with the entry that defines it. */
