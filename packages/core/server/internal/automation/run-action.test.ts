@@ -167,7 +167,6 @@ test('the log has no secret, also not as JSON or as a part of a URL', async () =
     })
 })
 
-// The engine throws it when the memory is full
 test('an action that throws `null` is in the log', async () => {
     const { run, log } = await prepare(() => Promise.reject(null))
     expect(await run()).toMatchObject({ status: 'error', message: 'The action failed.' })
@@ -178,7 +177,7 @@ test('an action that throws `null` is in the log', async () => {
     })
 })
 
-// The end of the memory shows as one of the two, and the text for the user does not say it
+// The text for the user does not say it
 test.each([null, undefined])('a check of a record that throws `%s` is in the log', async thrown => {
     const act = vi.fn()
     const { run, log } = await prepare(act, () => Promise.reject(thrown))

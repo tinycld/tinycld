@@ -86,7 +86,7 @@ export function compileNest(
     const { link, to } = hops.at(-1) ?? {}
     if (!link?.backField || !to) throw new Error('child rows are at the end of a link')
     const scope = new Scope(checkerOf(plan), tables, facts)
-    const above = { name: scope.names.next('s'), ids: alias('pid') }
+    const above = { name: scope.names.next('s'), ids: alias('pid'), values: parents }
     const rows = scope.addRows(to.key, { ...above, backField: link.backField })
     const id = sql`${rows.id([])}`
     const select = new Select()

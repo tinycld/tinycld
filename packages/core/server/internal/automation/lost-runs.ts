@@ -27,7 +27,7 @@ const WORK: DailyWork = {
 const LOST_AGE = 30 * 24 * 60 * 60 * 1000
 const LOST = 'The server could not finish this run.'
 const RULES = 100
-/** The most runs that one transaction ends: a transaction can take 1 s. */
+/** The most runs that one transaction ends: a transaction can take 1 s of CPU time. */
 const BATCH = 50
 /** The most runs that one page leaves for the next day. With more, the fault is not that of a run. */
 const MAX_LEFT = 20

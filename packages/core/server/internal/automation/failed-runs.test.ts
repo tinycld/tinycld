@@ -10,7 +10,7 @@ async function count(
     given: Partial<Rule> & { enabled: boolean; failed_runs: number },
     results: ActionResult[],
     owner: { id: string; role?: string } | null = { id: 'ada', role: 'admin' },
-    noticeError?: Error | null
+    noticeError?: Error
 ) {
     const rule = { id: 'r', name: 'My rule', scope: 'personal', owner: 'ada', ...given }
     const update = vi.fn(async (_collection: string, _id: string, set: object) => ({
@@ -89,11 +89,6 @@ test('a notice that fails keeps the rule off, and the log says it', async () => 
         ['automation.rule_off', 'nobody was told of a rule that went off', expect.any(Object)],
     ])
     expect(JSON.stringify(errors)).not.toContain('My rule')
-})
-
-// The transaction then rolls back, and the next attempt turns the rule off and tells it
-test('the end of the memory in the notice is an error of the write', async () => {
-    await expect(count(LAST, failed, undefined, null)).rejects.toBeNull()
 })
 
 test('a long name keeps the text that says what to do', async () => {

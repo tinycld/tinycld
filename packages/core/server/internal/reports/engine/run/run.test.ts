@@ -606,8 +606,8 @@ describe('a failure', () => {
 
     test.each([
         ['a statement that takes too long', new ReadFailure('too_slow', new Error('slow'))],
-        // The server ends a call with no memory left with null
-        ['no memory left', null],
+        // Code of a package can throw any value
+        ['a thrown null', null],
     ])('of %s gives no rows', async (_, failure) => {
         const reading = {
             ...nodeRead(makeDatabase()),

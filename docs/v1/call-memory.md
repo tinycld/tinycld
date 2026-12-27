@@ -1,5 +1,43 @@
 # Memory of a call
 
+## Since the pin `c3f57962b`: the load does not count against a call
+
+The pin has G125. The limit of a call is the loaded size plus the call memory. A call without memory ends with `out_of_memory`, whatever its code catches or returns. A job and a hook have this code, and since the pin `661dfb358` also a route (HTTP 500). The text below this part is from before.
+
+Measured on a Mac, in the app of the check:
+
+| Pin | Free for the data of a call (KiB) | Room left for the load (KiB) |
+|---|---|---|
+| `9a1fb8ef0` | 9,426 | not measured |
+| `c3f57962b` | 16,344 | 8,384 |
+| `661dfb358` | not measured | 8,384 |
+
+### The limit of the load
+
+Since the pin `661dfb358` (G148), as Ferrobase states it:
+
+- The load has a limit of its own: `serverCode.loadedMemoryMaxMb` (`--loaded-memory-max-mb`), 64 MiB by default. The server code of **all packages together** must load in it. Above that, the server does not start.
+- The call memory does not change with it. A larger load makes each place larger, so fewer calls run at one time.
+- A chunk that a call loads with `import()` counts against that call.
+
+### The check
+
+`packages/core/server/call-memory.test.ts` measures the room that the load leaves: 16 MiB less the load of the server code of core, with one small package. It fails below `FLOOR`: **6,000 KiB. The number is interim, the owner decides it.** It is in `packages/core/server/internal/call-memory.ts` with `roomAtLoad()`. The measurement is the largest buffer that a module can also make when it loads, in steps of 16 KiB. Linux CI measured 8,416 KiB at `c3f57962b`. Since `661dfb358` the check sets the load limit to 16 MiB for its own servers. So it bounds the growth of the load. It does not show that the server starts: the real limit is 64 MiB.
+
+`CALL_MEMORY_PARTS=1` prints what the load of each import of `server/index.ts` takes. "The check" further down, with the floor of 8,500 KiB, is the old form.
+
+### Tests of large data
+
+`codeToFloor()` is removed. Its buffer was made at load, so it took no memory from a call. These tests run with the 16 MiB of an installation:
+
+| Test | What it proves now |
+|---|---|
+| `internal/automation/long-text.test.ts` | The long texts of a record fit in a call of 16 MiB. |
+| `internal/reports/export/size.test.ts` | The largest export files fit in a call of 16 MiB. |
+| `internal/reports/run-size.test.ts` | The listed sizes of a report run in a call of 16 MiB. |
+
+They do not prove a margin below 16 MiB.
+
 A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). This is the default. A package can give the calls of its routes and rpc functions another value with `routeMemoryMb` in its manifest. By default each call starts a new runtime. That runtime loads the server code of all packages, and the code counts against the 16 MiB. This page says what the code takes, and what we tried.
 
 **All numbers are from a Mac**, on 2026-12-24, with one exception: the number of the check on Linux. On Linux the engine counts 8 bytes more for each allocation, so less memory is left there. We counted 70,920 allocations after the load. That is 554 KiB, most of the difference of 660 KiB.
@@ -109,8 +147,7 @@ The rows that a call reads count too. These numbers are from the server, in step
 
 - A test read 5,000 whole notifications in one call. With the code, that takes 13.7 of the 16 MiB on a Mac (16 less the 2.31 of the table). Lane 1c measured 14 to 15 MiB with another method. The test passed on a Mac and failed on Linux.
 - A call without memory gives the status 500 "the server could not answer this request". Only the log says "out of memory".
-- **A `catch` is no protection.** Most often no `catch` runs at the end of the memory. But a `catch` can run and get the value `null`, and then the call goes on. Measured: `automation-prune` with 300 runs of 75 results each logged `"error":"null"` and ended well, with no run deleted. With 50 and with 100 results, the job failed. Ferrobase corrects this with G125.
-- **The rule until then:** a `catch` of a job that logs and goes on must throw again when the value is `null` or `undefined`. Do not do this around a function of a package. The helper is `rethrowIfMemoryEnded` in `packages/core/server/memory-ended.ts` (lane 1d, `prune-size`).
+- **A `catch` is no protection.** The end of the memory ends the call, its writes roll back, and no `catch` sees it (G125, in the pin). So code needs no guard.
 - So read many rows in pages, and only the fields that the call needs. Do not write a read without a limit for a collection that grows.
 
 ## Garbage in a cycle stays near the limit
@@ -145,6 +182,8 @@ The free memory that a run needs, on a Mac, in steps of 250 KiB:
 | 36 rows, 20 columns, a sum of five values in each cell | 7,000 |
 | 100 accounts in rows, 36 months in columns | 6,750 or less |
 | 150 accounts in rows, 36 months in columns | 7,250 |
+
+**At the pin `c3f57962b`** the same runs need more, and a call has 16,344 KiB for them. The filters of the read (see "A read rule that keeps the indexes" in `CONVERSION.md`) came at the same time, and nobody measured the two apart. In the steps 7,000, 7,750, 8,250, 8,750 and 9,250 KiB: 60 rows and 36 columns with values 7,750; 100 rows and 36 columns with values 8,750; the same with a row of lookups 9,250; 160 rows and 36 columns with no formula 9,250; 100 accounts and 36 months 7,750. So there is much more room than before.
 
 **On Linux a run needs about 1.1 times as much,** as the code does. So with the floor of 8,500 KiB, the most that fits there is a need of about 7,700 on a Mac. In CI, the 100 rows and 36 columns with values ran, with little room. The same with a row of lookups failed, and so did the 100 accounts before the correction above. Do not take a size that only passes on a Mac.
 

@@ -39,24 +39,19 @@ A notification on your phone shows its title and its text, also on the lock scre
 
 If the app says that your phone is not registered, select **Try again**.
 
-When you sign out, the phone gets no more notifications. Do this with a network, and keep the app open for some seconds. If not, or if the app was closed for a long time before, the phone can still get them: then remove it in a browser, as below. On Android, notifications that show already can stay on the lock screen after you sign out: swipe them away.
+When you sign out, the phone gets no more notifications. With no network, the server does not know of the sign-out, so the phone can still get them: then, in a browser, open **Settings**, then **Security**, and select **Sign out** beside the device. On Android, notifications that show already can stay on the lock screen after you sign out: swipe them away.
 
 If you select **Remove** beside your own phone, on that phone, it stays off until you select **Turn on** or sign in again. If you remove a phone in a browser, it comes back when its app starts again and is still signed in. Sign it out first.
 
-When you [remove a server](help://core:servers) in the mobile app, the app first removes the phone from that server. Do this with a network, and keep the app open until the server leaves the list. If not, or if a server goes out of a full list, the phone can still get its notifications: then remove it in a browser on that server.
+When you [remove a server](help://core:servers) in the mobile app, you sign out of that server, so the same is true for its notifications.
 
 ## If you lose your phone
 
 To sign out each device and stop the notifications of all your phones in one step, use **Sign out everywhere**: see [Your password and your devices](help://core:account-settings).
 
-To stop only the lost phone, do this in a browser, in this order:
+To stop only the lost phone, in a browser, open **Settings**, then **Security**, and select **Sign out** beside the device. The app on the phone cannot open your data any more, and its notifications stop.
 
-1. Open **Settings**, then **Security**, and select **Sign out** beside the device. The app on the phone cannot open your data any more. This alone does not stop the notifications.
-2. Open **Settings**, then **Notifications**. **Your phones** shows each phone that gets your notifications. Select **Remove** beside the phone.
-
-A new password signs out your other phones, but it does not stop their notifications: use **Remove** too.
-
-An owner or an admin can do both for you in one step: **Sign out everywhere**, on your page in the list of members. It signs you out on each device.
+An owner or an admin can also select **Sign out everywhere** for you, on your page in the list of members. It signs you out on each device.
 
 For the notifications about a comment, see [Comments and mentions](help://core:comments-and-mentions).
 

@@ -3,7 +3,6 @@
 import { cron, type Db, jobs, kv, log } from 'ferrobase:server'
 import { buildHash, digestOf } from '@tinycld/core/server/internal/reports/build-hash'
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
-import { rethrowIfMemoryEnded } from '@tinycld/core/server/memory-ended'
 
 const BUILT = 'reports.build'
 /**
@@ -43,7 +42,6 @@ export async function startReportsCurrent(): Promise<void> {
     try {
         await ensureReportsCurrent()
     } catch (error) {
-        rethrowIfMemoryEnded(error)
         const message = 'the work on a new build did not start'
         log.warn('reports.current', message, { error: String(error) })
     }

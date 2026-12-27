@@ -13,9 +13,9 @@ after(() => rmSync(root, { recursive: true, force: true }))
 symlinkSync(join(import.meta.dirname, '../node_modules'), join(root, 'node_modules'))
 
 const SCHEMA = `
-import { and, collection, defineSchema, eq, exists, relation, text, user } from '@ferrobase/client/schema'
-const grants = collection({ fields: { user: relation('users'), scope: text(), branch: text() } })
-const fields = { name: text(), scope: text(), branch: text(), grant: relation('grants') }
+import { and, collection, defineSchema, eq, exists, real, relation, text, user } from '@ferrobase/client/schema'
+const grants = collection({ fields: { user: relation('users'), scope: text(), rate: real() } })
+const fields = { name: text(), scope: text(), rate: real(), grant: relation('grants') }
 export default defineSchema({
     grants,
     orders: collection({
@@ -26,7 +26,7 @@ export default defineSchema({
         fields,
         rules: {
             read: row => exists(grants, grant =>
-                and(eq(grant.user, user.id), eq(grant.scope, row.scope), eq(grant.branch, row.branch))),
+                and(eq(grant.user, user.id), eq(grant.scope, row.scope), eq(grant.rate, row.rate))),
         },
     }),
 })
@@ -67,7 +67,7 @@ const provide = (key, collection, more = '') =>
 test('sound sources, also of two packages and of a built-in collection, have no problem', () => {
     const link = `links: [{ key: 'grant', label: 'Grant', target: 'widgets.grants', cardinality: 'toOne', field: 'grant' }]`
     const grants = `fields: [{ key: 'scope', label: 'Scope', type: 'text' }]`
-    const color = `fields: [{ key: 'avatar_color', label: 'Color', type: 'text' }]`
+    const color = `fields: [{ key: 'avatar_color', label: 'Color', type: 'text' }], maskedColumns: ['avatar_color']`
     const problems = problemsOf({
         widgets:
             ENTRY +
@@ -147,7 +147,7 @@ test('a slow rule, a wrong column, an exception with no use and a call with no e
     assert.match(silent, /^sprockets: its server code names provideReportSource, and .* no source/)
     assert.match(
         slow,
-        /^widgets\.slow: The read rule .* with 2 fields of the row: scope, branch, so/
+        /^widgets\.slow: The read rule .* that compares rate \(real\) with rate \(real\), so/
     )
     assert.deepEqual(others, [
         'widgets.sizes: field "size": the collection "widgets/orders" has no column "size"',

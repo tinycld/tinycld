@@ -526,22 +526,6 @@ test('no job goes back to a number of rules with which the server ended an earli
     expect(ran()).toEqual(idsOf(ofAda(100)))
 })
 
-test('no job goes back to a number of rules with which the memory ended, also when a `catch` gets it as `null`', async () => {
-    const { world, runAll, parted, ran } = await start(ofAda(100))
-    vi.spyOn(Date, 'now').mockImplementation(() => 0)
-    let inAttempt = 0
-    world.beforeAttempt = () => {
-        inAttempt = 0
-    }
-    world.beforeRule = () => {
-        inAttempt += 1
-        if (inAttempt > 30) throw null
-    }
-    expect(await runAll()).toEqual([2, 1, 1, 1])
-    expect(parted).toEqual([25, 25, 25, 25])
-    expect(ran()).toEqual(idsOf(ofAda(100)))
-})
-
 /** The server stops at this rule in the last try, before the evaluation. */
 const stopsAt = (ruleId: string) => (value: unknown) => {
     const { ruleId: at, step } = value as { ruleId?: string; step?: string }

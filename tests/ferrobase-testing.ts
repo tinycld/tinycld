@@ -1,5 +1,5 @@
-// What Vitest gives for `@ferrobase/client/testing`: the harness, with each test server at the real time. INTERIM: see
-// `real-time-server.ts`.
+// What Vitest gives for `@ferrobase/client/testing`: the harness, with each test server as `real-time-server.ts` starts
+// it.
 
 // By its path: the name of the module is this file here
 import { startServer as harnessStart } from '../node_modules/@ferrobase/client/src/testing'

@@ -22,7 +22,7 @@ function checkedOwn(pkg: string, request: NotificationRequest): NotificationRequ
     try {
         return checkedRequest(pkg, request)
     } catch (error) {
-        // A call whose memory ended comes here with null. That is no mistake of the caller
+        // Only an `Error` of the check is a mistake of the caller
         if (!(error instanceof Error)) throw error
         throw reject('bad_notification', error.message)
     }

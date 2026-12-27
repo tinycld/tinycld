@@ -5,12 +5,13 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
-import { PLANS_COST, RULE_COST } from '@tinycld/core/server/internal/automation/limits'
+import { RULE_COST } from '@tinycld/core/server/internal/automation/limits'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
+import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import {
     insert,
     remove,
@@ -64,6 +65,7 @@ provideAutomation(
         actions: [
             { id: 'note', label: 'Note', kind: 'native' },
             { id: 'read-late', label: 'Read', kind: 'native' },
+            { id: 'many', label: 'Many', kind: 'native', params: [...'abcdefghij'].map(key => ({ key, label: key, type: 'text' })) },
         ],
     },
     {
@@ -91,6 +93,8 @@ provideAutomation(
                 owners: async () => (await kv.get('owners')) ?? [],
                 wantsRule: (_config, { name }) => {
                     while (name === 'hangs') {}
+                    // More than a call has: the server ends the call for such a record
+                    if (name === 'eats') return new Uint8Array(32 * 1024 * 1024).length > 0
                     return true
                 },
                 onRun: ({ rule }) => kv.set('told:' + rule.id, rule.name.length),
@@ -98,6 +102,7 @@ provideAutomation(
         },
         actions: {
             note: { run: async () => {} },
+            many: { run: async () => {} },
             'read-late': {
                 run: async ctx => {
                     await kv.set('held', true)
@@ -123,8 +128,9 @@ rpc.define('core.probeSize', async ({ op, id, ids, key, value, text, size, colle
             WITH RECURSIVE action(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM action WHERE n < \${value})
             SELECT json_group_array(json_object('uid', '' || n, 'ref', 'gadgets:note', 'params', json_object('title', \${text}))) FROM action
         ) WHERE id = \${id}\`)
+    // A large record with no event: the test makes its job itself
     if (op === 'large label') return db.transaction(async tx => {
-        const { id } = await tx.create('core/labels', { name: 'x', color: 'red', scope: 'shared' })
+        const { id } = await tx.create('core/labels', { name: 'eats', color: 'red', scope: 'shared' })
         await tx.sql\`UPDATE core_labels SET color = replace(hex(zeroblob(1850000)), '0', 'x') WHERE id = \${id}\`
         return id
     })
@@ -239,6 +245,12 @@ const actions = (count: number) =>
         ref: 'gadgets:note',
         params: {},
     }))
+/** With almost as many values as a save takes. */
+const manyValues = actions(RULE_LIMITS.actions).map(action => ({
+    ...action,
+    ref: 'gadgets:many',
+    params: Object.fromEntries([...'abcdefghij'].map(key => [key, 'x'])),
+}))
 /** The characters of a long text or name: the other parts of a rule need the rest. */
 const LONG = RULE_LIMITS.characters - 5_000
 const longText = [{ uid: 'a', ref: 'core:notify', params: { title: 'x', body: 'x'.repeat(LONG) } }]
@@ -345,9 +357,21 @@ async function expectOff(ids: readonly string[]) {
     }
 }
 
-/** 100 of the largest rules that a save takes. They do not fit in the memory of one job. */
+/**
+ * The most rules of one person for a trigger, and as many of another person. They do not fit in the memory of one job, or
+ * in one read. They are copies, because a call for each one takes too long.
+ */
+async function makeTwoHundred(values: object) {
+    const id = await make(member, values)
+    const third = await clients.signIn('member')
+    await belongsTo(member, third, other)
+    const owners = [...Array(99).fill(member.id), ...Array(100).fill(third.id)]
+    return [id, ...copyRule(server, id, owners)]
+}
+
+/** The largest rules that a save takes. */
 const LARGE = [
-    { what: 'many actions', values: { actions: actions(RULE_LIMITS.actions) } },
+    { what: 'many actions', values: { actions: manyValues } },
     { what: 'many conditions', values: { conditions: MANY_CONDITIONS } },
     { what: 'a long text', values: { actions: longText } },
     { what: 'a long name', values: { name: 'n'.repeat(LONG) } },
@@ -358,7 +382,7 @@ describe('large rules of a member do not stop the rules of another person', () =
 
     test.each(LARGE)('for an event: $what', async ({ values }) => {
         const mine = await make(other)
-        const large = await makeMany(member, 100, values)
+        const large = await makeTwoHundred(values)
         for (let event = 1; event <= 3; event++) {
             await addLabel()
             await settleJobs(server)
@@ -370,8 +394,8 @@ describe('large rules of a member do not stop the rules of another person', () =
 
     test('for an event, when they do not match', async () => {
         const mine = await make(other)
-        const values = { conditions: NEVER, actions: actions(RULE_LIMITS.actions) }
-        const large = await makeMany(member, 100, values)
+        const values = { conditions: NEVER, actions: manyValues }
+        const large = await makeTwoHundred(values)
         await addLabel()
         await settleJobs(server)
         for (const id of [...large, mine]) expect(await runsOf(id)).toHaveLength(1)
@@ -386,7 +410,7 @@ describe('large rules of a member do not stop the rules of another person', () =
         async (_what, trigger_ref, told) => {
             const mine = await make(other, { trigger_ref })
             const values = { trigger_ref, conditions: NEVER, name: '漢'.repeat(LONG) }
-            const large = await makeMany(member, 100, values)
+            const large = await makeTwoHundred(values)
             await addLabel()
             await settleJobs(server)
             for (const id of [...large, mine]) expect(await runsOf(id)).toHaveLength(1)
@@ -399,7 +423,7 @@ describe('large rules of a member do not stop the rules of another person', () =
 
     test.each(LARGE)('for a schedule, also in the next minutes: $what', async ({ values }) => {
         const mine = await make(other, DAILY)
-        const large = await makeMany(member, 100, { ...DAILY, ...values, conditions: ALWAYS })
+        const large = await makeTwoHundred({ ...DAILY, ...values, conditions: ALWAYS })
         for (let minute = 1; minute <= 3; minute++) {
             await probe({ op: 'due', ids: minute === 1 ? [...large, mine] : [mine] })
             await startSchedules()
@@ -411,7 +435,7 @@ describe('large rules of a member do not stop the rules of another person', () =
 
     test.each(LARGE)('for an event that a package cannot answer: $what', async ({ values }) => {
         const mine = await make(other)
-        await makeMany(member, 100, values)
+        await makeTwoHundred(values)
         await probe({ op: 'set', key: 'closed', value: true })
         await addLabel()
         await settleJobs(server, { expected: 'not now' })
@@ -431,9 +455,10 @@ const failuresOf = async (id: string) => {
     return { enabled: rule?.enabled, failed_runs: rule?.failed_runs }
 }
 
-// The hook of a write finds a text that is too long. A row that grows after the event still comes to a job: here the rows
-// are there before the rule, and the test makes the jobs
-test('20 records that fill the memory do not turn off a rule that a save takes', async () => {
+// The engine blames the item, and not the rule, only for a large record. Such a record alone cannot end a call, as the
+// read bound refuses a larger row. So the function of the package takes the memory for it. The records are there before
+// the rule, and the test makes the jobs
+test('20 large records at which the call runs out of memory do not turn off a rule that a save takes', async () => {
     const records: unknown[] = []
     for (let record = 0; record < 20; record++) records.push(await probe({ op: 'large label' }))
     await settleJobs(server)
@@ -607,25 +632,6 @@ describe('a rule that is too large to run', () => {
         expect(await isOn(member, id)).toBeUndefined()
     })
 
-    test('goes off also when its record does not fit in the job', async () => {
-        const id = await makeTooLarge(member)
-        // One long text, because many small values would take the time of the hook. The first character gives each other one
-        // two bytes in memory. With only such characters, the hook gets three times the bytes, and a slow machine passes
-        // its 100 ms (G120)
-        withDatabase(server, database =>
-            database
-                .prepare(
-                    `UPDATE core_rules SET actions = json_array(json_object('uid', 'a', 'ref', 'gadgets:note', 'params',
-                        json_object('title', '的' || replace(hex(zeroblob(750000)), '0', 'x')))) WHERE id = ?`
-                )
-                .run(id)
-        )
-        await addLabel()
-        await settleJobs(server)
-        expect(await isOn(member, id)).toBe(false)
-        expect(await runsOf(id)).toMatchObject([{ matched: 0, error: TOO_LARGE }])
-    })
-
     // Such as a rule whose values take more than the time of the hook (G120)
     test('tells its owner also when the server cannot turn it off', async () => {
         const mine = await make(other)
@@ -692,14 +698,14 @@ describe('rules with a long text do not stop the rule of another person', () => 
     const makeThree = (values: object = {}) => makeLarge(3, null, values)
 
     // Each one can run alone. The plans of all of them do not fit in the memory of one job
-    test('for an event, when the server knows their size and there are twelve', async () => {
+    test('for an event, when the server knows their size and there are forty', async () => {
         await probe({ op: 'set', key: 'no-steps', value: true })
         const mine = await make(other)
         const largest = withText(300_000)
         const size = sizeOfRule({ name: 'a rule', conditions: ALWAYS, actions: largest })
         expect(size).toBeLessThan(RULE_COST)
-        expect(12 * size).toBeGreaterThan(PLANS_COST)
-        const large = await makeLarge(12, size, {}, largest)
+        expect(40 * size).toBeGreaterThan(CALL_MEMORY * 1024 * 1024)
+        const large = await makeLarge(40, size, {}, largest)
         await addLabel()
         await settleJobs(server)
         for (const id of [mine, ...large]) {

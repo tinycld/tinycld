@@ -222,11 +222,11 @@ test('many large reports of two users are checked, one definition at a time', as
     expect(calls.reduce((sum, call) => sum + call.checked, 0)).toBe(found.length)
 })
 
-/** A definition of 20 KB whose check the memory of a call cannot hold: the check makes one issue for each wrong item. */
+/** A definition of 30 KB whose check the memory of a call cannot hold: the check makes issues for each wrong item. */
 const tooMany = (count: number) => ({
     version: 4,
     source: 'salesstub.sales',
-    columns: Array.from({ length: count }, () => 1),
+    columns: Array.from({ length: count }, () => ({})),
 })
 
 const skipped = (id: string) => linesOf(world.logs, 'a report is not checked', id)

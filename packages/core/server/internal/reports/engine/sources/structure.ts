@@ -57,9 +57,8 @@ function* partProblems(
 
 /** Each list, object and text that is not there or has another type. */
 export function* structureProblems(source: object) {
-    const { reads, fields, links, aliases, watch, slowRule }: Readonly<Record<string, unknown>> = {
-        ...source,
-    }
+    const given: Readonly<Record<string, unknown>> = { ...source }
+    const { reads, fields, links, aliases, watch, slowRule, maskedColumns } = given
     if (!isObject(reads)) yield '`reads` is no object'
     else if ('parts' in reads) yield* listProblems(reads.parts, 'reads.parts', partProblems)
     else yield* textProblems(reads.collection, 'reads.collection')
@@ -67,5 +66,7 @@ export function* structureProblems(source: object) {
     yield* listProblems(links, 'links', linkProblems)
     if (aliases !== undefined) yield* objectProblems(aliases, 'aliases')
     if (watch !== undefined && !Array.isArray(watch)) yield '`watch` is no list'
+    if (maskedColumns !== undefined && !Array.isArray(maskedColumns))
+        yield '`maskedColumns` is no list'
     if (slowRule !== undefined) yield* textProblems(slowRule, 'slowRule')
 }

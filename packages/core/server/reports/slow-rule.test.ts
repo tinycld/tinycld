@@ -80,7 +80,7 @@ const isSlowFor = async (user: SignedIn, collection: string) =>
     (await planFor(user, collection)).includes('CORRELATED')
 
 test('the check and the plans agree on each slow rule', async () => {
-    expect(slow).toHaveLength(10)
+    expect(slow).toHaveLength(9)
     for (const name of slow) {
         expect(slowRuleOf(schema, name), name).toContain(name)
         const plans = [await isSlowFor(member, name), await isSlowFor(admin, name)]
@@ -89,7 +89,7 @@ test('the check and the plans agree on each slow rule', async () => {
 })
 
 test('the check and the plans agree on each fast rule', async () => {
-    expect(fast).toHaveLength(8)
+    expect(fast).toHaveLength(13)
     for (const name of fast) {
         expect(slowRuleOf(schema, name), name).toBeNull()
         const plans = [await isSlowFor(member, name), await isSlowFor(admin, name)]
@@ -98,9 +98,11 @@ test('the check and the plans agree on each fast rule', async () => {
 })
 
 test('a fast rule stays fast for a short and for a long list of grants', async () => {
-    expect(await planFor(admin, 'fast_one_field')).not.toContain('json_each')
-    expect(await planFor(member, 'fast_one_field')).toContain('json_each')
-    expect(await isSlowFor(member, 'fast_one_field')).toBe(false)
+    for (const name of ['fast_one_field', 'fast_two_fields']) {
+        expect(await planFor(admin, name), name).not.toContain('json_each')
+        expect(await planFor(member, name), name).toContain('json_each')
+        expect(await isSlowFor(member, name), name).toBe(false)
+    }
 })
 
 test('the rule of the built-in audit collection is slow', async () => {

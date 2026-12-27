@@ -24,15 +24,15 @@ import {
 /**
  * The bytes in memory of the texts that one step gets, as JSON: each text that takes the place of a placeholder, and each
  * long text that it reads from the row. An action makes copies of them, such as the body of a webhook, and a job has
- * 16 MiB. With texts that are not Latin, a step ended with `out_of_memory` at 840,000 to 1 million characters, at
- * `6fcd7676`.
+ * 16 MiB. Measured at `c3f57962b` on a Mac: the steps of `long-text.test.ts`, with texts at this bound, pass with 13 MiB
+ * for a call, and end with `out_of_memory` with 12.
  *
  * Each character counts two bytes, also a Latin one: all params of an action go into one JSON text, and one character
- * that is not Latin gives two bytes to each other one in it. So the bound is 625,000 characters.
+ * that is not Latin gives two bytes to each other one in it. So the bound is 1,000,000 characters.
  *
  * A step that reads a full text holds the full row, so the fields that the action does not use count too.
  */
-export const MAX_STEP_TEXT = 1_250_000
+export const MAX_STEP_TEXT = 2_000_000
 
 /** Only for short texts, beside the bound: a long text in one param must not take the place of a name in the next one. */
 const ROOM_OF_SHORT = 50_000

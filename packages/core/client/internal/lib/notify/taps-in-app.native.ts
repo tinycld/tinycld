@@ -30,9 +30,8 @@ const taps = createTaps({
     },
     open: href => openPage(href as Href, { action: 'navigate' }),
     switchTo: url => {
-        const isThere = switchToServer(url)
-        if (isThere) openCurrentServer()
-        return isThere
+        switchToServer(url)
+        openCurrentServer()
     },
 })
 

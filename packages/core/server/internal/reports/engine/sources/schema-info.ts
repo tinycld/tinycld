@@ -5,6 +5,8 @@ export interface FieldInfo {
     readonly type: string
     readonly values?: readonly string[]
     readonly target?: string
+    /** The field has a read rule of its own. */
+    readonly isMasked?: boolean
 }
 
 /** The fields of collections, by the address of the collection. */
@@ -26,6 +28,7 @@ export function schemaInfoOf(pkg: string | null, { collections }: CompiledSchema
                         key,
                         {
                             type: field.type,
+                            ...('read' in field && { isMasked: true }),
                             ...(field.type === 'enum' && { values: field.values }),
                             ...(field.type === 'relation' && { target: addressOf(field.target) }),
                         },

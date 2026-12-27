@@ -12,8 +12,48 @@ export type Value = string | number | boolean | null
 type Separator = ', ' | ' AND ' | ' OR ' | ' UNION ALL '
 const SEPARATORS: readonly string[] = [', ', ' AND ', ' OR ', ' UNION ALL '] satisfies Separator[]
 
+export type FieldValue = Exclude<Value, null>
+
+/** The rows whose field has one of `values`, when it has a list, and is in the range from `start` up to and without `end`. */
+export interface FieldFilter {
+    readonly field: string
+    readonly values?: readonly FieldValue[]
+    readonly start?: string | number
+    readonly end?: string | number
+}
+
+/**
+ * With more rows than this, the statement that needs them reads its table without a filter. Each hundred values are one more
+ * read of the table in the statement.
+ */
+export const MOST_PRIOR_ROWS = 2000
+
+/** A column of a statement that runs before this one. */
+export interface Prior {
+    readonly statement: Statement
+    /** Its place in the SELECT. */
+    readonly column: number
+    /** The rows that the links of the statement start from. */
+    readonly base: Rows
+    /** The statement with one link less. This one has the same rows, or more. */
+    readonly inner?: Statement
+}
+
+/** A filter with the values of a statement before. */
+export interface PriorFilter {
+    readonly field: string
+    readonly prior: Prior
+    /** `values`: the rows whose field has one of the values. `blank`: no row, when none of the values is null. */
+    readonly use: 'values' | 'blank'
+}
+
 export type Shape =
-    | { readonly type: 'table'; readonly collection: string }
+    | {
+          readonly type: 'table'
+          readonly collection: string
+          readonly filters: readonly FieldFilter[]
+          readonly priors: readonly PriorFilter[]
+      }
     | { readonly type: 'field'; readonly collection: string; readonly field: string }
     | { readonly type: 'alias'; readonly name: string }
     | {
@@ -68,9 +108,21 @@ export type StoredPart = Value | Name | Stored
 export type ExpressionPart = StoredPart | Expression
 export type RowsPart = StoredPart | Table | Rows
 
-/** The rows of a collection that the reader may see. The reader of the statement makes the text. */
-export const table = (collection: string): Table =>
-    new Fragment(MAKE, 'table', { type: 'table', collection })
+/**
+ * The rows of a collection that the reader may see. The reader of the statement makes the text. The server puts the filters
+ * beside the read rule, so they can use an index: a condition of the statement cannot, when the rule hides rows.
+ */
+export const table = (
+    collection: string,
+    filters: readonly FieldFilter[] = [],
+    priors: readonly PriorFilter[] = []
+): Table =>
+    new Fragment(MAKE, 'table', {
+        type: 'table',
+        collection,
+        filters: Object.freeze([...filters]),
+        priors: Object.freeze([...priors]),
+    })
 
 export const field = (collection: string, name: string): Name =>
     new Fragment(MAKE, 'field', { type: 'field', collection, field: name })

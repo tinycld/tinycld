@@ -2,21 +2,18 @@
 // formulas. The engine reads them in many small statements, and nothing of one may stay for the next one: QuickJS starts no
 // collection near the end of the memory, so an object in a circle, such as a local function that calls itself, stays until
 // the call ends.
-import { CALL_MEMORY, codeToFloor } from '@tinycld/core/server/internal/call-memory'
+import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { post, type RouteWorld, run, startRouteWorld } from './testing/route-world'
 
 let world: RouteWorld
 beforeAll(async () => {
-    // Else the test goes red when the code of core grows (`docs/v1/call-memory.md`)
-    const atFloor = await codeToFloor()
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
     // The interim limit of a definition is lower than what a run can take. It comes from the time of the hook of a save,
     // which `saved.test.ts` proves. Here both are out of the way
     vi.stubEnv('FERROBASE_SERVER_CODE_HOOK_LIMIT_MS', '5000')
     world = await startRouteWorld({
-        'reports/run-route.ts': [['export async function', `${atFloor}\nexport async function`]],
         '../../shared/internal/reports/limits.ts': [
             ['MOST_DEFINITION_PARTS = 10_000', 'MOST_DEFINITION_PARTS = 20_000'],
         ],

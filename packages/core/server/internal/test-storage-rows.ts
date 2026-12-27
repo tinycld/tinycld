@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import { entryOf } from '@tinycld/core/server/internal/quota/usage'
+import { addUserFunctions } from '@tinycld/core/server/internal/test-server'
 
 export interface TestUser {
     id?: string
@@ -22,9 +23,7 @@ export function testRows(directory: string) {
         const database = new DatabaseSync(path)
         try {
             database.exec('PRAGMA busy_timeout = 5000')
-            // The triggers of `users` call these functions of Ferrobase
-            database.function('ferrobase_auth_scope', () => 1)
-            database.function('ferrobase_owner_role', () => null)
+            addUserFunctions(database, null)
             return work(database)
         } finally {
             database.close()

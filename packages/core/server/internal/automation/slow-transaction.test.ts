@@ -13,7 +13,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 
 // While the test says so, each run has 40 ms of work in a hook. So 30 runs take more than the 1 s of a transaction on each
 // machine. The work stops after that refusal: the time of a smaller part must not depend on the machine.
@@ -78,6 +78,8 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
+    // The work of a hook does not count in the CPU time of a transaction. So the time on the clock is what ends it here
+    vi.stubEnv('FERROBASE_SERVER_CODE_TRANSACTION_WALL_LIMIT_MS', '1000')
     app = makeScratchApp({})
     addPage(app)
     const entry = join(app.dir, 'packages/core/server/index.ts')

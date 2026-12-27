@@ -442,18 +442,15 @@ describe('the Db of the app', () => {
     })
 
     // The refresh token of the browser is one cookie for all tabs, so another tab can change its user
-    test('follows a refresh that gives another user', async () => {
+    test('has no data after a refresh that gives another user', async () => {
         setActiveServer(server.url)
         const owner = await signIn(OWNER)
         const live = liveOf(owner, 'user_preferences')
         await live.preload()
         const auth = currentSession()?.auth
 
-        const otherTab = createAuth({
-            url: server.url,
-            storage: tokenStorage,
-            plainStorage: memoryStorage(),
-        })
+        // With no `plainStorage`, the tab writes its user where this one reads it, as two tabs of a browser do
+        const otherTab = createAuth({ url: server.url, storage: tokenStorage })
         await otherTab.signIn(MEMBER, PASSWORD)
         const memberId = otherTab.user?.id
         expect(memberId).toBeDefined()
@@ -464,10 +461,20 @@ describe('the Db of the app', () => {
         onTestFinished(() => clock.mockRestore())
         await auth?.accessToken()
 
+        // Ferrobase gives no session of another user to this `Auth`. The event of the other tab then opens a new one
         expect(currentSession()?.auth).toBe(auth)
-        expect(currentDb()?.userId).toBe(memberId)
+        expect(auth?.user).toBeNull()
+        expect(currentDb()).toBeNull()
         expect(live.size).toBe(0)
         expect(collectionOf(owner, 'user_preferences').size).toBe(0)
+
+        // A browser keeps the other tab's token in its cookie. This store is not a cookie, and the refresh removed the
+        // token from it, so the other tab writes one again. Then its event comes
+        await otherTab.signIn(MEMBER, PASSWORD)
+        browser.dispatchEvent(
+            Object.assign(new Event('storage'), { key: 'ferrobase.user.test', newValue: memberId })
+        )
+        await untilPasses(() => expect(currentDb()?.userId).toBe(memberId))
     })
 
     test('closes the connection in the call that changes the server', async () => {
@@ -590,11 +597,8 @@ describe('the Db of the app', () => {
         setActiveServer(server.url)
         const owner = await signIn(OWNER)
         const auth = currentSession()?.auth
-        const otherTab = createAuth({
-            url: server.url,
-            storage: tokenStorage,
-            plainStorage: memoryStorage(),
-        })
+        // With no `plainStorage`, the tab writes its user where this one reads it, as two tabs of a browser do
+        const otherTab = createAuth({ url: server.url, storage: tokenStorage })
         await otherTab.signIn(MEMBER, PASSWORD)
         const newValue = otherTab.user?.id
         browser.dispatchEvent(

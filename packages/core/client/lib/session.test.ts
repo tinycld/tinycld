@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto'
 import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { createAuth, memoryStorage, type TokenStorage } from '@ferrobase/client/auth'
+import {
+    createAuth,
+    memoryStorage,
+    STORAGE_TIMEOUT_MS,
+    type TokenStorage,
+} from '@ferrobase/client/auth'
 import { connectToServer } from '@tinycld/core/client/internal/lib/server-handoff'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { probeServer } from '@tinycld/core/client/lib/server-address'
@@ -44,6 +49,7 @@ const device = vi.hoisted(() => {
         isHeld: false,
         running: [] as (() => void)[],
         lastToken: null as string | null,
+        refusesRemovals: false,
         store: {
             get: (key: string): Promise<string | null> => {
                 const found = values.get(key) ?? null
@@ -58,6 +64,7 @@ const device = vi.hoisted(() => {
             },
             set: async (key: string, value: string | null) => {
                 if (value === null) {
+                    if (device.refusesRemovals) throw new Error('the key store is busy')
                     removals += 1
                     values.delete(key)
                 } else {
@@ -147,8 +154,12 @@ async function whileReadsRun(signOut: () => Promise<unknown>): Promise<void> {
     device.isHeld = false
     for (const end of device.running.splice(0)) end()
     await done
-    // The request of the server goes out in the background
-    await new Promise(setImmediate)
+    // The requests of the server go out in the background: a renewal first, and then the sign-out itself
+    await vi.waitFor(() =>
+        expect(requests.mock.calls.map(([input]) => String(input))).toContainEqual(
+            expect.stringMatching(/\/sign-out$/)
+        )
+    )
     await Promise.all(requests.mock.results.map(({ value }) => value))
     requests.mockRestore()
 }
@@ -165,40 +176,10 @@ const signOutHere = () => {
 }
 
 // The key store of Android removes the key of an item with the item, so a read that still decrypts it fails (G141)
-test.each([
-    [
-        'the current server',
-        async () => {
-            const token = await signedInToken(first.url)
-            await whileReadsRun(signOutHere)
-            return token
-        },
-    ],
-    [
-        'the current server, with an expired access token',
-        async () => {
-            const token = await signedInToken(first.url)
-            const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
-            onTestFinished(() => clock.mockRestore())
-            await whileReadsRun(signOutHere)
-            clock.mockRestore()
-            return token
-        },
-    ],
-    [
-        'a server that is not current, at its removal',
-        async () => {
-            // Another address of the server, so that no `Auth` of the app knows it before the removal
-            const other = first.url.replace('127.0.0.1', 'localhost')
-            await open(other, device.store).signIn(EMAIL, PASSWORD)
-            const token = device.lastToken
-            setActiveServer(second.url)
-            await whileReadsRun(() => forgetServer(other))
-            return token
-        },
-    ],
-])('a sign-out ends the session on the server: %s', async (_name, run) => {
-    const token = await run()
+test('a sign-out ends the session on the server, also while a read of the token runs', async () => {
+    const token = await signedInToken(first.url)
+    await whileReadsRun(signOutHere)
+    // One time only: a second use of one token ends the session by itself, and the test would then prove nothing
     const again = await fetch(`${first.url}/api/auth/refresh`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -235,28 +216,69 @@ test('a session that starts with no network continues when the server answers', 
     expect(session.problem).toBeNull()
 })
 
-test('a session whose key store fails starts when the store answers again', async () => {
+/** A store that is locked until `unlock`. The error of a device store is no `FerrobaseError`. */
+interface LockedStore {
+    storage: TokenStorage
+    failures: () => number
+    unlock: () => void
+}
+
+function lockedKeyStore(storage: TokenStorage): LockedStore {
+    let isLocked = true
+    let failures = 0
+    return {
+        storage: {
+            get: async key => {
+                if (!isLocked) return storage.get(key)
+                failures += 1
+                throw new Error('the device is locked')
+            },
+            set: storage.set,
+        },
+        failures: () => failures,
+        unlock: () => {
+            isLocked = false
+        },
+    }
+}
+
+// The first read of the plain store is the one that Ferrobase keeps the failure of
+function lockedPlainStore(storage: TokenStorage): LockedStore {
+    let isLocked = true
+    let failures = 0
+    const read = Storage.prototype.getItem
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
+        this: Storage,
+        key: string
+    ) {
+        if (!isLocked || !key.startsWith('ferrobase.')) return read.call(this, key)
+        failures += 1
+        throw new Error('the device is locked')
+    })
+    onTestFinished(() => spy.mockRestore())
+    return {
+        storage,
+        failures: () => failures,
+        unlock: () => {
+            isLocked = false
+        },
+    }
+}
+
+test.each([
+    ['the key store', lockedKeyStore],
+    ['the plain store, from its first read', lockedPlainStore],
+])('a session whose store fails starts when the store answers again: %s', async (_name, lock) => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
     const storage = memoryStorage()
     await open(first.url, storage).auth.signIn(EMAIL, PASSWORD)
 
-    let isLocked = true
-    const keyStore: TokenStorage = {
-        get: async key => {
-            // The error of a key store is no `FerrobaseError`
-            if (isLocked) throw new Error('the device is locked')
-            return storage.get(key)
-        },
-        set: storage.set,
-    }
-    const session = open(first.url, keyStore)
-    const failed = session.auth
+    const store = lock(storage)
+    const session = open(first.url, store.storage)
+    const { auth } = session
     await untilPasses(() => expect(session.problem).toBe('storage'))
-    // Two attempts failed, each with an `Auth` of its own
-    expect(session.auth).not.toBe(failed)
-    const second = session.auth
-    await expect(second.start()).rejects.toThrow('the device is locked')
+    expect(store.failures()).toBeGreaterThan(1)
     const lines = logged.mock.calls.filter(([context]) => context === '[core.session.storage]')
     expect(lines).toEqual([
         [
@@ -265,10 +287,205 @@ test('a session whose key store fails starts when the store answers again', asyn
         ],
     ])
 
-    isLocked = false
+    store.unlock()
     await untilPasses(() => expect(session.auth.user?.email).toBe(EMAIL))
-    expect(session.auth).not.toBe(second)
+    // A second `Auth` on one key store must never exist
+    expect(session.auth).toBe(auth)
     expect(session.problem).toBeNull()
+})
+
+/** A key store whose next write of a token hangs, until `land` writes it. */
+function hungWrite(token: string) {
+    const values = new Map<string, string>()
+    const hung = { token: null as string | null, land: () => {} }
+    let isHanging = false
+    const storage: TokenStorage = {
+        get: async key => values.get(key) ?? null,
+        set: (key, value) => {
+            const write = () => {
+                if (value === null) values.delete(key)
+                else values.set(key, value)
+            }
+            if (!isHanging || value === null) {
+                write()
+                return Promise.resolve()
+            }
+            isHanging = false
+            hung.token = value
+            return new Promise(resolve => {
+                hung.land = () => {
+                    write()
+                    resolve()
+                }
+            })
+        },
+    }
+    return {
+        storage,
+        hung,
+        token,
+        values: () => [...values.values()],
+        hangNext: () => {
+            isHanging = true
+        },
+    }
+}
+
+/** A session with a stored token, whose first renewal cannot write the new token in the time limit of Ferrobase. */
+async function startWithHungWrite() {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const store = hungWrite('')
+    await open(first.url, store.storage).auth.signIn(EMAIL, PASSWORD)
+    store.hangNext()
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const session = open(first.url, store.storage)
+    onTestFinished(async () => {
+        await vi.runOnlyPendingTimersAsync()
+        vi.useRealTimers()
+    })
+    await untilPasses(() => expect(store.hung.token).not.toBeNull())
+    await vi.advanceTimersByTimeAsync(STORAGE_TIMEOUT_MS)
+    return { session, store }
+}
+
+/** The refresh tokens that the server gives at a renewal, in their order. No request is changed. */
+function givenTokens(): string[] {
+    const send = globalThis.fetch
+    const given: string[] = []
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const answer = await send(input, init)
+        if (String(input).endsWith('/api/auth/refresh') && answer.ok) {
+            given.push((await answer.clone().json()).refreshToken)
+        }
+        return answer
+    })
+    onTestFinished(() => requests.mockRestore())
+    return given
+}
+
+test('a write of a renewed token that lands late does not take the place of a newer one', async () => {
+    const given = givenTokens()
+    const { session, store } = await startWithHungWrite()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    const newest = given.at(-1)
+    expect(newest).not.toBe(store.hung.token)
+    expect(store.values()).toEqual([newest])
+
+    store.hung.land()
+    await untilPasses(() => expect(store.values()).toEqual([newest]))
+})
+
+/** A key store that refuses the next writes of a value. */
+function refusingStore() {
+    const values = new Map<string, string>()
+    let refusals = 0
+    const storage: TokenStorage = {
+        get: async key => values.get(key) ?? null,
+        set: async (key, value) => {
+            if (value === null) {
+                values.delete(key)
+                return
+            }
+            if (refusals > 0) {
+                refusals -= 1
+                throw new Error('the key store is busy')
+            }
+            values.set(key, value)
+        },
+    }
+    return {
+        storage,
+        values: () => [...values.values()],
+        refuse: (count: number) => {
+            refusals = count
+        },
+    }
+}
+
+// The server permits one second use of a token in 30 s, and then ends the session
+test('a start whose new token the key store refuses three times stays signed in', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const store = refusingStore()
+    await open(first.url, store.storage).auth.signIn(EMAIL, PASSWORD)
+    const given = givenTokens()
+    store.refuse(3)
+    const session = open(first.url, store.storage)
+    await untilPasses(() => expect(session.auth.state).not.toBe('unknown'))
+    expect(session.auth.state).toBe('signedIn')
+    expect(store.values()).toEqual([given.at(-1)])
+})
+
+test('a token that the key store did not take goes with the next renewal', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    // A server of its own: its clock moves
+    const server = await startCoreServer()
+    onTestFinished(() => server.stop())
+    const store = refusingStore()
+    const session = open(server.url, store.storage)
+    await session.auth.signIn(EMAIL, PASSWORD)
+
+    const realNow = Date.now.bind(Date)
+    let ahead = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead)
+    onTestFinished(() => clock.mockRestore())
+    const pass = async (time: number) => {
+        ahead += time
+        await server.clock.advance(time)
+    }
+    const given = givenTokens()
+
+    await pass(3_600_000)
+    store.refuse(1)
+    await expect(session.auth.accessToken()).rejects.toMatchObject({ code: 'storage' })
+    await pass(3_600_000)
+    await expect(session.auth.accessToken()).resolves.toEqual(expect.any(String))
+    expect(session.auth.state).toBe('signedIn')
+    expect(store.values()).toEqual([given.at(-1)])
+})
+
+// The next `Auth` reads the store, and must not send the token of the session that was signed out
+test('a removal that the key store refused leaves no token to read', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    const token = await signedInToken(first.url)
+    device.refusesRemovals = true
+    onTestFinished(() => {
+        device.refusesRemovals = false
+    })
+    const signOut = await signOutHere()
+    expect(await signOut.isEnded).toBe(true)
+
+    const requests = vi.spyOn(globalThis, 'fetch')
+    onTestFinished(() => requests.mockRestore())
+    const before = currentSession()?.auth
+    // A sign-in in another tab takes the mark of the sign-out away, and the app makes a new `Auth` that reads the store
+    const otherTab = createAuth({ url: first.url, storage: memoryStorage(), plainStorage })
+    await otherTab.signIn('collaborator@tinycld.org', PASSWORD)
+    tellOfOtherTab(first.url)
+    await untilPasses(() => {
+        expect(currentSession()?.auth).not.toBe(before)
+        expect(currentSession()?.auth.state).not.toBe('unknown')
+    })
+    const sent = requests.mock.calls.map(([, init]) => String(init?.body))
+    expect(sent.filter(body => body.includes(String(token)))).toEqual([])
+    device.refusesRemovals = false
+    await (await otherTab.signOut()).storage
+    await forgetServer(first.url)
+})
+
+test('a write of a renewed token that lands late leaves no token after a sign-out', async () => {
+    const { session, store } = await startWithHungWrite()
+    const { isEnded } = await signOutOf(session.auth)
+    expect(await isEnded).toBe(true)
+    await untilPasses(() => expect(store.values()).toEqual([]))
+
+    store.hung.land()
+    await untilPasses(() => expect(store.values()).toEqual([]))
 })
 
 // The app shows the sign-in form for the problem `storage`. A busy phone can need more than the 10 s of Ferrobase for a

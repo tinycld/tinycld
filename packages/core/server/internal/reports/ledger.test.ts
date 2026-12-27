@@ -191,7 +191,7 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(cursor).toBeUndefined()
     })
 
-    test('no statement reads all the lines, except for all the lines up to a day', async () => {
+    test('no statement reads all the lines, except for all the lines up to a day or of many days', async () => {
         const [one] = recorded.runs.filter(({ name: run }) => run === 'default')
         if (!one) throw new Error('there is no such run')
         seen.length = 0
@@ -201,8 +201,9 @@ describe.each(['n60', 'n200', 'mixed45'])('%s', name => {
         expect(steps.length).toBeGreaterThan(0)
         const texts = seen.map(statement => plainStatement(statement).text.replace(/\s+/g, ' '))
         // An index makes the read of most lines slower
-        const upToDay = [...texts.join().matchAll(/WHERE \+ ?"(\w+)" ?\. ?"date" < \? LIMIT/g)]
-        const wanted = upToDay.map(([, name]) => `SCAN ${name}`)
+        const ofManyDays =
+            /WHERE \+ ?"(\w+)" ?\. ?"date" (?:>= \? AND \+ ?"\1" ?\. ?"date" )?< \? LIMIT/g
+        const wanted = [...texts.join().matchAll(ofManyDays)].map(([, name]) => `SCAN ${name}`)
         const others = steps.filter(step => !wanted.includes(step))
         expect(others.length).toBeGreaterThan(0)
         const isByIndex = (step: string) => /^SEARCH \S+ USING (COVERING )?INDEX /.test(step)

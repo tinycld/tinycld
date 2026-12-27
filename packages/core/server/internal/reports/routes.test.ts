@@ -1,6 +1,7 @@
 // The routes that run a report, on a real server. Each run has the rights of its reader: the owner of a report counts only
 // for who can open its definition.
 import { newId } from '@ferrobase/client'
+import { refusalOf } from '@tinycld/core/client/internal/reports/lib/run-client'
 import { insert } from '@tinycld/core/server/internal/schema-client'
 import { linesOf } from '@tinycld/core/server/internal/server-log'
 import { settleJobs } from '@tinycld/core/server/internal/test-server'
@@ -646,6 +647,10 @@ describe('what stops a run', () => {
         const answer = await run(world.member, { spec: plainOrders('widgets.hungry') })
         expect(answer.status, answer.text).toBe(500)
         expect(answer.body.rows).toBeUndefined()
+        expect(linesOf(world.logs, 'route_failed', 'ran out of memory')).not.toEqual([])
+        // So the client says that the report is too large to run
+        expect(answer.body.error?.code).toBe('out_of_memory')
+        expect(refusalOf(answer.status, answer.body)).toEqual({ kind: 'too-large' })
     })
 })
 

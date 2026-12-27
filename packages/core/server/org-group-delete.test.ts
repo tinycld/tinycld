@@ -14,7 +14,7 @@ import {
     unseen,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { addUserFunctions, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 
 const SCHEMA = `
@@ -83,9 +83,8 @@ function addRows(database: DatabaseSync, count: number, add: (index: number) => 
 async function makeGroup(count: number, name = `Crew ${newId()}`) {
     const group = await insert(owner, 'user_groups', { id: newId(), name, description: '' })
     const database = openDatabase()
-    // Only the auth of the server adds users, and the triggers ask these two functions
-    database.function('ferrobase_auth_scope', () => 1)
-    database.function('ferrobase_owner_role', () => 'owner')
+    // Only the auth of the server adds users
+    addUserFunctions(database)
     database.prepare('CREATE TEMP TABLE copy AS SELECT * FROM users WHERE id = ?').run(owner.id)
     database.exec("UPDATE copy SET email = NULL, username = NULL, role = 'member'")
     const change = database.prepare('UPDATE copy SET id = @id, name = @name')

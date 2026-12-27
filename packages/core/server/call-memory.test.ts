@@ -1,32 +1,32 @@
 import {
     CALL_MEMORY,
     FLOOR,
-    freeCallMemory,
     partsOfCallMemory,
+    roomAtLoad,
 } from '@tinycld/core/server/internal/call-memory'
 import { expect, test } from 'vitest'
 
 const tooLittle = (
-    free: number
-) => `A call has ${CALL_MEMORY} MiB; ${free} KiB are left, and the floor is ${FLOOR} KiB. Each call loads all server code of core.
+    room: number
+) => `The load of the server code of core leaves ${room} KiB of ${CALL_MEMORY} MiB, and the floor is ${FLOOR} KiB.
 A module that registers a route, a job or a hook must load at the start. Put what only some calls need behind a dynamic import(),
-or lower FLOOR in internal/call-memory.ts and give the reason there.
+or change FLOOR in internal/call-memory.ts and give the reason there.
 A zod schema that is made when its module loads takes much more memory than its text.
 To see which part grew, run this command on this branch and on the base branch:
 CALL_MEMORY_PARTS=1 pnpm exec vitest run packages/core/server/call-memory.test.ts`
 
-test('the server code of core leaves memory for the data of a call', {
+test('the load of the server code of core stays in its bound', {
     timeout: 120_000,
 }, async () => {
-    const free = await freeCallMemory()
+    const room = await roomAtLoad()
     // Also when the test passes: the number shows how much each change takes
     process.stdout.write(
-        `call memory: ${free} KiB free, the floor is ${FLOOR} KiB (${process.platform} ${process.arch})\n`
+        `load: ${room} KiB of room, the floor is ${FLOOR} KiB (${process.platform} ${process.arch})\n`
     )
-    expect(free, tooLittle(free)).toBeGreaterThanOrEqual(FLOOR)
+    expect(room, tooLittle(room)).toBeGreaterThanOrEqual(FLOOR)
 })
 
-// No check, and a server for each part: only for a person who looks for the part that grew
+// No check, and many servers for each part: only for a person who looks for the part that grew
 if (process.env.CALL_MEMORY_PARTS !== undefined) {
     test('the parts of the server code of core', { timeout: 600_000 }, async () => {
         for (const { part, kib } of await partsOfCallMemory())

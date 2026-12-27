@@ -18,7 +18,7 @@ const inApp = (path: string) => resolve(import.meta.dirname, path)
 // `ferrobase types` writes for a feature name a file with no platform, and never the one of `extensions` below.
 const CORE_ALIAS = {
     '@tinycld/core': inApp('packages/core'),
-    // INTERIM: see `tests/real-time-server.ts`
+    // The start options of each test server: see `tests/real-time-server.ts`
     '@ferrobase/client/testing': inApp('tests/ferrobase-testing.ts'),
 }
 

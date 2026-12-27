@@ -4,10 +4,11 @@
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
+import { PLANS_COST } from '@tinycld/core/server/internal/automation/limits'
 import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
-import { CALL_MEMORY, codeToFloor } from '@tinycld/core/server/internal/call-memory'
+import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import {
     insert,
     rows,
@@ -20,13 +21,14 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const SCHEMA = `
-import { and, bool, collection, defineSchema, eq, relation, text, user } from '@ferrobase/client/schema'
+import { and, bool, collection, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     notes: collection({
-        fields: { title: text(), body: text(), secret: text(), owner: relation('users'), is_open: bool() },
+        fields: { title: text(), body: text(), secret: text(), extra: json(), owner: relation('users'), is_open: bool() },
         rules: { read: row => eq(row.owner, user.id) },
         fieldRules: { secret: { read: row => eq(row.is_open, true) } },
     }),
@@ -92,6 +94,7 @@ provideAutomation(
                     title: { type: 'text' },
                     body: { type: 'text' },
                     secret: { type: 'text', hasReadRule: true },
+                    extra: { type: 'json' },
                     owner: { type: 'relation', target: 'users' },
                     is_open: { type: 'boolean' },
                 },
@@ -123,7 +126,7 @@ provideAutomation(
     }
 )
 
-rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret }, ctx) => {
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret, ofJson = 0 }, ctx) => {
     if (op === 'get') return kv.get(key)
     if (op === 'two') {
         const textOf = ({ char, count }) => char.repeat(count)
@@ -131,7 +134,8 @@ rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tai
     }
     // With no record back: a large one does not fit in the call, and the write then throws \`written_not_sent\`
     if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }, { record: false }))
-    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
+    const extra = ofJson === 0 ? null : { list: ['z'.repeat(ofJson)] }
+    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, extra, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
 })
 `
 
@@ -140,10 +144,9 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 
 beforeAll(async () => {
-    const atFloor = await codeToFloor()
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
-    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER + atFloor })
+    app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
     // The probe is the code of a package with full authority in a call
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
@@ -151,7 +154,6 @@ beforeAll(async () => {
         startServer({ app: app.dir, binary: app.binary, env: 'test' })
     )
     clients = testClients(server)
-    // It looks for the free memory with about 14 calls first
 }, 120_000)
 
 afterAll(async () => {
@@ -192,7 +194,7 @@ async function addRule(client: SignedInClient, values: Row) {
 
 async function addNote(
     client: SignedInClient,
-    text: { char: string; count: number; tail?: string; title?: string },
+    text: { char: string; count: number; tail?: string; title?: string; ofJson?: number },
     field = 'body'
 ) {
     await probe(client, { op: 'add', id: newId(), owner: client.id, field, ...text })
@@ -293,6 +295,24 @@ test.each(longest)('one text that is longer, $what, gives each rule a clear erro
     await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: ofOrg }])
 })
 
+// One read gives 4 MiB of a row, so without the limit the job that starts the rules would fail in each attempt
+test.each([
+    { what: 'above the bound of one read', ofJson: 1_000_000, isRead: false },
+    { what: 'below it', ofJson: 600_000, isRead: true },
+])('a long text beside a JSON value, $what, is read or gives a clear error', async given => {
+    const member = await clients.signIn('member')
+    const rule = await addRule(member, { actions: [change('nothing')] })
+    await addNote(member, { char: 'x', count: 3_400_000, ofJson: given.ofJson })
+    expect(await runOf(member, rule)).toMatchObject(
+        given.isRead
+            ? { matched: true, error: null, results: [{ status: 'ok' }] }
+            : {
+                  matched: false,
+                  error: expect.stringMatching(/^The texts of this item are too long/),
+              }
+    )
+})
+
 // The conditions still see the end of the text
 test.each(
     longest
@@ -330,13 +350,31 @@ test('a long Latin text beside a title that is not Latin does not fill the memor
     expect(await runOf(member, rule)).toMatchObject({ error: null, results: [{ status: 'ok' }] })
 })
 
+// The job keeps the plans until its transaction, up to `PLANS_COST`
+test.each(
+    longest
+)('the plans of the longest rules fit beside the longest text, $what', async given => {
+    const member = await clients.signIn('member')
+    const actions = [change('nothing'), { ...keep('body'), params: { text: '漢'.repeat(65_000) } }]
+    const conditions = endsWith('body', 'the end')
+    const values = { trigger_ref: 'widgets:note-listed', conditions, actions }
+    const id = await addRule(member, values)
+    const ids = [id, ...copyRule(server, id, Array(25).fill(member.id))]
+    const size = sizeOfRule({ name: 'rule', conditions, actions })
+    expect(ids.length * size).toBeGreaterThan(PLANS_COST)
+    await addNote(member, given)
+    const runs = (await rows(member, 'core/rule_runs')) as Run[]
+    expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())
+    for (const run of runs) expect(run).toMatchObject({ matched: true, error: null })
+})
+
 /** An action, and a record with a long text that the action uses and one that it does not use. */
 const mixes = [
     {
         what: 'a notification, and an unused text',
         action: { ref: 'core:notify', params: { title: 'Long', body: '{{body}}' } },
-        body: { char: '漢', count: 624_000 },
-        secret: { char: '字', count: 170_000 },
+        body: { char: '漢', count: 0.6 * MOST },
+        secret: { char: '字', count: 0.39 * MOST },
     },
     ...['widgets:copy', 'widgets:make'].flatMap(ref => {
         // One param that is not Latin gives two bytes to each character of the JSON of all of them
@@ -346,19 +384,25 @@ const mixes = [
             {
                 what: `${ref} with Latin text, and another param that is not Latin`,
                 action,
-                body: { char: 'x', count: 1_249_000 },
+                body: { char: 'x', count: 0.99 * MOST },
+                secret: none,
+            },
+            {
+                what: `${ref} with text that is not Latin`,
+                action,
+                body: { char: '漢', count: 0.99 * MOST },
                 secret: none,
             },
             {
                 what: `${ref} with an unused text too`,
                 action,
-                body: { char: 'x', count: 1_249_000 },
-                secret: { char: 'y', count: 1_000_000 },
+                body: { char: '漢', count: 0.6 * MOST },
+                secret: { char: 'y', count: 0.39 * MOST },
             },
             {
                 what: `${ref} with a text of quotes`,
                 action,
-                body: { char: '"', count: 620_000 },
+                body: { char: '"', count: 0.49 * MOST },
                 secret: none,
             },
         ]
@@ -429,11 +473,12 @@ describe('a rule of another person', () => {
     // Each character gets an escape in a param that holds markdown
     test.each([
         // The escape of a backslash takes two characters in JSON
-        ['all of it', 200_000, { length: 400_000, start: '\\*\\', end: '*\\*\\*\\*\\*' }],
-        ['a short one', 320_000, { length: 999, start: '\\*\\', end: '\\*\\*\\*\\*…' }],
-    ])('does its action with %s of an answer of %i punctuation marks', async (_what, count, kept) => {
-        const answer = { char: '*', count }
-        expect(await actOnAnswer('widgets:mark', '{{fields.answer}}', answer)).toEqual(kept)
+        ['all of it', 1, { length: 640_000, start: '\\*\\', end: '*\\*\\*\\*\\*' }],
+        ['a short one', 2, { length: 1998, start: '\\*\\', end: '\\*\\*\\*\\*…' }],
+    ])('does its action with %s for %i copies of an answer of punctuation marks', async (_what, copies, kept) => {
+        const answer = { char: '*', count: 320_000 }
+        const text = '{{fields.answer}}'.repeat(copies)
+        expect(await actOnAnswer('widgets:mark', text, answer)).toEqual(kept)
     })
 
     test.each([40, 100])('does its action with %i copies of a long answer', async copies => {

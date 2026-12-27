@@ -1,33 +1,22 @@
 // The phone and its notifications of the system, with two real servers. Only the native module is a fake.
 import { type Auth, createAuth, memoryStorage } from '@ferrobase/client/auth'
-import { useLeavingServers } from '@tinycld/core/client/internal/lib/leaving-servers'
 import { createDeviceNotifications } from '@tinycld/core/client/internal/lib/notify/device-notifications'
 import type { DeviceNotificationsApi } from '@tinycld/core/client/internal/lib/notify/device-notifications-api'
 import { savedDevice } from '@tinycld/core/client/internal/lib/notify/saved-device'
-import {
-    connectToServer,
-    openLinkServer,
-    switchToServer,
-} from '@tinycld/core/client/internal/lib/server-handoff'
-import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
-import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import { removeSavedServer } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { currentDb } from '@tinycld/core/client/lib/data'
-import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
-import { readServers, setActiveServer } from '@tinycld/core/client/lib/servers'
+import {
+    addServer,
+    MAX_SAVED_SERVERS,
+    readServers,
+    setActiveServer,
+} from '@tinycld/core/client/lib/servers'
 import { currentSession, forgetServer, signOutOf } from '@tinycld/core/client/lib/session'
 import {
     startCoreServer,
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-
-// The files of the phone: a test of this project takes those of the web
-vi.mock(
-    '@tinycld/core/client/internal/lib/session-fetch',
-    () => import('@tinycld/core/client/internal/lib/session-fetch.native')
-)
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 const EMAIL = 'user@tinycld.org'
 const OTHER = 'collaborator@tinycld.org'
@@ -125,11 +114,6 @@ const api: DeviceNotificationsApi = {
     dismissAll: async () => phone.shown.clear(),
 }
 
-// The native file calls it on the phone of this test
-vi.mock('@tinycld/core/client/internal/lib/notify/this-phone', () => ({
-    leaveServer: (url: string) => device.leaveServer(url),
-}))
-
 const noAnswer = (_request: string, _init?: RequestInit): Response | undefined => undefined
 
 const network = {
@@ -146,14 +130,8 @@ const network = {
 const realFetch = globalThis.fetch
 const DEVICES = '/api/push/devices'
 
-/** The requests that `isHeld` names wait until the result is called. */
-function hold(isHeld: (request: string) => boolean): () => void {
-    const held = Promise.withResolvers<void>()
-    network.before = async request => {
-        if (isHeld(request)) await held.promise
-    }
-    return held.resolve
-}
+/** The server removes a device with its session (G129): a sign-out of the app sends no removal of its own. */
+const removals = () => network.sent.filter(request => request.startsWith(`DELETE ${DEVICES}`))
 
 let servers: TestServer[]
 let toFront: () => void
@@ -206,6 +184,7 @@ beforeEach(async () => {
             }
         }
     })
+    network.sent = []
     phone.stuck.clear()
     phone.isGranted = true
     phone.token = tokenOf('a')
@@ -230,7 +209,13 @@ const readers = new Map<string, Promise<Auth>>()
 function readerOf(email = EMAIL, server = servers[0]): Promise<Auth> {
     const key = `${server.url} ${email}`
     const open = async () => {
-        const auth = createAuth({ url: server.url, storage: memoryStorage(), fetch: realFetch })
+        // Without a plain store of its own it would read the sign-out mark of the app
+        const auth = createAuth({
+            url: server.url,
+            storage: memoryStorage(),
+            plainStorage: memoryStorage(),
+            fetch: realFetch,
+        })
         await auth.signIn(email, PASSWORD)
         return auth
     }
@@ -248,7 +233,14 @@ type ReadDevices = Awaited<ReturnType<typeof devicesOf>>
 const hasCount = (devices: ReadDevices, count: number) =>
     untilPasses(async () => expect(await devices()).toHaveLength(count))
 
-test('a sign-in registers the phone, and the sign-out removes it first', async () => {
+const phoneRow = (digit: string) => ({
+    platform: 'ios' as const,
+    token: tokenOf(digit),
+    bundle: 'org.tinycld.app',
+    environment: 'sandbox' as const,
+})
+
+test('a sign-in registers the phone, and the server removes it at the sign-out', async () => {
     const devices = await devicesOf()
     const { auth } = await signIn()
     await hasCount(devices, 1)
@@ -257,7 +249,55 @@ test('a sign-in registers the phone, and the sign-out removes it first', async (
     ])
     await signOutOf(auth)
     expect(auth.state).toBe('signedOut')
+    expect(currentDb()).toBeNull()
+    expect(savedDevice(servers[0].url)).toBeUndefined()
     await hasCount(devices, 0)
+    expect(removals()).toEqual([])
+})
+
+// The row belongs to the session, and the server removed it with the first one
+test('a late answer for the session before does not stand in the way of the new one', async () => {
+    const devices = await devicesOf()
+    const answer = Promise.withResolvers<void>()
+    network.after = async request => {
+        if (request === `POST ${DEVICES}`) await answer.promise
+    }
+    const { auth } = await signIn()
+    await hasCount(devices, 1)
+    // The one answer stays held
+    network.after = async () => {}
+    await signOutOf(auth)
+    await hasCount(devices, 0)
+    await signIn()
+    answer.resolve()
+    await device.idle()
+    const rows = await devices()
+    expect(rows).toHaveLength(1)
+    expect(savedDevice(servers[0].url)?.id).toBe(rows[0]?.id)
+})
+
+test('a sign-in over a live session registers the phone for the new session', async () => {
+    const devices = await devicesOf()
+    const reader = await readerOf()
+    const { auth } = await signIn()
+    await hasCount(devices, 1)
+    await device.idle()
+    const before = auth.session?.id ?? ''
+
+    network.sent = []
+    await signIn()
+    expect(auth.session?.id).not.toBe(before)
+    await device.idle()
+    expect(network.sent).toContain(`POST ${DEVICES}`)
+    const rows = await devices()
+    expect(rows).toHaveLength(1)
+    expect(savedDevice(servers[0].url)?.id).toBe(rows[0]?.id)
+
+    // The session before lives on. So the server removes the row here only when it is that of the new session
+    await signOutOf(auth)
+    expect((await reader.listSessions()).map(({ id }) => id)).toContain(before)
+    await hasCount(devices, 0)
+    expect(removals()).toEqual([])
 })
 
 test('a phone with no permission registers nothing, and one that lost it is removed', async () => {
@@ -308,119 +348,126 @@ test('the row of an old token goes away later when its removal fails', async () 
     await untilPasses(() => expect(savedDevice(servers[0].url)?.old).toEqual([]))
 })
 
-test('a sign-out during the registration leaves no phone behind', async () => {
+test.each([
+    ['the server does not have the phone yet', 'before' as const],
+    ['the app does not have the answer yet', 'after' as const],
+])('a sign-out during the registration leaves no phone: %s', async (_name, step) => {
     const devices = await devicesOf()
+    const held = Promise.withResolvers<void>()
     let isAsked = false
-    const release = hold(request => {
-        isAsked ||= request === `POST ${DEVICES}`
-        return request === `POST ${DEVICES}`
-    })
+    network[step] = async request => {
+        if (request !== `POST ${DEVICES}`) return
+        isAsked = true
+        await held.promise
+    }
     const { auth } = await signIn()
     await untilPasses(() => expect(isAsked).toBe(true))
-    await signOutOf(auth)
-    release()
+    if (step === 'after') await hasCount(devices, 1)
+    const { isEnded } = await signOutOf(auth)
+    expect(await isEnded).toBe(true)
+    held.resolve()
     await device.idle()
     await hasCount(devices, 0)
-})
-
-test('the user is out at once, also when the removal gets no answer', async () => {
-    const devices = await devicesOf()
-    const { auth, user } = await signIn()
-    await hasCount(devices, 1)
-    await device.idle()
-    const sent: string[] = []
-    const held = Promise.withResolvers<void>()
-    network.before = async request => {
-        sent.push(request)
-        if (request.startsWith('DELETE')) await held.promise
-    }
-    await signOutOf(auth)
-    expect(auth.state).toBe('signedOut')
-    expect(currentDb()).toBeNull()
     expect(savedDevice(servers[0].url)).toBeUndefined()
-    await untilPasses(() => expect(sent.some(one => one.startsWith('DELETE'))).toBe(true))
-    expect(sent).not.toContain('POST /api/auth/sign-out')
-
-    // The next user signs in while the removal waits
-    const ofOther = await devicesOf(OTHER)
-    const { user: other } = await signIn(OTHER)
-    expect(other.id).not.toBe(user.id)
-    held.resolve()
-    await hasCount(ofOther, 1)
-    await device.idle()
-    expect(sent.filter(one => one === 'POST /api/auth/sign-out')).toHaveLength(1)
-    expect(await ofOther()).toHaveLength(1)
-    expect(await devices()).toEqual([])
+    expect(removals()).toEqual([])
 })
 
-test('a sign-out on each device does not wait behind a removal that gets no answer', async () => {
+test('a sign-out on each device removes the phones of each device of the user', async () => {
     const other = createAuth({ url: servers[0].url, storage: memoryStorage(), fetch: realFetch })
     await other.signIn(EMAIL, PASSWORD)
+    await other.push.registerDevice(phoneRow('d'))
     const devices = await devicesOf()
     const { auth } = await signIn()
-    await hasCount(devices, 1)
+    await hasCount(devices, 2)
     await device.idle()
-    const release = hold(request => request.startsWith('DELETE'))
-    // The list still has the sign-out that `beforeEach` made for the user of the test before
-    network.sent = []
-    // At the same time: after the first one, `Auth` has no refresh token for the second
-    const [, { server }] = await Promise.all([signOutOf(auth), auth.signOutAll()])
+    const { isEnded } = await signOutOf(auth, { everywhere: true })
     // It ends the session of the reader too. A later test must not get that reader, also when this one fails
     readers.delete(`${servers[0].url} ${EMAIL}`)
-    expect(await server).toEqual({ serverEnded: true, error: null })
-    // The removal still waits. If the other request waited too, the limit of 10 s would let both go
-    expect(network.sent).toContain('POST /api/auth/sign-out-all')
-    expect(network.sent).not.toContain('POST /api/auth/sign-out')
-    release()
-    await expect(other.listSessions()).rejects.toMatchObject({ code: 'session_ended' })
+    expect(await isEnded).toBe(true)
     await hasCount(await devicesOf(), 0)
+    expect(removals()).toEqual([])
+})
+
+test('the server removes the phone of a session that expired', async () => {
+    // A server of its own: its clock moves past the idle limit of each session
+    const server = await startCoreServer()
+    onTestFinished(async () => {
+        setActiveServer(null)
+        await server.stop()
+    })
+    const { auth } = await signIn(EMAIL, server)
+    await untilPasses(() => expect(registration()).toBe('registered'))
+    await device.idle()
+
+    const month = 31 * 24 * 60 * 60 * 1000
+    await server.clock.advance(month)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + month)
+    onTestFinished(() => clock.mockRestore())
+    expect(await auth.accessToken()).toBeNull()
+    expect(auth.state).toBe('signedOut')
+    clock.mockRestore()
+
+    const reader = createAuth({ url: server.url, storage: memoryStorage(), fetch: realFetch })
+    await reader.signIn(EMAIL, PASSWORD)
+    expect(await reader.push.devices()).toEqual([])
+    expect(removals()).toEqual([])
+})
+
+test('a sign-out with no network leaves the phone on the server until the session ends', async () => {
+    const reader = await readerOf()
+    const { auth } = await signIn()
+    await untilPasses(() => expect(registration()).toBe('registered'))
+    await device.idle()
+    network.before = async () => {
+        throw new TypeError('no network')
+    }
+    const { isEnded } = await signOutOf(auth)
+    expect(await isEnded).toBe(false)
+    expect(await reader.push.devices()).toHaveLength(1)
+
+    network.before = async () => {}
+    for (const { id, current } of await reader.listSessions()) {
+        if (!current) await reader.endSession(id)
+    }
+    expect(await reader.push.devices()).toEqual([])
 })
 
 test('a removal that comes late does not take the phone from its next user', async () => {
     const [first, second] = [await readerOf(), await readerOf(OTHER)]
-    const phoneRow = {
-        platform: 'ios',
-        token: tokenOf('f'),
-        bundle: 'org.tinycld.app',
-        environment: 'sandbox',
-    } as const
-    const { id } = await first.push.registerDevice(phoneRow)
-    const { id: next } = await second.push.registerDevice(phoneRow)
+    const { id } = await first.push.registerDevice(phoneRow('f'))
+    const { id: next } = await second.push.registerDevice(phoneRow('f'))
     await expect(first.push.removeDevice(id)).rejects.toMatchObject({ code: 'not_found' })
     expect((await second.push.devices()).map(row => row.id)).toEqual([next])
     await second.push.removeDevice(next)
 })
 
-test('with no access token the sign-out ends the session, and the phone stays on the server', async () => {
+test('with no access token the sign-out ends the session, and the phone goes with it', async () => {
     const reader = await readerOf()
     const { url } = servers[0]
-    const stores = { storage: memoryStorage(), plainStorage: memoryStorage(), fetch: sessionFetch }
+    const stores = { storage: memoryStorage(), plainStorage: memoryStorage() }
     const before = createAuth({ url, ...stores })
     await before.signIn(EMAIL, PASSWORD)
-    const { id } = await before.push.registerDevice({
-        platform: 'ios',
-        token: tokenOf('e'),
-        bundle: 'org.tinycld.app',
-        environment: 'sandbox',
-    })
+    const { id } = await before.push.registerDevice(phoneRow('e'))
     const sessions = (await reader.listSessions()).length
     // A new start of the app, with no answer yet
     const { server } = await createAuth({ url, ...stores }).signOut()
     expect(await server).toEqual({ serverEnded: true, error: null })
     expect(await reader.listSessions()).toHaveLength(sessions - 1)
-    expect((await reader.push.devices()).map(row => row.id)).toEqual([id])
-    await reader.push.removeDevice(id)
+    expect((await reader.push.devices()).map(row => row.id)).not.toContain(id)
+    expect(removals()).toEqual([])
 })
 
-test('a phone whose session the server ended registers again at the next sign-in', async () => {
+test('a session that another device ended loses its phone, and the next sign-in registers again', async () => {
     const reader = await readerOf()
     const { auth } = await signIn()
     await untilPasses(() => expect(device.useThisPhone.getState().registration).toBe('registered'))
     for (const { id, current } of await reader.listSessions()) {
         if (!current) await reader.endSession(id)
     }
+    expect(await reader.push.devices()).toEqual([])
     await untilPasses(() => expect(auth.state).toBe('signedOut'))
     expect(savedDevice(servers[0].url)).toBeUndefined()
+    expect(removals()).toEqual([])
     await signIn()
     await untilPasses(async () => {
         const rows = await reader.push.devices()
@@ -565,93 +612,24 @@ test('an old row stays in the list when the user removed the phone in a browser'
 const isInList = (url: string) => readServers().some(({ origin }) => origin === url)
 
 /** The phone is on the first server, and the second one is on the screen. */
-async function signInOnBoth(email = EMAIL) {
-    const devices = await devicesOf(email)
-    const { auth } = await signIn(email)
+async function signInOnBoth() {
+    const devices = await devicesOf()
+    await signIn()
     await hasCount(devices, 1)
     await device.idle()
-    const bearer = `Bearer ${await auth.accessToken()}`
-    await signIn(email, servers[1])
+    await signIn(EMAIL, servers[1])
     await device.idle()
     network.sent = []
-    return { devices, bearer, url: servers[0].url }
+    return { devices, url: servers[0].url }
 }
 
-/**
- * The server refuses `bearer` for a removal until the app asks for a new token. The new one can have the same text: a
- * server signs the same token two times in one second.
- */
-const expired =
-    (bearer: string): typeof noAnswer =>
-    (request, init) =>
-        request.startsWith('DELETE') &&
-        !network.sent.includes('POST /api/auth/refresh') &&
-        new Headers(init?.headers).get('authorization') === bearer
-            ? Response.json({ error: { code: 'token_expired', message: 'old' } }, { status: 401 })
-            : undefined
-
-test('a removed server loses the phone when the app has only an expired token for it', async () => {
-    const { devices, bearer, url } = await signInOnBoth()
-    const reader = await readerOf()
-    const sessions = (await reader.listSessions()).length
-    network.answer = expired(bearer)
-    await removeSavedServer(url)
-    expect(isInList(url)).toBe(false)
-    expect(await devices()).toEqual([])
-    await untilPasses(async () => expect(await reader.listSessions()).toHaveLength(sessions - 1))
-})
-
-test('a removed server that does not answer leaves the list after 10 s, and no token stays', async () => {
+test('a removed server that is not on the screen loses the phone, with an access token that is too old', async () => {
     const { devices, url } = await signInOnBoth()
-    const writes = vi.spyOn(tokenStorage, 'set')
-    const release = hold(() => true)
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-        const removed = removeSavedServer(url)
-        await vi.advanceTimersByTimeAsync(9_999)
-        expect(useLeavingServers.getState().origins).toEqual([url])
-        expect(isInList(url)).toBe(true)
-        await vi.advanceTimersByTimeAsync(1)
-        await removed
-        // The request of the sign-out also tries the removal, for 10 s
-        await vi.advanceTimersByTimeAsync(10_000)
-    } finally {
-        vi.useRealTimers()
-    }
+    await servers[0].clock.advance(60 * 60 * 1000)
+    await forgetServer(url)
     expect(isInList(url)).toBe(false)
-    expect(useLeavingServers.getState().origins).toEqual([])
-
-    // The answers come now. A token that the app keeps would be of a server that no list shows
-    release()
-    await untilPasses(() => {
-        expect(network.answered).toContain('POST /api/auth/refresh')
-        expect(network.answered).toContain('POST /api/auth/sign-out')
-    })
-    for (const [key] of writes.mock.calls) expect(await tokenStorage.get(key)).toBeNull()
-    expect(writes).toHaveBeenCalled()
-    writes.mockRestore()
-
-    // The device stays there (G129)
-    const [{ id }] = await devices()
-    await (await readerOf()).push.removeDevice(id)
-})
-
-test('a server that gave no answer at its removal gets the phone again after the next sign-in', async () => {
-    const { devices, url } = await signInOnBoth()
-    const release = hold(request => request === 'POST /api/auth/refresh')
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-        const removed = removeSavedServer(url)
-        await vi.advanceTimersByTimeAsync(10_000)
-        await removed
-    } finally {
-        vi.useRealTimers()
-    }
-    // The renewal still waits. It must not keep the other changes of this server waiting
-    await signIn()
-    await untilPasses(() => expect(registration()).toBe('registered'))
-    await hasCount(devices, 1)
-    release()
+    await hasCount(devices, 0)
+    expect(removals()).toEqual([])
 })
 
 test('a registration that is on its way when the server is removed leaves no phone behind', async () => {
@@ -660,23 +638,18 @@ test('a registration that is on its way when the server is removed leaves no pho
     network.after = async request => {
         if (request === `POST ${DEVICES}`) await answer.promise
     }
-    const { auth } = await signIn()
+    await signIn()
     // The server has the phone, and the app does not have the answer
     await hasCount(devices, 1)
-    const bearer = `Bearer ${await auth.accessToken()}`
     // The one answer stays held, and the other server gets its own
     network.after = async () => {}
     await signIn(EMAIL, servers[1])
-    network.sent = []
-    // The request of the sign-out cannot remove the phone: its token is too old
-    network.answer = expired(bearer)
-    const removed = removeSavedServer(servers[0].url)
-    // The answer comes while the removal is in work, or after the sign-out of a removal that did not wait for it
-    await Promise.race([removed, new Promise(done => setTimeout(done, 500))])
+    await forgetServer(servers[0].url)
     answer.resolve()
-    await removed
     await device.idle()
-    expect(await devices()).toEqual([])
+    await hasCount(devices, 0)
+    expect(savedDevice(servers[0].url)).toBeUndefined()
+    expect(removals()).toEqual([])
 })
 
 test('a removed server whose session is over leaves the list', async () => {
@@ -685,22 +658,20 @@ test('a removed server whose session is over leaves the list', async () => {
     for (const { id, current } of await reader.listSessions()) {
         if (!current) await reader.endSession(id)
     }
-    await removeSavedServer(url)
+    await forgetServer(url)
     expect(isInList(url)).toBe(false)
-    // Nobody can remove the device with a session that is over (G129)
-    const [{ id }] = await devices()
-    await reader.push.removeDevice(id)
+    expect(await devices()).toEqual([])
+    expect(removals()).toEqual([])
 })
 
-test('a removed server where the phone is not registered gets no renewal', async () => {
-    phone.isGranted = false
-    await signIn()
-    await signIn(EMAIL, servers[1])
-    await device.idle()
-    network.sent = []
-    await removeSavedServer(servers[0].url)
-    expect(isInList(servers[0].url)).toBe(false)
-    expect(network.sent).not.toContain('POST /api/auth/refresh')
+test('a server that a full list drops loses the phone', async () => {
+    const { devices, url } = await signInOnBoth()
+    for (let i = 2; isInList(url); i += 1) {
+        expect(i).toBeLessThanOrEqual(MAX_SAVED_SERVERS)
+        addServer(`https://s${i}.example.com`)
+    }
+    await hasCount(devices, 0)
+    expect(removals()).toEqual([])
 })
 
 test('the channel of Android is there before any question', () => {
@@ -854,55 +825,7 @@ test('an open app shows only what is for a user who is signed in', async () => {
     expect(currentDb()).toBeNull()
 })
 
-/** A removal of the first server that is in work: the request that removes the phone waits. */
-async function removalInWork() {
-    // Another user than most tests: a server refuses too many sign-ins of one user in a short time
-    const both = await signInOnBoth(OTHER)
-    const release = hold(request => request.startsWith(`DELETE ${DEVICES}`))
-    const removed = removeSavedServer(both.url)
-    await untilPasses(() =>
-        expect(network.sent.some(one => one.startsWith(`DELETE ${DEVICES}`))).toBe(true)
-    )
-    return { ...both, release, removed }
-}
-
-test('a server that goes out of the list is not a way to it', async () => {
-    const { url, release, removed } = await removalInWork()
-    expect(switchToServer(url)).toBe(false)
-    expect(getResolvedAddress()).toBe(servers[1].url)
-    release()
-    await removed
-    expect(switchToServer(url)).toBe(true)
-    expect(getResolvedAddress()).toBe(url)
-})
-
-test.each([
-    ['a typed address', (url: string) => connectToServer(url)],
-    ['an app link', (url: string) => openLinkServer(url, () => true)],
-])('%s of a server that is leaving goes there after the removal', async (_name, go) => {
-    const { url, release, removed } = await removalInWork()
-    const gone = go(url)
-    release()
-    await Promise.all([removed, gone])
-    expect(getResolvedAddress()).toBe(url)
-    expect(isInList(url)).toBe(true)
-})
-
-test('no registration starts for a server that goes out of the list', async () => {
-    const { devices, url, release, removed } = await removalInWork()
-    // As a press on a notification of this server does
-    setActiveServer(url)
-    // A new token would make a new row, which nothing removes after the sign-out
-    phone.token = tokenOf('b')
-    phone.tellToken?.({ type: 'ios', data: tokenOf('b') })
-    release()
-    await removed
-    await device.idle()
-    expect(network.sent).not.toContain(`POST ${DEVICES}`)
-    expect(await devices()).toEqual([])
-})
-
-// The last ones: each starts the app again, and the apps of before stay open beside it
+// The last one: it starts the app again, and the app of before stays open beside it
 test('a phone that its user removed stays away after a new start of the app', async () => {
     const devices = await devicesOf()
     const { auth, user } = await signIn()
@@ -917,53 +840,4 @@ test('a phone that its user removed stays away after a new start of the app', as
     await signOutOf(auth)
     await signIn()
     await hasCount(devices, 1)
-    await device.idle()
-    // With two apps open, the sign-out of the next test cannot remove the phone
-    const [{ id }] = await devices()
-    await (await readerOf()).push.removeDevice(id)
-})
-
-test('a start of the app after the removal of the phone, and before that of the server, registers again', async () => {
-    const { devices, url } = await signInOnBoth(OTHER)
-    const answer = Promise.withResolvers<void>()
-    // The server removed the phone, and the app does not have the answer: its row is still saved
-    network.after = async request => {
-        if (request.startsWith(`DELETE ${DEVICES}`)) await answer.promise
-    }
-    const removed = removeSavedServer(url)
-    await hasCount(devices, 0)
-    // The old removal waits for this answer to the end of the test, as after a stop of the process
-    network.after = async () => {}
-    device = startApp()
-    setActiveServer(url)
-    await untilPasses(() => expect(registration()).toBe('registered'))
-    await hasCount(devices, 1)
-    await device.idle()
-    const [{ id }] = await devices()
-    expect(savedDevice(url)?.id).toBe(id)
-    answer.resolve()
-    await removed
-    await device.idle()
-    // With two apps open, the sign-out of the next test cannot remove the phone from any server
-    for (const server of servers) {
-        const reader = await readerOf(OTHER, server)
-        for (const row of await reader.push.devices()) await reader.push.removeDevice(row.id)
-    }
-})
-
-test('a start of the app during the removal of a server leaves the phone registered', async () => {
-    const { devices, url } = await signInOnBoth()
-    const release = hold(request => request.startsWith(`DELETE ${DEVICES}`))
-    const removed = removeSavedServer(url)
-    await untilPasses(() =>
-        expect(network.sent.some(one => one.startsWith(`DELETE ${DEVICES}`))).toBe(true)
-    )
-    // The new app has only what the phone saved
-    device = startApp()
-    setActiveServer(url)
-    await device.idle()
-    expect(registration()).toBe('registered')
-    expect(await devices()).toHaveLength(1)
-    release()
-    await removed
 })

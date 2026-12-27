@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startServer, type TestServer } from '@ferrobase/client/testing'
+import { startServer } from '@ferrobase/client/testing'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
+import { startWithLog } from '@tinycld/core/server/internal/server-log'
 import { vi } from 'vitest'
 
 /** The memory of a call, in MiB. It is the default of the server, and here a fixed value: the environment can change it. */
@@ -11,88 +11,79 @@ export const CALL_MEMORY = 16
 export const KIB = 1024
 
 /**
- * The least memory in KiB that the server code of core leaves for the data of a call: 8,500 by the owner's decision of
- * 2026-12-25, interim until the pin has Ferrobase gap G125. The largest need of a real call that the floor was made for is
- * the list of persons with 4,300 users: 7,805 KiB, measured on a Mac, and about 8,641 expected on Linux. So between 8,500
- * and that need, the check no longer proves that this call fits: it only bounds the growth of the code. A submit of a form
- * with a very large definition needs more still: see `docs/v1/call-memory.md`. A server on Linux leaves about 660 KiB less
- * than one on macOS, so a change can pass on a Mac and fail in CI.
+ * The least room in KiB that the load of core's server code leaves of `CALL_MEMORY`. The load takes no memory from a
+ * call, and the server starts with a load of up to 64 MiB: this check only bounds the growth of the load. INTERIM: the
+ * owner decides the number.
  *
- * Remove or raise when the pin has G125.
+ * Measured at the pin `c3f57962b`: 8,384 KiB on a Mac, 8,416 KiB on Linux in CI.
  */
-export const FLOOR = 8500
+export const FLOOR = 6000
 
-/**
- * Server code that leaves a call only the memory of the floor. With it, a test of large data has the same memory on each
- * system, and stays the same while the code of core grows. The server needs `CALL_MEMORY`, and no runtime that stays.
- */
-export async function codeToFloor(): Promise<string> {
-    const above = Math.max(0, (await freeCallMemory()) - FLOOR)
-    return `\nglobalThis.memoryAboveTheFloor = new Uint8Array(${above * KIB})\n`
-}
+/** The step of the measurement. A smaller one costs more starts of a server. */
+const STEP = 16
 
-// The buffer is one allocation, and the engine counts its size. So the largest one that a call can hold is the memory that
-// the engine, the server code of core and this package leave.
 const SERVER = `
 import { routes } from 'ferrobase:server'
 
-routes.post(
-    '/hold',
-    async request => {
-        const held = new Uint8Array(Number(await request.text()))
-        return new Response(String(held.length))
-    },
-    { public: true }
-)
+routes.get('/ready', async () => new Response('ok'), { public: true })
 `
 
 /**
- * The memory in KiB that a route call has for its data, in an app with only core and a package with one small route. Each
- * new runtime loads the server code of all packages, and that code counts against the memory of the call.
+ * The room in KiB that the load leaves, in an app with only core and a package with one small route: the largest buffer
+ * that a module can also make when it loads, with a server that still starts.
  *
  * The count of the engine gives the number, not the memory or the load of the machine. It is the same in each run on one
- * system. On Linux it is less than on macOS: there the engine adds 8 bytes to each allocation (`MALLOC_OVERHEAD`).
+ * system, and differs a little between systems.
  *
  * `change` can change the copy of the app before the server starts.
  */
-export async function freeCallMemory(change?: (app: ScratchApp) => void): Promise<number> {
-    const directory = mkdtempSync(join(tmpdir(), 'tinycld-call-memory-'))
+export async function roomAtLoad(change?: (app: ScratchApp) => void): Promise<number> {
     const app = makeScratchApp({ 'server/index.ts': SERVER })
     try {
         addPage(app)
         change?.(app)
+        const entry = join(app.dir, 'packages/widgets/server/index.ts')
+        const code = readFileSync(entry, 'utf8')
+        const starts = (kib: number) => {
+            writeFileSync(entry, `${code}\nglobalThis.heldAtLoad = new Uint8Array(${kib * KIB})\n`)
+            return startsInItsMemory(app)
+        }
         vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
+        // The load has a limit of its own, 64 MiB by default. The probe needs a small one, to see where the load ends
+        vi.stubEnv('FERROBASE_SERVER_CODE_LOADED_MEMORY_MAX_MB', String(CALL_MEMORY))
         // A runtime that stays has what the calls before left in it
         vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
-        // The log says that a call had no memory, and the environment can turn it off
+        // The log says that the load had no memory, and the environment can turn it off
         vi.stubEnv('RUST_LOG', 'error')
-        const server = await startWithLog(directory, binary =>
-            startServer({ app: app.dir, binary, env: 'test' })
-        )
-        try {
-            return await largestBuffer(server)
-        } finally {
-            await server.stop()
+        if (!(await starts(0))) throw new Error(`The load is over ${CALL_MEMORY} MiB`)
+        let fits = 0
+        let tooLarge = CALL_MEMORY * KIB
+        if (await starts(tooLarge))
+            throw new Error(`A load can hold ${CALL_MEMORY} MiB: the limit is not used`)
+        while (tooLarge - fits > STEP) {
+            const middle = Math.floor((fits + tooLarge) / 2)
+            if (await starts(middle)) fits = middle
+            else tooLarge = middle
         }
+        return fits
     } finally {
         vi.unstubAllEnvs()
         app.remove()
-        rmSync(directory, { recursive: true, force: true })
     }
 }
 
 /**
- * The memory in KiB that each import of `server/index.ts` takes, in the order of the file. A module that two of them use
- * counts for the first one.
+ * The memory in KiB that the load of each import of `server/index.ts` takes, in the order of the file. A module that two
+ * of them use counts for the first one.
  */
 export async function partsOfCallMemory(): Promise<{ part: string; kib: number }[]> {
     const imports = importsOf(readFileSync(join(import.meta.dirname, '../index.ts'), 'utf8'))
     const parts: { part: string; kib: number }[] = []
-    let free = CALL_MEMORY * KIB
+    let room = CALL_MEMORY * KIB
     const add = async (part: string, change: (app: ScratchApp) => void) => {
-        const next = await freeCallMemory(change)
-        parts.push({ part, kib: free - next })
-        free = next
+        const next = await roomAtLoad(change)
+        parts.push({ part, kib: room - next })
+        room = next
     }
     await add('the engine', removeCore)
     await add('core with no import in server/index.ts', app => setIndex(app, 'export {}'))
@@ -126,33 +117,21 @@ function removeCore(app: ScratchApp) {
     writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(/, core: '[^']*'/, ''))
 }
 
-async function largestBuffer(server: TestServer): Promise<number> {
-    if (!(await canHold(server, 0))) throw new Error('A call that does nothing has no memory')
-    let fits = 0
-    let tooLarge = CALL_MEMORY * KIB
-    if (await canHold(server, tooLarge))
-        throw new Error(`A call can hold ${CALL_MEMORY} MiB: the limit is not used`)
-    while (tooLarge - fits > 1) {
-        const middle = Math.floor((fits + tooLarge) / 2)
-        if (await canHold(server, middle)) fits = middle
-        else tooLarge = middle
-    }
-    return fits
-}
-
-async function canHold(server: TestServer, kib: number): Promise<boolean> {
-    const size = String(kib * KIB)
+/** False only when the load passed its limit. Another failure of the start is an error of the test. */
+async function startsInItsMemory(app: ScratchApp): Promise<boolean> {
+    // A log of its own: the text of an earlier start must not explain this one
+    const directory = mkdtempSync(join(tmpdir(), 'tinycld-call-memory-'))
     try {
-        await withLog(server, async () => {
-            const response = await server.fetch('/api/widgets/hold', { method: 'POST', body: size })
-            const answer = await response.text()
-            if (!response.ok || answer !== size)
-                throw new Error(`A call with ${size} bytes: ${response.status} ${answer}`)
-        })
+        const server = await startWithLog(directory, binary =>
+            startServer({ app: app.dir, binary, env: 'test' })
+        )
+        await server.stop()
         return true
     } catch (error) {
-        // `withLog` puts the log of the call into the message. A call that fails for another reason is an error of the test
-        if (error instanceof Error && error.message.includes('out of memory')) return false
+        if (error instanceof Error && error.message.includes('past the most loaded size'))
+            return false
         throw error
+    } finally {
+        rmSync(directory, { recursive: true, force: true })
     }
 }

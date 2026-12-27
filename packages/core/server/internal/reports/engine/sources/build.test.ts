@@ -1,4 +1,11 @@
-import { ferrobaseSchema } from '@ferrobase/client/schema'
+import {
+    collection,
+    defineSchema,
+    ferrobaseSchema,
+    int,
+    or,
+    text as textField,
+} from '@ferrobase/client/schema'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { catalogOf } from '@tinycld/core/server/internal/reports/engine/sources/catalog'
 import {
@@ -110,6 +117,68 @@ describe('a sound source', () => {
 
     test('is there with no schema too, as on the server', () => {
         expect(buildSources([teams(), sales()], null).sources.size).toBe(2)
+    })
+})
+
+describe('a column with a read rule of its own', () => {
+    const compiled = defineSchema({
+        sales: collection({
+            fields: { total: int(), currency: textField(), note: textField() },
+            fieldRules: { note: { read: () => or() } },
+            rules: {},
+        }),
+    }).compiled
+    const masked = { ...schema, ...schemaInfoOf('zoo', compiled) }
+    const problemsWith = (
+        maskedColumns?: string[],
+        reads: ReportField[] = [field('note', 'text')]
+    ) =>
+        buildSources([sales('total', { links: [], maskedColumns, fields: reads })], masked)
+            .problems['zoo.sales']
+
+    // The server refuses a filter on it, so a report with one would fail
+    test('needs a place in the source when a field reads it', () => {
+        expect(problemsWith()).toEqual([
+            'the column "note" has a read rule, so it needs a place in `maskedColumns`',
+        ])
+        expect(problemsWith(['note'])).toBeUndefined()
+        expect(problemsWith(undefined, [field('currency', 'text')])).toBeUndefined()
+    })
+
+    test('needs a place in the source when a link of another source reads it', () => {
+        const hidden = {
+            ...schema['zoo/sales']?.fields,
+            team: { ...relation('zoo/teams'), isMasked: true },
+        }
+        const { problems } = buildSources([teams(), sales()], {
+            ...schema,
+            'zoo/sales': { fields: hidden },
+        })
+        expect(problems['zoo.sales']).toEqual([
+            'the column "team" has a read rule, so it needs a place in `maskedColumns`',
+        ])
+    })
+
+    test('needs a place in the source when its link to itself reads it', () => {
+        const tree = (maskedColumns?: string[]): ReportSource => ({
+            ...teams({ links: [toMany('children', 'zoo.teams', 'parent')] }),
+            maskedColumns,
+        })
+        const info = {
+            'zoo/teams': {
+                fields: { name: text, parent: { ...relation('zoo/teams'), isMasked: true } },
+            },
+        }
+        expect(buildSources([tree()], info).problems['zoo.teams']).toEqual([
+            'the column "parent" has a read rule, so it needs a place in `maskedColumns`',
+        ])
+        expect(buildSources([tree(['parent'])], info).problems).toEqual({})
+    })
+
+    test('a name of another column is a problem', () => {
+        expect(problemsWith(['note', 'currency'])).toEqual([
+            '`maskedColumns` names "currency", and the source reads no such column with a read rule',
+        ])
     })
 })
 
@@ -342,6 +411,7 @@ describe('a source with a part that is no list or no object', () => {
         ],
         ['aliases null', { ...sales(), aliases: null }, '`aliases` is no object'],
         ['watch a text', { ...sales(), watch: 'zoo/teams' }, '`watch` is no list'],
+        ['maskedColumns a text', { ...sales(), maskedColumns: 'a' }, '`maskedColumns` is no list'],
         ['a slowRule of a number', { ...sales(), slowRule: 5 }, '`slowRule` is no text'],
         ['parts no list', { ...sales(), reads: { parts: {} } }, '`reads.parts` is no list'],
         [

@@ -15,11 +15,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 
-// The text of the error has 18 MB, and a run has 16 MiB: the server ends the run, and no `catch` sees it. Not a delete that
+// The text of the error has 14 MB, under the 16 MiB that one value can have, and a run has 16 MiB: the server ends the run, and no `catch` sees it. Not a delete that
 // takes too long: the server cannot stop one, so its work takes longer than the test on a busy machine
 const ENDLESS = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
-    BEGIN SELECT RAISE(ABORT, hex(zeroblob(9000000))); END`
+    BEGIN SELECT RAISE(ABORT, hex(zeroblob(7000000))); END`
 const REFUSED = `CREATE TRIGGER probe_delete BEFORE DELETE ON core_form_submissions
     WHEN OLD.client_id LIKE 'endless%'
     BEGIN SELECT RAISE(ABORT, 'the probe fails the delete'); END`

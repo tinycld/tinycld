@@ -1,6 +1,7 @@
 import {
     boundOf,
     type ColumnBound,
+    filterOf,
     hasMostRows,
     type StoredField,
     widest,
@@ -11,15 +12,23 @@ import {
     type TablePart,
 } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { utcDay } from '@tinycld/core/server/internal/reports/engine/sql/days'
+import { filterSets } from '@tinycld/core/server/internal/reports/engine/sql/filters'
 import {
     alias,
+    type FieldFilter,
+    type FieldValue,
     field,
+    MOST_PRIOR_ROWS,
     type Name,
+    type Prior,
+    type PriorFilter,
     type Rows,
     rowsSql,
     type Source,
     type Stored,
     storedSql,
+    storedStatement,
+    type Table,
     table,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { selectValue } from '@tinycld/core/server/internal/reports/engine/sql/text'
@@ -33,6 +42,8 @@ import type { SourceField } from '@tinycld/core/shared/internal/reports/definiti
 export class Names {
     #count = 0
     readonly #sets = new Map<Name, Name>()
+    readonly #rows = new Map<Name, RowSet>()
+    #before?: Map<Place, Map<Branch, Before | undefined>>
 
     /** `set`: the rows that have the value of this name. */
     next(letter: string, set?: Name): Name {
@@ -45,6 +56,39 @@ export class Names {
     setOf(name: Name): Name | undefined {
         return this.#sets.get(name)
     }
+
+    register(rows: RowSet) {
+        this.#rows.set(rows.name, rows)
+    }
+
+    /** The set that has the value of this name. A value of a step has none. */
+    rowsOf(name: Name): RowSet | undefined {
+        const set = this.setOf(name)
+        return set && this.#rows.get(set)
+    }
+
+    /** Writes the rows of the sets. No set changes in that time, so each statement before it is made one time. */
+    write<T>(make: () => T): T {
+        this.#before = new Map()
+        try {
+            return make()
+        } finally {
+            this.#before = undefined
+        }
+    }
+
+    once(place: Place, branch: Branch, make: () => Before | undefined): Before | undefined {
+        const known = this.#before?.get(place) ?? new Map<Branch, Before | undefined>()
+        this.#before?.set(place, known)
+        // Each link has the statement of the link before in it, so without this the work grows two times with each link
+        if (!known.has(branch)) known.set(branch, make())
+        return known.get(branch)
+    }
+}
+
+/** A statement that runs before, with all its values. */
+interface Before extends Omit<Prior, 'column'> {
+    readonly values: readonly Stored[]
 }
 
 /** The rows of another set, or of a step, that these rows belong to. */
@@ -54,6 +98,8 @@ export interface Parent {
     readonly ids: Name
     /** The field here that holds the id of the parent: `id` for the records that the parents name. */
     readonly backField: string
+    /** The ids themselves, when they are known before the statement. */
+    readonly values?: readonly string[]
 }
 
 /** The values `ids` of other rows, blank or not, that a value of these rows is equal to. */
@@ -72,10 +118,34 @@ interface Place {
     readonly union: Map<string, Name>
     /** The conditions of `scope`: a record outside of them is as a hidden one. */
     readonly scope: readonly Rows[]
-    readonly join?: { readonly id: Stored; readonly to: Stored; readonly required: boolean }
+    /** Those that an index can serve, by the key of the field. */
+    readonly scopeFilters: readonly FieldFilter[]
+    readonly join?: {
+        readonly from: Place
+        readonly id: Stored
+        readonly to: Stored
+        readonly required: boolean
+    }
 }
 
-const rowsOf = ({ collection }: TablePart) => table(collection)
+/** The own value of a set with `Known` is one of the values there, or it is blank. `all`: the rows of both. */
+type Branch = 'found' | 'blank' | 'all'
+
+/** What one read of a place has. */
+interface PlaceRead {
+    readonly place: Place
+    readonly bounds: readonly ColumnBound[]
+    readonly branch: Branch
+    /** The place of the rows themselves, with the test of the parent. */
+    readonly hasParent: boolean
+}
+
+const joinedRead = (place: Place, branch: Branch): PlaceRead => ({
+    place,
+    bounds: [],
+    branch,
+    hasParent: false,
+})
 
 const partValue = (part: TablePart, key: string): Stored => {
     const column = part.columns.get(key)
@@ -91,11 +161,28 @@ function storedValue(column: Stored, { type, textDay }: SourceField): Stored {
     return type === 'select' || type === 'relation' ? selectValue(column) : column
 }
 
+const SCALARS: Partial<Record<SourceField['type'], string>> = {
+    number: 'number',
+    money: 'number',
+    bool: 'boolean',
+    text: 'string',
+    select: 'string',
+    relation: 'string',
+}
+
+/**
+ * The condition beside the rows finds the number 5 for the text '5', and the filter of the server does not. A day is a part
+ * of an instant, which no filter reads, and nobody asks for one instant.
+ */
+const isOfType = ({ type }: SourceField, value: FieldValue) => typeof value === SCALARS[type]
+
 /** Rows of one source that the reader may see, each with the records that its `toOne` links name. */
 export class RowSet {
     readonly name: Name
     readonly #places = new Map<string, Place>()
-    readonly #columns = new Map<string, { name: Name; value: Stored }>()
+    readonly #columns = new Map<string, { name: Name; value: Stored; place: Place }>()
+    /** The values that the filters of other sets need. */
+    readonly #asked = new Set<Name>()
     #bounds: readonly ColumnBound[] = []
     readonly #parent?: Parent
     #known?: Known
@@ -109,15 +196,23 @@ export class RowSet {
         parent?: Parent
     ) {
         this.name = names.next('v')
+        names.register(this)
         this.#places.set('', this.#placeOf(source))
         if (!parent) return
         this.#parent = parent
+        names.rowsOf(parent.ids)?.ask(parent.ids)
         this.parentId = names.next('p', this.name)
         const base = this.#place([])
         this.#columns.set('parent', {
             name: this.parentId,
             value: this.#column(base, parent.backField),
+            place: base,
         })
+    }
+
+    /** Another set needs this value in a statement before. */
+    ask(name: Name) {
+        this.#asked.add(name)
     }
 
     #table(source: string): SourceTable {
@@ -128,7 +223,8 @@ export class RowSet {
 
     #placeOf(source: string): Place {
         const table = this.#table(source)
-        const place = { name: this.names.next('t'), table, union: new Map<string, Name>() }
+        const name = this.names.next('t')
+        const place = { name, table, union: new Map<string, Name>(), scopeFilters: [] }
         if (!table.entry.scope) return { ...place, scope: [] }
         // Without them, the report would show the rows of each page
         if (!table.conditions) throw new Error(`the scope of ${source} has no query`)
@@ -139,7 +235,12 @@ export class RowSet {
             const value = field.type === 'date' ? storedValue(column, field) : column
             return rowsSql`${value} = ${equals}`
         })
-        return { ...place, scope }
+        const scopeFilters = table.conditions.flatMap(({ field, equals }) =>
+            equals !== undefined && isOfType(field, equals)
+                ? [{ field: field.key, values: [equals] }]
+                : []
+        )
+        return { ...place, scope, scopeFilters }
     }
 
     #place(hops: readonly Hop[]): Place {
@@ -152,7 +253,7 @@ export class RowSet {
         const to = this.#column(from, hop.link.field)
         const base = this.#placeOf(hop.to.key)
         const id = this.#column(base, 'id', true)
-        const place: Place = { ...base, join: { id, to, required: hop.required } }
+        const place: Place = { ...base, join: { from, id, to, required: hop.required } }
         this.#places.set(key, place)
         return place
     }
@@ -172,18 +273,18 @@ export class RowSet {
         return storedSql`${name}.${column}`
     }
 
-    #value(id: string, make: () => Stored): Name {
+    #value(id: string, place: Place, make: () => Stored): Name {
         const known = this.#columns.get(id)
         if (known) return known.name
         const name = this.names.next('x', this.name)
-        this.#columns.set(id, { name, value: make() })
+        this.#columns.set(id, { name, value: make(), place })
         return name
     }
 
     /** The value of a field of the record at the end of the links, null when the reader cannot see that record. */
     field(hops: readonly Hop[], read: SourceField): Name {
         const place = this.#place(hops)
-        return this.#value(`${hopsKey(hops)}.${read.key}`, () =>
+        return this.#value(`${hopsKey(hops)}.${read.key}`, place, () =>
             storedValue(this.#column(place, read.key, true), read)
         )
     }
@@ -191,7 +292,7 @@ export class RowSet {
     /** The id of the record at the end of the links. */
     id(hops: readonly Hop[]): Name {
         const place = this.#place(hops)
-        return this.#value(`${hopsKey(hops)}.id`, () => this.#column(place, 'id', true))
+        return this.#value(`${hopsKey(hops)}.id`, place, () => this.#column(place, 'id', true))
     }
 
     /** Only the rows inside the bound: an index can find them. */
@@ -217,6 +318,52 @@ export class RowSet {
         const test = (column: Stored) => storedSql`${column} IN (SELECT ${ids} FROM ${name})`
         const bound = boundOf({ key, isLink }, test, {})
         this.#known = { name, ids, own, bound }
+        this.names.rowsOf(ids)?.ask(ids)
+    }
+
+    /** The values of `name` here, from a statement that can run before. */
+    prior(name: Name): Prior | undefined {
+        const column = [...this.#columns.values()].find(one => one.name === name)
+        return column && this.#priorOf(column.place, column.value, 'all')
+    }
+
+    /**
+     * The value of a place in a statement of these rows alone. It can have more rows than this set: a filter that comes from it
+     * then keeps more rows, and the tests beside the rows are still there.
+     */
+    #priorOf(place: Place, value: Stored, branch: Branch): Prior | undefined {
+        const found = this.names.once(place, branch, () => this.#before(place, branch))
+        if (!found) return
+        const { values, ...prior } = found
+        return { ...prior, column: values.indexOf(value) }
+    }
+
+    #before(place: Place, branch: Branch): Before | undefined {
+        const base = this.#place([])
+        const read = { place: base, bounds: this.#bounds, branch, hasParent: false }
+        // It would read the first rows of a full read for nothing
+        if (!base.table.parts.every(part => this.#isNarrow(read, part))) return
+        const places = [...this.#places.values()]
+        const values = [
+            ...places.flatMap(({ join }) => (join?.from === place ? [join.to] : [])),
+            ...[...this.#columns.values()].flatMap(column =>
+                column.place === place && this.#asked.has(column.name) ? [column.value] : []
+            ),
+        ]
+        const columns = values.map((one, i) => rowsSql`${one} AS ${alias(`c${i}`)}`)
+        const chain: Place[] = []
+        for (let at: Place | undefined = place; at?.join; at = at.join.from) chain.unshift(at)
+        const rows = this.#rows(read)
+        let from = rowsSql`${rows} AS ${base.name}`
+        for (const one of chain) from = this.#joined(from, one, branch, false)
+        const tests = [...base.scope, ...this.#tests(read)]
+        const where = tests.length > 0 ? rowsSql`WHERE ${rowsSql.join(tests, ' AND ')}` : rowsSql``
+        const statement = storedStatement(
+            rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${from} ${where} LIMIT ${MOST_PRIOR_ROWS + 1}`
+        )
+        const { join } = place
+        const inner = join && this.#priorOf(join.from, join.to, branch)?.statement
+        return { statement, values, base: rows, ...(inner && { inner }) }
     }
 
     #parentTest(column: Stored): Rows[] {
@@ -224,86 +371,155 @@ export class RowSet {
         return parent ? [rowsSql`${column} IN (SELECT ${parent.ids} FROM ${parent.name})`] : []
     }
 
+    #isFullRead = (bounds: readonly ColumnBound[]) => !this.#parent && hasMostRows(bounds)
+
     #test(bound: ColumnBound, column: Stored, all: readonly ColumnBound[]): Rows {
         // The `+` keeps SQLite from the index
-        const isFullRead = !this.#parent && hasMostRows(all)
-        return rowsSql`${bound.test(isFullRead ? storedSql`+${column}` : column)}`
+        return rowsSql`${bound.test(this.#isFullRead(all) ? storedSql`+${column}` : column)}`
     }
 
-    #unionRows({ table, union }: Place, bounds: readonly ColumnBound[], isBase: boolean): Rows {
-        const read = table.parts.filter(part => bounds.every(bound => bound.canHold(part)))
+    /** The values of the rows around that the rows of the place belong to, by the column that has them. */
+    #priorsOf({ place, branch }: PlaceRead, part: TablePart): PriorFilter[] {
+        const { join, table } = place
+        const use = 'values'
+        if (join) {
+            const prior = this.#priorOf(join.from, join.to, branch)
+            return prior ? [{ field: 'id', prior, use }] : []
+        }
+        const priorOf = (name: Name) => this.names.rowsOf(name)?.prior(name)
+        const found: PriorFilter[] = []
+        const parent = this.#parent
+        const back = parent && linkColumn(table, part, parent.backField)
+        const ofParent = back && priorOf(parent.ids)
+        if (ofParent) found.push({ field: back, prior: ofParent, use })
+        const known = this.#known
+        const prior = known && branch !== 'all' && priorOf(known.ids)
+        if (!prior) return found
+        if (branch === 'blank') return [...found, { field: 'id', prior, use: 'blank' }]
+        const { key, isLink } = known.bound
+        const own = isLink ? linkColumn(table, part, key) : part.columns.get(key)
+        return own ? [...found, { field: own, prior, use }] : found
+    }
+
+    #filtersOf({ place, bounds }: PlaceRead, part: TablePart): FieldFilter[] {
+        const { table, scopeFilters } = place
+        const ofScope = scopeFilters.flatMap(filter => {
+            const column = part.columns.get(filter.field)
+            return column ? [{ ...filter, field: column }] : []
+        })
+        const ofBounds = bounds.flatMap(bound => {
+            const { key, isLink } = bound
+            const column = isLink ? linkColumn(table, part, key) : part.columns.get(key)
+            return column ? filterOf(bound, column) : []
+        })
+        const { values, backField } = this.#parent ?? {}
+        const back = !place.join && values && backField && linkColumn(table, part, backField)
+        return [...ofScope, ...ofBounds, ...(back ? [{ field: back, values }] : [])]
+    }
+
+    /** The rows of a part, with the filters that the server puts beside the read rule. */
+    #partRows(read: PlaceRead, part: TablePart): Table {
+        // The server refuses a filter on a field that it hides from some readers
+        const { maskedColumns = [] } = read.place.table.entry
+        const isShown = ({ field }: FieldFilter | PriorFilter) => !maskedColumns.includes(field)
+        const filters = this.#filtersOf(read, part).filter(isShown)
+        return table(part.collection, filters, this.#priorsOf(read, part).filter(isShown))
+    }
+
+    /** An index can find the rows. */
+    #isNarrow(read: PlaceRead, part: TablePart): boolean {
+        const { shape } = this.#partRows(read, part)
+        if (shape.type !== 'table') return false
+        return shape.priors.length > 0 || filterSets(shape.filters).length > 0
+    }
+
+    #unionRows(read: PlaceRead): Rows {
+        const { place, bounds, hasParent } = read
+        const { table, union } = place
+        const held = table.parts.filter(part => bounds.every(bound => bound.canHold(part)))
         // A union of no part has no columns
-        const parts = read.length > 0 ? read : table.parts.slice(0, 1)
+        const parts = held.length > 0 ? held : table.parts.slice(0, 1)
         const selects = parts.map(part => {
             const tests: Rows[] = bounds
                 .filter(({ key }) => part.columns.has(key))
                 .map(bound => this.#test(bound, partValue(part, bound.key), bounds))
-            if (isBase && this.#parent) {
+            if (hasParent && this.#parent) {
                 tests.push(...this.#parentTest(partValue(part, this.#parent.backField)))
             }
-            if (read.length === 0) tests.push(rowsSql`0`)
+            if (held.length === 0) tests.push(rowsSql`0`)
             const columns = [...union].map(
                 ([key, name]) => rowsSql`${partValue(part, key)} AS ${name}`
             )
-            const select = rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${rowsOf(part)}`
+            const from = this.#partRows(read, part)
+            const select = rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${from}`
             if (tests.length === 0) return select
             return rowsSql`${select} WHERE ${rowsSql.join(tests, ' AND ')}`
         })
         return rowsSql`(${rowsSql.join(selects, ' UNION ALL ')})`
     }
 
-    #rows(place: Place, bounds: readonly ColumnBound[] = [], isBase = false): Rows {
-        const { table } = place
+    #rows(read: PlaceRead): Rows {
+        const { table } = read.place
         const [part] = table.parts
-        if (table.isUnion || !part) return this.#unionRows(place, bounds, isBase)
-        return rowsSql`${rowsOf(part)}`
+        if (table.isUnion || !part) return this.#unionRows(read)
+        return rowsSql`${this.#partRows(read, part)}`
     }
 
-    #tests(base: Place, bounds: readonly ColumnBound[]): Rows[] {
-        if (base.table.isUnion) return []
+    #tests({ place, bounds, hasParent }: PlaceRead): Rows[] {
+        if (place.table.isUnion) return []
         const tests = bounds.map(bound =>
-            this.#test(bound, this.#column(base, bound.key, !bound.isLink), bounds)
+            this.#test(bound, this.#column(place, bound.key, !bound.isLink), bounds)
         )
         const parent = this.#parent
-        if (parent) tests.push(...this.#parentTest(this.#column(base, parent.backField)))
+        if (parent && hasParent)
+            tests.push(...this.#parentTest(this.#column(place, parent.backField)))
         return tests
+    }
+
+    /** `from` with the records of a link. A row with no record that the reader sees stays, when it is not `isRequired`. */
+    #joined(from: Rows, place: Place, branch: Branch, isRequired: boolean): Rows {
+        const { join, name, scope } = place
+        if (!join) return from
+        const on = rowsSql.join([rowsSql`${join.id} = ${join.to}`, ...scope], ' AND ')
+        const rows = rowsSql`${this.#rows(joinedRead(place, branch))} AS ${name}
+                ON ${on}`
+        return isRequired ? rowsSql`${from} JOIN ${rows}` : rowsSql`${from} LEFT JOIN ${rows}`
     }
 
     /** The rows with each value that was asked for up to now. */
     source(): Source {
         const known = this.#known
-        if (!known) return { name: this.name, rows: this.#select(this.#bounds) }
+        if (!known) return { name: this.name, rows: this.#select(this.#bounds, 'all') }
         // A blank value is equal to a blank one. No index finds those rows: SQLite reads all of them, but only when there is a
         // blank one on the other side. That side is the outer loop. The stored value can be an empty text or the id of a
         // record that the reader cannot see: then the value is blank, and the row is in the second read only
         const { name, ids, own, bound } = known
         const value = [...this.#columns.values()].find(column => column.name === own)?.value
         if (!value) throw new Error('the set has no such value')
-        const found = this.#select([...this.#bounds, bound], {
+        const found = this.#select([...this.#bounds, bound], 'found', {
             test: rowsSql`${value} IS NOT NULL`,
         })
         const blank = rowsSql`(SELECT 1 AS ${alias('one')} FROM ${name} WHERE ${ids} IS NULL LIMIT 1)`
-        const blanks = this.#select(this.#bounds, { from: blank, test: rowsSql`${value} IS NULL` })
+        const only = { from: blank, test: rowsSql`${value} IS NULL` }
+        const blanks = this.#select(this.#bounds, 'blank', only)
         return { name: this.name, rows: rowsSql`${found} UNION ALL ${blanks}` }
     }
 
-    #select(bounds: readonly ColumnBound[], only?: { from?: Rows; test: Rows }): Rows {
+    #select(
+        bounds: readonly ColumnBound[],
+        branch: Branch,
+        only?: { from?: Rows; test: Rows }
+    ): Rows {
         const base = this.#place([])
-        const tests = [...base.scope, ...this.#tests(base, bounds), ...(only ? [only.test] : [])]
+        const read = { place: base, bounds, branch, hasParent: true }
+        const tests = [...base.scope, ...this.#tests(read), ...(only ? [only.test] : [])]
         const columns = [...this.#columns.values()].map(
             ({ name, value }) => rowsSql`${value} AS ${name}`
         )
-        let from = rowsSql`${this.#rows(base, bounds, true)} AS ${base.name}`
+        let from = rowsSql`${this.#rows(read)} AS ${base.name}`
         if (only?.from) from = rowsSql`${only.from} CROSS JOIN ${from}`
         for (const place of this.#places.values()) {
-            const { join } = place
-            if (!join) continue
-            const on = rowsSql.join([rowsSql`${join.id} = ${join.to}`, ...place.scope], ' AND ')
-            const rows = rowsSql`${this.#rows(place)} AS ${place.name}
-                ON ${on}`
-            from = join.required
-                ? rowsSql`${from} JOIN ${rows}`
-                : rowsSql`${from} LEFT JOIN ${rows}`
+            from = this.#joined(from, place, branch, place.join?.required === true)
         }
         const rows = rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${from}`
         return tests.length === 0 ? rows : rowsSql`${rows} WHERE ${rowsSql.join(tests, ' AND ')}`

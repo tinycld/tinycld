@@ -691,7 +691,8 @@ describe('the user of an upload', () => {
         const upload = uploadFile(file, { onProgress: params.onProgress })
         await expect(upload).rejects.toMatchObject({ code: 'other_user' })
         expect(memberId).not.toBe(ownerId)
-        expect(currentSession()?.auth.user?.id).toBe(memberId)
+        // The `Auth` of this tab keeps no session of another user
+        expect(currentSession()?.auth.user).toBeNull()
         expect(uploads).toBe(params.sends)
         for (const id of [ownerId, memberId]) {
             expect(fileServer.namesOwnedBy(id)).not.toContain('renewed.txt')

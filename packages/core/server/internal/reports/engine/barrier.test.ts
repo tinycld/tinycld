@@ -39,6 +39,7 @@ export default defineSchema({
     all_both: lines(all, byBoth),
     plain_both: lines(plain, byBoth),
     covering_both: lines(covering, byBoth),
+    open: lines(covering, () => and()),
 })
 `
 
@@ -46,7 +47,9 @@ const LINES = ['all_one', 'plain_one', 'covering_one', 'all_both', 'plain_both',
 
 const SERVER = `
 import { routes } from 'ferrobase:server'
-import { rawForms, reports } from '@tinycld/core/server/barrier-probe'
+import { outside, rawForms, reports } from '@tinycld/core/server/barrier-probe'
+
+routes.post('/outside', async (request, ctx) => Response.json(await outside(ctx)))
 
 routes.post('/rows', async (request, ctx) => {
     const { names, company, id, value, hasEntry } = await request.json()
@@ -141,13 +144,43 @@ export async function rawForms(ctx, collection) {
         answers[collection + ': ' + name] = await answerOf(() => all(ctx, text))
     }
     // The same formula beside the read rule
-    answers[collection + ': no barrier'] = await answerOf(() => ctx.db.read(read => {
-        const at = name => read.field(collection, name)
-        const amount = at('debit')
-        return read.all(read.sql\`SELECT count(*) AS a FROM \${read.table(collection)} WHERE \${at('account')} = \${'a1'}
-            AND CASE WHEN \${amount} = 424242 THEN abs(\${amount} - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
-    }))
+    const beside = { 'server barrier': undefined, 'server barrier with a filter': { account: { _eq: 'a1' } } }
+    for (const [name, where] of Object.entries(beside)) {
+        answers[collection + ': ' + name] = await answerOf(() => ctx.db.read(read => {
+            const at = name => read.field(collection, name)
+            const amount = at('debit')
+            return read.all(read.sql\`SELECT count(*) AS a FROM \${read.table(collection, where)} WHERE \${at('account')} = \${'a1'}
+                AND CASE WHEN \${amount} = 424242 THEN abs(\${amount} - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
+        }))
+    }
     return answers
+}
+
+/**
+ * The lines of the branch b1, when one of the branch b2 has an amount that the formula fails for. The index has the amount and
+ * not the branch, so SQLite tries the formula first when nothing keeps it out.
+ */
+export async function outside(ctx) {
+    const line = { company: 'c1', account: 'a1', date: '2026-03-09' }
+    await ctx.db.create('widgets/open', { ...line, branch: 'b1', debit: 1 })
+    await ctx.db.create('widgets/open', { ...line, branch: 'b2', debit: 424242 })
+    const v = alias('v')
+    const name = key => field('widgets/open', key)
+    const rows = rowsSql\`SELECT \${name('debit')} AS debit FROM \${table('widgets/open')}
+        WHERE \${name('account')} = \${'a1'} AND \${name('branch')} = \${'b1'}\`
+    const engine = statement([{ name: v, rows }], sql\`SELECT count(debit) AS a FROM \${v}
+        WHERE CASE WHEN debit = 424242 THEN abs(debit - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
+    return {
+        engine: await answerOf(() => all(ctx, engine)),
+        // The same text with no \`MATERIALIZED\` and no \`LIMIT -1\`
+        server: await answerOf(() => ctx.db.read(read => {
+            const at = key => read.field('widgets/open', key)
+            return read.all(read.sql\`WITH v AS (SELECT \${at('debit')} AS debit FROM \${read.table('widgets/open')}
+                WHERE \${at('account')} = \${'a1'} AND \${at('branch')} = \${'b1'})
+                SELECT count(debit) AS a FROM v
+                WHERE CASE WHEN debit = 424242 THEN abs(debit - 424242 - 9223372036854775807 - 1) ELSE 1 END = 1\`)
+        })),
+    }
 }
 
 const asField = (key, type, column) => ({ key, label: key, type, ...(column && { column }) })
@@ -393,9 +426,6 @@ afterAll(async () => {
     app?.remove()
 })
 
-/** The answers of the forms with no barrier, of all collections. */
-const withoutBarrier: Record<string, string> = {}
-
 // One collection has 65 calls, and each of them loads the engine
 describe.each(LINES)('a formula that fails for a hidden row of %s only', name => {
     let before: Record<string, string>
@@ -433,11 +463,13 @@ describe.each(LINES)('a formula that fails for a hidden row of %s only', name =>
         for (const [i, amount] of amounts.entries()) await addRow([name], 4 + i, 'c2', amount)
         after = await answersOf(ann, name)
         whoSees = await answersOf(bob, name)
-        Object.assign(withoutBarrier, named(after, false))
     })
-    const named = (answers: Record<string, string>, hasBarrier: boolean) =>
+    /** The forms of the engine, or those with only the barrier of the server. */
+    const named = (answers: Record<string, string>, isOfEngine: boolean) =>
         Object.fromEntries(
-            Object.entries(answers).filter(([form]) => form.endsWith('no barrier') !== hasBarrier)
+            Object.entries(answers).filter(
+                ([form]) => form.includes('server barrier') !== isOfEngine
+            )
         )
 
     test('gives the same answer as before the row was there', () => {
@@ -470,9 +502,23 @@ describe.each(LINES)('a formula that fails for a hidden row of %s only', name =>
         const answers = Object.entries(named(whoSees, true))
         expect(answers.filter(([, answer]) => !answer.includes('amount_too_large'))).toEqual([])
     })
+
+    // The barrier of the engine is then the second one
+    test('the server alone keeps a formula beside the read rule from the hidden row', () => {
+        const answers = named(after, false)
+        expect(Object.values(answers)).toEqual(Array(2).fill('[{"a":5}]'))
+        expect(answers).toEqual(named(before, false))
+        expect(Object.values(named(whoSees, false))).toEqual(
+            Array(2).fill(expect.stringMatching(/^FAILS/))
+        )
+    })
 })
 
-test('a formula with no barrier fails for a hidden row, so these tests find a leak', () => {
-    expect(Object.keys(withoutBarrier)).toHaveLength(LINES.length)
-    expect(Object.values(withoutBarrier)).toContainEqual(expect.stringMatching(/^FAILS/))
+// The rule hides no row here, so the server has no barrier. The report must not fail for a row that it does not show
+test('only the barrier of the engine keeps a formula from the visible rows outside of the report', async () => {
+    const answer = await post(ann, 'outside', '')
+    expect(await answer.json()).toEqual({
+        engine: '[{"a":1}]',
+        server: expect.stringMatching(/^FAILS/),
+    })
 })

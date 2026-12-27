@@ -2,7 +2,7 @@ import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { type Connection, connect } from '@ferrobase/client'
+import { type Connection, connect, newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { serverBuild } from '@tinycld/core/server/internal/server-build'
 import { expect, inject, vi } from 'vitest'
@@ -25,8 +25,8 @@ export async function startCoreServer(
 }
 
 /**
- * Ends the work that new server code does one time: the check of each saved report. A schedule starts it at the next full
- * minute, so without this call it can mark a report as broken between two reads of a test. The server needs an owner or an
+ * Ends the work that new server code does one time: the check of each saved report. A schedule starts it too, at a move
+ * of the clock, so without this call a move can mark a report as broken between two reads of a test. The server needs an owner or an
  * admin, else the work does not start.
  */
 export async function finishReportCheck(server: TestServer, reader: Pick<SignedIn, 'fetch'>) {
@@ -76,6 +76,18 @@ export async function startWithJobs(start: () => Promise<TestServer>): Promise<T
     }
 }
 
+/**
+ * The functions that the triggers of `users` call, for a write to the database file that passes the server. `ownerRole`
+ * is the role that must keep one user: with null, each write is permitted.
+ */
+export function addUserFunctions(database: DatabaseSync, ownerRole: 'owner' | null = 'owner') {
+    // The sign-in system writes the row
+    database.function('ferrobase_auth_scope', () => 1)
+    database.function('ferrobase_owner_role', () => ownerRole)
+    // Each new user has a random tag
+    database.function('ferrobase_user_tag', { deterministic: false }, () => newId())
+}
+
 /** Opens the database file of a server of `startWithJobs`. A write there passes no rule, no hook and no limit of the server. */
 export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync) => T): T {
     const known = databases.get(server)
@@ -83,9 +95,7 @@ export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync
     const database = new DatabaseSync(known.path)
     try {
         database.exec('PRAGMA busy_timeout = 5000')
-        // The triggers of `users` ask the server with these if its sign-in system writes the row
-        database.function('ferrobase_auth_scope', () => 1)
-        database.function('ferrobase_owner_role', () => 'owner')
+        addUserFunctions(database)
         return run(database)
     } finally {
         database.close()
@@ -100,6 +110,7 @@ const LIMITS_OF_TIME = [
     'timeout: ',
     'ran past its time limit',
     'could not do this write in time',
+    'could not do this read in time',
     'the transaction has ended',
     'the call ended before its',
     'the server is busy',
@@ -192,9 +203,10 @@ const MOST_ROUNDS = 200
  *
  * It moves the clock of the server to each next try, so there is no real wait. With no failed try, it does not move
  * the clock. After a failed try, the clock is some seconds later, or 150 s after four of them:
- * - a schedule or a job with a `delay` whose time comes in these seconds runs;
+ * - a job with a `delay` whose time comes in these seconds runs, and each schedule that is past, also one that the time
+ *   that passed reached;
  * - an hour or a minute of a limit can end. A test of a limit starts at the start of its window;
- * - "now" of the server is after `Date.now()` of the test. Sessions do not move (G75).
+ * - "now" of the server is after `Date.now()` of the test.
  *
  * An error that is no limit of time is a defect that the next try would hide, so it fails the test. A job with no more
  * tries fails it with each error, because its work never comes. `expected` is a part of the error that a test makes on

@@ -40,11 +40,13 @@ export function memoryCost(value: unknown): number {
 }
 
 /**
- * The most memory in bytes that the read of the row of an event may take. It is 1,400 KiB below the floor of
- * `call-memory.test.ts`: the rules and the plans of the job took about 700 KiB. `long-text.test.ts` runs with exactly
- * the memory of the floor, so more code in core does not move this limit.
+ * The most memory in bytes that the read of the row of an event may take. The rules and the plans of the job come on top
+ * (`PLANS_COST`). Measured at `c3f57962b` on a Mac: `long-text.test.ts` has the longest texts with more plans than that,
+ * and passes with 14 of the 16 MiB for a call.
+ *
+ * One read gives 4 MiB of stored bytes at most. A text at this limit has 3.5 MB of UTF-8, so the limit cannot rise much.
  */
-export const MAX_ROW_READ = 7_100 * 1024
+export const MAX_ROW_READ = 10 * 1024 * 1024
 
 /**
  * What one character takes while a job reads a row, in bytes. Measured at `6fcd7676`, for a personal rule and for one of
@@ -55,18 +57,27 @@ const READ_OF_ASCII = 3
 /** With the bytes of UTF-8 on top, which are three at most. */
 const READ_OF_OTHER = 6
 
+/** The stored bytes that one read gives, less some for the numbers, the dates and the ids of the row. */
+const MAX_STORED = 4 * 1024 * 1024 - 10_000
+
+const bytesOf = (texts: string[]) =>
+    texts.reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0)
+
 /**
- * Whether a job has too little memory to read the row. Only the texts count, and with no escapes: the hook of a write of
- * many records has no time for more.
+ * Whether a job cannot read the row. The texts count with no escapes, and the JSON values only beside long texts: the
+ * hook of a write of many records has no time for more. So a row with short texts and some MiB of JSON is not found here.
  */
 export function isTooLargeToRead(row: Readonly<Record<string, unknown>>): boolean {
-    const texts = Object.values(row).filter(value => typeof value === 'string')
+    const values = Object.values(row)
+    const texts = values.filter(value => typeof value === 'string')
     const characters = texts.reduce((sum, text) => sum + text.length, 0)
-    if (characters * (READ_OF_OTHER + 3) <= MAX_ROW_READ) return false
-    const bytes = texts.reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0)
+    if (characters * (READ_OF_OTHER + 3) <= MAX_ROW_READ / 2) return false
+    const bytes = bytesOf(texts)
     const isAscii = bytes === characters
     const read = isAscii ? READ_OF_ASCII * characters : READ_OF_OTHER * characters + bytes
-    return read > MAX_ROW_READ
+    if (read > MAX_ROW_READ) return true
+    const objects = values.filter(value => typeof value === 'object' && value !== null)
+    return bytes + bytesOf(objects.map(value => JSON.stringify(value))) > MAX_STORED
 }
 
 const STEP_OF_SIZE = 10_000

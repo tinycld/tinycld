@@ -99,7 +99,7 @@ function slowProblems({ slowRule }, collections, schemas, slowRuleOf) {
     if (slowRule === undefined) {
         return reasons.map(
             reason =>
-                `${reason}, so each report of it reads all rows. See "A read rule that keeps the indexes" in CONVERSION.md, or give the reason for an exception in \`slowRule\``
+                `${reason}, so it runs a subquery for each row that a report reads. See "A read rule that keeps the indexes" in CONVERSION.md, or give the reason for an exception in \`slowRule\``
         )
     }
     return reasons.length > 0 ? [] : ['no read rule of it is slow, so remove `slowRule`']
