@@ -151,6 +151,7 @@ describe('the uploads of a form at one time', () => {
         expect((await send(visit, 'a')).status).toBe(200)
         for (const upload of open) upload.drop()
         await places(visit, 0)
+        await untilPasses(async () => expect(await forms.networkPlaces(visit.form)).toBe(0))
         expect((await send(one, 'a')).status).toBe(200)
     })
 

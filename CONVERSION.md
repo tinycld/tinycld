@@ -3793,16 +3793,9 @@ test('the late order shows its day', async ({ page, server, seedClock }) => {
 
 **Rows that a spec makes itself** and reads only through a period that it types can have fixed days in the reserved years: 2019 for the rows, 2018 for ranges that must be empty, 2017 for a close date and its rows. So no row of a seed is older than `{ years: -6, month: 1, day: 1 }`, and no default view reaches those years. A row that a spec reads in a view relative to today is an offset too: `dayAt({ days: -5 }, seedClock)`.
 
-**The far run.** Run the specs of your package also with an anchor about three months away:
+**No far run.** `FERROBASE_SEED_CLOCK` has no effect on the e2e run: the harness sets `seed.clock` over it (`tests/real-time-server.ts`). So no run shows a date that a seed or a spec fixed, or a screen that compares with the clock. Read your seeds and specs for such dates.
 
-```sh
-FERROBASE_SEED_CLOCK=2027-03-01 pnpm run e2e --skip-build <files…>
-```
-
-- A failure shows a date that a seed or a spec fixed, or a screen that compares with the clock.
-- Core seeds no dated row, so this run proves little today. **The first lane with dated rows must run it, and says so in its PR.**
-
-**The clocks.** In e2e, the server and the browser have the real time. In a default run, the anchor can be one day before their day, when the run passes midnight UTC. In a far run, "late" for the server and "late" for the anchor are different. Do not write a spec that needs both. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
+**The clocks.** In e2e, the server and the browser have the real time. The anchor can be one day before their day, when the run passes midnight UTC. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
 
 ## e2e helper
 

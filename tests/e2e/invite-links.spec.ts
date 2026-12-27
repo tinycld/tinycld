@@ -51,6 +51,30 @@ test('an invite link signs the new user in, one time', async ({ page, server, br
     await again.close()
 })
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+test('an expired invite link tells that the link is not valid', async ({
+    page,
+    startSecondServer,
+}) => {
+    // A server of its own: the move of the clock ends each session of the server
+    const server = await startSecondServer()
+    const { path } = await inviteAsOwner(server, 'member')
+
+    // An invite ends after 7 days (`auth.inviteDays`). One day before, the link opens its form
+    await server.clock.advance(6 * DAY_MS)
+    await page.goto(`${server.url}${path}`)
+    await expect(page.getByTestId('password')).toBeVisible()
+    // From another page: from the invite page, the same address changes only the part after `#`
+    await page.goto('about:blank')
+    await server.clock.advance(2 * DAY_MS)
+    await page.goto(`${server.url}${path}`)
+
+    // The card, and not the text: the error of a form and of a load has the same words
+    await expect(page.getByTestId('invalid-link')).toBeVisible()
+    await expect(page.getByTestId('password')).toHaveCount(0)
+})
+
 test('an invite tells the signed-in user when it signs them out', async ({ page, server }) => {
     const { email, path } = await inviteAsOwner(server, 'member')
     await login(page)

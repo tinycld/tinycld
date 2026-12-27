@@ -222,6 +222,12 @@ routes.post('/probe/places', async request => {
     return Response.json(found.length)
 }, { public: true })
 
+routes.post('/probe/network-places', async request => {
+    const { publication } = await request.json()
+    const found = await kv.list({ prefix: 'forms.uploading-from:' + publication + ':' })
+    return Response.json(found.length)
+}, { public: true })
+
 routes.post('/probe/hold', async (request, ctx) => {
     const { ms } = await request.json()
     await ctx.admin.db.transaction(async tx => {
@@ -274,6 +280,8 @@ export interface FormsServer {
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
     /** The uploads of the form that are open. */
     places: (form: Form) => Promise<number>
+    /** The places of networks that the open uploads of the form hold. An upload frees it after its place of the form. */
+    networkPlaces: (form: Form) => Promise<number>
     /** What a request with no known address gets: the upload places of 13 tries, and 2 tries of a limit of 1. */
     anonymous: (form: Form) => Promise<{ places: number; allowed: boolean[] }>
     /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
@@ -364,6 +372,8 @@ export async function startFormsServer(
     }
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
+    const networkPlaces = ({ publication }: Form): Promise<number> =>
+        probe('network-places', { publication })
     const anonymous = ({ publication }: Form) => probe('anonymous', { publication })
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })
@@ -429,6 +439,7 @@ export async function startFormsServer(
         youngStamp,
         tickets,
         places,
+        networkPlaces,
         anonymous,
         hold,
         submissions,
