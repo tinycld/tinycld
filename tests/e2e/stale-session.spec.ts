@@ -32,8 +32,8 @@ test('a session whose cookie is gone leads to the sign-in form', async ({ page, 
     await expectSignInForm(page, member)
 })
 
-// The server refuses a session that is too old in the same way. A spec cannot make one: the clock of the test server
-// does not move the time of the sessions.
+// The server refuses a session that is too old in the same way. This spec ends the session with the admin API, and
+// does not move the clock of the test server.
 test('a session that the server refuses leads to the sign-in form', async ({
     page,
     server,

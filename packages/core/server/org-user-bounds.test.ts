@@ -17,6 +17,7 @@ import {
     update,
 } from '@tinycld/core/server/internal/schema-client'
 import {
+    addUserFunctions,
     startCoreServer,
     syncUrl,
     type TestServer,
@@ -191,9 +192,8 @@ const largestMetadata = () => JSON.stringify(Array.from({ length: 5_461 }, () =>
 /** Stores persons with the most that each field can have, for the time of the test. It gives their ids. */
 function addLargestPersons(count: number) {
     const database = openDatabase()
-    // Only the auth of the server adds and deletes users, and the triggers ask these two functions
-    database.function('ferrobase_auth_scope', () => 1)
-    database.function('ferrobase_owner_role', () => 'owner')
+    // Only the auth of the server adds and deletes users
+    addUserFunctions(database)
     // It makes a user with the hash of a password, and so many of them take too long
     database.prepare('CREATE TEMP TABLE copy AS SELECT * FROM users WHERE id = ?').run(owner.id)
     database.exec("UPDATE copy SET email = NULL, username = NULL, role = 'member'")

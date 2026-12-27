@@ -11,10 +11,11 @@ export const CALL_MEMORY = 16
 export const KIB = 1024
 
 /**
- * The least room in KiB that the load of core's server code leaves of the `CALL_MEMORY` of a call: the load must fit in
- * it, else the server does not start. INTERIM: the owner decides the number.
+ * The least room in KiB that the load of core's server code leaves of `CALL_MEMORY`. The load takes no memory from a
+ * call, and the server starts with a load of up to 64 MiB: this check only bounds the growth of the load. INTERIM: the
+ * owner decides the number.
  *
- * Measured on a Mac at the pin `c3f57962b`: 8,384 KiB. Not measured on Linux, where the engine takes more.
+ * Measured at the pin `c3f57962b`: 8,384 KiB on a Mac, 8,416 KiB on Linux in CI.
  */
 export const FLOOR = 6000
 
@@ -32,7 +33,7 @@ routes.get('/ready', async () => new Response('ok'), { public: true })
  * that a module can also make when it loads, with a server that still starts.
  *
  * The count of the engine gives the number, not the memory or the load of the machine. It is the same in each run on one
- * system. On Linux it is less than on macOS: there the engine adds 8 bytes to each allocation (`MALLOC_OVERHEAD`).
+ * system, and differs a little between systems.
  *
  * `change` can change the copy of the app before the server starts.
  */
@@ -48,11 +49,13 @@ export async function roomAtLoad(change?: (app: ScratchApp) => void): Promise<nu
             return startsInItsMemory(app)
         }
         vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
+        // The load has a limit of its own, 64 MiB by default. The probe needs a small one, to see where the load ends
+        vi.stubEnv('FERROBASE_SERVER_CODE_LOADED_MEMORY_MAX_MB', String(CALL_MEMORY))
         // A runtime that stays has what the calls before left in it
         vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
         // The log says that the load had no memory, and the environment can turn it off
         vi.stubEnv('RUST_LOG', 'error')
-        if (!(await starts(0))) throw new Error('The load does not fit in the memory of a call')
+        if (!(await starts(0))) throw new Error(`The load is over ${CALL_MEMORY} MiB`)
         let fits = 0
         let tooLarge = CALL_MEMORY * KIB
         if (await starts(tooLarge))
@@ -114,7 +117,7 @@ function removeCore(app: ScratchApp) {
     writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(/, core: '[^']*'/, ''))
 }
 
-/** False only when the load ran out of memory. Another failure of the start is an error of the test. */
+/** False only when the load passed its limit. Another failure of the start is an error of the test. */
 async function startsInItsMemory(app: ScratchApp): Promise<boolean> {
     // A log of its own: the text of an earlier start must not explain this one
     const directory = mkdtempSync(join(tmpdir(), 'tinycld-call-memory-'))
@@ -125,7 +128,8 @@ async function startsInItsMemory(app: ScratchApp): Promise<boolean> {
         await server.stop()
         return true
     } catch (error) {
-        if (error instanceof Error && error.message.includes('past the memory limit')) return false
+        if (error instanceof Error && error.message.includes('past the most loaded size'))
+            return false
         throw error
     } finally {
         rmSync(directory, { recursive: true, force: true })

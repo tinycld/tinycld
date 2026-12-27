@@ -400,6 +400,8 @@ const GOES = [
     '_push_devices.user',
     '_recovery_codes.user',
     '_totp.user',
+    // The random tag of the user, which the client keeps writes by
+    '_user_tags.user',
     'app_passwords.user',
     'core_org_pkg_access.user',
     'core_report_shares.user',

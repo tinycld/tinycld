@@ -2,7 +2,7 @@
 
 ## Since the pin `c3f57962b`: the load does not count against a call
 
-The pin has G125. The limit of a call is the loaded size plus the call memory. A call without memory ends with `out_of_memory`, whatever its code catches or returns. A job and a hook have this code. **A route still answers 500 with the code `server_error`,** so a client cannot see the cause; only the log says "ran out of memory". The text below this part is from before.
+The pin has G125. The limit of a call is the loaded size plus the call memory. A call without memory ends with `out_of_memory`, whatever its code catches or returns. A job and a hook have this code, and since the pin `661dfb358` also a route (HTTP 500). The text below this part is from before.
 
 Measured on a Mac, in the app of the check:
 
@@ -10,19 +10,19 @@ Measured on a Mac, in the app of the check:
 |---|---|---|
 | `9a1fb8ef0` | 9,426 | not measured |
 | `c3f57962b` | 16,344 | 8,384 |
-
+| `661dfb358` | not measured | 8,384 |
 
 ### The limit of the load
 
-As Ferrobase states it for this pin:
+Since the pin `661dfb358` (G148), as Ferrobase states it:
 
-- The server code of **all packages together** must load in the call memory (`--shared-call-memory-mb`, 16 MiB). It is the sum of the packages. Above that, the server does not start.
+- The load has a limit of its own: `serverCode.loadedMemoryMaxMb` (`--loaded-memory-max-mb`), 64 MiB by default. The server code of **all packages together** must load in it. Above that, the server does not start.
+- The call memory does not change with it. A larger load makes each place larger, so fewer calls run at one time.
 - A chunk that a call loads with `import()` counts against that call.
-- **G148** (`FERROBASE-GAPS.md`) makes the limit of the load its own setting, with a default that fits core and nine packages.
 
 ### The check
 
-`packages/core/server/call-memory.test.ts` measures the room that the load leaves: 16 MiB less the load of the server code of core, with one small package. It fails below `FLOOR`: **6,000 KiB. The number is interim, the owner decides it.** It is in `packages/core/server/internal/call-memory.ts` with `roomAtLoad()`. The measurement is the largest buffer that a module can also make when it loads, in steps of 16 KiB. No number is measured on Linux, where the engine takes more.
+`packages/core/server/call-memory.test.ts` measures the room that the load leaves: 16 MiB less the load of the server code of core, with one small package. It fails below `FLOOR`: **6,000 KiB. The number is interim, the owner decides it.** It is in `packages/core/server/internal/call-memory.ts` with `roomAtLoad()`. The measurement is the largest buffer that a module can also make when it loads, in steps of 16 KiB. Linux CI measured 8,416 KiB at `c3f57962b`. Since `661dfb358` the check sets the load limit to 16 MiB for its own servers. So it bounds the growth of the load. It does not show that the server starts: the real limit is 64 MiB.
 
 `CALL_MEMORY_PARTS=1` prints what the load of each import of `server/index.ts` takes. "The check" further down, with the floor of 8,500 KiB, is the old form.
 

@@ -7,6 +7,7 @@ import { FIT_TEXT_CASES } from '@tinycld/core/server/internal/notify/fit-text-ca
 import type { Reader } from '@tinycld/core/server/internal/notify/kinds'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { failedHooksOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
+import { addUserFunctions } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // These modules in the engine of the server, in routes of core. The engine has its own regular expressions, and only the
@@ -68,8 +69,7 @@ const changeUser = ({ id }: SignedIn, method: string, body?: object) =>
 function copyGuest(count: number) {
     const [path = ''] = globSync(join(dirname(app.dir), 'logs/*/db/data.sqlite'))
     const database = new DatabaseSync(path)
-    // A trigger of `users` asks the server with it if its sign-in system writes the row
-    database.function('ferrobase_auth_scope', () => 1)
+    addUserFunctions(database)
     try {
         database.exec(`
             PRAGMA busy_timeout = 5000;

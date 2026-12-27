@@ -16,6 +16,7 @@ import {
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
+    addUserFunctions,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -300,8 +301,7 @@ async function counters() {
  */
 const copyUser = (user: string, count: number) =>
     withDatabase(database => {
-        // A trigger of `users` asks the server with it if its sign-in system writes the row
-        database.function('ferrobase_auth_scope', () => 1)
+        addUserFunctions(database)
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM users WHERE false; BEGIN IMMEDIATE')
         database.prepare('INSERT INTO one SELECT * FROM users WHERE id = ?').run(user)
         const ids = Array.from({ length: count }, () => newId())

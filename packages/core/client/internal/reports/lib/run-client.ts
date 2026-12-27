@@ -172,7 +172,7 @@ export function problemsOf(data: unknown): Problem[] {
     return out.sort((a, b) => a.path.localeCompare(b.path))
 }
 
-/** The code of a call that used all its memory. At the pin `c3f57962b`, a route still answers `server_error` for it. */
+/** The code of a call that used all its memory. */
 export const OUT_OF_MEMORY = 'out_of_memory'
 
 export const TOO_LARGE_TO_RUN =

@@ -180,7 +180,7 @@ export function setOffboardClock(app: ScratchApp, more = ''): void {
 
 /**
  * For a test that has a rule that is due and must not run, or that moves the clock in many steps. The job of this schedule
- * runs each due rule. It starts at each full minute, so also in the middle of a test.
+ * runs each due rule. A move of the clock past a full minute starts it.
  */
 export function removeSchedules(app: ScratchApp): void {
     const file = join(app.dir, 'packages/core/server/internal/automation/engine.ts')

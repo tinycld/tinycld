@@ -571,7 +571,7 @@ describe('what stops a file', () => {
         const reportId = await addReport(member, plainOrders('widgets.hungry'))
         const answer = await refusalOf(member, bodyOf(reportId))
         // `routes.test.ts` has the same for a run
-        expect(answer).toMatchObject({ status: 500, body: { error: { code: 'server_error' } } })
+        expect(answer).toMatchObject({ status: 500, body: { error: { code: 'out_of_memory' } } })
         expect(answer.text).not.toContain('Title')
     })
 

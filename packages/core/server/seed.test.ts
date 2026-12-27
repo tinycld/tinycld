@@ -63,7 +63,7 @@ describe.each(['test', 'dev', 'test-x'])('the environment %s', env => {
 
     // The seeds of the packages take their dates from this day. `package.json` sets it: the default of Ferrobase is a day of 2026
     test('the day of the seed is the UTC day of now', () => {
-        // The harness starts its servers with another day (G142), so this test asks for the one of `package.json`
+        // The harness starts its servers with another seed clock, so this test asks for the one of `package.json`
         expect(configured.ferrobase.seed).toEqual({ clock: 'today' })
         expect(days).toContain(server.seed?.day)
         expect(server.seed?.utcOffsetMinutes).toBe(0)

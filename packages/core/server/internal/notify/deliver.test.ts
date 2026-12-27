@@ -15,6 +15,7 @@ import {
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, logOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
 import {
+    addUserFunctions,
     connectAs,
     isLimitOfTime,
     settleJobs,
@@ -373,8 +374,7 @@ function cleanDatabase<Result>(run: (database: DatabaseSync) => Result): Result 
  */
 const copyUsers = (role: string, count: number, disabled = 0): User[] =>
     withDatabase(database => {
-        // A trigger of `users` asks the server with it if its sign-in system writes the row
-        database.function('ferrobase_auth_scope', () => 1)
+        addUserFunctions(database)
         database.exec('CREATE TEMP TABLE one AS SELECT * FROM users WHERE false; BEGIN IMMEDIATE')
         database.prepare('INSERT INTO one SELECT * FROM users WHERE id = ?').run(original.id)
         database.prepare('UPDATE one SET role = ?, disabled = ?').run(role, disabled)

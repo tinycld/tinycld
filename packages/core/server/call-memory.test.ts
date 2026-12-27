@@ -8,14 +8,14 @@ import { expect, test } from 'vitest'
 
 const tooLittle = (
     room: number
-) => `The load of the server code of core leaves ${room} KiB of the ${CALL_MEMORY} MiB of a call, and the floor is ${FLOOR} KiB.
+) => `The load of the server code of core leaves ${room} KiB of ${CALL_MEMORY} MiB, and the floor is ${FLOOR} KiB.
 A module that registers a route, a job or a hook must load at the start. Put what only some calls need behind a dynamic import(),
 or change FLOOR in internal/call-memory.ts and give the reason there.
 A zod schema that is made when its module loads takes much more memory than its text.
 To see which part grew, run this command on this branch and on the base branch:
 CALL_MEMORY_PARTS=1 pnpm exec vitest run packages/core/server/call-memory.test.ts`
 
-test('the load of the server code of core leaves room in the memory of a call', {
+test('the load of the server code of core stays in its bound', {
     timeout: 120_000,
 }, async () => {
     const room = await roomAtLoad()

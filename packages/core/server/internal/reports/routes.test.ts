@@ -648,10 +648,9 @@ describe('what stops a run', () => {
         expect(answer.status, answer.text).toBe(500)
         expect(answer.body.rows).toBeUndefined()
         expect(linesOf(world.logs, 'route_failed', 'ran out of memory')).not.toEqual([])
-        // The server does not tell the client the cause yet. When it sends `out_of_memory`, the client says that the report is
-        // too large to run: change this test then
-        expect(answer.body.error?.code).toBe('server_error')
-        expect(refusalOf(answer.status, answer.body)).toBeNull()
+        // So the client says that the report is too large to run
+        expect(answer.body.error?.code).toBe('out_of_memory')
+        expect(refusalOf(answer.status, answer.body)).toEqual({ kind: 'too-large' })
     })
 })
 
