@@ -26,15 +26,31 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 
 // A browser tells a page of a change in another tab with an event, which Node does not have. The session listens from its
-// import on.
+// import on. An `Auth` listens as long as its page lives, so the listeners that a test adds end with the test.
 const browser = vi.hoisted(() => {
     const events = new EventTarget()
-    globalThis.addEventListener = events.addEventListener.bind(events)
-    return events
+    const browser = { events, page: undefined as AbortController | undefined }
+    globalThis.addEventListener = (type: string, listener: EventListenerOrEventListenerObject) =>
+        events.addEventListener(type, listener, { signal: browser.page?.signal })
+    return browser
 })
+beforeEach(() => {
+    browser.page = new AbortController()
+})
+afterEach(() => browser.page?.abort())
 
 vi.mock('ferrobase:packages/schemas', async () => {
     const { default: core } = await import('@tinycld/core/schema')
@@ -471,7 +487,7 @@ describe('the Db of the app', () => {
         // A browser keeps the other tab's token in its cookie. This store is not a cookie, and the refresh removed the
         // token from it, so the other tab writes one again. Then its event comes
         await otherTab.signIn(MEMBER, PASSWORD)
-        browser.dispatchEvent(
+        browser.events.dispatchEvent(
             Object.assign(new Event('storage'), { key: 'ferrobase.user.test', newValue: memberId })
         )
         await untilPasses(() => expect(currentDb()?.userId).toBe(memberId))
@@ -601,7 +617,7 @@ describe('the Db of the app', () => {
         const otherTab = createAuth({ url: server.url, storage: tokenStorage })
         await otherTab.signIn(MEMBER, PASSWORD)
         const newValue = otherTab.user?.id
-        browser.dispatchEvent(
+        browser.events.dispatchEvent(
             Object.assign(new Event('storage'), { key: 'ferrobase.user.test', newValue })
         )
         // In the same call, before the new one knows its user
