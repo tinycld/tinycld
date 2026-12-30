@@ -1,7 +1,8 @@
 import { fieldInUse, useShowContent } from '@tinycld/core/client/internal/lib/page-focus'
+import { ShowInScrollContext } from '@tinycld/core/client/internal/lib/show-in-scroll'
 import { useIsInLayer, useLayerActive } from '@tinycld/core/client/ui/overlay/escape'
 import { autoFocusFieldCount } from '@tinycld/core/client/ui/overlay/user-field'
-import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
+import { type RefObject, use, useEffect, useInsertionEffect, useRef } from 'react'
 import { Text, type TextInstance, type TextProps } from 'react-native'
 
 interface ContentHeadingProps extends Omit<TextProps, 'ref' | 'role' | 'accessibilityRole'> {
@@ -37,12 +38,16 @@ function useFocusOfStep(
     // A sheet keeps its content while it slides out
     const isLayerActive = useLayerActive()
     const isInLayer = useIsInLayer()
+    const showInScroll = use(ShowInScrollContext)
     useInsertionEffect(() => {
         start.current = { step, field: fieldInUse(), asked: autoFocusFieldCount(isInLayer) }
     }, [step, isInLayer])
     useEffect(() => {
         if (shown.current !== null && shown.current.step === step) return
         shown.current = { step }
-        if (isLayerActive) show(start.current.field, start.current.asked)
-    }, [step, show, isLayerActive])
+        if (!isLayerActive) return
+        // Before the cursor: Android gives none to a heading that is not in sight
+        if (ref.current) showInScroll?.(ref.current)
+        show(start.current.field, start.current.asked)
+    }, [ref, step, show, showInScroll, isLayerActive])
 }

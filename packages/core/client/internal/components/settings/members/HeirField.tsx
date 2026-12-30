@@ -6,7 +6,14 @@ import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { type Ref, useRef, useState } from 'react'
-import { Pressable, Text, type TextInputInstance, type TextInstance, View } from 'react-native'
+import {
+    Keyboard,
+    Pressable,
+    Text,
+    type TextInputInstance,
+    type TextInstance,
+    View,
+} from 'react-native'
 
 const nameOf = ({ name, email }: Person) => name || email || 'No name'
 
@@ -15,6 +22,22 @@ const spokenNameOf = (person: Person) => `${nameOf(person)}${person.isGuest ? ',
 
 /** So few that the rest of the dialog stays on the screen. The search finds the others. */
 const MOST_SHOWN = 5
+
+/**
+ * The search field goes with the choice, and it had the focus. Then the keyboard closes and the sheet moves, and Android
+ * gives the cursor of TalkBack to another view. So the cursor of the app comes after that.
+ */
+function afterKeyboard(run: () => void) {
+    if (!Keyboard.isVisible()) {
+        requestAnimationFrame(run)
+        return
+    }
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+        subscription.remove()
+        requestAnimationFrame(run)
+    })
+    Keyboard.dismiss()
+}
 
 function findPersons(persons: Person[], query: string) {
     const text = query.trim().toLowerCase()
@@ -74,7 +97,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const choose = (person: Person) => {
         onChange(person.id)
         // The pressed row is gone
-        requestAnimationFrame(chosenRow.focus)
+        afterKeyboard(chosenRow.focus)
     }
     const found = findPersons(heirs, query)
     const rows = found

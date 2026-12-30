@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { LayerScrollView } from '@tinycld/core/client/internal/components/LayerScrollView'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -48,7 +49,6 @@ import {
 import {
     Platform,
     Pressable,
-    ScrollView,
     StyleSheet,
     Text,
     useWindowDimensions,
@@ -514,6 +514,11 @@ interface DialogBodyProps {
     children: ReactNode
     /** Replaces the default horizontal padding + row gap on the scrolled content. */
     contentClassName?: string
+    /**
+     * The space below a field that must show above the keyboard of a phone too. Give it when more than a button is
+     * there, such as the results of a search.
+     */
+    spaceBelowField?: number
     testID?: string
 }
 
@@ -523,17 +528,12 @@ interface DialogBodyProps {
  * then does it give way and scroll — the header and footer never move. A
  * `full` dialog is the exception: its body fills the fixed height.
  */
-function DialogBody({ children, contentClassName, testID }: DialogBodyProps) {
+function DialogBody({ contentClassName, ...props }: DialogBodyProps) {
     return (
-        <ScrollView
-            testID={testID}
-            bounces={false}
-            keyboardShouldPersistTaps="handled"
-            className="grow-0 shrink"
+        <LayerScrollView
+            {...props}
             contentContainerClassName={contentClassName ?? 'px-5 pb-5 gap-3'}
-        >
-            {children}
-        </ScrollView>
+        />
     )
 }
 

@@ -13,7 +13,7 @@ import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { isUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import type { ReactElement, ReactNode } from 'react'
-import { Platform, Text, TextInput } from 'react-native'
+import { Keyboard, Platform, Text, TextInput } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -129,6 +129,26 @@ describe('on android', () => {
         expect(screen.queryByTestId(HOLDER)).toBeNull()
         setOpen(true)
         expect(document.activeElement).toBe(screen.getByTestId(HOLDER))
+    })
+
+    // Android opens it when the user starts the app again from its icon
+    test('a keyboard for the holder closes, and the holder has the focus again', async () => {
+        let show = () => {}
+        vi.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: never) => {
+            if (name === 'keyboardDidShow') show = listener
+            return { remove: () => {} }
+        }) as unknown as typeof Keyboard.addListener)
+        const dismiss = vi.spyOn(Keyboard, 'dismiss')
+        render(root(PANELS.dialog(true, field('inner'))))
+        act(show)
+        expect(dismiss).toHaveBeenCalledTimes(1)
+        await nextFrame()
+        expect(document.activeElement).toBe(screen.getByTestId(HOLDER))
+
+        act(() => screen.getByTestId('inner').focus())
+        act(show)
+        expect(dismiss).toHaveBeenCalledTimes(1)
+        expect(document.activeElement).toBe(screen.getByTestId('inner'))
     })
 
     // A `ScrollView` of an older Android takes a focused input for an open keyboard, and the first press only to close it

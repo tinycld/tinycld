@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { LayerScrollView } from '@tinycld/core/client/internal/components/LayerScrollView'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -35,7 +36,7 @@ import {
     useRef,
     useState,
 } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
+import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
     runOnJS,
@@ -520,16 +521,13 @@ function SheetBody({
     testID?: string
 }) {
     return (
-        <ScrollView
+        <LayerScrollView
             testID={testID}
-            bounces={false}
-            keyboardShouldPersistTaps="handled"
-            className="grow-0 shrink"
             contentContainerClassName={contentClassName ?? 'px-5 pb-5 gap-3'}
             contentContainerStyle={sheetBodyContentStyle}
         >
             {children}
-        </ScrollView>
+        </LayerScrollView>
     )
 }
 

@@ -2,6 +2,8 @@ import type { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-co
 import { useEffect, useRef, useState } from 'react'
 import {
     type FocusEvent,
+    Keyboard,
+    type LayoutChangeEvent,
     type NativeScrollEvent,
     type NativeSyntheticEvent,
     type ScrollViewInstance,
@@ -88,5 +90,65 @@ export function useRevealBelowField(
         setFocusCount(count => count + 1)
         onFocus?.(event)
     }
-    return { ref: scrollRef, onScroll: note, onFocus: noteField }
+    return { ref: scrollRef, offset, onScroll: note, onFocus: noteField }
+}
+
+/** For a field that is out of sight above, after a turn of the phone. A long field with a part in sight stays. */
+export function offsetInLayer(at: FieldInView): number | null {
+    if (at.fieldBottom > at.viewTop) return offsetBelowField(at)
+    return Math.max(0, at.offset - (at.viewTop + ABOVE_PX - at.fieldTop))
+}
+
+/**
+ * The same for the body of a sheet or a dialog. The layer itself makes room for the keyboard, so the body only gets
+ * smaller, and its new height tells that. A turn of the phone with the keyboard open changes the height too.
+ */
+export function useRevealInLayer(below: number) {
+    const scrollRef = useRef<ScrollViewInstance | null>(null)
+    const offset = useRef(0)
+    const height = useRef<number | null>(null)
+    const frame = useRef(0)
+    useEffect(() => () => cancelAnimationFrame(frame.current), [])
+
+    const reveal = () => {
+        const body = scrollRef.current
+        const field = TextInput.State.currentlyFocusedInput()
+        if (!body || !field || !body.contains(field)) return
+        body.measureInWindow((_x, viewTop, _width, viewHeight) => {
+            field.measureInWindow((_fieldX, fieldTop, _fieldWidth, fieldHeight) => {
+                const next = offsetInLayer({
+                    below,
+                    fieldTop,
+                    fieldBottom: fieldTop + fieldHeight,
+                    viewTop,
+                    viewBottom: viewTop + viewHeight,
+                    offset: offset.current,
+                })
+                if (next !== null) scrollRef.current?.scrollTo({ y: next, animated: true })
+            })
+        })
+    }
+    // Behind the scroll that the phone starts itself, as in `useRevealBelowField`
+    const revealSoon = () => {
+        cancelAnimationFrame(frame.current)
+        frame.current = requestAnimationFrame(() => {
+            frame.current = requestAnimationFrame(reveal)
+        })
+    }
+    return {
+        ref: scrollRef,
+        offset,
+        onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+            offset.current = event.nativeEvent.contentOffset.y
+        },
+        onLayout: (event: LayoutChangeEvent) => {
+            const before = height.current
+            height.current = event.nativeEvent.layout.height
+            if (before !== null && before !== height.current) revealSoon()
+        },
+        // The keyboard stays open when the user goes to the next field, and the height stays too
+        onFocus: () => {
+            if (Keyboard.isVisible()) revealSoon()
+        },
+    }
 }
