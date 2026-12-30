@@ -11,6 +11,7 @@ import {
     startWithJobs,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { withinTime } from '@tinycld/core/server/internal/time-limit'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 const SERVER = `
@@ -141,6 +142,19 @@ test.each([
     'the webhook source probe failed: FerrobaseError hook_timeout',
 ])('a busy machine can give: %s', text => {
     expect(isLimitOfTime(text)).toBe(true)
+})
+
+test('the limit of core for the function of a package gets the next tries, and is a defect after the last', async () => {
+    const error = await withinTime(1, () => new Promise(() => {})).catch(String)
+    await start('slow package', { failures: 1, error })
+    await settleJobs(server)
+    expect(await runsOf('slow package')).toBe(2)
+
+    await start('always slow package', { failures: 5, error })
+    await expect(settleJobs(server)).rejects.toThrow(
+        /widgets\.work failed and has no more tries: .*The work took too long/
+    )
+    expect(await runsOf('always slow package')).toBe(5)
 })
 
 const COLUMNS = 'id, name, error, run_at, attempts'

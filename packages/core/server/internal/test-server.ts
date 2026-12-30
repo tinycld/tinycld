@@ -103,7 +103,7 @@ export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync
 }
 
 /**
- * Parts of the errors of Ferrobase when a try passes a limit of real time, or waits too long for a place. A busy machine
+ * Parts of the errors of Ferrobase and of core when a try passes a limit of real time, or waits too long for a place. A busy machine
  * gives them. The codes are for a job that puts only the code of an error in its own error.
  */
 const LIMITS_OF_TIME = [
@@ -121,6 +121,8 @@ const LIMITS_OF_TIME = [
     'hook_timeout',
     'server_busy',
     'transaction_closed',
+    // `withinTime` of core: the function of a package gave no answer in its limit
+    'TimeoutError: The work took too long',
 ]
 
 /** Whether the text has an error that a busy machine gives, and a later try does not. */
