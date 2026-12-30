@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { defaultMaxListeners, setMaxListeners } from 'node:events'
 import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
@@ -774,6 +775,9 @@ test('a browser store that fails after a sign-in does not take the result of it'
 const forgetAll = () => Promise.all(readServers().map(({ origin }) => forgetServer(origin)))
 
 test('a server that a full list drops loses its session', async () => {
+    // One `Auth` for each server of the full list and for the dropped one, and the listener of the import
+    setMaxListeners(MAX_SAVED_SERVERS + 2, browser.events)
+    onTestFinished(() => setMaxListeners(defaultMaxListeners, browser.events))
     await forgetAll()
     setActiveServer(first.url)
     await currentSession()?.auth.signIn(EMAIL, PASSWORD)
