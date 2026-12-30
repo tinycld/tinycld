@@ -268,8 +268,8 @@ const FLAT = [
     ['textParents', 3 * ENTRIES_WITH_TEXT],
     ['textChildren', 3 * 2 * ENTRIES_OF_TEXT],
 ] as const
-// The engine takes the same memory for both formats, and the Excel writer takes more than the CSV one. So only the Excel
-// file has the cases of the groups
+// The engine takes the same memory for both formats, and the Excel writer takes more than the CSV one. The long turns of
+// the groups come before the writer. So only the Excel file has these cases
 const GROUPED = [
     // A group row, its line and its subtotal. On a slow machine they take more than the second that a call has with no wait
     ['groups', 3 * GROUPS + 1],

@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { readSheet, writtenSheet } from '@tinycld/core/server/internal/reports/export/testing/cells'
 import { typedRows, typedSheet } from '@tinycld/core/server/internal/reports/export/testing/sheets'
 import { unzip } from '@tinycld/core/server/internal/reports/export/testing/unzip'
@@ -27,6 +28,49 @@ test('each file of a zip has its text, also an empty one and one of many parts',
     const whole = Buffer.concat([...bytes, zip.end()])
     expect([...unzip(whole)]).toEqual(files.map(([name, texts]) => [name, texts.join('')]))
     expect(whole.length).toBeLessThan(parts.join('').length)
+})
+
+/** A gzip that comes in chunks of this size. */
+const gzipInChunks = (size: number) =>
+    class {
+        readonly readable: ReadableStream<Uint8Array>
+        readonly writable: WritableStream<Uint8Array>
+        constructor() {
+            const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+            const parts: Uint8Array[] = []
+            this.readable = readable
+            const writer = writable.getWriter()
+            this.writable = new WritableStream({
+                write: part => {
+                    parts.push(part)
+                },
+                close: async () => {
+                    const bytes = gzipSync(Buffer.concat(parts))
+                    for (let at = 0; at < bytes.length; at += size) {
+                        await writer.write(bytes.subarray(at, at + size))
+                    }
+                    await writer.close()
+                },
+            })
+        }
+    }
+
+test.each([1, 7, 10, 18])('a gzip in chunks of %i bytes makes the same files', async size => {
+    vi.stubGlobal('CompressionStream', gzipInChunks(size))
+    try {
+        const files: [string, string][] = [
+            ['a', '🦁 and some words'],
+            ['empty', ''],
+        ]
+        const zip = createZip()
+        const bytes: Uint8Array[] = []
+        for (const [name, text] of files) {
+            for await (const part of zip.file(name, [text])) bytes.push(part)
+        }
+        expect([...unzip(Buffer.concat([...bytes, zip.end()]))]).toEqual(files)
+    } finally {
+        vi.unstubAllGlobals()
+    }
 })
 
 test('an error of the texts is the error of the file', async () => {

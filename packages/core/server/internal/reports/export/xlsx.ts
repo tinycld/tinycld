@@ -331,9 +331,9 @@ export async function* xlsxBytes(
 ): AsyncGenerator<Uint8Array, void> {
     try {
         // Before the first bytes, because an error of the first rows still changes the status of the answer
-        const first = await texts.next()
+        let part = await texts.next()
         const sheet = async function* () {
-            for (let part = first; !part.done; part = await texts.next()) yield part.value
+            for (; !part.done; part = await texts.next()) yield part.value
         }
         const zip = createZip()
         for (const [name, xml] of files) yield* zip.file(name, [xml])
