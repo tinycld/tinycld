@@ -29,11 +29,24 @@ type Answer = { ticket: string } | { refusal: Error }
 /** The server ends no body as too slow before this time. */
 const SERVER_GRACE_MS = 30_000
 
+const atField = (code: string, text: string, field: string) =>
+    new FormRefusal(code, text, { [`answers.${field}`]: text })
+
 /** The server ends a slow body with no text for the visitor. */
-function tooSlow(file: UploadFile, field: string) {
-    const text = `${file.name} is uploading too slowly. Try again on a better connection.`
-    return new FormRefusal('too_slow', text, { [`answers.${field}`]: text })
-}
+const tooSlow = (file: UploadFile, field: string) =>
+    atField(
+        'too_slow',
+        `${file.name} is uploading too slowly. Try again on a better connection.`,
+        field
+    )
+
+/** A connection that ends late says not why: the server ended a slow body, or the network or the server went away. */
+const stopped = (file: UploadFile, field: string) =>
+    atField(
+        'upload_stopped',
+        `The upload of ${file.name} stopped: the connection is too slow or was lost. Try again.`,
+        field
+    )
 
 export async function sendFile(
     url: string,
@@ -72,9 +85,9 @@ export async function sendFile(
                 })
             } catch (error) {
                 // A browser that still sends when the server answers can see only the end of the connection
-                const isSlow =
+                const isLate =
                     error instanceof ServerUnreachableError && Date.now() - start >= SERVER_GRACE_MS
-                if (isSlow) return { refusal: tooSlow(file, field) }
+                if (isLate) return { refusal: stopped(file, field) }
                 throw error
             }
             // The answer of the server for a body that was too slow

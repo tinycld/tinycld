@@ -30,11 +30,13 @@ import { readTicket, type Ticket } from '@tinycld/core/server/internal/forms/web
 import { hasRows } from '@tinycld/core/server/internal/has-rows'
 import { allowRequest } from '@tinycld/core/server/rate-limit'
 import { WEB_FORM_HOST_KEY } from '@tinycld/core/shared/internal/lib/forms/core-hosts'
+import { ANSWERS_BYTES } from '@tinycld/core/shared/internal/lib/web-forms/answers-column'
 import { filesTooLargeText, MB } from '@tinycld/core/shared/internal/lib/web-forms/file-limits'
 import { POW_LIFE_MS, TICKET_LIFE_MS } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import {
     ANSWERS_TOO_LONG_TEXT,
     isTooLargeToRead,
+    longestAnswer,
     MAX_ANSWERS_BYTES,
     MAX_FILES,
     type Submission,
@@ -156,6 +158,17 @@ const networkFull = () =>
 const formFull = () =>
     tooMany(HOUR_MS, 'This form has received too many submissions. Try again in an hour.')
 
+/**
+ * The refusal of answers that the column does not take, or null. The check of the record adds the computed cells of a
+ * table, so what is stored can be much more than what the visitor sent.
+ */
+function storedTooLarge(answers: Record<string, unknown>) {
+    if (new Blob([JSON.stringify(answers)]).size <= ANSWERS_BYTES) return null
+    const longest = longestAnswer(answers)
+    const at = longest === undefined ? 'answers' : `answers.${longest}`
+    return refusal(400, 'answers_too_large', ANSWERS_TOO_LONG_TEXT, { [at]: ANSWERS_TOO_LONG_TEXT })
+}
+
 /** A refusal inside the transaction, which must end with no write. */
 class Refused {
     constructor(readonly response: Response) {}
@@ -264,6 +277,9 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     if (Object.keys(errors).length > 0) {
         return refusal(400, 'invalid_submission', 'The form has errors', errors)
     }
+    const answers = checked.record[host.fieldsColumn] as Record<string, unknown>
+    const tooLarge = storedTooLarge(answers)
+    if (tooLarge !== null) return tooLarge
     let proofKey: string | null = null
     if (publication.require_pow) {
         proofKey = body.proof ? await checkProof(body.proof, publication.id) : null
@@ -273,7 +289,7 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
         await save(ctx, {
             live,
             body,
-            answers: checked.record[host.fieldsColumn] as Record<string, unknown>,
+            answers,
             tickets: attached.tickets,
             proofKey,
             // By character, so that no character is cut in two

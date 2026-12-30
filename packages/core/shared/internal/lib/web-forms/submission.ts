@@ -69,9 +69,15 @@ export function answersIssue(
     const json = JSON.stringify({ answers })
     const bytes = new TextEncoder().encode(JSON.stringify(answers)).length
     if (bytes <= MAX_ANSWERS_BYTES && !isTooLargeToRead(json)) return null
+    const longest = longestAnswer(answers)
+    return longest === undefined ? null : { path: [longest], message: ANSWERS_TOO_LONG_TEXT }
+}
+
+/** The key of the answer with the longest JSON text, or undefined when there is no answer. */
+export function longestAnswer(answers: Record<string, unknown>): string | undefined {
     const sizes = Object.entries(answers).map(
         ([key, value]) => [key, JSON.stringify(value)?.length ?? 0] as const
     )
     const [longest] = sizes.sort(([, a], [, b]) => b - a)
-    return longest ? { path: [longest[0]], message: ANSWERS_TOO_LONG_TEXT } : null
+    return longest?.[0]
 }

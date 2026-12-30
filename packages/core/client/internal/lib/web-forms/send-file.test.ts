@@ -91,10 +91,17 @@ describe('sendFile', () => {
     })
 
     // The browser can see only the end of the connection, when it still sends as the server answers
-    test('says that the file is too slow when the connection ends after 30 s', async () => {
+    // A lost network or a restart of the server ends it in the same way
+    test('does not say that the file was slow for sure when the connection ends after 30 s', async () => {
         vi.useFakeTimers()
         vi.stubGlobal('fetch', answers)
         answers.mockImplementation(connectionEndsAfter(30_000))
-        await expect(send()).rejects.toMatchObject(slowRefusal)
+        const text =
+            'The upload of Ünï 1.txt stopped: the connection is too slow or was lost. Try again.'
+        await expect(send()).rejects.toMatchObject({
+            code: 'upload_stopped',
+            message: text,
+            errors: { 'answers.cv': text },
+        })
     })
 })

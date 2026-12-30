@@ -2,7 +2,6 @@ import { globSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
-import { ANSWERS_BYTES } from '@tinycld/core/schema/limits'
 import {
     largeDefinition,
     VARIANT_NAMES,
@@ -23,6 +22,7 @@ import {
 } from '@tinycld/core/server/internal/test-web-forms'
 import { DEFINITION_MAX_BYTES } from '@tinycld/core/shared/internal/lib/forms/definition-size'
 import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
+import { ANSWERS_BYTES } from '@tinycld/core/shared/internal/lib/web-forms/answers-column'
 import { MAX_ANSWERS_BYTES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -104,6 +104,60 @@ test('the answers of a submission have a limit of bytes', async () => {
     expect(await forms.storeAnswers(form, ANSWERS_BYTES)).toBeNull()
     const refusal = { code: 'invalid_row', field: 'answers' }
     expect(await forms.storeAnswers(form, ANSWERS_BYTES + 1)).toEqual(refusal)
+})
+
+// The server adds the computed cells of a table to what the visitor sends, and the column takes both
+describe('a submission with computed cells', () => {
+    const computed = Array.from({ length: 20 }, (_, i) => ({
+        key: `total_of_the_quantity_of_this_row_${i}`,
+        label: 'Total',
+        kind: 'computed',
+        expression: { mul: [{ var: 'qty' }, 1] },
+        decimals: 0,
+    }))
+    const table = {
+        ...{ key: 't', label: 'Table', kind: 'table', page: 'main', width: 'full' },
+        ...{ required: false, hidden: false },
+        columns: [{ key: 'qty', label: 'Qty', kind: 'number' }, ...computed],
+    }
+    const rowsOf = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: `${i}`, qty: 1 }))
+    const storedBytes = (count: number) => {
+        const cells = Object.fromEntries(computed.map(({ key }) => [key, 1]))
+        return utf8Size(JSON.stringify({ t: rowsOf(count).map(row => ({ ...row, ...cells })) }))
+    }
+
+    async function submitRows(count: number) {
+        const form = await inTime(() => publishForm(admin, {}, [table]))
+        const stamp = await oldStamp(forms.server, form)
+        const answers = { t: rowsOf(count) }
+        const body = { answers, files: {}, clientId: newId(), stamp, website: '' }
+        return { form, response: await submitForm(forms.server, form, body) }
+    }
+
+    test('above the limit of the column is refused at its longest field', async () => {
+        expect(storedBytes(1_500)).toBeGreaterThan(ANSWERS_BYTES)
+        const { response } = await submitRows(1_500)
+        expect(response.status).toBe(400)
+        const text = 'The answers are too long'
+        expect((await response.json()).error).toMatchObject({
+            code: 'answers_too_large',
+            message: text,
+            errors: { 'answers.t': text },
+        })
+    })
+
+    test('just below the limit is stored', async () => {
+        let count = 1_000
+        while (storedBytes(count + 10) <= ANSWERS_BYTES) count += 10
+        expect(storedBytes(count)).toBeGreaterThan(0.98 * ANSWERS_BYTES)
+        const { form, response } = await submitRows(count)
+        expect(response.status, await response.text()).toBe(200)
+        const made = await rows(admin, 'core/form_submissions')
+        expect(made.find(row => row.form === form.id)?.answers).toMatchObject({
+            t: { length: count },
+        })
+    })
 })
 
 /**

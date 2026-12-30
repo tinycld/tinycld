@@ -29,15 +29,18 @@ export async function takePlaces(client: RouteContext<true>['client'], publicati
         if (ofNetwork === null) return null
     }
     const ofForm = await takeOne(`forms.uploading:${publication}`, UPLOADS_AT_ONCE)
+    let isFree = false
     const free = async () => {
+        isFree = true
         for (const key of [ofForm, ofNetwork]) if (key !== null) await kv.delete(key)
     }
     let taken = Date.now()
-    /** For each part of the body that arrives. */
+    /** For each part of the body that arrives. A part can be read after `free`, and then takes no place again. */
     const keep = async () => {
         if (Date.now() - taken < UPLOAD_LEASE_RENEW_MS) return
         taken = Date.now()
         for (const key of [ofForm, ofNetwork]) {
+            if (isFree) return
             if (key !== null) await kv.set(key, 1, { ttl: UPLOAD_LEASE_MS })
         }
     }

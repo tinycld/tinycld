@@ -10,8 +10,8 @@ import {
     text,
 } from '@ferrobase/client/schema'
 import { DEFINITION_MAX_BYTES } from '../shared/internal/lib/forms/definition-size'
+import { ANSWERS_BYTES } from '../shared/internal/lib/web-forms/answers-column'
 import type { FormDefinition } from '../shared/lib/forms/definition'
-import { ANSWERS_BYTES } from './limits'
 import { isOwnerOrAdmin } from './roles'
 
 export const forms = {

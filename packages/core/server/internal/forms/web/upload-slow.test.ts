@@ -146,6 +146,11 @@ describe('the uploads of a form at one time', () => {
         await places(visit, 0)
     })
 
+    test('do not take a place again for a part that is read after its end', async () => {
+        const visit = await opened()
+        expect(await forms.keepAfterFree(visit.form)).toBe(0)
+    })
+
     test('free their place when they end', async () => {
         const visit = await opened()
         expect((await send(visit, 'a')).status).toBe(200)
