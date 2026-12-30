@@ -82,8 +82,8 @@ const NO_TIME_LEFT = 'Your other rules used the time for this event.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
 const TOO_LARGE =
     'The values of this record and the actions of this rule are too large together. No action was done.'
-const TOO_LONG_TEXTS =
-    'The texts of this item are too long, so no rule can use it. No action was done. This does not count as a failure of the rule.'
+const TOO_LARGE_ITEM =
+    'This item is too large, so no rule can use it. No action was done. This does not count as a failure of the rule.'
 export const BAD_VALUES = 'The values of this event are not available.'
 
 /** The row with all its fields, with the access of the package that has the trigger. */
@@ -273,7 +273,7 @@ export async function evaluate(
 
     if ('refused' in actor) return ended({ error: actor.refused })
     // Also when the conditions do not need the long text: nobody can see from outside which rule would still run
-    if (subject.isTooLarge) return ended({ error: TOO_LONG_TEXTS })
+    if (subject.isTooLarge) return ended({ error: TOO_LARGE_ITEM })
 
     const fields = plannedFields(visible.fields, record)
     // Without the dynamic values: the answers of a form go away with the submission, and a copy would stay

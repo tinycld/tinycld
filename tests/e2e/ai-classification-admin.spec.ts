@@ -64,6 +64,35 @@ test('the numbers save together and stay after a reload', async ({ page, startSe
     await expect(budget(page)).toHaveValue('12.5')
 })
 
+test('of two admins who change the numbers, each sees the change of the other', async ({
+    page,
+    browser,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openAsAdmin(page, server)
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await openAsAdmin(other, server)
+
+    await budget(page).fill('7')
+    await budget(other).fill('8.50')
+    await fullThreshold(other).fill('0.6')
+    await save(other).click()
+    // The row gives the number back with no zero at its end, and that is no change of another person
+    await expect(budget(other)).toHaveValue('8.5')
+    await expect(save(other)).toBeDisabled()
+    await expect(other.getByText('Another person changed this')).toHaveCount(0)
+
+    await expect(page.getByText('Another person changed this to 8.5')).toBeVisible()
+    await expect(budget(page)).toHaveValue('7')
+    await expect(fullThreshold(page)).toHaveValue('0.6')
+    await save(page).click()
+    await expect(budget(other)).toHaveValue('7')
+    await expect(fullThreshold(other)).toHaveValue('0.6')
+    await context.close()
+})
+
 test('a budget of 0 says that no classification runs', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     await openAsAdmin(page, server)

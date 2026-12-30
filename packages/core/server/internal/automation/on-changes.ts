@@ -71,7 +71,7 @@ export interface EventChange extends Progress {
     /** The fields that an update changed. */
     changed: string[]
     /**
-     * Only for a record that is too large to read (`isTooLargeToRead`). `snapshot` then has all its fields, but one of
+     * Only for a record that is too large to read (`largeEvent`). `snapshot` then has all its fields, but one of
      * JSON or files only when the trigger or `owners` names it, and these fields have only the start of their text.
      */
     cutFields?: string[]
@@ -152,6 +152,8 @@ const MARKS_OF_READ = 1000
 // A payload has at most 256 KiB
 const MAX_BYTES = 200 * 1024
 const MAX_DELETED_TEXT = 8 * 1024
+/** For the JSON values of an event that keeps only the starts of its texts. The texts get the rest of `MAX_BYTES`. */
+const MAX_JSON_BYTES = 150 * 1024
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length
 
@@ -164,7 +166,40 @@ const bytesInPayload = (json: string) => bytesOf(JSON.stringify(json))
  */
 const surelyFits = (json: string) => json.length * 3 + 2 <= MAX_BYTES
 
-const fits = (json: string) => surelyFits(json) || bytesInPayload(json) <= MAX_BYTES
+/** A unit of a text has at least one byte, so a long JSON gets no copy only for its exact size. */
+const fits = (json: string) =>
+    surelyFits(json) || (json.length <= MAX_BYTES && bytesInPayload(json) <= MAX_BYTES)
+
+/** The parts of one JSON value that `lengthOfTexts` looks at. The hook has no time to visit all the parts of each record. */
+const MOST_PARTS = 50
+
+/** The characters of the texts in the first parts of the value: never more than its JSON has. */
+function lengthOfTexts(value: unknown): number {
+    if (typeof value === 'string') return value.length
+    if (!isObject(value)) return 0
+    let length = 0
+    const parts = firstPartsOf(value, MOST_PARTS)
+    for (const part of parts) {
+        if (typeof part === 'string') length += part.length
+        else if (isObject(part)) parts.push(...firstPartsOf(part, MOST_PARTS - parts.length))
+    }
+    return length
+}
+
+function firstPartsOf(value: object, most: number): unknown[] {
+    if (Array.isArray(value)) return value.slice(0, most)
+    const values = value as Values
+    return Object.keys(values)
+        .slice(0, most)
+        .map(key => values[key])
+}
+
+/**
+ * Whether the texts alone make the JSON of the values longer than `max`. A copy of a text of some MiB takes many of the
+ * 100 ms of the hook, so ask this before the JSON is made. Many small values can be longer too, with the answer false.
+ */
+const areLongerThan = (values: readonly unknown[], max: number) =>
+    values.reduce<number>((sum, value) => sum + lengthOfTexts(value), 0) > max
 
 const marksStart = (collection: string) => `chain:${collection}:`
 
@@ -264,11 +299,35 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
     return marks
 }
 
+const isObject = (value: unknown) => typeof value === 'object' && value !== null
+
+/** The values with null for the largest JSON values, until the others leave room. Such a value has no start that is of use. */
+function withoutLargest(values: readonly unknown[]): readonly unknown[] {
+    const sizes = values.map(value => {
+        if (!isObject(value)) return 0
+        // Such a value goes in each case, so its exact size does not matter
+        if (areLongerThan([value], MAX_JSON_BYTES)) return MAX_JSON_BYTES + 1
+        const json = JSON.stringify(value)
+        return json.length > MAX_JSON_BYTES ? json.length : bytesInPayload(json)
+    })
+    const largestFirst = [...sizes.keys()].sort((a, b) => (sizes[b] ?? 0) - (sizes[a] ?? 0))
+    const dropped = new Set<number>()
+    let total = sizes.reduce((sum, size) => sum + size, 0)
+    for (const index of largestFirst) {
+        if (total <= MAX_JSON_BYTES) break
+        dropped.add(index)
+        total -= sizes[index] ?? 0
+    }
+    return values.map((value, index) => (dropped.has(index) ? null : value))
+}
+
 /**
  * The event of a record that no job reads: a deleted one, or one that is too large. A long text loses its end, and gets a
  * sign there.
  */
-function fittedText(id: string, values: readonly unknown[], changed: string[] = []): string {
+function fittedText(id: string, given: readonly unknown[], changed: string[] = []): string {
+    // A job that is too large would refuse the write
+    const values = withoutLargest(given)
     const cutTo = (maxBytes: number) => {
         const cut = values.map(value => {
             if (typeof value !== 'string') return value
@@ -283,24 +342,20 @@ function fittedText(id: string, values: readonly unknown[], changed: string[] = 
         limit = Math.floor(limit / 2)
         json = cutTo(limit)
     }
-    const isObject = (value: unknown) => typeof value === 'object' && value !== null
-    if (fits(json) || !values.some(isObject)) return json
-    // A large JSON value has no start that is of use, and a job that is too large would refuse the write
-    const others = values.map(value => (isObject(value) ? null : value))
-    return fittedText(id, others, changed)
+    return json
 }
 
 /**
  * What makes the events of a trigger, each as the JSON of an `EventRow`. The facts of the schema are read one time, and
  * not for each record.
  */
-function eventMaker({ entry, trigger }: BoundTrigger) {
+function eventMaker(bound: BoundTrigger) {
+    const { entry, trigger } = bound
     const { schema } = entry.parts
     const { collection, on } = trigger
     // The event belongs to the owner at this time. A later owner must not get its values, and a deleted record has none.
     const keys = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
-    const shapes = schema[collection]?.fields ?? {}
-    const fields = Object.keys(shapes)
+    const fields = Object.keys(schema[collection]?.fields ?? {})
     const changedOf = (old: Values | null, values: Values) =>
         on === 'update' ? fields.filter(key => isChanged(old, values, key)) : []
 
@@ -308,32 +363,59 @@ function eventMaker({ entry, trigger }: BoundTrigger) {
         const values = record ?? old ?? {}
         const given = keys.map(key => values[key] ?? null)
         const changed = changedOf(old, values)
-        const json = JSON.stringify(eventRow(id, given, changed))
         if (on === 'delete') {
+            if (areLongerThan(given, MAX_DELETED_TEXT)) return fittedText(id, given)
+            const json = JSON.stringify(eventRow(id, given, changed))
             // So short that no text in it is too long
             return json.length * 3 <= MAX_DELETED_TEXT ? json : fittedText(id, given)
         }
-        return fits(json) ? json : JSON.stringify(eventRow(id, null, changed))
+        const json = areLongerThan(given, MAX_BYTES)
+            ? null
+            : JSON.stringify(eventRow(id, given, changed))
+        return json !== null && fits(json) ? json : JSON.stringify(eventRow(id, null, changed))
     }
     // The operation is the one of the trigger for each change that it is for
     const facts: EventFacts = { collection, operation: on, keys }
-
-    /** The job of a record that is too large to read. It has all the fields that the functions of the package can need. */
-    const eventOfLarge = ({ id, old }: Change, values: Values) => {
-        const isLarge = (key: string) => ['json', 'file'].includes(shapes[key]?.type ?? '')
-        const ofRecord = fields.filter(key => keys.includes(key) || !isLarge(key))
-        const given = ofRecord.map(key => values[key] ?? null)
-        const json = fittedText(id, given, changedOf(old, values))
-        const [, kept] = JSON.parse(json) as EventRow
-        const cutFields = ofRecord.filter(
-            (_, index) => typeof given[index] === 'string' && kept?.[index] !== given[index]
-        )
-        return { changes: listOf([json]), facts: { ...facts, keys: ofRecord, cutFields } }
-    }
+    const eventOfLarge = ({ id, old }: Change, values: Values) =>
+        largeEvent(bound, { id, changed: changedOf(old, values) }, values)
     return { facts, rowOf, eventOfLarge }
 }
 
 const listOf = (texts: readonly string[]) => `[${texts.join(',')}]`
+
+/**
+ * The fields of the event of a record that is too large to read: all that the functions of the package can need. `small`
+ * is without each JSON value and each file.
+ */
+export function fieldsOfLarge({ entry, trigger }: BoundTrigger) {
+    const { schema } = entry.parts
+    const named = eventFields(schema, trigger, entry.triggerParts.get(trigger.id))
+    const shapes = Object.entries(schema[trigger.collection]?.fields ?? {})
+    const isSmall = (type: string) => type !== 'json' && type !== 'file'
+    const keysOf = (isIn: (key: string, type: string) => boolean) =>
+        shapes.filter(([key, { type }]) => isIn(key, type)).map(([key]) => key)
+    return {
+        all: keysOf((key, type) => named.includes(key) || isSmall(type)),
+        small: keysOf((_, type) => isSmall(type)),
+    }
+}
+
+/** What the job of a record that is too large to read gets. */
+export function largeEvent(
+    bound: BoundTrigger,
+    { id, changed }: Pick<EventChange, 'id' | 'changed'>,
+    values: Values
+): Pick<DispatchPayload, 'changes' | 'facts'> {
+    const { collection, on } = bound.trigger
+    const keys = fieldsOfLarge(bound).all
+    const given = keys.map(key => values[key] ?? null)
+    const json = fittedText(id, given, changed)
+    const [, kept] = JSON.parse(json) as EventRow
+    const cutFields = keys.filter(
+        (_, index) => typeof given[index] === 'string' && kept?.[index] !== given[index]
+    )
+    return { changes: listOf([json]), facts: { collection, operation: on, keys, cutFields } }
+}
 
 /** The lists with as many events as `MAX_BYTES` permits. */
 function packedExactly(events: readonly string[]): string[] {
@@ -433,6 +515,14 @@ export async function onChanges(
               kv
           )
 
+    // One answer for all the triggers, because it can take a copy of each text of the record
+    const answers = new Map<Change, boolean>()
+    const isTooLarge = (change: Change, record: Values) => {
+        const answer = answers.get(change) ?? isTooLargeToRead(record)
+        answers.set(change, answer)
+        return answer
+    }
+
     const start = async ({ bound, changes }: (typeof waiting)[number]) => {
         for (const { mark, changes: ofChain } of chainsOf(changes, marks)) {
             const depth = mark === undefined ? 0 : mark.depth + 1
@@ -453,7 +543,7 @@ export async function onChanges(
             const rows: string[] = []
             for (const change of ofChain) {
                 const { record } = change
-                if (record === null || !isTooLargeToRead(record)) rows.push(rowOf(change))
+                if (record === null || !isTooLarge(change, record)) rows.push(rowOf(change))
                 else await enqueue(eventOfLarge(change, record))
             }
             for (const changes of packed(rows)) await enqueue({ changes, facts })

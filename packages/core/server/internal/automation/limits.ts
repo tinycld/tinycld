@@ -101,7 +101,8 @@ const MOST_ORG = 5_000
  * Size: one transaction may change 256 MiB (`writes.maxChangeBytes`), with the old and the new bytes of each row. The
  * delete then fails with `write_too_large` and no word of the rules. `size` of a rule has two bytes for each character, and
  * a character of a text has three bytes in UTF-8 at most, so the rules at this limit have 60 MB. `offboard.test.ts` deletes
- * a user who owns them.
+ * a user who owns them, with a quarter of this limit and of the 256 MiB. With the full limit, the hooks of the delete took
+ * about 2 s on an M4 Pro.
  */
 export const OFFBOARD_LIMITS = {
     /** The rules that need a write. */
