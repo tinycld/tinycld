@@ -1,6 +1,6 @@
 // The largest formulas that the checks let through: 1,000 parts with the columns that it reads, and 32 levels. SQLite reads
 // at most 1,000 levels of an expression, and the call has a limit of its memory. So no operator nests a level for each of
-// its values, and none has the text of a value two times.
+// its values, and none has the text of a value two times. `engine/run/run.test.ts` has `between` with days and instants.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { run, startRouteWorld } from './testing/route-world'
 

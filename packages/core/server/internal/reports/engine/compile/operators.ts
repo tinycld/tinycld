@@ -177,6 +177,23 @@ const isEqual: Compile = (args, facts) => {
 const isOther: Compile = (args, facts) =>
     conditionOf(sql`(NOT ${equal(at(args, 0), at(args, 1), facts)})`)
 
+/** The text of the value is there one time: with two, each level of a deep formula doubles it. */
+function isWithin(value: SqlValue, low: SqlValue, high: SqlValue, facts: Facts): Expression {
+    if (![value, low, high].some(isInstant))
+        return sql`(${value.fragment} BETWEEN ${low.fragment} AND ${high.fragment})`
+    const test = (a: SqlValue, from: SqlValue, to: SqlValue) =>
+        sql`(${compare(a, 'gte', from, facts)} AND ${compare(a, 'lte', to, facts)})`
+    // The name of a column is short, and a subquery for each row costs time
+    if (value.stored) return test(value, low, high)
+    const held = test(
+        { ...value, fragment: sql`a` },
+        { ...low, fragment: sql`b` },
+        { ...high, fragment: sql`c` }
+    )
+    return sql`(SELECT ${held}
+        FROM (SELECT ${value.fragment} AS a, ${low.fragment} AS b, ${high.fragment} AS c))`
+}
+
 const between: Compile = (args, facts) => {
     const [value, low, high] = args
     if (!value || !low) throw new Error('between has two or three values')
@@ -184,16 +201,12 @@ const between: Compile = (args, facts) => {
         const { from, to } = low.range
         // All dates: a row with no day too
         if (!from) return conditionOf(sql`1`)
-        const [first, last] = [dayConstant(from), dayConstant(to)]
-        const test = sql`(${compare(value, 'gte', first, facts)} AND ${compare(value, 'lte', last, facts)})`
+        const test = isWithin(value, dayConstant(from), dayConstant(to), facts)
         return { ...conditionOf(test), bounds: dayBound(value.stored, { from, to }, facts.zone) }
     }
     // A date range param with no value
     if (!high) return conditionOf(sql`NULL`)
-    // The text of a value is there one time where that is possible: with two, each level of a deep formula doubles it
-    const test = [value, low, high].some(isInstant)
-        ? sql`(${compare(value, 'gte', low, facts)} AND ${compare(value, 'lte', high, facts)})`
-        : sql`(${value.fragment} BETWEEN ${low.fragment} AND ${high.fragment})`
+    const test = isWithin(value, low, high, facts)
     const bounds = [...boundsOf(value, 'gte', low, facts), ...boundsOf(value, 'lte', high, facts)]
     return { ...conditionOf(test), bounds }
 }

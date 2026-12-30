@@ -151,6 +151,9 @@ const WHOLE_LIMITS: [name: string, value: Expression, want: Value | { code: stri
     ['a long sum with nothing in one term', add(...ones(249), null), null],
     ['a long sum past the largest integer', add(...ones(249), MOST), tooLarge],
     ['a product of 250 terms', multiply(...ones(249), 7), 7],
+    // The first groups are past the largest real number, and SQLite has no value for that times 0
+    ['a product past all numbers, times 0', multiply(...mostAmounts.slice(0, 32), 0), tooLarge],
+    ['a product of nothing, past all numbers', multiply(...mostAmounts, null), null],
     // From left to right, no sum is too large here. The second group alone is
     ['a group of a sum', add(sql`-${MOST}`, 1, 1, 1, MOST, 1), tooLarge],
     // An amount of a record is a safe integer, and a formula has at most 1,000 parts, so no group of amounts is too large

@@ -101,15 +101,21 @@ function nameAt(i: number): Name {
     return name
 }
 
-/** With a real number in the terms, the result is a real number and never a failure. */
+/**
+ * With a real number in the terms, the result is a real number and never a failure. The largest name of a type is
+ * 'integer' when all terms are whole: 'null', 'real' and 'text' come after it. The result of whole terms can be null too:
+ * a group that is past all numbers, times 0.
+ */
 function combined(sign: Sign, terms: readonly ExpressionPart[]): Expression {
+    // `max` of one value is the total of the rows
+    if (terms.length < 2) throw new RangeError('a sum or a product has two terms or more')
     const result = inGroups(
         sign,
         terms.map((_, i) => nameAt(i))
     )
     const types = terms.map((_, i) => sql`typeof(${nameAt(i)})`)
     const columns = terms.map((term, i) => sql`${term} AS ${nameAt(i)}`)
-    return sql`(SELECT CASE WHEN typeof(${result}) = 'real' AND 'real' NOT IN (${sql.join(types, ', ')})
+    return sql`(SELECT CASE WHEN typeof(${result}) <> 'integer' AND max(${sql.join(types, ', ')}) = 'integer'
             THEN ${TOO_LARGE} ELSE ${result} END
         FROM (SELECT ${sql.join(columns, ', ')}))`
 }

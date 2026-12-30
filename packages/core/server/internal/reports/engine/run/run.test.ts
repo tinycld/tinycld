@@ -481,6 +481,59 @@ describe('a param with no value', () => {
     })
 })
 
+// With the text of its value two times, a statement of 15 of them has 32,768 times the text of one
+describe('between in itself, 15 times', () => {
+    const between = (...args: object[]) => ({ op: 'between', args })
+    const makes = (test: (inner: object) => object, yes: object, no: object, start: object) =>
+        Array.from({ length: 15 }, () => test).reduce<object>(
+            (inner, wrap) => ({ op: 'if', args: [wrap(inner), yes, no] }),
+            start
+        )
+    const [first, other] = [{ value: '2026-03-02' }, { value: '2026-05-01' }]
+    const morning = Date.UTC(2026, 2, 2, 9)
+    const db = makeDatabase()
+    db.exec(`UPDATE zoo_meals SET at = ${morning} WHERE id <> 'm1'`)
+    const params = [{ id: 'r', label: 'R', type: 'dateRange' }]
+    const input = { params: { r: { from: '2026-03-02', to: '2026-03-03' } } }
+
+    // Each level turns the answer: a day in the range gives one outside of it, and that gives one in it
+    test('days in a range of days', async () => {
+        const formula = makes(x => between(x, { param: 'r' }), other, first, field('day'))
+        const cells = await cellsOf(
+            { params, columns: [note, { id: 'c', formula }], noTotal: true },
+            { db, input }
+        )
+        expect(cells.map(({ c }) => c)).toEqual([
+            '2026-03-02',
+            '2026-05-01',
+            '2026-05-01',
+            '2026-03-02',
+        ])
+    })
+
+    test.each([
+        ['two days', [first, first]],
+        ['a range of days', [{ param: 'r' }]],
+        ['two instants', [field('at'), field('at')]],
+    ])('instants in %s', async (_, limits) => {
+        const inner = (x: object) => between(x, ...limits)
+        const formula = {
+            op: 'if',
+            args: [
+                inner(makes(inner, field('at'), field('at'), field('at'))),
+                { value: 1 },
+                { value: 0 },
+            ],
+        }
+        const cells = await cellsOf(
+            { params, columns: [note, { id: 'c', formula }], noTotal: true },
+            { db, input }
+        )
+        const isAll = limits[0] !== first && !('param' in (limits[0] ?? {}))
+        expect(cells.map(({ c }) => c)).toEqual([isAll ? 1 : 0, 1, 1, 1])
+    })
+})
+
 describe('the last day that a field can hold', () => {
     const last = '9999-12-31'
     const day = field('day')
@@ -581,6 +634,49 @@ describe('the parts of a result', () => {
         const { run, seen } = setUp({ columns: [note] }, { entries: [{ ...meals, admit }, pens] })
         await expect(run()).rejects.toThrow('not you')
         expect(seen).toEqual([])
+    })
+})
+
+test('a source that gives only its currency also has its watched collections in the topics', async () => {
+    const entries: ReportSource[] = [
+        meals,
+        {
+            ...pens,
+            fields: [{ key: 'size', label: 'Size', type: 'money' }],
+            currency: async () => 'EUR',
+            watch: ['zoo/settings'],
+        },
+    ]
+    const spec = {
+        columns: [note, { id: 'size', ...ofPen('size') }],
+        groups: [{ id: 'g', col: 'note' }],
+    }
+    const closed = await setUp(spec, { entries }).run()
+    expect(closed.columns[1]).toMatchObject({ currency: 'EUR' })
+    expect(closed.topics).toEqual(['zoo/meals', 'zoo/settings'])
+    const open = await setUp(spec, { entries, options: { expandAll: true } }).run()
+    expect(open.topics).toEqual(['zoo/meals', 'zoo/pens', 'zoo/settings'])
+})
+
+describe('the largest number that a cell shows', () => {
+    const largest = 9007199254740991
+    const db = makeDatabase()
+    db.exec(`UPDATE zoo_meals SET grams = ${largest} WHERE id = 'm1'`)
+    const add = (...args: object[]) => ({
+        id: 'c',
+        formula: { op: 'add', args: [field('grams'), ...args] },
+    })
+    const cellOf = async (column: object) =>
+        (await cellsOf({ columns: [note, column], noTotal: true }, { db }))[0]?.c
+
+    test('is 2^53 - 1, and a step can be larger', async () => {
+        expect(await cellOf(add({ value: 0 }))).toBe(largest)
+        expect(await cellOf(add({ value: 10 }, { value: -10 }))).toBe(largest)
+        expect(await refusalOf(cellOf(add({ value: 1 })))).toMatchObject({ status: 422 })
+    })
+
+    test('is not the limit of a result with decimals', async () => {
+        expect(await cellOf(add({ value: 1e16}, { value: 0.5 }))).toBe(19007199254740990)
     })
 })
 

@@ -20,7 +20,9 @@ import {
  * The report view's failure states and their Retry, on the stub's "Stub team
  * totals" (owned by the shipped reports' owner) over a team and a sale this test
  * adds through the stub's screen. The failures are made by answering the report's
- * own requests in the browser (page.route); nothing is written outside the UI.
+ * own requests in the browser (page.route); nothing is written outside the UI. Only
+ * the run that needs too much memory gets its answer from the server: the browser
+ * sends a larger report in its place.
  *
  * A failed request is answered with a 404: a status the run does not retry
  * (useReportRun retries only a 5xx or a lost connection, twice, before it shows the
