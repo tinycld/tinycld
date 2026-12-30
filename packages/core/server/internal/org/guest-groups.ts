@@ -12,6 +12,14 @@ import { membershipLabels } from '@tinycld/core/server/internal/org/audit'
 const PART = 100
 const SWEEP_JOB = 'core.guest-groups'
 
+type Membership = Readonly<{ id: string; group_id: string; user: string }>
+
+const ID_DIGITS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/** The time in ms that the first 10 characters of a ULID hold. */
+const timeOfId = (id: string) =>
+    Array.from(id.slice(0, 10)).reduce((time, digit) => time * 32 + ID_DIGITS.indexOf(digit), 0)
+
 /**
  * Deletes each membership of these users, and writes its entry of the audit log in the same write. `auditCollection`
  * writes no entry here: a write of an `after` hook and of a job has no user. The entry names no person, because
@@ -19,17 +27,9 @@ const SWEEP_JOB = 'core.guest-groups'
  *
  * Full authority: it skips the rules of `group_members`, which let only a manager delete a row. This is safe: it deletes
  * only the rows of users whose role is or became guest, and a guest is in no group.
- *
- * It gives false when nothing is left. Call it in a transaction until then. The transactions need no key of their own: a
- * run again of the hook skips those that committed, gets their `true`, and goes on with the rows that are left (G130). A
- * run again of the sweep can skip a guest, when the guests changed in the meantime: the next sweep takes that guest.
  */
-async function removePart(db: Tx, userIds: readonly string[]): Promise<boolean> {
-    const rows = await db.find('group_members', {
-        where: { user: { _in: [...userIds] } },
-        limit: PART,
-    })
-    if (rows.length === 0) return false
+async function removeRows(db: Tx, rows: readonly Membership[]): Promise<void> {
+    if (rows.length === 0) return
     const labels = await membershipLabels(rows, db)
     const shared = {
         actor: null,
@@ -51,47 +51,76 @@ async function removePart(db: Tx, userIds: readonly string[]): Promise<boolean> 
             },
         })),
     ])
-    return true
 }
 
 /**
- * Deletes the memberships of those of these users, at most `PART`, who are guests now. The read of the role is in the
- * transaction of the delete: a person who is a member again can have new memberships, and keeps them.
+ * The rows that were there at `time`. A row has no time of its own, so its last entry in the audit log tells it, by the
+ * clock of the server. A row that server code wrote has no entry: then it is the time in the id.
  */
-async function removeOfGuests(db: AdminDb, userIds: readonly string[]) {
-    const removeNext = () =>
+async function rowsBefore(db: Tx, rows: readonly Membership[], time: number) {
+    const entries = await db.aggregate('core/audit_logs', {
+        where: {
+            resource_type: { _eq: 'group_members' },
+            resource_id: { _in: rows.map(({ id }) => id) },
+        },
+        groupBy: ['resource_id'],
+        measures: [{ fn: 'max', field: 'created', as: 'last' }],
+    })
+    const written = new Map(entries.map(({ group: [id], values }) => [id, Number(values.last)]))
+    return rows.filter(({ id }) => (written.get(id) ?? timeOfId(id)) <= time)
+}
+
+/**
+ * Deletes those memberships of these users that `choose` gives, `PART` rows in one write. It takes at most `PART` users. A
+ * run again deletes what is left.
+ */
+async function removeInParts(
+    db: AdminDb,
+    userIds: readonly string[],
+    choose: (tx: Tx, rows: readonly Membership[]) => Promise<readonly Membership[]>
+) {
+    const removeAfter = (last: string) =>
         db.transaction(async tx => {
-            const guests = await tx.find('users', {
-                where: { id: { _in: [...userIds] }, role: { _eq: 'guest' } },
-                fields: ['role'],
+            const rows = await tx.find('group_members', {
+                where: { user: { _in: [...userIds] }, id: { _gt: last } },
+                orderBy: [{ field: 'id', direction: 'asc' }],
                 limit: PART,
             })
-            if (guests.length === 0) return false
-            return removePart(
-                tx,
-                guests.map(({ id }) => id)
-            )
+            const end = rows.at(-1)
+            if (end === undefined) return null
+            await removeRows(tx, await choose(tx, rows))
+            return end.id
         })
-    while (await removeNext());
+    for (let last: string | null = ''; last !== null; ) last = await removeAfter(last)
+}
+
+/** The rows of those users who are guests now. */
+async function rowsOfGuests(db: Tx, rows: readonly Membership[]) {
+    const guests = await db.find('users', {
+        where: { id: { _in: [...new Set(rows.map(({ user }) => user))] }, role: { _eq: 'guest' } },
+        fields: ['role'],
+    })
+    const ids = new Set(guests.map(({ id }) => id))
+    return rows.filter(({ user }) => ids.has(user))
 }
 
 /**
- * The first attempt looks at the roles of the event, and not of now: it comes at once, but for a server with much work, and
- * a person who is a member again in that moment must not keep the old memberships. A later attempt can come some minutes
- * after the event. The rows do not say when they came, so it cannot know the new memberships of a person who is a member
- * again, and deletes none.
+ * A run can come some minutes after the role change. A person who is a member again by then loses the memberships from
+ * before the change, and keeps the new ones.
  */
 hooks.after('users', 'update', async ({ record, old, run, db }) => {
     if (old.role === 'guest' || record.role !== 'guest') return
-    if (run.attempt > 1) return removeOfGuests(db, [record.id])
-    while (await db.transaction(tx => removePart(tx, [record.id])));
+    await removeInParts(db, [record.id], async (tx, rows) => {
+        const ofGuest = await rowsOfGuests(tx, rows)
+        return ofGuest.length > 0 ? ofGuest : rowsBefore(tx, rows, run.committedAt)
+    })
 })
 
 // The last attempt of an `after` hook can fail, and the command line with no server and raw SQL run none
 jobs.define(SWEEP_JOB, async ({ db }) => {
     for await (const ids of idPartsOf(db, 'users', { role: { _eq: 'guest' } })) {
         for (let start = 0; start < ids.length; start += PART) {
-            await removeOfGuests(db, ids.slice(start, start + PART))
+            await removeInParts(db, ids.slice(start, start + PART), rowsOfGuests)
         }
     }
 })
