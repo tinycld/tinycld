@@ -611,10 +611,10 @@ describe('an event', () => {
         )
         // The trigger gets the full record, also a field that it does not show to rules
         const record = { record: 'Ada', color: 'red', failed: false }
-        expect(ended).toEqual([
-            { rule: other, matched: false, ...record },
-            { rule: matching, matched: true, ...record },
-        ])
+        // The end of each run is a job of its own, and jobs have no order
+        const endOf = (rule: string) => ended.filter(end => end.rule === rule)
+        expect(endOf(other)).toEqual([{ rule: other, matched: false, ...record }])
+        expect(endOf(matching)).toEqual([{ rule: matching, matched: true, ...record }])
     })
 
     test('a refused write leaves no job', async () => {
