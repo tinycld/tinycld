@@ -77,8 +77,8 @@ const isFigure = (column: ResultColumn) =>
 const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
-// The memory of a call has the rows and the document at one time, and then the PDF. With the least memory that the code of
-// core leaves (`FLOOR` in `call-memory.ts`), about 4.7 MiB are free here, and the plan of a wide report takes 1.5 of them
+// The memory of a call has the rows and the document at one time, and then the PDF. These limits were made for about
+// 4.7 MiB free here, of which the plan of a wide report takes 1.5: numbers from when the code counted against a call
 const MOST_ROW_BYTES = 1024 * 1024
 const MOST_HTML = 1024 * 1024
 /** The length of the text that becomes bytes at one time. */
