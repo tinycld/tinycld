@@ -312,11 +312,16 @@ function focusAsPhone(input: () => HTMLElement): void {
     const focus = HTMLElement.prototype.focus
     let last: HTMLElement | null = null
     let isDrawnLocked = false
-    let frame = requestAnimationFrame(function draw() {
+    // Reanimated makes `requestAnimationFrame` a timer in a test, and `cancelAnimationFrame` does not stop that
+    let isOver = false
+    requestAnimationFrame(function draw() {
+        if (isOver) return
         isDrawnLocked = (input() as HTMLInputElement).readOnly
-        frame = requestAnimationFrame(draw)
+        requestAnimationFrame(draw)
     })
-    onTestFinished(() => cancelAnimationFrame(frame))
+    onTestFinished(() => {
+        isOver = true
+    })
     vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
         if (last === this) return
         last = this
