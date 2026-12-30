@@ -11,13 +11,14 @@ export const CALL_MEMORY = 16
 export const KIB = 1024
 
 /**
- * The least room in KiB that the load of core's server code leaves of `CALL_MEMORY`. The load takes no memory from a
- * call, and the server starts with a load of up to 64 MiB: this check only bounds the growth of the load. INTERIM: the
- * owner decides the number.
+ * The most that the load of core's server code can take, in KiB, the engine included. The load takes no memory from a
+ * call, and the server starts with a load of up to 64 MiB: this check only bounds the growth of the load. The number is
+ * the owner's decision of 2026-12-30. When the check is red, make the load of core smaller, for example with a chunk
+ * that a call loads with `import()`. Never raise the number.
  *
- * Measured at the pin `c3f57962b`: 8,384 KiB on a Mac, 8,416 KiB on Linux in CI.
+ * Measured at the pin `661dfb358`: 8,000 KiB on a Mac.
  */
-export const FLOOR = 6000
+export const CEILING = 10_000
 
 /** The step of the measurement. A smaller one costs more starts of a server. */
 const STEP = 16
