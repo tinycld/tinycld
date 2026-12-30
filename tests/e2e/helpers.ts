@@ -24,6 +24,45 @@ export const TEST_COLLABORATOR_PASSWORD = 'TestUser1234!'
 export const PHONE = { width: 390, height: 844 }
 
 /**
+ * Takes the live connection of `page` away and gives it back, as a loss of the network does for the one socket of the
+ * app. Call it before the page loads. `end` returns when the app has connected again: it waits a longer time after each
+ * try that fails, so the next step of a spec must not run before that.
+ */
+export async function realtimeOutage(page: Page) {
+    let isCut = false
+    let closeOpen = () => {}
+    let tellConnected = () => {}
+    await page.routeWebSocket('**/ws', socket => {
+        if (isCut) {
+            socket.close({ code: 1001, reason: 'outage' })
+            return
+        }
+        // With no handler for the messages, Playwright passes each frame on, text and binary
+        const server = socket.connectToServer()
+        closeOpen = () => {
+            // Both: a close of the server side alone does not reach the page. The browser closes the server side, and it
+            // refuses a code of the server such as 1001
+            server.close({ code: 1000, reason: 'outage' })
+            socket.close({ code: 1001, reason: 'outage' })
+        }
+        tellConnected()
+    })
+    return {
+        begin(): void {
+            isCut = true
+            closeOpen()
+        },
+        end(): Promise<void> {
+            const connected = new Promise<void>(resolve => {
+                tellConnected = resolve
+            })
+            isCut = false
+            return connected
+        },
+    }
+}
+
+/**
  * The size that the layout gives to an element. Not `boundingBox`: while a sheet comes in, the rounding of its position
  * makes a button of 44 px measure 43.99998 px in some frames.
  */

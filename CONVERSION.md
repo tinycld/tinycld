@@ -5151,6 +5151,24 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
 - A message that nobody can edit, and that the server refused, comes back into its box as it was: alone, with no other refused message beside it, and still locked. It never takes the place of a text that the user typed since then. While it is in the box, the row has "Copy" and "Discard". The other refused messages come back after it, one empty box at a time.
 
+## Live documents
+
+A document that people edit at the same time is a `yjs` field. `tests/fixtures/packages/livestub` has all of this.
+
+| Part | Use |
+|---|---|
+| Schema | `body: yjs({ text: { field: 'body_text', from: 'xmlFragment:prosemirror' } })` and `body_text: text({ derived: true })`. The read rule of the row gives who can read the document, and the update rule who can change it |
+| Room | `useDocumentRoom(row.body)` of `@tinycld/core/client/lib/realtime/use-document-room`. Do not use `useYjsDocument` of the framework: it has no presence, and only one part of a page can use it |
+| Editor | `useRichEditor({ collab: { document: room.doc, field: 'prosemirror', awareness: room.awareness, user: room.user }, editable: room.canEdit, … })`. Make the component with the editor only when `room.doc` and `room.user` are there |
+| Presence | `<PresenceAvatars awareness={room.awareness} />`. It does not show the own user |
+| State | `<DocumentStatus room={room} />` of `@tinycld/core/client/components/DocumentStatus` |
+
+- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. A reload of the page or a stop of the app loses it.
+- All parts of a page that ask for one id have one room.
+- A user can write a row only by its update rule, so who can edit the document can also change the other fields. Give a field rule to each field that only the owner can change.
+- No user can read a derived field: the rows do not carry it. A package that shows the text reads it in server code.
+- A visitor of a share link cannot open a live document yet (G164).
+
 ## Date and number fields
 
 | Old | New |
@@ -5230,7 +5248,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | Push in a browser does not work: Ferrobase sends none (G8). The old client, the panel of the keys and their test stay in `legacy/`, and `public/sw.js` waits for them. The client also needs the public key: the old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more | Lane 1e, at the pin that has G8 |
 | A new file for a new document, and the render, compare, snapshot and restore of a version (the Go packages `blankfile` and `versionhooks`) | Lane 1e, after G5 |
-| Live documents: the rooms, their client and the presence of real users (G57). `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` stay: their cases are the list for the new client. The specs of `PresenceAvatars` and `AvatarStack` use fixed values: none has a real room | Lane 1e with G57, then `text`, `calc` and `boards` |
+| Live documents, what is not built: the screen and the export of the work that did not reach the server (a document that is refused, too large or gone), a proof on a phone or a simulator, visitors of a share link (G164) and the help topic. Then `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` go | Lane 1e, then `text`, `calc` and `boards` |
 | `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
 | Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |
