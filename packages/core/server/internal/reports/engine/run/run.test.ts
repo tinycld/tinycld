@@ -676,7 +676,7 @@ describe('the largest number that a cell shows', () => {
     })
 
     test('is not the limit of a result with decimals', async () => {
-        expect(await cellOf(add({ value: 1e16}, { value: 0.5 }))).toBe(19007199254740990)
+        expect(await cellOf(add({ value: 1e16 }, { value: 0.5 }))).toBe(19007199254740990)
     })
 })
 
