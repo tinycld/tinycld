@@ -78,8 +78,8 @@ test.each(PLACES)('a `%s` hook of a package writes a preference', async place =>
 test('the largest size is also for the server code of a package', async () => {
     const note = { id: newId(), place: 'beforeCommit', name: 'large', size: 16 * 1024 }
     await expect(insert(member, 'widgets/notes', note)).rejects.toMatchObject({
-        code: 'rejected',
-        reason: 'value_too_large',
+        code: 'invalid_row',
+        field: 'value',
     })
 })
 

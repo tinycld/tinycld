@@ -180,7 +180,7 @@ const KIB = 1024
 // An emoji has four bytes
 const LONGEST_NAME = '🙂'.repeat(NAME_BYTES / 4)
 const LONG_NAMES = [`${LONGEST_NAME}n`, 'n'.repeat(NAME_BYTES + 1)]
-/** The refusal of a text above the `maxBytes` of its field. These clients do not know the schema, so it is the server's. */
+/** The refusal of a value above the `maxBytes` of its field. These clients do not know the schema, so it is the server's. */
 const tooLongFor = (field: string) => ({ code: 'invalid_row', field })
 const refusal = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
@@ -197,7 +197,7 @@ describe('the size of what a client stores', () => {
         limit,
         writer,
     }) => {
-        const tooLarge = refusal('value_too_large', 'value')
+        const tooLarge = tooLongFor('value')
         const client = writer()
         const row = { ...rowFor(address, client, 'large'), value: jsonOf(limit) }
         await insert(client, address, row)
@@ -231,11 +231,11 @@ describe('the size of what a client stores', () => {
         }
     })
 
-    // The check of the storage limit refuses a text too. A hook that reads the value before the check of the size costs a parse
-    test('the size of a setting is checked before the other hooks', async () => {
+    // The check of the storage limit refuses a text too, but its hook parses the value
+    test('the size of a setting is checked before the hooks', async () => {
         const large = { ...setting(STORAGE_LIMIT.name), value: jsonOf(64 * KIB + 1) }
         await expect(insert(admin, 'core/settings', large)).rejects.toMatchObject(
-            refusal('value_too_large', 'value')
+            tooLongFor('value')
         )
         const small = { ...large, value: 'x' }
         await expect(insert(admin, 'core/settings', small)).rejects.toMatchObject(
@@ -254,7 +254,7 @@ describe('the size of what a client stores', () => {
         await insert(owner, 'core/settings', row)
         await expect(
             update(owner, 'core/settings', row.id, { value: stateOf('b') })
-        ).rejects.toMatchObject(refusal('value_too_large', 'value'))
+        ).rejects.toMatchObject(tooLongFor('value'))
     })
 
     test('hidden_apps takes a name up to its limit', async () => {
