@@ -27,9 +27,10 @@ export type Submission = z.infer<typeof submissionSchema>
 
 /** The body of a page is some 5 deep. */
 const MAX_DEPTH = 16
-// A call of a route has 16 MiB, and a JSON value takes far more memory than its text. An object with keys of its own
-// takes the most, so objects have a limit of their own. A form has no limit of rows for its tables: these allow some
-// 4,900 rows of 2 cells each
+// A call of a route has 16 MiB, and a JSON value takes far more memory than its text: it ends at some 15,000 rows of 2
+// cells, or 60,000 empty objects. An object with keys of its own takes the most, so objects have a limit of their own.
+// Any visitor can send as much as these permit, and no person types more. A form has no limit of rows for its tables:
+// these allow some 4,900 rows of 2 cells each
 const MAX_OBJECTS = 5_000
 const MAX_VALUES = 20_000
 
@@ -68,9 +69,15 @@ export function answersIssue(
     const json = JSON.stringify({ answers })
     const bytes = new TextEncoder().encode(JSON.stringify(answers)).length
     if (bytes <= MAX_ANSWERS_BYTES && !isTooLargeToRead(json)) return null
+    const longest = longestAnswer(answers)
+    return longest === undefined ? null : { path: [longest], message: ANSWERS_TOO_LONG_TEXT }
+}
+
+/** The key of the answer with the longest JSON text, or undefined when there is no answer. */
+export function longestAnswer(answers: Record<string, unknown>): string | undefined {
     const sizes = Object.entries(answers).map(
         ([key, value]) => [key, JSON.stringify(value)?.length ?? 0] as const
     )
     const [longest] = sizes.sort(([, a], [, b]) => b - a)
-    return longest ? { path: [longest[0]], message: ANSWERS_TOO_LONG_TEXT } : null
+    return longest?.[0]
 }

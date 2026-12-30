@@ -29,7 +29,7 @@ describe('the size of the custom fields of a record', () => {
             key: 'notes',
             isShown: true,
             message:
-                'The custom fields are too large: 129 KB of at most 128 KB. The most is in "Notes". Make it shorter.',
+                'The custom fields are too large: 257 KB of at most 256 KB. The most is in "Notes". Make it shorter.',
         })
     })
 
@@ -68,7 +68,7 @@ describe('the size of the custom fields of a record', () => {
         expect(problemOf(of(RECORD_FIELDS_MAX_VALUES - 3))).toBeNull()
         expect(problemOf(of(RECORD_FIELDS_MAX_VALUES - 2))).toMatchObject({
             key: 'notes',
-            message: expect.stringContaining('3,001 values of at most 3,000'),
+            message: expect.stringContaining('6,001 values of at most 6,000'),
         })
     })
 })
