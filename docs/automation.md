@@ -407,8 +407,8 @@ action.
 
 **A rule of a demo user sends no email and calls no web address.** Visitors with
 no account share such a user. The two actions are skipped, and the run shows "This
-is a demo, so nothing was sent." It takes no place in the hour. The push of a
-notification has no such check yet (`docs/v1/README.md`).
+is a demo, so nothing was sent." It takes no place in the hour. A demo user gets a
+notification in the app, and no push.
 
 ## The action that sends a notification
 
