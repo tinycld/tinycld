@@ -1032,6 +1032,8 @@ The last step has three parts: one read of the lines for the four lookups, each 
 | CSV, 500,000 lines | 5,000 | 2,534 | 2,335 |
 | Excel, 500,000 lines | none | 4,597 | 4,352 |
 
+**A PDF**, measured on 2026-12-30 at the same pin, in the same way, at a load of 6 to 10: the report of the CSV case for a shorter period, so 500,000 lines give about 6,200 rows of 6 columns. The median of 5 is 1,152 ms, and the slowest is 1,157 ms. It has no limit.
+
 ### Make the data again
 
 `docs/v1/reports-baseline/` has all that is necessary (121 KB):
