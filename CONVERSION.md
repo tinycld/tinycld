@@ -1933,7 +1933,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Put the logo in as a `data:` address** of a PNG, a JPEG or a WebP. The converter opens no other address.
 - **Escape each text** that a person wrote (`&`, `<`, `>`, `"` and `'`): it goes into HTML.
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
-- **Bound a long document.** The converter has 1,024 MiB on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
+- **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.

@@ -169,8 +169,19 @@ const SPECS = {
     // 204 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
     pdfBelow: wordLines(3110),
     pdfAbove: wordLines(2980),
-    // 9,900 lines, and 10,000 is the most. They have 49,500 cells, and 50,000 is the most
+    // 9,900 rows with the total, and 10,000 is the most. They have 49,500 cells, and 50,000 is the most
     pdfMost: lines({ columns: [...flat, ...more(2)], sort: [{ col: 'date' }], ...above(3030) }),
+    // As many cells, and a text in each row: the most memory of the converter
+    pdfMostText: lines({
+        columns: [
+            flat[0],
+            { id: 'text', label: 'Text', formula: { value: 'a '.repeat(20).trim() } },
+            debit,
+            ...more(2),
+        ],
+        sort: [{ col: 'date' }],
+        ...above(3030),
+    }),
     // The first account has more than 1 MiB of texts under it
     accountTexts: {
         ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
@@ -286,6 +297,7 @@ test.each([
     'widestGroups',
     'pdfBelow',
     'pdfMost',
+    'pdfMostText',
 ])('the report "%s" has a PDF', async name => {
     const { status, text } = await answerOf(name, 'pdf')
     expect(status, text.slice(0, 200)).toBe(200)

@@ -78,7 +78,7 @@ const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
 // The memory of a call has the plan of the report, the rows and the document at one time, and then the PDF.
-// The converter has 1,024 MiB on Linux, and no limit on a Mac, and it needs up to 300 bytes for each byte of a long text.
+// The converter has 1,024 MiB of address space on Linux, and no limit on a Mac. A byte of a long text needs up to 300 bytes.
 // `docs/v1/call-memory.md` has what the largest reports need
 const MOST_ROW_BYTES = 2 * 1024 * 1024
 const MOST_HTML = 2.5 * 1024 * 1024
