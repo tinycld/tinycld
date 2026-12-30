@@ -212,10 +212,10 @@ The pin `6fcd7676` has these. The lane does the work, and removes the row.
 
 ## Waits for G154
 
-G154: the server refuses a write whose row a call could not read back. These columns have no limit of their own until then, because no screen makes a large value. Only a hand-made client can.
+G154 (queued in Ferrobase): the server refuses a write whose row a call could not read back. These columns have no limit of their own until then, because no screen makes a large value. Only a hand-made client can.
 
 - `core/settings.value`: numbers, switches and the state of the setup. Only an owner or an admin writes it.
-- `core/user_preferences.value`: the switches of the notifications, and the small choices of packages. Each user writes it.
+- `core/user_preferences.value`: small choices, such as the theme, the order of the packages and the switches of the notifications. Each user writes it.
 
 ## Next pin raise
 
