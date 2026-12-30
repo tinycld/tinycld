@@ -10,6 +10,7 @@ import {
     isFragment,
     type Shape,
     type Statement,
+    type Value,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { type FiltersOf, Priors } from '@tinycld/core/server/internal/reports/engine/sql/priors'
 
@@ -48,39 +49,86 @@ function nameOf(read: ServerRead, names: Map<string, Fragment>, name: string): F
     return made
 }
 
+/** A function takes a limited number of arguments. */
+const MOST_VALUES = 5000
+const NO_RAW: readonly string[] = Object.freeze([])
+
 /**
- * The fragment of the server for a part of the engine. This is the one place with a call of `read.sql` that is no template:
- * the text comes from a tag of `sql/fragment`, which takes only a template.
+ * The text of a statement in one pass. The server copies the parts of each fragment into the fragment around it, so with a
+ * fragment for each level, a formula with 31 levels took more than the second that a call has with no wait.
  */
-function fragmentOf(
-    read: ServerRead,
-    filtersOf: FiltersOf,
-    shape: Shape,
-    names = new Map<string, Fragment>()
-): Fragment {
-    switch (shape.type) {
-        case 'table':
-            return tableOf(read, filtersOf, shape)
-        case 'field':
-            return read.field(
-                shape.collection as Parameters<ServerRead['field']>[0],
-                shape.field as Parameters<ServerRead['field']>[1]
-            )
-        case 'alias':
-            return nameOf(read, names, shape.name)
-        case 'list':
-            return read.join(
-                shape.items.map(item => fragmentOf(read, filtersOf, item.shape, names)),
-                shape.separator
-            )
-        case 'text':
-            return read.sql(
-                shape.strings,
-                ...shape.parts.map(part =>
-                    isFragment(part) ? fragmentOf(read, filtersOf, part.shape, names) : part
-                )
-            )
+class FlatText {
+    readonly #read: ServerRead
+    readonly #written: Fragment[] = []
+    #texts = ['']
+    #values: (Value | Fragment)[] = []
+
+    constructor(read: ServerRead) {
+        this.#read = read
     }
+
+    text(text: string) {
+        this.#texts[this.#texts.length - 1] += text
+    }
+
+    value(value: Value | Fragment) {
+        this.#values.push(value)
+        this.#texts.push('')
+        if (this.#values.length === MOST_VALUES) this.#write()
+    }
+
+    /**
+     * This is the one place with a call of `read.sql` that is no template: each text comes from a tag of `sql/fragment`,
+     * which takes only a template, or is a separator of its list.
+     */
+    #write() {
+        const strings = Object.freeze(Object.assign(this.#texts, { raw: NO_RAW }))
+        this.#written.push(this.#read.sql(strings, ...this.#values))
+        this.#texts = ['']
+        this.#values = []
+    }
+
+    fragment(): Fragment {
+        this.#write()
+        return this.#read.join(this.#written, '')
+    }
+}
+
+/** The fragment of the server for a statement of the engine. */
+function fragmentOf(read: ServerRead, filtersOf: FiltersOf, statement: Statement): Fragment {
+    const names = new Map<string, Fragment>()
+    const flat = new FlatText(read)
+    const write = (shape: Shape) => {
+        switch (shape.type) {
+            case 'table':
+                return flat.value(tableOf(read, filtersOf, shape))
+            case 'field':
+                return flat.value(
+                    read.field(
+                        shape.collection as Parameters<ServerRead['field']>[0],
+                        shape.field as Parameters<ServerRead['field']>[1]
+                    )
+                )
+            case 'alias':
+                return flat.value(nameOf(read, names, shape.name))
+            case 'list':
+                for (const [i, item] of shape.items.entries()) {
+                    if (i > 0) flat.text(shape.separator)
+                    write(item.shape)
+                }
+                return
+            case 'text':
+                for (const [i, text] of shape.strings.entries()) {
+                    flat.text(text)
+                    const part = shape.parts[i]
+                    if (part === undefined) continue
+                    if (isFragment(part)) write(part.shape)
+                    else flat.value(part)
+                }
+        }
+    }
+    write(statement.shape)
+    return flat.fragment()
 }
 
 /** The read of the engine on an open `db.read`, with the rights of its user. */
@@ -89,9 +137,9 @@ export function serverRead(read: ServerRead): Read {
     /** Reads first what the filters of the statement need. */
     async function fragmentFor(statement: Statement, { timeoutMs, signal }: ReadOptions) {
         await priors.load(statement, prior =>
-            read.all(fragmentOf(read, priors.reader(), prior.shape), { timeoutMs, signal })
+            read.all(fragmentOf(read, priors.reader(), prior), { timeoutMs, signal })
         )
-        return fragmentOf(read, priors.reader(), statement.shape)
+        return fragmentOf(read, priors.reader(), statement)
     }
     return {
         async all<R>(statement: Statement, options: ReadOptions) {
