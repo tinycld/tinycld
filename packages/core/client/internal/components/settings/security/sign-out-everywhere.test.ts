@@ -269,10 +269,12 @@ test.each([
 ])('it does not say that it worked after %s', async (_, result) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const signOutAll = own.signOutAll.bind(own)
-    vi.spyOn(own, 'signOutAll').mockImplementation(async () => ({
-        ...(await signOutAll()),
-        server: Promise.resolve(result as unknown as ServerSignOut),
-    }))
+    vi.spyOn(own, 'signOutAll').mockImplementation(async () => {
+        const { storage, server: answered } = await signOutAll()
+        // A request that is late would end the session of the next test
+        expect(await answered).toEqual({ serverEnded: true, error: null })
+        return { storage, server: Promise.resolve(result as unknown as ServerSignOut) }
+    })
     await signOutEverywhere(own)
     expect(notice()).toBe(NOT_ENDED)
 })
