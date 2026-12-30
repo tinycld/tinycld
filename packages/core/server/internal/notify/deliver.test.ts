@@ -255,7 +255,7 @@ hooks.beforeCommit('widgets/notes', async ({ changes }) => {
     }
 })
 
-// A later Ferrobase runs an after hook again for the same commit
+// Ferrobase can run an after hook again for the same commit
 hooks.after('widgets/notes', 'create', async ({ record }) => {
     if (!record.title.startsWith('after')) return
     const key = 'note:' + record.id + ':' + record._version
