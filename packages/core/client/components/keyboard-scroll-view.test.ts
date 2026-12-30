@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// The keyboard of Android opens for a field that has a button below it. A document of a test has no layout, so the test
+// The keyboard of a phone opens for a field that has a button below it. A document of a test has no layout, so the test
 // gives each place.
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
@@ -69,7 +69,7 @@ async function openKeyboardOn(page: ReactNode, focused: 'inside' | 'outside') {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scroll').mockImplementation(() => {})
     render(h('div', null, page, h(TextInput, { testID: 'outside' })))
     act(() => screen.getByTestId(focused).focus())
-    const show = listeners.get('keyboardDidShow')
+    const show = listeners.get(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow')
     act(() => show?.({ endCoordinates: { screenY: KEYBOARD_TOP }, duration: 0 }))
     await places()
     await nextFrame()
@@ -92,7 +92,11 @@ const nextFrame = async () => {
     await places()
 }
 
-test('the page scrolls until the button below the field shows', async () => {
+test.each([
+    'android',
+    'ios',
+] as const)('the page asks for the offset that shows the button on %s', async os => {
+    setOS(os)
     const scrolled = await openKeyboard('inside')
     expect(scrolled).toHaveBeenCalledWith(
         expect.objectContaining({ top: FIELD.y + FIELD.height + 80 - KEYBOARD_TOP })
@@ -145,7 +149,11 @@ test('the page scrolls again when the user comes back to a field from one outsid
     expect(scrolled).toHaveBeenCalledTimes(1)
 })
 
-test('a page before the sign-in shows the hint and the button below the field', async () => {
+test.each([
+    'android',
+    'ios',
+] as const)('a page before the sign-in has room for the hint and the button on %s', async os => {
+    setOS(os)
     const scrolled = await openKeyboardOn(h(PreAuthScreen, null, ...fields), 'inside')
     expect(scrolled).toHaveBeenCalledWith(
         expect.objectContaining({ top: FIELD.y + FIELD.height + 140 - KEYBOARD_TOP })

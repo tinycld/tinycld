@@ -110,7 +110,7 @@ The run in a release bundle used the debug binary with the output of `build-nati
 - **Another app can claim the scheme `tinycld`.** It then gets the link, with the one-time token and the name of the server. The system gives no protection against this: only an `https` link with a checked domain does.
 - **A mail link opens the app for each server since `27adc964` (G48).** The link in the mail goes to a page of the server, and "Open in the app" on that page is a `tinycld:` link. See "Links in a mail" in `CONVERSION.md`.
 - **The domain in `vite.config.ts` serves one server only.** An `https` link of a mail opens the app for `demo.tinycld.org`. For each other server it opens the browser. **Not run:** an `https` link on a device.
-- **The keyboard covered the button on both platforms.** `KeyboardAvoidingView` in `PreAuthScreen` repairs it on iOS, and `KeyboardScrollView` on Android. `automaticallyAdjustKeyboardInsets` of iOS moves only the field into view, not the button.
+- **The keyboard covered the button on both platforms.** `KeyboardScrollView` in `PreAuthScreen` repairs it. `automaticallyAdjustKeyboardInsets` of iOS alone moves only the field into view, not the button.
 - **The pages before the sign-in have `<Slot>` only,** so there is no back gesture on iOS. The list of servers has its own "Back" control. The pages of the signed-in app have a stack: see "The shell".
 - iOS asks to save the password after a sign-in.
 - The Android emulator has no secure hardware, so the log has one warning: `The key store of this device has no SECURE_HARDWARE level`. Before the first unlock after a start of the device, Android does not start the app. After it, the user is still signed in.
@@ -399,11 +399,11 @@ In three tries of an earlier run, a link to an app that was already open did not
 | Appearance: theme, accent color | works | works: dark, and another accent |
 | Appearance: the drag of an app in a page that scrolls. The page stays, and the tab bar follows | works | works. After the drag, an arrow of the same row moves it from its new place |
 | Appearance: the arrow of a row | works (2026-12-24): the list, the arrows that are off, and the tab bar agree | works: the list, the disabled arrows and the tab bar agree |
-| The close control of a notice | works (2026-12-24). Its target was 32 pt. Now it is 44 pt, and a press at its edge closes the notice. The action of a notice works too. Its target was 15 pt, and is 44 pt now: that size was not run on a device | not run |
+| The close control of a notice | works (2026-12-24). Its target was 32 pt. Now it is 44 pt, and a press at its edge closes the notice. The action of a notice works too. Its target was 15 pt, and is 44 pt now. On 2026-12-30, a press 13 pt above and one 13 pt below its middle worked | not run |
 | The saved order of the apps arrives after 2 s | The first app of the default order is open. Then only the tab bar changes | not run |
 | The labels: "Drag to move Shop", the name of the organization one time | read from the list of the accessibility elements, not with VoiceOver | the same, not with TalkBack |
 
-**The keyboard covered the end of a page with fields, on both platforms (repaired).** The window does not get smaller for the keyboard. On iOS, `automaticallyAdjustKeyboardInsets` repairs it. On Android that prop does nothing, and the last five rows of colors of Branding stayed below the keyboard. `KeyboardScrollView` now does it for both: see "A page with a field" in `CONVERSION.md`.
+**The keyboard covered the end of a page with fields, on both platforms (repaired).** The window does not get smaller for the keyboard. On iOS, `automaticallyAdjustKeyboardInsets` makes room for it. On Android that prop does nothing, and the last five rows of colors of Branding stayed below the keyboard. `KeyboardScrollView` now does it for both, and it also scrolls until the button or the error text below the field shows: see "A page with a field" in `CONVERSION.md`.
 
 The run on Android is of 2026-12-23: API 37, a phone in portrait, Gboard, debug binary, the bundle of `ferrobase dev`. The top of the keyboard was at 1517 px. "End" is the lower edge of the last thing on the page, after a scroll with the keyboard open. A temporary page, not in the repo, gave the long page, the long form, the long sheet and the editor.
 
@@ -417,14 +417,28 @@ The run on Android is of 2026-12-23: API 37, a phone in portrait, Gboard, debug 
 | The first page of the help | The same | It scrolls to the last topic |
 | A sheet with twelve fields, "New group", the field panel of the form builder | The sheet itself | The sheet ends at 1517. There is no second inset |
 | The search of the help | Nothing: the dialog hangs from the top, and ends at 1442 | The last topic shows. One press opens it |
-| The connect page | `KeyboardAvoidingView` of `PreAuthScreen` | "Connect" shows. Since 2026-12-24, Android has `KeyboardScrollView` here, and iOS keeps this frame |
+| The connect page | `KeyboardScrollView`. In this run, it was the `KeyboardAvoidingView` that `PreAuthScreen` had before | "Connect" shows |
 | An editor at the end of a long page | `EditorScrollView` | The caret stays above the keyboard after five new lines |
 
 After the keyboard closed, the pages had their height from before, with no empty space above the tab bar. This was looked at on Branding, the long page, the long form, the long sheet, the form builder and the connect page.
 
 **iOS**, the same day, simulator iPhone 17, iOS 26.5: Branding works as before. The last row of colors shows, one press on a color and one on "Save" works, and no empty space stays. The page does not scroll back to the field after a press on a color. In `EditorScrollView`, the caret stays above the keyboard. The debug binary was the one of another lane, and the app warned that it was built for another native set. The other places of the table did not run on iOS.
 
-Not run: landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
+**iOS again**, 2026-12-30, simulator iPhone 17, debug binary with the fitting fingerprint, the bundle of `ferrobase dev`, in light. Two faults had one cause: iOS moved only the field above the keyboard, and not what is below it.
+
+| Place | Before the correction | After it |
+|---|---|---|
+| The connect page with eight servers | the lower edge of the field and "Connect" are behind the keyboard | the field, its hint and "Connect" show after one touch on the field, and one press on "Connect" works. No empty space stays |
+| The sign-in form | not run | "Sign in" shows for each of the two fields, and one press on it works |
+| The field for a color | in the first step of the setup, the error text is behind the keyboard | in Branding, the hint and the place of the error text show, and the edge of "Save" |
+| The last field of "AI classification" | not run | the hint and most of "Save" show |
+| The drawer of a group | not run | one press on "Add" works with the keyboard open |
+
+A turn of the phone to landscape and back, with the keyboard open in the sign-in form: the field and "Sign in" show each time.
+
+**Not run on iOS:** an iPad, with a keyboard that floats or is split. By the source of React Native, the room for the keyboard can stay after such a keyboard leaves the edge of the screen, on each page with `KeyboardScrollView`.
+
+**Not run on Android:** landscape, a tablet, another keyboard than Gboard, and a keyboard that changes its height while it is open. By its source, React Native 0.88 sends `keyboardDidShow` again for a new height.
 
 **On Android, the keyboard stays open after a sheet or a dialog with a field closes (corrected: on 2026-12-24, "Cancel" and "Save" of "New group" passed on Android. See "Keyboard and overlays". The search of the help did not run again).** Steps: **Settings**, **Groups**, **New group**, then **Cancel**. After 4 s the keyboard still shows, with no field on the screen. `dumpsys input_method` names the input of the closed sheet as `mServedView`. The same occurs after "Save", and after a press on a topic in the search of the help: the keyboard then covers the end of the help drawer. The back button closes it. `Keyboard.dismiss()` before the close of the search did not repair it.
 
@@ -446,24 +460,24 @@ Not run: a tablet, VoiceOver, and a logo whose file is gone.
 10. Choose a photo of a wide-color camera that is a PNG (16 bits for a color). Does the logo go to the server? If it has more than 2 MB, the message "This logo is larger than 2 MB." shows before the dialog.
 11. In light, look at the logo in the drawer and in the rail of a tablet while the server does not give the picture. The initials show, with no light edge around their color.
 
-**iOS**, 2026-12-24. Step 1: the sheet is correct, the two cancels did not run. Step 2 ran with a JPEG of the photo library, not with a PNG. Step 3 works. Step 4 works, without the turn of the phone. In step 7, **Save** is off while the server does not answer. Steps 5, 6 and 8 to 11 did not run.
+**iOS**, 2026-12-24. Step 1: the sheet is correct, the two cancels did not run. Step 2 ran with a JPEG of the photo library, not with a PNG. Step 3 works. Step 4 works, without the turn of the phone. In step 7, **Save** is off while the server does not answer. Steps 5, 6 and 8 to 11 did not run. On 2026-12-30, a PNG with transparent parts from the photo library, in the first step of the setup: the frame, the section and the More drawer show it on the neutral surface.
 
 **Android**, 2026-12-24, in light, from the first step of the setup and not from **Branding**: a JPEG of the photo library opens "Frame your logo", and **Save** shows the logo in the step. It then shows in **Branding**, in the More drawer and on the sign-in page. The zoom, the drag and the steps 2 and 4 to 11 did not run.
 
 ### Two corrections after the run on iOS
 
-**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. **Not run:** Android, and the keyboard point of step 2 on iOS. The steps:
+**Run on iOS after the correction** (2026-12-24, `3d7bfe72`, simulator iPhone 17, iOS 26.5, debug binary). Step 1 works: three changes from the open drawer, one from **App terms** and two from the page of an app, and no `Live Query Error`. Step 2 works with eight servers. Its keyboard point ran on 2026-12-30: see the table "iOS again" above. The steps:
 
 1. Install a package that has terms: see "The terms of a package" in `CONVERSION.md`. Sign in to two servers. Open **Settings**, **App terms**, then **More**, and touch the other server. The other server opens, and the log has no line with `Live Query Error`. Do the same from the page of an app, and back to the first server. The cause: the host of the sheets of the new server drew the open sheet of the old one again, and its reads started on the closed connection. `change-of-user.test.ts` proves it with a small sheet and the code for native, in a browser document. That the five lines of the log are the five reads of the drawer is from the code.
 2. Save about ten servers. Open **Change server**, and scroll, in light and in dark. No text and no card shows behind the clock, and the area behind the clock has the color of the page. Touch the field: "Connect" still comes above the keyboard. Do the last point on Android too.
 
 **Android**, 2026-12-24, eight servers: after a touch on the field, the field shows above the keyboard and "Connect" is below it. One scroll brings "Connect" above the keyboard, and one press on it works. The return key works too. Step 1 did not run as it is written. After this run, `PreAuthScreen` got the scroll of `KeyboardScrollView` on Android, which goes on until the hint and the button show.
 
-**Android, a second run on the same day, with this correction** (`ferrobase dev`, the same emulator, eight servers). At first it did not work: the scroll came before the scroll view had its smaller size. From the source, there are two probable causes: a page at its end cannot scroll on before that, and the scroll view then starts a scroll of its own that ends when the field shows. The scroll now waits two frames. "Connect" then shows above the keyboard after one touch on the field (4 of 4 times), and one press on it works. In the form for the first owner, the button stayed behind the keyboard when the user went to the last field with the keyboard open. The scroll now also runs when another field gets the focus, and the button shows. The sign-in form shows its button too. **Owed:** the same page with many servers on iOS, where the code did not change. No fitting binary was on the simulator.
+**Android, a second run on the same day, with this correction** (`ferrobase dev`, the same emulator, eight servers). At first it did not work: the scroll came before the scroll view had its smaller size. From the source, there are two probable causes: a page at its end cannot scroll on before that, and the scroll view then starts a scroll of its own that ends when the field shows. The scroll now waits two frames. "Connect" then shows above the keyboard after one touch on the field (4 of 4 times), and one press on it works. In the form for the first owner, the button stayed behind the keyboard when the user went to the last field with the keyboard open. The scroll now also runs when another field gets the focus, and the button shows. The sign-in form shows its button too. The run on iOS is of 2026-12-30: see the table "iOS again" above.
 
 ### The setup steps
 
-`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done". The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. After this run, the moves between the steps changed to `openPage`, and the address of a step changed. **Not run:** Android, VoiceOver, the state "skipped", and these changes on a device. Use a new server, as its owner:
+`tests/e2e/setup-steps.spec.ts` covers the web. **iOS** (2026-12-24, `3d7bfe72`, the same simulator): step 1 works. In step 2, the list of the accessibility elements is correct for "present step", "done" and "not done". The terms and a hidden app in the step **Apps**, the end page and a new start of the app work too. After this run, the moves between the steps changed to `openPage`, and the address of a step changed. **iOS again**, 2026-12-30, with these changes: each step, the state "skipped", the terms, a step of a package, a name of more than 255 characters, an address that is not valid, an invite with its link, the end page and **Open the app** work. **Failed:** after **Continue** with a bad name that is above the visible part, nothing tells the user why the step stays. The form does not give the focus to its first bad field. VoiceOver did not run. Use a new server, as its owner:
 
 1. In the first step, touch the field for the name. The keyboard opens. Can you scroll to **Continue**, and does one touch on it save the name and open the next step while the keyboard is open?
 2. Read the list of the steps with VoiceOver and with TalkBack, or in the list of the accessibility elements. The present step is one element, with its name and "present step". Each other step has its name and "done", "skipped" or "not done".
