@@ -285,8 +285,7 @@ describe('the collections of core', () => {
         }
     })
 
-    // 64 KiB of JSON, the largest value of a setting
-    test('the log keeps each legal value of a setting whole', async () => {
+    test('the log keeps a value of a setting whole up to 64 KiB of JSON', async () => {
         const [text, list] = ['x'.repeat(65_534), ['y'.repeat(65_532)]]
         const row = { ...setting('widgets', 'large'), value: text }
         await insert(owner, 'core/settings', row)

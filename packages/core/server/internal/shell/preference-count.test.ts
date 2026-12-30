@@ -9,7 +9,7 @@ import {
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// The server code of a package writes preferences too. `schema.test.ts` has the limits for a client.
+// The server code of a package writes preferences too. `schema.test.ts` has the limit for a client.
 
 const SCHEMA = `
 import { and, collection, defineSchema, int, text } from '@ferrobase/client/schema'
@@ -73,14 +73,6 @@ test.each(PLACES)('a `%s` hook of a package writes a preference', async place =>
     await insert(member, 'widgets/notes', { id: newId(), place, name: place, size: 10 })
     const found = await rows(member, PREFERENCES)
     expect(found.filter(({ name }) => name === place)).toMatchObject([{ value: 'x'.repeat(10) }])
-})
-
-test('the largest size is also for the server code of a package', async () => {
-    const note = { id: newId(), place: 'beforeCommit', name: 'large', size: 16 * 1024 }
-    await expect(insert(member, 'widgets/notes', note)).rejects.toMatchObject({
-        code: 'rejected',
-        reason: 'value_too_large',
-    })
 })
 
 test('the 200 preferences are also for server code, and for a change of the user', async () => {

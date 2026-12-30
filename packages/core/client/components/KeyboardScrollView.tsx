@@ -6,11 +6,11 @@ import {
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { type ComponentProps, useMemo } from 'react'
-import { Platform, ScrollView } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 
 interface KeyboardScrollViewProps extends ComponentProps<typeof ScrollView> {
     /**
-     * Android only: the space below a field that must show above the keyboard too. Give it when more than a button is
+     * The space below a field that must show above the keyboard of a phone too. Give it when more than a button is
      * there, such as a hint.
      */
     spaceBelowField?: number
@@ -25,20 +25,12 @@ export function KeyboardScrollView({
     spaceBelowField = BELOW_PX,
     ...props
 }: KeyboardScrollViewProps) {
-    if (Platform.OS === 'android')
-        return <AndroidScrollView spaceBelowField={spaceBelowField} {...props} />
-    return (
-        <ScrollView
-            keyboardShouldPersistTaps="handled"
-            // iOS only
-            automaticallyAdjustKeyboardInsets
-            {...props}
-        />
-    )
+    // The browser does this itself
+    if (Platform.OS === 'web') return <ScrollView keyboardShouldPersistTaps="handled" {...props} />
+    return <PhoneScrollView spaceBelowField={spaceBelowField} {...props} />
 }
 
-/** The window of Android does not become smaller for the keyboard, and the system gives the scroll view no inset. */
-function AndroidScrollView({
+function PhoneScrollView({
     ref,
     onScroll,
     onFocus,
@@ -56,8 +48,9 @@ function AndroidScrollView({
     })
     const ownRef = reveal.ref
     const mergedRef = useMemo(() => mergeRefs([ref ?? null, ownRef]), [ref, ownRef])
+    const Scroller = Platform.OS === 'ios' ? ScrollWithInset : ScrollAboveKeyboard
     return (
-        <ScrollAboveKeyboard
+        <Scroller
             scrollEventThrottle={16}
             {...props}
             ref={mergedRef}
@@ -65,5 +58,21 @@ function AndroidScrollView({
             onFocus={reveal.onFocus}
             keyboard={keyboard}
         />
+    )
+}
+
+/**
+ * iOS gives the scroll view an inset that moves with the keyboard. Android has no such inset, and its window does not
+ * become smaller for the keyboard, so `ScrollAboveKeyboard` ends there at the top of the keyboard.
+ */
+function ScrollWithInset({ keyboard, ...props }: ComponentProps<typeof ScrollAboveKeyboard>) {
+    return (
+        <View ref={keyboard.hostRef} onLayout={keyboard.onHostLayout} style={{ flex: 1 }}>
+            <ScrollView
+                keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
+                {...props}
+            />
+        </View>
     )
 }
