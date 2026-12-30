@@ -301,9 +301,14 @@ post('/note-that-fails', (record, db) => db.transaction(async tx => {
 }))
 `
 
+/** Only a seed can make a demo user. */
+const DEMO_EMAIL = 'demo@example.test'
+
 const SEED = `
 import { defineSeed } from '@ferrobase/client/seed'
-export default defineSeed(async () => {})
+export default defineSeed(async ctx => {
+    await ctx.users.create({ email: '${DEMO_EMAIL}', role: 'guest', demo: true })
+})
 `
 
 type User = Pick<SignedIn, 'id'>
@@ -963,6 +968,50 @@ describe('the access', () => {
             set: { reader: stranger.id },
         })
         expect(await push()).toBe(1)
+    })
+})
+
+describe('the push of a demo user', () => {
+    test('the row comes and no push, and a user of the same job gets one', async () => {
+        const [demo] = await post<User[]>('widgets/find', {
+            address: 'users',
+            where: { email: { _eq: DEMO_EMAIL } },
+        })
+        copyDevices([demo], 1)
+        await send([demo.id, reader.id], ready('For a visitor'))
+        await jobsDone()
+        const [ofDemo] = await titled('For a visitor', demo)
+        const [ofReader] = await titled('For a visitor', reader)
+        expect(await allSendsOf([ofDemo, ofReader])).toEqual([0, 1])
+        expect(await statesOf([ofDemo, ofReader])).toEqual([null, 'sent'])
+        expect(pushesOf(ofReader)).toHaveLength(1)
+        // Each line of the push about one notification has its id
+        expect(linesOf(directory, ofDemo.id)).toEqual([])
+        expect(failedRuns()).toEqual([])
+    })
+
+    test('when the read of the user fails, nothing goes out, and the job tries again', async () => {
+        const [user] = copyUsers('member', 1)
+        copyDevices([user], 1)
+        /** No text in UTF-8 cannot be read. Only the check of a demo user reads this field of the user. */
+        const setMark = (value: Uint8Array | null) =>
+            withDatabase(database => {
+                addUserFunctions(database)
+                const sql = 'UPDATE users SET demo_package = CAST(? AS TEXT) WHERE id = ?'
+                database.prepare(sql).run(value, user.id)
+            })
+        setMark(new Uint8Array([0xff]))
+        await send([user.id], ready('Unknown user'))
+        // Between two tries
+        await idle()
+        const [row] = await titled('Unknown user', user)
+        expect(await sendsOf(row)).toBe(0)
+        expect(await stateOf(row)).toBe('waiting')
+        expect(failedRuns()).not.toEqual([])
+        setMark(null)
+        await jobsDone('field "demo_package"')
+        expect(await sendsOf(row)).toBe(1)
+        expect(await stateOf(row)).toBe('sent')
     })
 })
 
