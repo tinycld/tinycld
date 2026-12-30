@@ -95,14 +95,21 @@ test.describe('report failure states', () => {
         await expect(page.getByTestId('report-timeout')).toHaveCount(0)
     })
 
-    // The browser gives the answer: a route of the server does not send this code yet (`routes.test.ts` of the reports)
+    // The browser sends a larger report in the place of the saved one, and the server answers. It takes hours to build one of
+    // 3,250 parts on the screen
     test('a run that needs too much memory says that the report is too large', async ({ page }) => {
         await seedTeam(page)
-        await failUntilLifted(page, '**/api/salesstub/reports/run', {
-            status: 500,
-            json: { error: { code: 'out_of_memory', message: 'The server could not answer.' } },
+        const terms = Array.from({ length: 249 }, (_, value) => ({ value }))
+        const formula = { op: 'add', args: [{ path: [{ field: 'amount' }] }, ...terms] }
+        const columns = Array.from({ length: 13 }, (_, i) => ({ id: `c${i}`, formula }))
+        const spec = { version: 4, source: 'salesstub.sales', columns }
+        await page.route('**/api/salesstub/reports/run', route => {
+            const { options } = route.request().postDataJSON() as { options: object }
+            return route.continue({ postData: { spec, params: {}, options } })
         })
+        const answer = page.waitForResponse('**/api/salesstub/reports/run')
         await openTeamTotals(page)
+        expect((await answer).status()).toBe(500)
         await expect(page.getByTestId('report-too-large-message')).toHaveText(
             'This report is too large to run. Choose a shorter period, or use fewer rows, columns or formulas.'
         )

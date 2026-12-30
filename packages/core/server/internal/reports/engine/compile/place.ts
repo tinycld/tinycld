@@ -106,7 +106,7 @@ export class Scope {
 
     /** Each set behind its barrier, with the values that the formulas read. */
     sources(): Source[] {
-        return this.names.write(() => this.#sets.map(set => set.source()))
+        return this.#sets.map(set => set.source())
     }
 }
 
