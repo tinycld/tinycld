@@ -3,7 +3,7 @@ import { typedRows, typedSheet } from '@tinycld/core/server/internal/reports/exp
 import { unzip } from '@tinycld/core/server/internal/reports/export/testing/unzip'
 import { createXlsxWriter, xlsxBytes } from '@tinycld/core/server/internal/reports/export/xlsx'
 import { createZip } from '@tinycld/core/server/internal/reports/export/zip'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 /** Texts that no compressor makes much smaller, so the data comes in many chunks. */
 const random = (count: number) =>
@@ -38,6 +38,25 @@ test('an error of the texts is the error of the file', async () => {
         for await (const part of createZip().file('a', failing())) expect(part).toBeDefined()
     }
     await expect(read()).rejects.toThrow('no more rows')
+})
+
+// A call has one second with no wait. Long texts can become few bytes, so it is not enough that the client takes the bytes
+test('each slow text of a file gets a new turn', async () => {
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const slow = function* () {
+        for (let i = 0; i < 20; i++) {
+            now += 150
+            yield 'word '.repeat(1000)
+        }
+    }
+    try {
+        for await (const part of createZip().file('a', slow())) expect(part).toBeDefined()
+        expect(timers.mock.calls.length).toBeGreaterThanOrEqual(20)
+    } finally {
+        vi.restoreAllMocks()
+    }
 })
 
 async function* textsOf(writer: ReturnType<typeof createXlsxWriter>, ended: () => void) {

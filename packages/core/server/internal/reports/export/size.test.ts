@@ -271,7 +271,7 @@ const FLAT = [
 // The engine takes the same memory for both formats, and the Excel writer takes more than the CSV one. So only the Excel
 // file has the cases of the groups
 const GROUPED = [
-    // A group row, its line and its subtotal. They take more than the second that a call has with no wait
+    // A group row, its line and its subtotal. On a slow machine they take more than the second that a call has with no wait
     ['groups', 3 * GROUPS + 1],
     ['largeGroups', 3 * LARGE_GROUPS + 1],
     ['ledger', LEDGER_ROWS],
