@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-sto
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { Drawer, DrawerBody, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
+import { holdLayerFocus } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { isUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
@@ -149,6 +150,24 @@ describe('on android', () => {
         act(show)
         expect(dismiss).toHaveBeenCalledTimes(1)
         expect(document.activeElement).toBe(screen.getByTestId('inner'))
+    })
+
+    // Without it, Android gives the focus to a text that changes, and TalkBack goes there
+    test('the holder of the front layer takes the focus back when the field with the focus is gone', async () => {
+        const layers = (isFrontOpen: boolean) => [
+            h('div', { key: 'below' }, PANELS.dialog(true, field('inner'))),
+            h('div', { key: 'front' }, PANELS.dialog(isFrontOpen, text)),
+        ]
+        const { rerender } = render(root(layers(true)))
+        const [below, front] = screen.getAllByTestId(HOLDER)
+        act(() => screen.getByTestId('inner').focus())
+        act(holdLayerFocus)
+        expect(document.activeElement).toBe(front)
+
+        rerender(root(layers(false)))
+        await nextFrame()
+        act(holdLayerFocus)
+        expect(document.activeElement).toBe(below)
     })
 
     // A `ScrollView` of an older Android takes a focused input for an open keyboard, and the first press only to close it

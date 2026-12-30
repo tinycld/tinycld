@@ -54,6 +54,29 @@ function useNoKeyboard(isShown: boolean, input: RefObject<TextInputInstance | nu
     }, [isShown, input])
 }
 
+/** The holders of the open layers, the front one last. */
+const holders: (() => void)[] = []
+
+/**
+ * Gives the focus back to the holder of the front layer. Call it on native when the field with the focus is gone and
+ * another view gets the cursor of the screen reader. React Native makes each text that changes focusable for a moment.
+ * While no view has the focus, Android gives it to such a text, and TalkBack goes there.
+ */
+export function holdLayerFocus(): void {
+    holders.at(-1)?.()
+}
+
+function useAsHolder(isShown: boolean, input: RefObject<TextInputInstance | null>): void {
+    useEffect(() => {
+        if (!isShown) return
+        const hold = () => input.current?.focus()
+        holders.push(hold)
+        return () => {
+            holders.splice(holders.indexOf(hold), 1)
+        }
+    }, [isShown, input])
+}
+
 /**
  * Holds the focus in a layer that has no field with `autoFocus`. The first child of the surface: Android attaches the
  * views in their order, so such a field takes the focus after this.
@@ -66,6 +89,7 @@ export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     const isShown = useOnUntilBlur(canHold() && isActive && !isAbandoned)
     const input = useRef<TextInputInstance>(null)
     useNoKeyboard(isShown, input)
+    useAsHolder(isShown, input)
     if (!isShown) return null
     return (
         <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no">

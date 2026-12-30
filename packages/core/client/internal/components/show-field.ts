@@ -6,8 +6,11 @@ import {
     type ViewInstance,
 } from 'react-native'
 
-// Room above the control, so that its label is in sight
-const ABOVE_PX = 40
+const LABEL_PX = 40
+
+/** The room above a control, so that its label is in sight. Less in a low view, where the control itself comes first. */
+export const roomAbove = (viewHeight: number, controlHeight: number): number =>
+    Math.min(LABEL_PX, Math.max(0, viewHeight - controlHeight))
 
 type Show = (control: HostInstance) => void
 
@@ -40,12 +43,12 @@ export function useShowsField(
             if (!scroll || !content || !host || !content.contains(control)) return
             host.measureInWindow((_x, viewTop, _width, viewHeight) => {
                 control.measureInWindow((_controlX, top, _controlWidth, height) => {
-                    const isInView =
-                        top >= viewTop && top + height <= viewTop + viewHeight - overlap
-                    if (isInView) return
-                    control.measureLayout(content, (_left, y) =>
-                        scroll.scrollTo({ y: Math.max(0, y - ABOVE_PX), animated: true })
-                    )
+                    const seen = viewHeight - overlap
+                    if (top >= viewTop && top + height <= viewTop + seen) return
+                    control.measureLayout(content, (_left, y) => {
+                        const next = Math.max(0, y - roomAbove(seen, height))
+                        scroll.scrollTo({ y: next, animated: true })
+                    })
                 })
             })
         }

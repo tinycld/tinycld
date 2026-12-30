@@ -94,8 +94,11 @@ test('with the keyboard open, it scrolls for the next field too', () => {
     expect(scrollTo).toHaveBeenCalledTimes(1)
 })
 
-test('a field above the visible part comes back, and a long one with a part in sight stays', () => {
+test('a field above the visible part comes back with its label, and a long one with a part in sight stays', () => {
     const view = { below: BELOW, viewTop: 100, viewBottom: 400, offset: 300 }
-    expect(offsetInLayer({ ...view, fieldTop: 20, fieldBottom: 68 })).toBe(300 - 92)
+    const above = { fieldTop: 20, fieldBottom: 68 }
+    expect(offsetInLayer({ ...view, ...above })).toBe(300 - 120)
+    // Landscape with the keyboard open: the whole field, and as much of the label as there is room for
+    expect(offsetInLayer({ ...view, ...above, viewBottom: 167 })).toBe(300 - 99)
     expect(offsetInLayer({ ...view, fieldTop: 20, fieldBottom: 380 })).toBeNull()
 })

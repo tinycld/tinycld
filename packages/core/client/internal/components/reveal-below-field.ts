@@ -1,3 +1,4 @@
+import { roomAbove } from '@tinycld/core/client/internal/components/show-field'
 import type { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -93,10 +94,14 @@ export function useRevealBelowField(
     return { ref: scrollRef, offset, onScroll: note, onFocus: noteField }
 }
 
-/** For a field that is out of sight above, after a turn of the phone. A long field with a part in sight stays. */
+/**
+ * For a field that is out of sight above, after a turn of the phone or a submit with a bad value. A long field with a part
+ * in sight stays.
+ */
 export function offsetInLayer(at: FieldInView): number | null {
     if (at.fieldBottom > at.viewTop) return offsetBelowField(at)
-    return Math.max(0, at.offset - (at.viewTop + ABOVE_PX - at.fieldTop))
+    const above = roomAbove(at.viewBottom - at.viewTop, at.fieldBottom - at.fieldTop)
+    return Math.max(0, at.offset - (at.viewTop + above - at.fieldTop))
 }
 
 /**

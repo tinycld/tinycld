@@ -4,6 +4,7 @@ import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
+import { holdLayerFocus } from '@tinycld/core/client/ui/overlay/focus-holder'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { type Ref, useRef, useState } from 'react'
 import {
@@ -24,18 +25,20 @@ const spokenNameOf = (person: Person) => `${nameOf(person)}${person.isGuest ? ',
 const MOST_SHOWN = 5
 
 /**
- * The search field goes with the choice, and it had the focus. Then the keyboard closes and the sheet moves, and Android
- * gives the cursor of TalkBack to another view. So the cursor of the app comes after that.
+ * The search field goes with the choice, and it had the focus. The keyboard closes and the sheet moves, so the cursor of
+ * the screen reader comes after that. The layer takes the focus first, or Android gives it to a text of the dialog.
  */
 function afterKeyboard(run: () => void) {
-    if (!Keyboard.isVisible()) {
+    const land = () => {
+        holdLayerFocus()
         requestAnimationFrame(run)
-        return
     }
-    const subscription = Keyboard.addListener('keyboardDidHide', () => {
-        subscription.remove()
-        requestAnimationFrame(run)
-    })
+    if (Keyboard.isVisible()) {
+        const subscription = Keyboard.addListener('keyboardDidHide', () => {
+            subscription.remove()
+            land()
+        })
+    } else requestAnimationFrame(land)
     Keyboard.dismiss()
 }
 
