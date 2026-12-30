@@ -5163,7 +5163,7 @@ A document that people edit at the same time is a `yjs` field. `tests/fixtures/p
 | Presence | `<PresenceAvatars awareness={room.awareness} />`. It does not show the own user |
 | State | `<DocumentStatus room={room} />` of `@tinycld/core/client/components/DocumentStatus` |
 
-- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, a change of the user or of the server, and the new connection that the app makes after the server refused the version of the app.
+- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, a change of the user or of the server, and the new connection that the app makes after the server refused the version of the app. They are also lost with no message when a person left the page with unsaved edits and the server then ended the room (the right to the row was removed, or the document was deleted).
 - `room.isUnsaved` is true when edits are late, and normal typing does not set it: it is for what the screen shows. `room.hasPendingEdits()` is exact at the call: use it in a leave guard.
 - **Presence is no proof of who is there.** Each client says its name and its cursor about itself, also one that can only read. Make no decision of access from it.
 - All parts of a page that ask for one id have one room.
