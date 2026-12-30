@@ -557,7 +557,7 @@ The e2e specs `change-password`, `security-mfa`, `signed-in-devices` and `sign-i
 8. **Create an app password**, **Copy password**, **Done**. Paste it into a mail or calendar app. **Security** then shows "last used". **Revoke** it: that app cannot sign in.
 9. With VoiceOver and TalkBack: after **Sign out** of a device, **I saved my codes** and **Turn off**, does the cursor go to the section, and not to the top of the page?
 10. As the person who manages the server: **Sign-in security**, touch the switch. Does the reader say its name and its state, and the state again after the change?
-11. **Owed on iOS and on Android.** Sign in as one user on two phones. On the first one: **Signed-in devices**, **Sign out everywhere**, and again in the dialog. The first phone shows the sign-in form with "You are signed out on each device.", and the second one shows the sign-in form. Does the reader say the text? Then sign in on both again, open the dialog on the first one, and stop the network of its computer (not the airplane mode, which disables the button) directly before the press. The form shows at once and says that the server did not confirm yet that the other devices are signed out. After about 30 seconds it says that the other devices can still be signed in, and the second phone is still signed in. It takes about 60 seconds when the token of the app was old, because the app then asks for a new one first. Does the reader say both texts?
+11. **Passed on iOS on 2026-12-30, without VoiceOver ("The iOS run of 2026-12-30"). Owed on Android.** Sign in as one user on two phones. On the first one: **Signed-in devices**, **Sign out everywhere**, and again in the dialog. The first phone shows the sign-in form with "You are signed out on each device.", and the second one shows the sign-in form. Does the reader say the text? Then sign in on both again, open the dialog on the first one, and stop the network of its computer (not the airplane mode, which disables the button) directly before the press. The form shows at once and says that the server did not confirm yet that the other devices are signed out. After about 30 seconds it says that the other devices can still be signed in, and the second phone is still signed in. It takes about 60 seconds when the token of the app was old, because the app then asks for a new one first. Does the reader say both texts?
 
 The run on iOS is of 2026-12-24, on the device and with the plain bundle of "The run on iOS of 2026-12-24". A script made the codes from the shown key, and a second client signed in over HTTP with the name of a browser.
 
@@ -1322,7 +1322,7 @@ Before the correction, the keyboard stayed open on the Android emulator after "N
 | 4. Trial page: touch "Edit", write `@` and `A` | the keyboard stays, and the next letter goes to the editor. No list shows: the trial page draws none. The list with "Ann" needs a page with `AnchoredOverlayController`, such as one of a package | passed. The list: not done | not done |
 | 5. Trial page: touch "Edit", type a word, then touch **Sheet**. Type a letter, close the sheet, and type again | write down where each letter goes, and if the keyboard stays. The kit takes no focus from an editor, because the editor is a web view (`docs/overlays.md`) | the letter goes to "Sheet field". After the close, the keyboard is closed, and a letter goes nowhere. The text of the editor stays | not done |
 | 6. The same with **Drawer**, which has no field. Type a letter while it is open | write down if the letter goes to the hidden editor. This is the known limit | the keyboard stays open above the drawer, and two letters went to the hidden editor | not done |
-| 7. On its side, one time turned left and one time turned right: open the user menu of the rail. Then **Settings**, **Rules**, **New rule**, and touch the trigger | the app does not turn, the menu is beside its trigger, and a row takes the press | the user menu passed on both sides, with a press on **Settings**. The menu of the trigger: not done | not done |
+| 7. On its side, one time turned left and one time turned right: open the user menu of the rail. Then **Settings**, **Rules**, **New rule**, and touch the trigger | the app does not turn, the menu is beside its trigger, and a row takes the press | the user menu passed on both sides, with a press on **Settings**. The menu of the trigger passed on 2026-12-30 | not done |
 | 8. On its side: **Settings**, **Labels**, **New label**, type a name. Stop the server and wait for the notice of the connection. Touch the notice, then close the options | the notice is above the dialog, the options open, and "New label" is still there with its name | passed. When the server was back, **Save** worked | not done |
 | 9. Trial page: open **Dialog**, touch **Message** in it. Touch the text "Trial", then **Dismiss notification**. Do the same with **Drawer** and with **Sheet** | the message is above each surface. The first touch closes nothing, the second one only the message. **On Android,** the shadow of the drawer (elevation) must not cover the message | passed with all three | not done |
 | 10. Trial page: touch **Message** on the page. While it shows, touch a button of the page below its text | the button takes the press | passed | not done |
@@ -1599,7 +1599,7 @@ After **Save** on its side, the keyboard stays for "Add a person" in the drawer 
 
 ### Remove a member and delete the own account, iOS, 2026-12-24
 
-The phone upright, the same device and bundle. A second client had a session of the member over HTTP. No package was installed, so nobody owned work.
+The phone upright, the same device and bundle. A second client had a session of the member over HTTP. No package was installed, so nobody owned work. The move of the work of a package ran on 2026-12-30.
 
 | Step | iOS |
 |---|---|
@@ -1966,19 +1966,19 @@ adb -s $S shell dumpsys input_method | grep mInputShown
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
-| Phone: More, then Search | the search has the full screen, its top line is below the camera, and the keyboard opens | owed | owed |
+| Phone: More, then Search | the search has the full screen, its top line is below the camera, and the keyboard opens | passed, 2026-12-30 | owed |
 | Safari on an iPhone: the same | the keyboard opens with no second touch | owed | - |
-| Type a word at once | no letter gets lost | owed | owed |
-| `minutes`, then scroll to the last row | the list ends directly above its note, and the note directly above the keyboard, with no empty band. One touch on the row opens its record, and the keyboard closes | owed | owed |
-| The same with the phone on its side | the same, and the list still shows a row | owed | owed |
-| ⌫ with no text after a label | the label goes away. A label also goes with one touch | owed | owed |
+| Type a word at once | no letter gets lost | passed, 2026-12-30 | owed |
+| `minutes`, then scroll to the last row | the list ends directly above its note, and the note directly above the keyboard, with no empty band. One touch on the row opens its record, and the keyboard closes | passed, 2026-12-30 | owed |
+| The same with the phone on its side | the same, and the list still shows a row | 2026-12-30: one or two rows show above the keyboard. The scroll to the last row: not done | owed |
+| ⌫ with no text after a label | the label goes away. A label also goes with one touch | passed, 2026-12-30 | owed |
 | The back button. The first press closes only the keyboard | the search closes | no button | owed |
-| Turn the phone with a typed text | the text stays, and nothing is below the camera | owed | owed |
+| Turn the phone with a typed text | the text stays, and nothing is below the camera | passed, 2026-12-30 | owed |
 | Tablet: Search in the bar at the left | a dialog opens, and the label of the open app is in it | owed | owed |
 | Tablet with a keyboard: `/` outside a text field | iOS: the search opens, and the field does not get the `/`. Android: nothing, because the app gets no shortcut there | owed | owed |
 | Tablet with a keyboard: open the search with a touch, type a word, then ↵ at once | the first row of that word opens, when it comes | owed | owed |
 | VoiceOver and TalkBack | after a search it reads the number of results and the notes one time. Each row is a button, and a label reads "Remove" and its name | owed | owed |
-| Airplane mode, then a word | after 5 seconds a note names each app that did not answer | owed | owed |
+| Airplane mode, then a word | after 5 seconds a note names each app that did not answer | 2026-12-30: passed with a paused server in place of airplane mode. The 5 seconds were not measured | owed |
 
 ## The page of a share link
 
@@ -2050,3 +2050,32 @@ What a hardware keyboard does, from the code of today (not from a run):
 - **↵ opens the first row, and ⌫ removes the last label.** The native text field tells the app only of these two keys and of the characters.
 - **↑ and ↓ do not move the selection**, on iOS and on Android. A touch opens another row.
 - **Esc does not close the search.** On iOS, `ShortcutsProvider` compares the key with the key codes of Android, and iOS has other codes. Android gives the app no shortcuts. The close button closes the search, and on Android the back button too.
+
+## The iOS run of 2026-12-30
+
+Simulator iPhone 17, debug binary, `ferrobase dev`, a new data directory, and the packages `notestub`, `automationstub`, `formsstub`, `searchalphastub` and `searchbetastub` of `tests/fixtures/packages/`. The simulator has no VoiceOver: the list of the accessibility elements shows names, roles and their order, and not where the cursor goes.
+
+| Step | Result on iOS |
+|---|---|
+| Groups: make one, change its name, add a person, delete it | passed |
+| Invite a member and a guest: a bad address, the link, **Copy link** | passed. The button and the error text are above the keyboard |
+| Role member → guest → member | passed. The groups go at once, and a group from after the change stays |
+| Disable a person, then enable | passed. The other session ends, and a sign-in is refused |
+| Remove a person, with a new owner and with a proof | passed, but see the first fault below |
+| Remove a person who owns records of a package | passed. The dialog counts the records (`notestub`), and the new owner has them after it |
+| Delete the own account with a proof | passed |
+| Change the password. The authenticator: a wrong code, the codes, new codes, **Turn off** | passed, but see the second fault below |
+| **Sign out everywhere**, also with a paused server | passed. "The server did not confirm yet" shows at once, and after about 62 seconds that the other devices can still be signed in |
+| Sort the apps with a drag | passed. The row lifts in its place, follows the finger, and the order stays after a new start |
+| A `full` dialog on its side (the preview of a form) | passed. One **Close**, and the field is above the keyboard. The button **Done** needs a scroll |
+| The colors of a switch that is off | passed. Contrast to the page: 4.76:1 light, 3.78:1 dark |
+| The list of the elements with an open sheet, drawer, menu or dialog | passed. Only the elements of the layer are in it |
+
+Faults:
+
+- **Remove a person:** with the keyboard open, the results of "Find the new owner" are behind the button row. The body of a sheet does not scroll to what is below the field. Android shows only the top of the first result.
+- **The first setup of the authenticator:** the page keeps its scroll place, so the heading "Save your recovery codes" is behind the title bar. On Android, TalkBack then goes to "Back to the settings".
+- **Android, the choice of the new owner:** the search field goes away with the focus of the input, and Android gives that focus to a text of the dialog. The cursor of TalkBack goes with it.
+- **Android, a layer is open and the user starts the app again from its icon:** the keyboard opens with no field on the screen. The hidden input that holds the focus of the layer is the cause. With the list of the recent apps, it does not open.
+- **Android:** the button **Turn off** can show only "Turn".
+- **Members on iOS:** a search with the keyboard open does not scroll to its last rows.
