@@ -3,7 +3,11 @@
         "moduleSuffixes": [".web", ".native", ""],
         "paths": {
             "~/*": ["./*"],
-            "@tinycld/core/*": ["./packages/core/*"]
+            "@tinycld/core/*": ["./packages/core/*"],
+            // `@ferrobase/client` is a link to a directory with no `node_modules`, and the web build of Ferrobase does
+            // not give it the copies of the app: without these lines it does not find the two
+            "yjs": ["./node_modules/yjs"],
+            "y-protocols/*": ["./node_modules/y-protocols/*"]
         },
         "allowImportingTsExtensions": true,
         "noEmit": true,
