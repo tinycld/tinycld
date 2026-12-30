@@ -128,6 +128,8 @@ export class DocumentRoomLink {
 
     hold(): Seat {
         clearTimeout(this.leaveTimer)
+        // A room that ended listens again for the part: see `end`
+        if (this.isEnded) this.doc.on('update', this.noteUpdate)
         let isLeft = false
         const seat: Seat = {
             show: user => {
@@ -138,6 +140,7 @@ export class DocumentRoomLink {
             leave: () => {
                 isLeft = true
                 this.users.delete(seat)
+                if (this.isEnded && this.users.size === 0) this.doc.off('update', this.noteUpdate)
                 this.showPresenceSoon()
                 this.leaveWhenUnused()
             },
@@ -231,7 +234,12 @@ export class DocumentRoomLink {
         const status = change.status ?? this.state.status
         const isSavedNow = canBeSaved && this.hasEdits && !this.hasPendingEdits()
         if (isSavedNow) this.hasEdits = false
-        const isLate = status !== 'synced' || performance.now() - this.progressAt >= LATE_AFTER_MS
+        // Late edits stay late until all are saved: the provider also counts fewer when it only sends them again, and
+        // the text must not go and come while the server refuses each update
+        const isLate =
+            this.state.isUnsaved ||
+            status !== 'synced' ||
+            performance.now() - this.progressAt >= LATE_AFTER_MS
         this.set({ ...change, isUnsaved: this.hasEdits && isLate })
         if (this.hasEdits) this.checkLater()
         if (!isSavedNow) return
@@ -280,7 +288,8 @@ export class DocumentRoomLink {
         clearTimeout(this.reopenTimer)
         this.stopFollowingPage()
         this.doc.off('beforeTransaction', this.readProgress)
-        this.doc.off('update', this.noteUpdate)
+        // While a part has the document, an edit of it is still noted: nothing saves it any more
+        if (this.users.size === 0) this.doc.off('update', this.noteUpdate)
         this.doc.off('afterAllTransactions', this.readProgress)
         // It has a timer of its own
         this.awareness.destroy()

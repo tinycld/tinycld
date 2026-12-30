@@ -116,16 +116,17 @@ function cuttableSocket() {
  * `FERROBASE-GAPS.md`), so a test cannot make the server send it. The frame: the kind, the 128 bits of the id, a `seq`
  * of 0 in 8 bytes, then the error as JSON.
  */
-function refuseUpdate(documentId: string): void {
+function refuseUpdate(documentId: string, code = 'refused_read_only', seq = 0): void {
     const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
     let id = 0n
     for (const character of documentId) id = (id << 5n) | BigInt(alphabet.indexOf(character))
-    const error = JSON.stringify({ code: 'refused_read_only', message: 'refused' })
+    const error = JSON.stringify({ code, message: 'refused' })
     const payload = new TextEncoder().encode(error)
     const frame = new Uint8Array(25 + payload.length)
     frame[0] = ERROR
     new DataView(frame.buffer).setBigUint64(1, id >> 64n)
     new DataView(frame.buffer).setBigUint64(9, id & 0xffff_ffff_ffff_ffffn)
+    new DataView(frame.buffer).setBigUint64(17, BigInt(seq))
     frame.set(payload, 25)
     for (const socket of network.sockets) {
         if (socket.readyState !== RealSocket.OPEN) continue
@@ -391,6 +392,44 @@ test('an edit that the server does not answer is unsaved after about a second', 
     await until(() => expect(part.room().isUnsaved).toBe(true))
     expect(performance.now() - start).toBeGreaterThanOrEqual(1_000)
     expect(part.room().status).toBe('synced')
+})
+
+test('an edit that stays unsaved stays so while the room sends it again', async () => {
+    const { body } = await newPage()
+    const part = await mountSynced(body)
+    sent.isUpdateLost = true
+    write(part.room().doc, 'one')
+    await until(() => expect(sent.lostUpdates).toBe(1))
+    write(part.room().doc, 'two')
+    await until(() => expect(sent.lostUpdates).toBe(2))
+    await until(() => expect(part.room().isUnsaved).toBe(true))
+    const before = part.renders.length
+
+    // The server is busy: the provider asks for the state again, and sends both edits in one update
+    refuseUpdate(body, 'server_busy', 1)
+    await until(() => expect(sent.lostUpdates).toBe(3))
+    await pause(600)
+
+    expect(part.room().status).toBe('synced')
+    expect(part.renders.slice(before).filter(({ room }) => !room.isUnsaved)).toEqual([])
+    expect(part.room().isUnsaved).toBe(true)
+})
+
+test('an edit after the end of the room is unsaved', async () => {
+    const { id, body } = await newPage()
+    const part = await mountSynced(body)
+    await change(id, { access: 'none' })
+    await until(() => expect(part.room().status).toBe('closed'))
+    expect(part.room().isUnsaved).toBe(false)
+
+    act(() => write(part.room().doc, 'too late'))
+
+    expect(part.room().isUnsaved).toBe(true)
+    expect(part.room().hasPendingEdits()).toBe(true)
+    const { doc } = part.room()
+    part.unmount()
+    // With no part, nothing listens to the document any more
+    expect(doc?._observers.get('update')?.size ?? 0).toBe(0)
 })
 
 test('the right to edit goes away and comes back', async () => {
