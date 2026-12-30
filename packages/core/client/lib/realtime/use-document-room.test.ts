@@ -63,7 +63,13 @@ afterAll(async () => {
 
 // The tests take the network of one user away. Each user has a host name of their own, so that the other one stays.
 const network = { isCut: false, sockets: new Set<WebSocket>() }
+// What the socket of the member sent of the documents
+const sent = { isUpdateLost: false, lostUpdates: 0, stateRequests: 0 }
 const MEMBER_HOST = '//localhost:'
+// The kinds of the binary frames
+const UPDATE = 1
+const STATE_REQUEST = 2
+const ERROR = 8
 let RealSocket: typeof WebSocket
 
 function cuttableSocket() {
@@ -74,6 +80,41 @@ function cuttableSocket() {
             super(isOfMember && network.isCut ? 'ws://127.0.0.1:9' : url)
             if (isOfMember) network.sockets.add(this)
         }
+
+        send(data: Parameters<WebSocket['send']>[0]): void {
+            // A text is a JSON frame. The first byte of a binary frame is its kind (`client/src/yjs/wire.ts`)
+            const kind =
+                data instanceof Uint8Array && this.url.includes(MEMBER_HOST) ? data[0] : null
+            if (kind === STATE_REQUEST) sent.stateRequests++
+            if (kind === UPDATE && sent.isUpdateLost) {
+                sent.lostUpdates++
+                return
+            }
+            super.send(data)
+        }
+    }
+}
+
+/**
+ * Gives the client the `error` `refused_read_only` of `documentId`, as the server sends it when it refused an update of
+ * the client. The server does that only when the right goes away in the 20 ms in which it holds an update (G167 in
+ * `FERROBASE-GAPS.md`), so a test cannot make the server send it. The frame: the kind, the 128 bits of the id, a `seq`
+ * of 0 in 8 bytes, then the error as JSON.
+ */
+function refuseUpdate(documentId: string): void {
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+    let id = 0n
+    for (const character of documentId) id = (id << 5n) | BigInt(alphabet.indexOf(character))
+    const error = JSON.stringify({ code: 'refused_read_only', message: 'refused' })
+    const payload = new TextEncoder().encode(error)
+    const frame = new Uint8Array(25 + payload.length)
+    frame[0] = ERROR
+    new DataView(frame.buffer).setBigUint64(1, id >> 64n)
+    new DataView(frame.buffer).setBigUint64(9, id & 0xffff_ffff_ffff_ffffn)
+    frame.set(payload, 25)
+    for (const socket of network.sockets) {
+        if (socket.readyState !== RealSocket.OPEN) continue
+        socket.dispatchEvent(new MessageEvent('message', { data: frame.buffer }))
     }
 }
 
@@ -89,6 +130,7 @@ let db: Db
 beforeEach(() => {
     network.isCut = false
     network.sockets.clear()
+    Object.assign(sent, { isUpdateLost: false, lostUpdates: 0, stateRequests: 0 })
     RealSocket = globalThis.WebSocket
     vi.stubGlobal('WebSocket', cuttableSocket())
     db = dbOf(member, server.url.replace('//127.0.0.1:', MEMBER_HOST))
@@ -296,41 +338,50 @@ test('the right to edit goes away and comes back', async () => {
     expect(part.room().status).toBe('synced')
 })
 
-// The server refuses an update for the right only when the right goes away after it got the update and before it saved
-// it, some 20 ms (G167 in `FERROBASE-GAPS.md`: a test server cannot make that longer). So the test takes the right away
-// at one time after the edit and then at another, until one falls in that time.
-async function makeRefusal(id: string, part: ReturnType<typeof mount>): Promise<string> {
-    let text = ''
-    for (let attempt = 0; attempt < 60; attempt++) {
-        const before = part.renders.length
-        write(part.room().doc, 'x')
-        text += 'x'
-        await pause(30 + (attempt % 20) * 2)
-        await change(id, { access: 'read' })
-        await until(() => expect(part.room().status).toBe('readOnly'))
-        await pause(200)
-        const made = part.renders.slice(before).some(({ room }) => room.reason === 'reopen')
-        if (made) return text
-        await change(id, { access: 'edit' })
-        await until(() => expect(part.room()).toMatchObject({ canEdit: true, isSaved: true }))
-    }
-    throw new Error('the server refused no update')
+/** An edit of the room that does not reach the server, as one that it refuses. */
+async function writeLostUpdate(part: ReturnType<typeof mount>, text: string): Promise<void> {
+    sent.isUpdateLost = true
+    write(part.room().doc, text)
+    await until(() => expect(sent.lostUpdates).toBe(1))
+    sent.isUpdateLost = false
 }
 
-test('an edit that the server refused for the right is sent when the right comes back', async () => {
+test('an update that the server refused is sent again, with the right there', async () => {
+    const { body } = await newPage()
+    const other = await otherClient(body)
+    const part = await mountSynced(body)
+    await writeLostUpdate(part, 'late')
+    expect(part.room().isSaved).toBe(false)
+
+    refuseUpdate(body)
+    await until(() => expect(textOf(other.doc)).toBe('late'))
+    await until(() =>
+        expect(part.room()).toMatchObject({ status: 'synced', reason: null, isSaved: true })
+    )
+    expect(textOf(other.doc)).toBe('late')
+})
+
+test('an update that the server refused for the right is sent when the right comes back', async () => {
     const { id, body } = await newPage()
     const other = await otherClient(body)
     const part = await mountSynced(body)
-    const text = await makeRefusal(id, part)
-    // Long enough for the room to open the document again
-    await pause(1_000)
-    expect(part.room().isSaved).toBe(false)
-    expect(textOf(other.doc)).toBe(text.slice(0, -1))
+    await writeLostUpdate(part, 'late')
+    await change(id, { access: 'read' })
+    await until(() => expect(part.room().status).toBe('readOnly'))
+
+    const requests = sent.stateRequests
+    refuseUpdate(body)
+    // The room opens the document again, and the right is still gone
+    await until(() => expect(sent.stateRequests).toBe(requests + 1))
+    await until(() =>
+        expect(part.room()).toMatchObject({ status: 'readOnly', reason: null, isSaved: false })
+    )
+    expect(textOf(other.doc)).toBe('')
 
     await change(id, { access: 'edit' })
-    await until(() => expect(textOf(other.doc)).toBe(text))
-    await until(() => expect(part.room().isSaved).toBe(true))
-    expect(part.room().canEdit).toBe(true)
+    await until(() => expect(textOf(other.doc)).toBe('late'))
+    await until(() => expect(part.room()).toMatchObject({ canEdit: true, isSaved: true }))
+    expect(textOf(other.doc)).toBe('late')
 })
 
 test('a room that the server ended is not given to a new part', async () => {
