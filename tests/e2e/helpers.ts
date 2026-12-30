@@ -25,8 +25,9 @@ export const PHONE = { width: 390, height: 844 }
 
 /**
  * Takes the live connection of `page` away and gives it back, as a loss of the network does for the one socket of the
- * app. Call it before the page loads. `end` returns when the app has connected again: it waits a longer time after each
- * try that fails, so the next step of a spec must not run before that.
+ * app. Call it before the page loads. `end` returns when the app has opened a new socket, which is not yet a connection:
+ * the sign-in of the socket and the sync of each document come after, so a spec waits for what shows them. The app
+ * waits longer after each try that fails, so a spec must call `end` before it expects anything of the server.
  */
 export async function realtimeOutage(page: Page) {
     let isCut = false

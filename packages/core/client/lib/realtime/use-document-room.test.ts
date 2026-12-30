@@ -464,10 +464,15 @@ test('a room that the server ended is not given to a new part', async () => {
     expect(first.room().error?.code).toBe('not_allowed')
     expect(first.room().canEdit).toBe(false)
 
+    // What the owner writes now is not for the one who lost the right
+    const other = await otherClient(body)
+    write(other.doc, 'written later')
     await change(id, { access: 'edit' })
     const second = await mountSynced(body)
     expect(second.room().doc).not.toBe(first.room().doc)
     expect(second.room().error).toBeNull()
+    await until(() => expect(textOf(second.room().doc)).toBe('written later'))
+    expect(textOf(first.room().doc)).toBe('')
     expect(first.room().status).toBe('closed')
 })
 

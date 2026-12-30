@@ -5163,7 +5163,9 @@ A document that people edit at the same time is a `yjs` field. `tests/fixtures/p
 | Presence | `<PresenceAvatars awareness={room.awareness} />`. It does not show the own user |
 | State | `<DocumentStatus room={room} />` of `@tinycld/core/client/components/DocumentStatus` |
 
-- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. A reload of the page or a stop of the app loses it.
+- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, a change of the user or of the server, and the new connection that the app makes after the server refused the version of the app.
+- `room.isUnsaved` is true when edits are late, and normal typing does not set it: it is for what the screen shows. `room.hasPendingEdits()` is exact at the call: use it in a leave guard.
+- **Presence is no proof of who is there.** Each client says its name and its cursor about itself, also one that can only read. Make no decision of access from it.
 - All parts of a page that ask for one id have one room.
 - A user can write a row only by its update rule, so who can edit the document can also change the other fields. Give a field rule to each field that only the owner can change.
 - No user can read a derived field: the rows do not carry it. A package that shows the text reads it in server code.
@@ -5248,7 +5250,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | Push in a browser does not work: Ferrobase sends none (G8). The old client, the panel of the keys and their test stay in `legacy/`, and `public/sw.js` waits for them. The client also needs the public key: the old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more | Lane 1e, at the pin that has G8 |
 | A new file for a new document, and the render, compare, snapshot and restore of a version (the Go packages `blankfile` and `versionhooks`) | Lane 1e, after G5 |
-| Live documents, what is not built: the screen and the export of the work that did not reach the server (a document that is refused, too large or gone), a proof on a phone or a simulator, visitors of a share link (G164) and the help topic. Then `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` go | Lane 1e, then `text`, `calc` and `boards` |
+| Live documents, what is not built: the screen and the export of the work that did not reach the server (a document that is refused, too large or gone), the keeping of unsaved edits when the app makes a new connection for the same user (`reopenStaleDb` in `client/lib/data.ts`), a proof on a phone or a simulator, visitors of a share link (G164) and the help topic. Then `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` go | Lane 1e, then `text`, `calc` and `boards` |
 | `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
 | Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |
