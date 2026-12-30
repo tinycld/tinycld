@@ -166,7 +166,40 @@ const bytesInPayload = (json: string) => bytesOf(JSON.stringify(json))
  */
 const surelyFits = (json: string) => json.length * 3 + 2 <= MAX_BYTES
 
-const fits = (json: string) => surelyFits(json) || bytesInPayload(json) <= MAX_BYTES
+/** A unit of a text has at least one byte, so a long JSON gets no copy only for its exact size. */
+const fits = (json: string) =>
+    surelyFits(json) || (json.length <= MAX_BYTES && bytesInPayload(json) <= MAX_BYTES)
+
+/** The parts of one JSON value that `lengthOfTexts` looks at. The hook has no time to visit all the parts of each record. */
+const MOST_PARTS = 50
+
+/** The characters of the texts in the first parts of the value: never more than its JSON has. */
+function lengthOfTexts(value: unknown): number {
+    if (typeof value === 'string') return value.length
+    if (!isObject(value)) return 0
+    let length = 0
+    const parts = firstPartsOf(value, MOST_PARTS)
+    for (const part of parts) {
+        if (typeof part === 'string') length += part.length
+        else if (isObject(part)) parts.push(...firstPartsOf(part, MOST_PARTS - parts.length))
+    }
+    return length
+}
+
+function firstPartsOf(value: object, most: number): unknown[] {
+    if (Array.isArray(value)) return value.slice(0, most)
+    const values = value as Values
+    return Object.keys(values)
+        .slice(0, most)
+        .map(key => values[key])
+}
+
+/**
+ * Whether the texts alone make the JSON of the values longer than `max`. A copy of a text of some MiB takes many of the
+ * 100 ms of the hook, so ask this before the JSON is made. Many small values can be longer too, with the answer false.
+ */
+const areLongerThan = (values: readonly unknown[], max: number) =>
+    values.reduce<number>((sum, value) => sum + lengthOfTexts(value), 0) > max
 
 const marksStart = (collection: string) => `chain:${collection}:`
 
@@ -272,8 +305,9 @@ const isObject = (value: unknown) => typeof value === 'object' && value !== null
 function withoutLargest(values: readonly unknown[]): readonly unknown[] {
     const sizes = values.map(value => {
         if (!isObject(value)) return 0
+        // Such a value goes in each case, so its exact size does not matter
+        if (areLongerThan([value], MAX_JSON_BYTES)) return MAX_JSON_BYTES + 1
         const json = JSON.stringify(value)
-        // Some MiB get no second copy only for their exact size
         return json.length > MAX_JSON_BYTES ? json.length : bytesInPayload(json)
     })
     const largestFirst = [...sizes.keys()].sort((a, b) => (sizes[b] ?? 0) - (sizes[a] ?? 0))
@@ -329,12 +363,16 @@ function eventMaker(bound: BoundTrigger) {
         const values = record ?? old ?? {}
         const given = keys.map(key => values[key] ?? null)
         const changed = changedOf(old, values)
-        const json = JSON.stringify(eventRow(id, given, changed))
         if (on === 'delete') {
+            if (areLongerThan(given, MAX_DELETED_TEXT)) return fittedText(id, given)
+            const json = JSON.stringify(eventRow(id, given, changed))
             // So short that no text in it is too long
             return json.length * 3 <= MAX_DELETED_TEXT ? json : fittedText(id, given)
         }
-        return fits(json) ? json : JSON.stringify(eventRow(id, null, changed))
+        const json = areLongerThan(given, MAX_BYTES)
+            ? null
+            : JSON.stringify(eventRow(id, given, changed))
+        return json !== null && fits(json) ? json : JSON.stringify(eventRow(id, null, changed))
     }
     // The operation is the one of the trigger for each change that it is for
     const facts: EventFacts = { collection, operation: on, keys }
@@ -477,6 +515,14 @@ export async function onChanges(
               kv
           )
 
+    // One answer for all the triggers, because it can take a copy of each text of the record
+    const answers = new Map<Change, boolean>()
+    const isTooLarge = (change: Change, record: Values) => {
+        const answer = answers.get(change) ?? isTooLargeToRead(record)
+        answers.set(change, answer)
+        return answer
+    }
+
     const start = async ({ bound, changes }: (typeof waiting)[number]) => {
         for (const { mark, changes: ofChain } of chainsOf(changes, marks)) {
             const depth = mark === undefined ? 0 : mark.depth + 1
@@ -497,7 +543,7 @@ export async function onChanges(
             const rows: string[] = []
             for (const change of ofChain) {
                 const { record } = change
-                if (record === null || !isTooLargeToRead(record)) rows.push(rowOf(change))
+                if (record === null || !isTooLarge(change, record)) rows.push(rowOf(change))
                 else await enqueue(eventOfLarge(change, record))
             }
             for (const changes of packed(rows)) await enqueue({ changes, facts })

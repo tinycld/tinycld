@@ -16,6 +16,7 @@ import {
 import {
     addPage,
     allowSql,
+    changeCore,
     makeScratchApp,
     removeSchedules,
     type ScratchApp,
@@ -29,7 +30,7 @@ import {
     untilPasses,
     withDatabase,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // No client reads a secret or the personal rule of another user, and no package can import the engine. So the server code
 // of core in the copy of the app does these, and registers a fictional package.
@@ -146,6 +147,15 @@ hooks.before('core/rules', 'update', ({ record, origin }) => {
 
 /** `OFFBOARD_LIMITS.org` in the copy of the app. It is one more than the 1,000 groups of one aggregate. */
 const MOST_ORG = 1_001
+/**
+ * `OFFBOARD_LIMITS.size` and `writes.maxChangeBytes` are a quarter of their values here, so the first is as far below the
+ * second as in the product. With the full sizes the hooks need about 2 of their 5 s on an M4 Pro, so a slow computer
+ * needs more than 5 s. The product refuses such a delete after 3.5 s with a text, but here its clock stands
+ * (`setOffboardClock`).
+ */
+const PART_OF_SIZE = 4
+const MOST_SIZE = OFFBOARD_LIMITS.size / PART_OF_SIZE
+const MOST_CHANGE_BYTES = (256 * 1024 * 1024) / PART_OF_SIZE
 
 let app: ScratchApp
 let server: TestServer
@@ -166,10 +176,11 @@ beforeAll(async () => {
     const entry = join(directory, 'index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(directory, 'probe.ts'), PROBE)
-    const limits = join(directory, 'internal/automation/limits.ts')
-    const text = readFileSync(limits, 'utf8')
-    expect(text).toContain('const MOST_ORG = 5_000\n')
-    writeFileSync(limits, text.replace('MOST_ORG = 5_000', `MOST_ORG = ${MOST_ORG}`))
+    changeCore(app, 'automation/limits.ts', [
+        ['const MOST_ORG = 5_000\n', `const MOST_ORG = ${MOST_ORG}\n`],
+        ['size: 40_000_000,', `size: ${MOST_SIZE},`],
+    ])
+    vi.stubEnv('FERROBASE_WRITES_MAX_CHANGE_BYTES', String(MOST_CHANGE_BYTES))
     // Beside the app, so `app.remove()` removes the log too
     logs = join(app.dir, '../logs')
     mkdirSync(logs)
@@ -184,6 +195,7 @@ afterAll(async () => {
     clients?.close()
     await server?.stop()
     app?.remove()
+    vi.unstubAllEnvs()
 })
 
 const probe = (args: Record<string, unknown>) =>
@@ -674,16 +686,16 @@ describe('many rules', () => {
         dropRulesOf(leaver)
     })
 
-    // The delete at the limit also proves that the server takes so many bytes in one transaction. A character of this text
-    // has three bytes, the most for a character that counts one time
+    // The delete at the limit also proves that these rules are below the bytes that one transaction can change: see
+    // `PART_OF_SIZE`. A character of this text has three bytes, the most for a character that counts one time
     test('rules of the organization that are too large in all are refused', async () => {
         const leaver = await clients.signIn('admin')
         const id = await make(leaver, {
             actions: [{ uid: 'a', ref: 'core:notify', params: { title: '的'.repeat(60_850) } }],
         })
         const { size } = await ruleOf(id)
-        const most = Math.floor(OFFBOARD_LIMITS.size / Number(size))
-        expect(most).toBeGreaterThan(300)
+        const most = Math.floor(MOST_SIZE / Number(size))
+        expect(most).toBeGreaterThan(300 / PART_OF_SIZE)
         copy(leaver, id, most + 1)
         await expectRefused(leaver, tooLarge)
 
