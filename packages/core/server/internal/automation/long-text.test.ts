@@ -272,7 +272,7 @@ test.each(longest)('one text that is longer, $what, gives each rule a clear erro
     const ofBoss = await addRule(boss, { actions })
     await addNote(member, { ...given, count: given.count + 200 })
     const error =
-        'The texts of this item are too long, so no rule can use it. No action was done. This does not count as a failure of the rule.'
+        'This item is too large, so no rule can use it. No action was done. This does not count as a failure of the rule.'
     for (const [client, rule] of [
         [member, ofMember],
         [boss, ofOrg],
@@ -297,20 +297,21 @@ test.each(longest)('one text that is longer, $what, gives each rule a clear erro
 
 // One read gives 4 MiB of a row, so without the limit the job that starts the rules would fail in each attempt
 test.each([
-    { what: 'above the bound of one read', ofJson: 1_000_000, isRead: false },
-    { what: 'below it', ofJson: 600_000, isRead: true },
-])('a long text beside a JSON value, $what, is read or gives a clear error', async given => {
-    const member = await clients.signIn('member')
-    const rule = await addRule(member, { actions: [change('nothing')] })
-    await addNote(member, { char: 'x', count: 3_400_000, ofJson: given.ofJson })
-    expect(await runOf(member, rule)).toMatchObject(
-        given.isRead
-            ? { matched: true, error: null, results: [{ status: 'ok' }] }
-            : {
-                  matched: false,
-                  error: expect.stringMatching(/^The texts of this item are too long/),
-              }
-    )
+    { what: 'a long text and a JSON value below the bound', count: 3_400_000, ofJson: 600_000 },
+    { what: 'a long text and a JSON value', count: 3_400_000, ofJson: 1_000_000, isOver: true },
+    { what: 'a large JSON value alone', count: 10, ofJson: 4_400_000, isOver: true },
+])('a row with $what is read or gives a clear error', async ({ count, ofJson, isOver }) => {
+    const [boss, member] = [await clients.signIn('owner'), await clients.signIn('member')]
+    const actions = [change('nothing')]
+    const ofMember = await addRule(member, { actions })
+    const ofOrg = await addRule(boss, { scope: 'org', actions })
+    await addNote(member, { char: 'x', count, ofJson })
+    const expected = isOver
+        ? { matched: false, error: expect.stringMatching(/^This item is too large/) }
+        : { matched: true, error: null, results: [{ status: 'ok' }] }
+    expect(await runOf(member, ofMember)).toMatchObject(expected)
+    expect(await runOf(boss, ofOrg)).toMatchObject(expected)
+    await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: ofOrg }])
 })
 
 // The conditions still see the end of the text

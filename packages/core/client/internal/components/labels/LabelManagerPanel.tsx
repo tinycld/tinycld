@@ -64,7 +64,7 @@ type DialogKind = 'create' | 'edit' | 'delete'
 const FIRST_HEIGHT = 240
 
 function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
-    const { labels, isReady, isError } = useLabels()
+    const { labels, labelMap, isReady, isError } = useLabels()
     const canManage = useCanManageLabel()
     const { dialog, open, close } = useDialogs<DialogKind, Label>('create')
     const [height, setHeight] = useState(FIRST_HEIGHT)
@@ -98,6 +98,7 @@ function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
             <LabelDialog
                 key={dialog.id}
                 dialog={dialog}
+                stored={labelMap.get(dialog.row?.id ?? '')}
                 onClose={close}
                 onCreated={noteCreated}
                 focusRow={focusRow}
@@ -220,6 +221,8 @@ function NoRows({ isReady, isError }: { isReady: boolean; isError: boolean }) {
 
 interface LabelDialogProps {
     dialog: OpenedDialog<DialogKind, Label>
+    /** The row of the dialog as it is now. Undefined when it is gone. */
+    stored: Label | undefined
     onClose: () => void
     /** Gets the id of a new label, before `onClose`. */
     onCreated: (id: string) => void
@@ -227,7 +230,7 @@ interface LabelDialogProps {
     focusRow: () => void
 }
 
-function LabelDialog({ dialog, onClose, onCreated, focusRow }: LabelDialogProps) {
+function LabelDialog({ dialog, stored, onClose, onCreated, focusRow }: LabelDialogProps) {
     const { isOpen, kind, row: label } = dialog
     if (label === undefined) {
         return (
@@ -242,7 +245,7 @@ function LabelDialog({ dialog, onClose, onCreated, focusRow }: LabelDialogProps)
     }
     const props = { isOpen, label, onClose, onRestoreFocus: focusRow }
     if (kind === 'delete') return <DeleteLabelDialog {...props} />
-    return <LabelFormDialog title="Edit label" {...props} />
+    return <LabelFormDialog title="Edit label" labelId={label.id} stored={stored} {...props} />
 }
 
 /** The button of a row that opened the last dialog, or the same one of the row in its place. */

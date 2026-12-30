@@ -5,7 +5,7 @@
 // for each change, the job stays one job. The last attempt does no work that can fail again: it only makes jobs for the
 // rest and for the error in the history.
 
-import type { Db, Tx } from 'ferrobase:server'
+import type { Address, Db, Tx } from 'ferrobase:server'
 import {
     BROKEN_TRIGGER_JOB,
     type BrokenTriggerPayload,
@@ -16,7 +16,11 @@ import {
     OWNER_TIME,
 } from '@tinycld/core/server/internal/automation/condition-time'
 import { findTrigger } from '@tinycld/core/server/internal/automation/entries'
-import { isPassing, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
+import {
+    isPassing,
+    isReadTooLarge,
+    kindOfError,
+} from '@tinycld/core/server/internal/automation/error-kind'
 import {
     countFailedEvaluation,
     type Evaluated,
@@ -44,6 +48,8 @@ import {
     type EngineServer,
     type EventChange,
     eventsOf,
+    fieldsOfLarge,
+    largeEvent,
     rowsText,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
@@ -69,6 +75,7 @@ import {
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
 import { LARGEST_SIZE, sizeOf } from '@tinycld/core/shared/internal/lib/automation/rule-size'
+import type { RecordTriggerDef } from '@tinycld/core/shared/lib/automation/types'
 
 const MAX_CHANGES = 50
 export const DISPATCH_ATTEMPTS = 5
@@ -268,16 +275,24 @@ async function evaluatePart(
     return { runs }
 }
 
+/** The error stays one of the job when it is of another read, such as one of the package. */
+const TOO_LARGE = 'too large to read'
+const orTooLarge = (error: unknown): typeof TOO_LARGE => {
+    if (isReadTooLarge(error)) return TOO_LARGE
+    throw error
+}
+
 /** What the rules run for, or null when the change is no event of the trigger. */
 async function subjectOf(
     change: EventChange,
     { trigger, payload, attempt }: Dispatch,
     server: EngineServer
-): Promise<(Subject & { record: Row }) | null> {
+): Promise<(Subject & { record: Row }) | typeof TOO_LARGE | null> {
     const { db: ofPackage } = trigger.entry.parts.server
     const ids = { trigger: trigger.ref, record: change.id }
     try {
-        const record = await recordAtEvent(trigger.entry, change)
+        const record = await recordAtEvent(trigger.entry, change).catch(orTooLarge)
+        if (record === TOO_LARGE) return TOO_LARGE
         if (record === null) {
             // With `after`, the rules up to that place have their runs
             const lost = { ...ids, after: change.after ?? null }
@@ -348,6 +363,30 @@ const enqueueChanges = (
 ) => jobs.enqueue(DISPATCH_JOB, { ...payload, changes: rowsText(changes, payload.facts) })
 
 /**
+ * The event of a record with more JSON than one read gives, in the form that the hook gives a record with too long texts.
+ * The hook has no time to measure the JSON of many records.
+ */
+async function eventWithStarts(
+    { snapshot, after, room, tooMany, cut, ...change }: EventChange,
+    { trigger: { ref, entry, trigger } }: Dispatch
+): Promise<Pick<DispatchPayload, 'changes' | 'facts'>> {
+    const bound = { ref, entry, trigger: trigger as RecordTriggerDef }
+    const fields = fieldsOfLarge(bound)
+    // The schema of the package has them, and `id` is in each collection, so it stands for all their types
+    const read = (keys: string[]): Promise<Row | null> =>
+        entry.parts.server.db.get(change.collection as Address, change.id, {
+            fields: keys as 'id'[],
+        })
+    let row = await read(fields.all).catch(orTooLarge)
+    // A value that the trigger names is too large itself
+    if (row === TOO_LARGE) row = await read(fields.small)
+    const { changes, facts } = largeEvent(bound, change, { ...row, ...snapshot })
+    const [event] = eventsOf({ changes, facts })
+    if (event === undefined) throw new Error('the event of a large record is lost')
+    return { changes: rowsText([{ ...event, after, room, tooMany, cut }], facts), facts }
+}
+
+/**
  * Starts the rules for a change. When there are too many for one job, a next job goes on with this change. It does not
  * wait for the actions of this part. It calls `onAnswer` when the functions of the package worked.
  */
@@ -363,6 +402,12 @@ async function dispatchChange(
     const { trigger, groupsFor, payload, attempt } = given
     const subject = await subjectOf(change, given, server)
     await onAnswer()
+    if (subject === TOO_LARGE) {
+        const event = await eventWithStarts(change, given)
+        const handOver = () => server.jobs.enqueue(DISPATCH_JOB, { ...payload, ...event })
+        await db.transaction(handOver, { key: runsKey(index) })
+        return
+    }
     const remaining = subject && (await groupsFor(change, subject.owners))
     if (attempt > 1) {
         const owners = remaining?.flatMap(({ place }) =>

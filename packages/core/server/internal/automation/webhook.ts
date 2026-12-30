@@ -7,6 +7,7 @@ import {
     refusedParam,
 } from '@tinycld/core/server/internal/automation/action-params'
 import { sendOnce } from '@tinycld/core/server/internal/automation/budget'
+import { skipForDemoUser } from '@tinycld/core/server/internal/automation/demo-owner'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type {
@@ -126,10 +127,9 @@ export const postWebhook: CoreSend = {
     // A value is data of another person. It stays one part of the path, the query or the fragment
     escapes: { url: value => escapedForUrl(value).replaceAll('.', VALUE_DOT) },
     async run(step, { params, values, signal }) {
+        await skipForDemoUser(step)
         const ofRule = step.action.params.url
         const url = addressOf(ofRule, params.url ?? '', hasValue(ofRule, step.fields))
-        // Owed: here a webhook of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before
-        // the claim, so that it takes no place in the hour.
         const body = new TextEncoder().encode(JSON.stringify(await bodyOf(step, values)))
         const headers = {
             'Content-Type': 'application/json',

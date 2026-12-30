@@ -437,6 +437,25 @@ describe('the jobs', () => {
         })
     })
 
+    // A list of users beside a large value: `owners` must still find them
+    test('only the largest JSON value is left out, when the others have room without it', async () => {
+        const names = ['large', 'users', 'more']
+        const fields = Object.fromEntries(names.map(name => [name, { type: 'json' } as const]))
+        const list = (length: number) => Array(length).fill('x')
+        const values = { large: list(100_000), users: ['ada'], more: list(10_000) }
+        const start = async (values: Record<string, unknown>) => {
+            const trigger = bound({ id: 'x', on: 'delete', fields: [] })
+            const { parts } = trigger.entry
+            trigger.entry.parts = { ...parts, schema: { 'stub/cards': { fields } } }
+            trigger.entry.triggerParts = new Map([['x', { owners: () => [], ownerFields: names }]])
+            const [job] = await run([deleted('c', values)], { triggers: [trigger] })
+            return job?.changes[0]?.snapshot
+        }
+        expect(await start(values)).toEqual({ ...values, large: null })
+        const two = { ...values, more: list(50_000) }
+        expect(await start(two)).toEqual({ ...values, large: null, more: null })
+    })
+
     test('have each value as the record has it', async () => {
         const hard = '"\\ \n\t\u0000\u001f\u007f\u2028 é € 😀 \ud800 {},[]:'
         for (const values of [
