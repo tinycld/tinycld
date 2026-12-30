@@ -15,6 +15,7 @@ import {
     type LedgerApp,
     startLedger,
 } from '@tinycld/core/server/internal/reports/testing/ledger-server'
+import { pdfPages } from '@tinycld/core/server/internal/reports/testing/pdf-pages'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const LINES = 48_000
@@ -117,11 +118,15 @@ const nested = (...path: string[]) => [{ link: 'lines', mode: 'nest' }, ...field
 const whereNumber = (op: string, text: string, ...links: string[]) => ({
     filter: { op, args: [{ path: field(...links, 'number') }, { value: text }] },
 })
-/** The lines with words that have a larger amount than this one. */
+/** Both lines of the entries with words that have a larger amount than this one. */
 const wordLines = (amount: number) => {
-    const tests = [whereNumber('startsWith', 'words', 'entry'), above(amount)]
-    const filter = { op: 'and', args: tests.map(test => test.filter) }
-    return lines({ columns: [flat[0], memo, debit], filter })
+    const either = { op: 'add', args: [{ path: field('debit') }, { path: field('credit') }] }
+    const isAbove = { op: 'gt', args: [either, { value: amount }] }
+    const isWords = whereNumber('startsWith', 'words', 'entry').filter
+    return lines({
+        columns: [flat[0], memo, debit],
+        filter: { op: 'and', args: [isWords, isAbove] },
+    })
 }
 
 const SPECS = {
@@ -159,9 +164,11 @@ const SPECS = {
         ...whereNumber('contains', '-'),
     },
     huge: lines({ columns: [memo, debit], ...whereNumber('eq', HUGE, 'entry') }),
-    // 102 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
-    pdfBelow: wordLines(3100),
-    pdfAbove: wordLines(3000),
+    // 256 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
+    pdfBelow: wordLines(2620),
+    pdfAbove: wordLines(2500),
+    // 9,900 lines, and 10,000 is the most
+    pdfMost: lines({ columns: [...flat, ...more(4)], sort: [{ col: 'date' }], ...above(3030) }),
     // The first account has more than 1 MiB of texts under it
     accountTexts: {
         ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
@@ -179,9 +186,10 @@ const SPECS = {
     few: lines({ columns: flat, sort: [{ col: 'date' }], ...above(4150) }),
     fewWide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(4150) }),
     fewGroups: byEntry(flat, 4760),
-    // As `pdfBelow` and `pdfAbove`, and the plan of 15 columns with groups takes the most memory beside them
-    fewWideGroups: byEntry([...flat, ...more(12)], 4700),
-    moreWideGroups: byEntry([...flat, ...more(12)], 4690),
+    // As `pdfBelow` and `pdfAbove`, and a plan with groups and many columns takes the most memory beside them
+    fewWideGroups: byEntry([...flat, ...more(12)], 3700),
+    moreWideGroups: byEntry([...flat, ...more(12)], 3650),
+    widestGroups: byEntry([...flat, ...more(33)], 4500),
 }
 const ids = Object.fromEntries(Object.keys(SPECS).map(name => [name, newId()]))
 
@@ -272,10 +280,51 @@ test.each([
     'few',
     'fewGroups',
     'fewWideGroups',
+    'widestGroups',
     'pdfBelow',
+    'pdfMost',
 ])('the report "%s" has a PDF', async name => {
     const { status, text } = await answerOf(name, 'pdf')
     expect(status, text.slice(0, 200)).toBe(200)
+})
+
+describe('the pages of a PDF', () => {
+    const pagesOf = async (name: string) => {
+        const { status, bytes, text } = await exported(name, 'pdf')
+        expect(status, text.slice(0, 200)).toBe(200)
+        return pdfPages(bytes)
+    }
+    const headLine = (page: { lines: readonly string[] }, text: string) =>
+        page.lines.findIndex(line => line.startsWith(text))
+
+    // A page of another size means that the converter has another unit for its lengths: see `styleSheet` in `pdf.ts`
+    test('are Letter, and each has the head of the table with its line, and its number', async () => {
+        const pages = await pagesOf('fewGroups')
+        expect(pages.length).toBeGreaterThan(3)
+        for (const [i, page] of pages.entries()) {
+            expect(page.size).toEqual([612, 792])
+            const head = headLine(page, 'Entry Date')
+            if (i > 0) expect(head).toBe(0)
+            expect(page.lines[head]).toMatch(/Debit$/)
+            expect(page.colors).toContain('#0d9488')
+            expect(page.lines.at(-1)).toMatch(new RegExp(`Page ${i + 1} of ${pages.length}$`))
+        }
+        expect(pages[0]?.lines[0]).toBe('Lines')
+        expect(pages.at(-1)?.lines.at(-2)).toMatch(/^Total /)
+    })
+
+    test('of a wide report are landscape, and each set of columns starts on a page of its own', async () => {
+        const pages = await pagesOf('fewWide')
+        expect(new Set(pages.map(({ size }) => size.join(' x ')))).toEqual(new Set(['792 x 612']))
+        const heads = pages.map(({ lines }) => lines.find(line => line.startsWith('Date ')) ?? '')
+        const sets = [...new Set(heads)]
+        expect(sets).toHaveLength(2)
+        // The two sets have the same rows, so they have the same number of pages
+        expect(heads).toEqual([
+            ...heads.slice(0, pages.length / 2).fill(sets[0] ?? ''),
+            ...heads.slice(pages.length / 2).fill(sets[1] ?? ''),
+        ])
+    })
 })
 
 test('what does not fit in a call is refused with words, and not by the end of its memory', async () => {
@@ -285,7 +334,7 @@ test('what does not fit in a call is refused with words, and not by the end of i
         422,
         refused('This report is too large to export. Choose a shorter period.'),
     ])
-    const page = await exported('fewWide', 'pdf')
+    const page = await exported('wideGroups', 'pdf')
     expect([page.status, JSON.parse(page.text)]).toEqual([
         422,
         refused('This report is too large for a PDF. Choose a shorter period or download CSV.'),

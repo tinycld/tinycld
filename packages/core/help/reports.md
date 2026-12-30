@@ -1,7 +1,7 @@
 ---
 title: Reports
 summary: Make a report from your data, run it, share it, and download it
-tags: [reports, report builder, share report, publish, export, csv, excel, filter, group, pivot, statement, formula, lookup, totals, sort, shortcuts]
+tags: [reports, report builder, share report, publish, export pdf, csv, excel, filter, group, pivot, statement, formula, lookup, totals, sort, shortcuts]
 order: 40
 ---
 
@@ -178,11 +178,15 @@ On a window 1360 pixels wide or wider, the report or the record can open in a pa
 
 1. Open a saved report.
 2. Select **Export**.
-3. Choose **Download Excel** or **Download CSV**.
+3. Choose **Download PDF**, **Download Excel** or **Download CSV**.
 
 On a phone or a narrow window, the choices are under **More actions** (⋯). In the phone and tablet app, the share sheet opens with the file. You cannot download a report while you are offline.
 
-The file has each row with each group open, in your sort order, without the columns that you hid. A money column with more than one currency gets a column with the currency of each row. The file has only the rows that you can see. **Settings → Audit log** records each download.
+A PDF is for paper. It shows the report as you see it, and a group that is closed stays closed. Each page has the headings and the page number. A wide report has pages on their side, and the columns that do not fit come on more pages. The paper size is US Letter.
+
+An Excel or CSV file has each row with each group open. A money column with more than one currency gets a column with the currency of each row.
+
+Each file has your sort order, no column that you hid, and only the rows that you can see. **Settings → Audit log** records each download.
 
 ## Share and publish
 
@@ -235,6 +239,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 | Size of a definition | 128 KiB, and 10,000 names and values |
 | Shares of one report | 200 |
 | Rows in a CSV or Excel file | 50,000 |
+| Rows in a PDF | 10,000, and fewer with many columns |
 | Time to make a file | 60 seconds |
 
 A statement with computed rows that read many earlier rows can show "the layout's computed rows are too large; reference fewer earlier rows". One with too many columns can show "the computed rows of the layout have too many cells; use fewer rows or columns".

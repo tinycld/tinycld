@@ -31,7 +31,7 @@ beforeAll(async () => {
     world = await startRouteWorld({
         'reports/export-route.ts': [
             ['rows: 50_000', 'rows: 8'],
-            ['rows: 5_000', 'rows: 6'],
+            ['rows: 10_000', 'rows: 6'],
             ['withinTime(EXPORT_MS', `withinTime(body.zoneWords === '${SHORT}' ? 300 : EXPORT_MS`],
             [
                 "verb: 'report.export'",
@@ -505,7 +505,7 @@ describe('what stops a file', () => {
                 error: {
                     code: 'too_many_rows',
                     message:
-                        'This report has more than 5,000 rows. Narrow the period or download CSV.',
+                        'This report has more than 10,000 rows. Narrow the period or download CSV.',
                 },
             },
         })

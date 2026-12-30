@@ -27,7 +27,7 @@ import {
 /**
  * Report exports (download): the Export button of a saved report's toolbar, its
  * menu's downloads, "Preparing…", refusals as a toast, the states that disable it,
- * and its rows inside "⋯" on a phone. The menu offers CSV and Excel. Each test
+ * and its rows inside "⋯" on a phone. The menu offers PDF, Excel and CSV. Each test
  * signs in as the shipped reports' owner (an admin, so Settings → Audit log opens)
  * and adds one sale with a rep (customer) no other test uses, through the stub's
  * screen.
@@ -328,10 +328,19 @@ test.describe('report-exports: download', () => {
         // An empty report exports its headings.
         await expect(page.getByTestId('report-empty')).toBeVisible()
         await expect(exportButton).toBeEnabled()
-        const download = await downloadReport(page, 'xlsx')
-        expect(download.suggestedFilename()).toBe(`${FILE_STEM}-${EMPTY_FROM}-to-${EMPTY_TO}.xlsx`)
-        const bytes = await fileBytes(download)
-        expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK')
+        // The pages of a PDF are in packages/core/server/internal/reports/export/size.test.ts
+        for (const [format, start] of [
+            ['xlsx', 'PK'],
+            ['pdf', '%PDF'],
+        ] as const) {
+            const download = await downloadReport(page, format)
+            expect(download.suggestedFilename()).toBe(
+                `${FILE_STEM}-${EMPTY_FROM}-to-${EMPTY_TO}.${format}`
+            )
+            const bytes = await fileBytes(download)
+            expect(bytes.subarray(0, start.length).toString('latin1')).toBe(start)
+            await expect(exportButton).toBeEnabled()
+        }
     })
 
     test('on a phone the export rows are entries of "⋯"', async ({ page }) => {
@@ -347,6 +356,7 @@ test.describe('report-exports: download', () => {
 
         await more.click()
         for (const [testId, label] of [
+            ['report-export-pdf', 'Download PDF'],
             ['report-export-xlsx', 'Download Excel'],
             ['report-export-csv', 'Download CSV'],
         ] as const) {
@@ -354,7 +364,6 @@ test.describe('report-exports: download', () => {
             await expect(row).toHaveAttribute('role', 'menuitem')
             await expect(row).toContainText(label)
         }
-        await expect(page.getByTestId('report-export-pdf')).toHaveCount(0)
         await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0)
         const downloaded = page.waitForEvent('download')
         await page.getByTestId('report-export-csv').click()
@@ -367,7 +376,7 @@ test.describe('report-exports: download', () => {
         await page.getByTestId('report-export-xlsx').click()
         await expect(page.getByTestId('report-preparing')).toHaveText('Preparing…')
         await more.click()
-        for (const testId of ['report-export-xlsx', 'report-export-csv']) {
+        for (const testId of ['report-export-pdf', 'report-export-xlsx', 'report-export-csv']) {
             await expect(page.getByTestId(testId)).toBeDisabled()
         }
         await page.keyboard.press('Escape')

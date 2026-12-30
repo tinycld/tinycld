@@ -105,9 +105,9 @@ const exportSpec = {
 
 /** Of the 500,000 lines, so many are in the period of the file. */
 const LINES_IN_FILE = 47_620
-const fileOf = (format: 'csv' | 'xlsx') => ({
+const fileOf = (format: 'csv' | 'xlsx' | 'pdf', end = '2025-06-04') => ({
     spec: exportSpec,
-    params: between('2025-03-01', '2025-06-04'),
+    params: between('2025-03-01', end),
     options: { today: '2025-07-15' },
     format,
 })
@@ -120,7 +120,11 @@ const DEFINITIONS = {
     month: screen({ ...between('2025-03-01', '2025-03-31'), accounts: ['bacc00000000054'] }),
     exportCsv: fileOf('csv'),
     exportExcel: fileOf('xlsx'),
+    // Nearly the most rows of a PDF
+    exportPdf: fileOf('pdf', '2025-03-06'),
 }
+/** With 500,000 lines, a file has more than these: a PDF counts its pages. */
+const LEAST_IN_FILE = { csv: LINES_IN_FILE, xlsx: LINES_IN_FILE, pdf: 150 }
 
 type Name = keyof typeof DEFINITIONS
 
@@ -139,6 +143,8 @@ function rowsIn(name: Name, text: string): number {
     if (name === 'exportCsv') return text.trimEnd().split('\n').length
     // The sheet is not compressed in the file
     if (name === 'exportExcel') return text.split('<row ').length - 1
+    // Its pages: the texts are compressed
+    if (name === 'exportPdf') return Number(/\/Count (\d+)/.exec(text)?.[1])
     return JSON.parse(text).rows.length
 }
 
@@ -163,6 +169,7 @@ const CASES: readonly Case[] = [
     ['balanceSheet', '500000 lines', 2000],
     ['exportCsv', '500000 lines', 5000],
     ['exportExcel', '500000 lines', null],
+    ['exportPdf', '500000 lines', null],
 ]
 
 /** Ten times the lines takes at most this many times as long. */
@@ -212,6 +219,7 @@ test('these are the cases and their limits', () => {
         'balanceSheet, 500000 lines: 2000',
         'exportCsv, 500000 lines: 5000',
         'exportExcel, 500000 lines: no limit',
+        'exportPdf, 500000 lines: no limit',
         'most growth: 15',
     ])
 })
@@ -263,15 +271,15 @@ describe('on a server', () => {
                     const limit = one[2]
                     const times: number[] = []
                     let rows = 0
+                    const definition = DEFINITIONS[name]
+                    const least = 'format' in definition ? LEAST_IN_FILE[definition.format] : 1
                     const load = loadavg()[0]
                     // The first run warms the caches up, and it does not count
                     for (let i = 0; i < 6; i++) {
                         const { status, text, ms } = await callOf(ledger, name)
                         expect(status, text.slice(0, 300)).toBe(200)
                         rows = rowsIn(name, text)
-                        expect(rows).toBeGreaterThan(
-                            'format' in DEFINITIONS[name] ? LINES_IN_FILE : 1
-                        )
+                        expect(rows).toBeGreaterThan(least)
                         if (i > 0) times.push(Math.round(ms * 10) / 10)
                     }
                     const found = median(times)

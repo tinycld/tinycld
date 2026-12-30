@@ -15,7 +15,8 @@ export interface ExportFormatEntry {
     mimeType: string
 }
 
-const FORMATS: readonly ExportFormatEntry[] = [
+/** The formats in the order the Export menu lists them. */
+export const EXPORT_FORMATS: readonly ExportFormatEntry[] = [
     { format: 'pdf', label: 'PDF', menuLabel: 'Download PDF', mimeType: 'application/pdf' },
     {
         format: 'xlsx',
@@ -26,14 +27,8 @@ const FORMATS: readonly ExportFormatEntry[] = [
     { format: 'csv', label: 'CSV', menuLabel: 'Download CSV', mimeType: 'text/csv' },
 ]
 
-/**
- * The formats in the order the Export menu lists them. The route makes a PDF too, but the converter of the server does not
- * make the pages of one yet, so nobody can choose it.
- */
-export const EXPORT_FORMATS = FORMATS.filter(({ format }) => format !== 'pdf')
-
 export function exportFormatEntry(format: ExportFormat): ExportFormatEntry {
-    const entry = FORMATS.find(e => e.format === format)
+    const entry = EXPORT_FORMATS.find(e => e.format === format)
     if (!entry) throw new Error(`Unknown export format ${format}`)
     return entry
 }

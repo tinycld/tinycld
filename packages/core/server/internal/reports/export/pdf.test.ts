@@ -133,9 +133,10 @@ describe('the HTML of the PDF', () => {
         expect(rowMarkup(html, 'Sum of feed')).toContain('<tr class="rule">')
         expect(rowMarkup(html, 'Grand total')).toContain('<tr class="rule-heavy">')
         expect(rowMarkup(html, 'Hay')).toMatch(/^<tr><td/)
-        expect(rowMarkup(html, 'Clover')).toContain('padding-left: 24pt')
-        expect(rowMarkup(html, 'Hay')).toContain('<td class="num red">-5.00</td>')
-        expect(rowMarkup(html, 'Hay')).toContain('<td class="num">12.5%</td>')
+        expect(rowMarkup(html, 'Grain')).toContain('<td class="text">Grain</td>')
+        expect(rowMarkup(html, 'Clover')).toContain('padding-left: 28px')
+        expect(rowMarkup(html, 'Hay')).toContain('<td class="red">-5.00</td>')
+        expect(rowMarkup(html, 'Hay')).toContain('<td>12.5%</td>')
         expect(rowMarkup(html, 'Sum of feed')).toContain('-$4.00')
         const plain = htmlOf(feeding({ display: sheetOf().display }))
         expect(rowMarkup(plain, 'Hay')).not.toContain('red')
@@ -164,9 +165,9 @@ describe('the HTML of the PDF', () => {
                 ],
             ]
         )
-        expect(rowMarkup(html, 'Hay')).toContain('<td class="num tone-warning">5.00</td>')
-        expect(rowMarkup(html, 'Hay')).toContain('<td class="num tone-muted">1.0%</td>')
-        expect(rowMarkup(html, 'Hay')).toContain('<td class="num write-in"></td>')
+        expect(rowMarkup(html, 'Hay')).toContain('<td class="tone-warning">5.00</td>')
+        expect(rowMarkup(html, 'Hay')).toContain('<td class="tone-muted">1.0%</td>')
+        expect(rowMarkup(html, 'Hay')).toContain('<td class="write-in"></td>')
         expect(rowMarkup(html, 'Grain')).not.toContain('4.00')
         expect(styleOf(html)).toMatch(/\.write-in\b[^{]*\{[^}]*border-bottom/)
     })
@@ -188,7 +189,7 @@ describe('the HTML of the PDF', () => {
     })
 
     it('is portrait for a narrow report; a wide one is landscape and repeats the label column', () => {
-        expect(styleOf(htmlOf())).toContain('size: letter portrait')
+        expect(styleOf(htmlOf())).toContain('size: 612px 792px')
         const columns: ExportSheet['columns'] = [
             { id: 'name', label: 'Ledger line', type: 'text' },
             ...Array.from({ length: 30 }, (_, i) => ({
@@ -201,7 +202,7 @@ describe('the HTML of the PDF', () => {
             Array.from({ length: 30 }, (_, i) => [`c${i}`, `a long cell value ${i}`])
         )
         const html = htmlOf(feeding({ columns }), [[row('1', 'detail', 'First', cells)]])
-        expect(styleOf(html)).toContain('size: letter landscape')
+        expect(styleOf(html)).toContain('size: 792px 612px')
         const tables = html.match(/<table\b.*?<\/table>/gs) ?? []
         expect(tables.length).toBeGreaterThan(1)
         expect(
@@ -224,7 +225,7 @@ describe('the HTML of the PDF', () => {
             Array.from({ length: 8 }, (_, i) => [`c${i}`, '($1,234,567.89)'])
         )
         const widthOf = (letters: number) =>
-            /<th style="width: (\d+)pt">/.exec(
+            /<th class="text" style="width: (\d+)px">/.exec(
                 htmlOf(feeding({ columns }), [[row('1', 'detail', 'x'.repeat(letters), cells)]])
             )?.[1]
         expect(widthOf(50)).toBe('201')

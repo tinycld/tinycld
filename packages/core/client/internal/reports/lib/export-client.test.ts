@@ -88,12 +88,12 @@ describe('ExportRefusal', () => {
     it("takes the server's message", () => {
         const refusal = new ExportRefusal(
             422,
-            'This report has more than 5,000 rows. Narrow the period or download CSV.'
+            'This report has more than 10,000 rows. Narrow the period or download CSV.'
         )
         expect(refusal).toBeInstanceOf(Error)
         expect(refusal.status).toBe(422)
         expect(refusal.message).toBe(
-            'This report has more than 5,000 rows. Narrow the period or download CSV.'
+            'This report has more than 10,000 rows. Narrow the period or download CSV.'
         )
     })
 

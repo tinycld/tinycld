@@ -1902,6 +1902,41 @@ The result is not always that of Go:
 - **Text:** a word that is half bold is one word, a text with no element gets its mark, an empty block shows no markup as text, `pre` has no word marks, a no-break space is a part of its word, and `data-diff` and `data-changed` of a document are removed. An `ins` or `del` element of a document stays, and looks like a word mark.
 - **`plainText`:** a block that begins after a text is a new word, `wbr` does not end one, and `iframe`, `noembed` and `noframes` give no text.
 
+## A PDF of more than one page
+
+Valid from the pin `661dfb358`. Before it, a PDF of an HTML was one page. This is for an invoice, a statement or a letter that the server makes.
+
+| Old (Go) | New |
+|---|---|
+| `pdfrender` of `tinycld.org/core` | `convert.file(html, { from: 'html', to: 'pdf' })` of `ferrobase:server`. `html` is the document as bytes: `new TextEncoder().encode(text)` |
+
+```ts
+const STYLE = `
+@page {
+    size: 612px 792px;
+    margin: 36px;
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: sans-serif; font-size: 7px; }
+}
+body { margin: 0; font-family: sans-serif; font-size: 9px; line-height: 1.25; }
+.logo { max-width: 180px; max-height: 48px; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+thead { display: table-header-group; }
+tr, .totals { break-inside: avoid; }
+th { border-bottom: 1px solid #0d9488; text-align: left; }
+`
+```
+
+- **Write each length in `px`, and read it as a point.** The converter writes a CSS pixel as a point ([omnidoc issue 218](https://github.com/nathanstitt/omnidoc/issues/218)). With `pt`, or with `size: letter`, a page is 816 x 1056 pt, which is 4/3 too large. 612 x 792 is US Letter, 595 x 842 is A4, and with the two numbers in the other order the page is on its side. When the converter is corrected, these pages are too small: change `px` to `pt`. A test of the page size, such as that of `packages/core/server/internal/reports/export/size.test.ts`, tells you.
+- **Give `@page` a margin.** The default one is 0, and the texts of the margin boxes (`@bottom-left`, `@top-center`) have their place in it.
+- **The head of a table is on each page** when the rows are in `tbody` and the head is in `thead`. Use separate borders: with `border-collapse: collapse`, the line under the head is on the first page only.
+- **`break-inside: avoid`** keeps a row, or the table with the totals, on one page. `page-break-before: always` starts a new page. "Keep this row with the next one" (`break-after: avoid`) has no effect, so do not make a design that needs it.
+- **Put the logo in as a `data:` address** of a PNG, a JPEG or a WebP. The converter opens no other address.
+- **Escape each text** that a person wrote (`&`, `<`, `>`, `"` and `'`): it goes into HTML.
+- **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
+- **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
+
+The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
@@ -2948,7 +2983,7 @@ export default {
 The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
-- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 5,000. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
+- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, or fewer with many columns. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
 - **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
 - **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
 - **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
