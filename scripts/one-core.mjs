@@ -1,9 +1,12 @@
 // The web app must hold one copy of each module of core. With two, each copy has its own state: a user who signs in
 // through one copy stays signed out in the other. It happens when an import reaches core through the link in
 // node_modules and the bundler does not follow it to packages/core. The same holds for the packages of `STATEFUL`: with
-// two copies, a hook does not find its provider, or a store has two values.
+// two copies, a hook does not find its provider, or a store has two values. Two copies of Yjs do not know the types of
+// each other, and a document then loses changes with no error.
+// The page of the native editor (scripts/build-editor-page.mjs) is a program of its own with its own document, so its
+// copy of Yjs is right. It is not counted: the maps have only the file that holds the page as one text.
 import { globSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 const HOME = 'packages/core/'
 const LINKED = 'node_modules/@tinycld/core/'
@@ -11,6 +14,9 @@ const NAVIGATION = ['native', 'core', 'elements', 'native-stack', 'bottom-tabs']
 const STATEFUL = [
     '@tanstack/react-query',
     'zustand',
+    'yjs',
+    'y-protocols',
+    'lib0',
     ...NAVIGATION.map(name => `@react-navigation/${name}`),
 ]
 
@@ -33,10 +39,20 @@ function packageModule(path) {
     for (const name of STATEFUL) {
         const [, ...inside] = path.split(`node_modules/${name}/`)
         if (inside.length === 0) continue
-        const module = inside.at(-1).replace(/^(build\/\w+|esm|src)\//, '')
-        return `${name}: ${module.replace(/\.\w+$/, '')}`
+        const module = inside.at(-1).replace(/^(build\/\w+|esm|src|dist)\//, '')
+        return `${name}: ${sameModule(name, module.replace(/\.\w+$/, ''))}`
     }
     return null
+}
+
+// Where a build of a package has another name or place for a module than its source
+function sameModule(name, module) {
+    // The builds of Yjs are one file each, and the source starts at `src/index.js`
+    if (name === 'yjs' && module === 'index') return 'yjs'
+    // lib0 puts all CommonJS files in one directory, and some have a hash in the name. No two modules of its source have
+    // one file name.
+    if (name === 'lib0') return basename(module).replace(/-[0-9a-f]{8}$/, '')
+    return module
 }
 
 export function coreOutcome(outputs) {
