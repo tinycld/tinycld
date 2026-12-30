@@ -67,8 +67,11 @@ class FlatText {
         this.#read = read
     }
 
+    /** The space between two texts is the one that the server puts there: `-` and `-` together would be a comment. */
     text(text: string) {
-        this.#texts[this.#texts.length - 1] += text
+        if (text === '') return
+        const last = this.#texts.length - 1
+        this.#texts[last] = this.#texts[last] ? `${this.#texts[last]} ${text}` : text
     }
 
     value(value: Value | Fragment) {
@@ -94,40 +97,49 @@ class FlatText {
     }
 }
 
+interface Writer {
+    readonly read: ServerRead
+    readonly filtersOf: FiltersOf
+    readonly names: Map<string, Fragment>
+    readonly flat: FlatText
+}
+
+// Not a local function of `fragmentOf`: one that calls itself is a cycle, which stays in the memory of the call
+function write(writer: Writer, shape: Shape) {
+    const { read, filtersOf, names, flat } = writer
+    switch (shape.type) {
+        case 'table':
+            return flat.value(tableOf(read, filtersOf, shape))
+        case 'field':
+            return flat.value(
+                read.field(
+                    shape.collection as Parameters<ServerRead['field']>[0],
+                    shape.field as Parameters<ServerRead['field']>[1]
+                )
+            )
+        case 'alias':
+            return flat.value(nameOf(read, names, shape.name))
+        case 'list':
+            for (const [i, item] of shape.items.entries()) {
+                if (i > 0) flat.text(shape.separator)
+                write(writer, item.shape)
+            }
+            return
+        case 'text':
+            for (const [i, text] of shape.strings.entries()) {
+                flat.text(text)
+                const part = shape.parts[i]
+                if (part === undefined) continue
+                if (isFragment(part)) write(writer, part.shape)
+                else flat.value(part)
+            }
+    }
+}
+
 /** The fragment of the server for a statement of the engine. */
 function fragmentOf(read: ServerRead, filtersOf: FiltersOf, statement: Statement): Fragment {
-    const names = new Map<string, Fragment>()
     const flat = new FlatText(read)
-    const write = (shape: Shape) => {
-        switch (shape.type) {
-            case 'table':
-                return flat.value(tableOf(read, filtersOf, shape))
-            case 'field':
-                return flat.value(
-                    read.field(
-                        shape.collection as Parameters<ServerRead['field']>[0],
-                        shape.field as Parameters<ServerRead['field']>[1]
-                    )
-                )
-            case 'alias':
-                return flat.value(nameOf(read, names, shape.name))
-            case 'list':
-                for (const [i, item] of shape.items.entries()) {
-                    if (i > 0) flat.text(shape.separator)
-                    write(item.shape)
-                }
-                return
-            case 'text':
-                for (const [i, text] of shape.strings.entries()) {
-                    flat.text(text)
-                    const part = shape.parts[i]
-                    if (part === undefined) continue
-                    if (isFragment(part)) write(part.shape)
-                    else flat.value(part)
-                }
-        }
-    }
-    write(statement.shape)
+    write({ read, filtersOf, names: new Map(), flat }, statement.shape)
     return flat.fragment()
 }
 
