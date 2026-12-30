@@ -405,9 +405,10 @@ send, nobody knows if the message left. So the run shows "The server stopped
 during this action. It was not repeated.", and the rule goes on with its next
 action.
 
-**A rule of a demo user sends nothing outside.** Visitors with no account share
-such a user. The two actions are skipped, and the run shows "This is a demo, so
-nothing was sent." It takes no place in the hour.
+**A rule of a demo user sends no email and calls no web address.** Visitors with
+no account share such a user. The two actions are skipped, and the run shows "This
+is a demo, so nothing was sent." It takes no place in the hour. The push of a
+notification has no such check yet (`docs/v1/README.md`).
 
 ## The action that sends a notification
 
@@ -452,7 +453,8 @@ conditions do not use the text. `accepts`, `owners`, `wantsRule` and `onRun` get
 the record with the first 8 KiB of each text. It has a JSON value or files only in
 a field that the trigger or `ownerFields` names. `onRun` has the names of these
 texts in `cutFields`. A deleted record is different: its rules run, with the
-first 8 KiB of each text. A JSON value below 4 MiB with very many small values can
+first 8 KiB of each text. With many long texts or much JSON, each text is shorter,
+so that all fit in one job. A JSON value below 4 MiB with very many small values can
 still fill the memory, and ends the attempts as below.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next

@@ -68,6 +68,8 @@ provideAutomation(
             { id: 'note-added', label: 'Added', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
             // With no function for the end of a run, so 100 runs do not make 100 more jobs
             { id: 'note-listed', label: 'Listed', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
+            // Its function needs a JSON value
+            { id: 'note-shared', label: 'Shared', collection: 'widgets/notes', on: 'create', fields: ['title'] },
             // As a form: the answers are no fields of the row, and the function of the trigger gives them
             { id: 'entry-sent', label: 'Sent', collection: 'widgets/entries', on: 'create', fields: ['title'] },
         ],
@@ -106,6 +108,10 @@ provideAutomation(
             'entry-sent': {
                 fields: ({ record }) => [{ key: 'answer', label: 'Answer', type: 'text', value: record.answer }],
             },
+            'note-shared': {
+                ownerFields: ['owner', 'extra'],
+                owners: record => [record.owner, ...(record.extra?.list ?? [])],
+            },
             'note-added': {
                 onRun: ({ rule, record, cutFields }) =>
                     kv.set('ended:' + rule.id, { cutFields, body: shapeOf(record?.body) }),
@@ -132,6 +138,12 @@ rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tai
         const textOf = ({ char, count }) => char.repeat(count)
         return void (await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, body: textOf(body), secret: textOf(secret) }, { record: false }))
     }
+    if (op === 'three') return void (await ctx.admin.db.transaction(async tx => {
+        for (const size of [0, ofJson, 0]) {
+            const extra = size === 0 ? null : { list: ['z'.repeat(size)] }
+            await tx.create('widgets/notes', { owner, title, is_open: true, extra }, { record: false })
+        }
+    }))
     // With no record back: a large one does not fit in the call, and the write then throws \`written_not_sent\`
     if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }, { record: false }))
     const extra = ofJson === 0 ? null : { list: ['z'.repeat(ofJson)] }
@@ -312,6 +324,19 @@ test.each([
     expect(await runOf(member, ofMember)).toMatchObject(expected)
     expect(await runOf(boss, ofOrg)).toMatchObject(expected)
     await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: ofOrg }])
+})
+
+test('a JSON value that the trigger needs is too large, and the other rows of the write start the rule', async () => {
+    const member = await clients.signIn('member')
+    const trigger_ref = 'widgets:note-shared'
+    const rule = await addRule(member, { trigger_ref, actions: [change('nothing')] })
+    await probe(member, { op: 'three', owner: member.id, ofJson: 4_400_000 })
+    await settleJobs(server)
+    const runs = (await rows(member, 'core/rule_runs')) as Run[]
+    const errors = runs.filter(run => run.rule === rule).map(({ error }) => error)
+    expect(errors).toHaveLength(3)
+    expect(errors.filter(error => error === null)).toHaveLength(2)
+    expect(errors.find(error => error !== null)).toMatch(/^This item is too large/)
 })
 
 // The conditions still see the end of the text

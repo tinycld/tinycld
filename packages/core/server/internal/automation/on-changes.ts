@@ -270,7 +270,12 @@ const isObject = (value: unknown) => typeof value === 'object' && value !== null
 
 /** The values with null for the largest JSON values, until the others leave room. Such a value has no start that is of use. */
 function withoutLargest(values: readonly unknown[]): readonly unknown[] {
-    const sizes = values.map(value => (isObject(value) ? bytesInPayload(JSON.stringify(value)) : 0))
+    const sizes = values.map(value => {
+        if (!isObject(value)) return 0
+        const json = JSON.stringify(value)
+        // Some MiB get no second copy only for their exact size
+        return json.length > MAX_JSON_BYTES ? json.length : bytesInPayload(json)
+    })
     const largestFirst = [...sizes.keys()].sort((a, b) => (sizes[b] ?? 0) - (sizes[a] ?? 0))
     const dropped = new Set<number>()
     let total = sizes.reduce((sum, size) => sum + size, 0)

@@ -379,7 +379,9 @@ async function eventWithStarts(
         })
     let row = await read(fields.all).catch(orTooLarge)
     // A value that the trigger names is too large itself
-    if (row === TOO_LARGE) row = await read(fields.small)
+    if (row === TOO_LARGE) row = await read(fields.small).catch(orTooLarge)
+    // A later write made the texts too long
+    if (row === TOO_LARGE) row = null
     const { changes, facts } = largeEvent(bound, change, { ...row, ...snapshot })
     const [event] = eventsOf({ changes, facts })
     if (event === undefined) throw new Error('the event of a large record is lost')
