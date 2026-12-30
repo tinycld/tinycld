@@ -2,6 +2,7 @@ import {
     alias,
     anyTerm,
     field,
+    type IsUsed,
     isFragment,
     type Rows,
     rowsSql,
@@ -191,6 +192,31 @@ describe('a formula gets no table', () => {
         expect(plainStatement(made).text.replaceAll(/\s+/g, ' ').trim()).toBe(
             'WITH "v" AS MATERIALIZED ( SELECT * FROM "zoo_teams" LIMIT -1) , "s1" AS MATERIALIZED ( SELECT "v" .name || ? AS a FROM "v" LIMIT -1) SELECT a FROM "s1"'
         )
+    })
+
+    test('a source gets the names that the rest of the statement reads', () => {
+        const [x, y, z, unused] = ['x1', 'x2', 'x3', 'x4'].map(alias)
+        if (!x || !y || !z || !unused) throw new Error('four names')
+        const asked: boolean[][] = []
+        const source = (name: string, rows: Rows) => ({
+            name: alias(name),
+            rows: (isUsed: IsUsed) => {
+                asked.push([x, y, z, unused].map(isUsed))
+                return rows
+            },
+        })
+        const sources = [
+            source('v', rowsSql`SELECT ${unused} FROM ${teams}`),
+            source('w', rowsSql`SELECT ${z} FROM ${v}`),
+        ]
+        statement(sources, sql`SELECT ${x} FROM ${v}`, [
+            { name: alias('s1'), select: sql`SELECT max(${y}) FROM ${v}` },
+        ])
+        // The last source first: the one before it also has what the last one reads
+        expect(asked).toEqual([
+            [true, true, false, false],
+            [true, true, true, false],
+        ])
     })
 
     test('a statement has a source, and a statement with no source has no formula', () => {

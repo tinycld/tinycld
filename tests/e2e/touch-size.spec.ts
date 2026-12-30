@@ -1,11 +1,13 @@
 // The size of the buttons depends on the pointer and not on the width: a phone on its side and a tablet have the wide
 // layout and a finger, and a narrow window on a desk has a mouse.
 import type { Locator, Page } from '@playwright/test'
+import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
     findMember,
     layoutSizeOf,
     login,
+    loginAs,
     newInvitedUser,
     openAccountSecurity,
     openMembers,
@@ -127,3 +129,41 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         test('no button is 44 px high', ({ page }) => visitButtons(page, isSmall))
     })
 }
+
+// The track of a switch stays 28 px high. A finger can also press 4 px above it and 12 px below it. More above it would lie
+// over a switch of the row before.
+async function openSwitch(page: Page, { email, password }: NewMember) {
+    await loginAs(page, email, password)
+    await openSettingsItem(page, 'Notifications')
+    const target = page.getByTestId('notification-type-comment_mention')
+    await expect(target).toBeEnabled()
+    const box = await target.boundingBox()
+    if (box === null) throw new Error('the switch is not on the screen')
+    const x = box.x + box.width / 2
+    const [top, bottom] = [box.y, box.y + box.height]
+    /** Whether a press at this height is one on the switch. */
+    const isPart = (y: number) =>
+        target.evaluate(
+            (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
+            { x, y }
+        )
+    return { target, x, top, bottom, isPart }
+}
+
+test.describe('a switch with a finger', () => {
+    test.use({ hasTouch: true })
+    test('takes a tap in 44 px, with 4 of them above its track', async ({ page, newMember }) => {
+        const { target, x, top, bottom, isPart } = await openSwitch(page, await newMember())
+        await expect(target).toBeChecked()
+        await page.touchscreen.tap(x, top - 3)
+        await expect(target).not.toBeChecked()
+        await page.touchscreen.tap(x, bottom + 11)
+        await expect(target).toBeChecked()
+        expect([await isPart(top - 5), await isPart(bottom + 13)]).toEqual([false, false])
+    })
+})
+
+test('a switch with a mouse has no area outside its track', async ({ page, newMember }) => {
+    const { top, bottom, isPart } = await openSwitch(page, await newMember())
+    expect([await isPart(top - 3), await isPart(bottom + 3)]).toEqual([false, false])
+})

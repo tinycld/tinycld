@@ -18,6 +18,7 @@ import {
     type FieldFilter,
     type FieldValue,
     field,
+    type IsUsed,
     MOST_PRIOR_ROWS,
     type Name,
     type Prior,
@@ -486,26 +487,45 @@ export class RowSet {
         return isRequired ? rowsSql`${from} JOIN ${rows}` : rowsSql`${from} LEFT JOIN ${rows}`
     }
 
-    /** The rows with each value that was asked for up to now. */
+    /** The rows with the values that the statement reads. Take it after the last value is asked for. */
     source(): Source {
+        const rows = (isUsed: IsUsed) => this.names.write(() => this.#written(isUsed))
+        return { name: this.name, rows }
+    }
+
+    #written(isUsed: IsUsed): Rows {
         const known = this.#known
-        if (!known) return { name: this.name, rows: this.#select(this.#bounds, 'all') }
+        if (!known) return this.#select(isUsed, this.#bounds, 'all')
         // A blank value is equal to a blank one. No index finds those rows: SQLite reads all of them, but only when there is a
         // blank one on the other side. That side is the outer loop. The stored value can be an empty text or the id of a
         // record that the reader cannot see: then the value is blank, and the row is in the second read only
         const { name, ids, own, bound } = known
         const value = [...this.#columns.values()].find(column => column.name === own)?.value
         if (!value) throw new Error('the set has no such value')
-        const found = this.#select([...this.#bounds, bound], 'found', {
+        // The tests here read it
+        const isRead: IsUsed = one => one === own || isUsed(one)
+        const found = this.#select(isRead, [...this.#bounds, bound], 'found', {
             test: rowsSql`${value} IS NOT NULL`,
         })
         const blank = rowsSql`(SELECT 1 AS ${alias('one')} FROM ${name} WHERE ${ids} IS NULL LIMIT 1)`
         const only = { from: blank, test: rowsSql`${value} IS NULL` }
-        const blanks = this.#select(this.#bounds, 'blank', only)
-        return { name: this.name, rows: rowsSql`${found} UNION ALL ${blanks}` }
+        const blanks = this.#select(isRead, this.#bounds, 'blank', only)
+        return rowsSql`${found} UNION ALL ${blanks}`
+    }
+
+    /** The links that these rows need: a required one can leave a row out, and the others only give values. */
+    #joinsFor(places: ReadonlySet<Place>): Place[] {
+        const needed = new Set(places)
+        // A link stands after the one that it starts from
+        for (const place of [...this.#places.values()].reverse()) {
+            if (place.join?.required) needed.add(place)
+            if (place.join && needed.has(place)) needed.add(place.join.from)
+        }
+        return [...this.#places.values()].filter(place => needed.has(place))
     }
 
     #select(
+        isUsed: IsUsed,
         bounds: readonly ColumnBound[],
         branch: Branch,
         only?: { from?: Rows; test: Rows }
@@ -513,12 +533,13 @@ export class RowSet {
         const base = this.#place([])
         const read = { place: base, bounds, branch, hasParent: true }
         const tests = [...base.scope, ...this.#tests(read), ...(only ? [only.test] : [])]
-        const columns = [...this.#columns.values()].map(
-            ({ name, value }) => rowsSql`${value} AS ${name}`
-        )
+        const used = [...this.#columns.values()].filter(({ name }) => isUsed(name))
+        const columns = used.map(({ name, value }) => rowsSql`${value} AS ${name}`)
+        // Rows that are only counted
+        if (columns.length === 0) columns.push(rowsSql`1 AS ${alias('one')}`)
         let from = rowsSql`${this.#rows(read)} AS ${base.name}`
         if (only?.from) from = rowsSql`${only.from} CROSS JOIN ${from}`
-        for (const place of this.#places.values()) {
+        for (const place of this.#joinsFor(new Set(used.map(({ place }) => place)))) {
             from = this.#joined(from, place, branch, place.join?.required === true)
         }
         const rows = rowsSql`SELECT ${rowsSql.join(columns, ', ')} FROM ${from}`

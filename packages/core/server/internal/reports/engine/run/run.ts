@@ -196,10 +196,14 @@ async function readHeadings(facts: RunFacts) {
 }
 
 /** The collections whose changes run the report again. */
-function topicsOf({ sources, reading, live }: RunInput): Pick<RunResult, 'topics' | 'manual'> {
+function topicsOf(
+    { sources, reading, live }: RunInput,
+    facts: RunFacts
+): Pick<RunResult, 'topics' | 'manual'> {
     const topics = new Set(reading.collections())
-    const used = [...sources.tables.values()].filter(({ parts }) =>
-        parts.some(({ collection }) => topics.has(collection))
+    const used = [...sources.tables.values()].filter(
+        ({ entry, parts }) =>
+            facts.hasCurrencyOf(entry) || parts.some(({ collection }) => topics.has(collection))
     )
     if (!live && used.some(({ entry }) => entry.notLive)) return { topics: [], manual: true }
     for (const { entry } of used) for (const name of entry.watch ?? []) topics.add(name)
@@ -321,7 +325,7 @@ export class ReportRun {
             expansion: this.expansion,
             cursor: input.options.cursor,
             refuseOver: input.limits?.refuseOver,
-            topics: () => topicsOf(input),
+            topics: () => topicsOf(input, facts),
             shapeOf: (page, { levels, currencies, layout, isFilled }) => ({
                 ...this.shape(page, { levels, currencies, layout }, parts),
                 openings,
@@ -415,7 +419,7 @@ async function run(input: RunInput): Promise<RunResult> {
         rows: entries.map(({ row }) => row),
         notices: noticesFor(spec, { shape, columns }, found),
         page,
-        ...topicsOf(input),
+        ...topicsOf(input, facts),
         ...header,
     }
 }

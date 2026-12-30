@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { defaultMaxListeners, setMaxListeners } from 'node:events'
 import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
@@ -31,14 +32,30 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 
-// Node has no event for a change in another tab. The session listens from its import on.
+// Node has no event for a change in another tab. The session listens from its import on. An `Auth` listens as long as its
+// page lives, so the listeners that a test adds end with the test.
 const browser = vi.hoisted(() => {
     const events = new EventTarget()
-    globalThis.addEventListener = events.addEventListener.bind(events)
-    return events
+    const browser = { events, page: undefined as AbortController | undefined }
+    globalThis.addEventListener = (type: string, listener: EventListenerOrEventListenerObject) =>
+        events.addEventListener(type, listener, { signal: browser.page?.signal })
+    return browser
 })
+beforeEach(() => {
+    browser.page = new AbortController()
+})
+afterEach(() => browser.page?.abort())
 
 // The key store of the app. A read that starts while `isHeld` ends only when the test says so, and fails when its item
 // was removed meanwhile
@@ -674,7 +691,7 @@ function tellOfOtherTab(url: string): void {
             key,
             newValue: localStorage.getItem(key),
         })
-        browser.dispatchEvent(event)
+        browser.events.dispatchEvent(event)
     }
 }
 
@@ -758,6 +775,9 @@ test('a browser store that fails after a sign-in does not take the result of it'
 const forgetAll = () => Promise.all(readServers().map(({ origin }) => forgetServer(origin)))
 
 test('a server that a full list drops loses its session', async () => {
+    // One `Auth` for each server of the full list and for the dropped one, and the listener of the import
+    setMaxListeners(MAX_SAVED_SERVERS + 2, browser.events)
+    onTestFinished(() => setMaxListeners(defaultMaxListeners, browser.events))
     await forgetAll()
     setActiveServer(first.url)
     await currentSession()?.auth.signIn(EMAIL, PASSWORD)

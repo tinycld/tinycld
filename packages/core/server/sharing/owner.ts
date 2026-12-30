@@ -1,6 +1,6 @@
 // Who can hold a share link. A guest and a disabled person can neither see nor close a link, so it must not stay open to
 // its visitors. This is a read at each check of a link, and not a hook on `users`: the sign-in system writes a role or a
-// disable with no `before` and no `beforeCommit` hook, and an `after` hook can be lost.
+// disable with no `before` and no `beforeCommit` hook, and an `after` hook can run some minutes late.
 
 import type { log } from 'ferrobase:server'
 
@@ -12,7 +12,8 @@ interface ShareOwnerServer {
     db: {
         get(
             collection: 'users',
-            id: string
+            id: string,
+            options: { readonly fields: readonly ['role', 'disabled', 'deleted'] }
         ): Promise<{
             readonly role?: string
             readonly disabled?: boolean
@@ -36,7 +37,7 @@ export async function shareOwnerCanHold(
 ): Promise<boolean> {
     if (!owner) return false
     try {
-        const user = await db.get('users', owner)
+        const user = await db.get('users', owner, { fields: ['role', 'disabled', 'deleted'] })
         // `=== false`: a `db` that may not see a field gives no value for it
         if (user?.disabled !== false || user.deleted !== false) return false
         return user.role !== undefined && HOLDERS.has(user.role)

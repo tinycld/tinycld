@@ -41,11 +41,23 @@ function tableOf(
     return read.sql`(${read.join(parts, ' UNION ALL ')} LIMIT -1)`
 }
 
+/** A name is in many places of a statement, and each fragment of the server takes memory of the call. */
+function nameOf(read: ServerRead, names: Map<string, Fragment>, name: string): Fragment {
+    const made = names.get(name) ?? read.alias(name)
+    names.set(name, made)
+    return made
+}
+
 /**
  * The fragment of the server for a part of the engine. This is the one place with a call of `read.sql` that is no template:
  * the text comes from a tag of `sql/fragment`, which takes only a template.
  */
-function fragmentOf(read: ServerRead, filtersOf: FiltersOf, shape: Shape): Fragment {
+function fragmentOf(
+    read: ServerRead,
+    filtersOf: FiltersOf,
+    shape: Shape,
+    names = new Map<string, Fragment>()
+): Fragment {
     switch (shape.type) {
         case 'table':
             return tableOf(read, filtersOf, shape)
@@ -55,17 +67,17 @@ function fragmentOf(read: ServerRead, filtersOf: FiltersOf, shape: Shape): Fragm
                 shape.field as Parameters<ServerRead['field']>[1]
             )
         case 'alias':
-            return read.alias(shape.name)
+            return nameOf(read, names, shape.name)
         case 'list':
             return read.join(
-                shape.items.map(item => fragmentOf(read, filtersOf, item.shape)),
+                shape.items.map(item => fragmentOf(read, filtersOf, item.shape, names)),
                 shape.separator
             )
         case 'text':
             return read.sql(
                 shape.strings,
                 ...shape.parts.map(part =>
-                    isFragment(part) ? fragmentOf(read, filtersOf, part.shape) : part
+                    isFragment(part) ? fragmentOf(read, filtersOf, part.shape, names) : part
                 )
             )
     }
