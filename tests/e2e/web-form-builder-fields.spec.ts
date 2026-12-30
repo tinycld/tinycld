@@ -387,6 +387,8 @@ test('builds a formula from its parts', async ({ page }) => {
     await number('root').fill('12,5')
     await page.getByTestId('form-save').click()
     await expect(page.getByTestId(`${formula}-error`)).toHaveText('Enter a number')
+    const focused = page.getByTestId('form-properties').locator(':focus')
+    await expect(focused).toHaveAttribute('data-testid', new RegExp(`^${formula}-root`))
     await expect(number('root')).toHaveValue('12,5')
     await number('root').fill('2.5')
     await propControl(page, 'decimals').fill('')

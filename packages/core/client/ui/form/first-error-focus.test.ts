@@ -206,16 +206,49 @@ test('the ref of the caller still gets the input', () => {
     expect(inputRef.current).toBe(screen.getByTestId('bad'))
 })
 
-test('a new row of a list takes no focus', async () => {
+/** A form that shows one of two fields, as the panel of a builder does. The fields in `bad` are wrong. */
+function showOneOf(bad: string[]) {
+    function Panel({ name, id }: { name: string; id: string }) {
+        form = useForm<Values>({
+            defaultValues: { a: '', b: '' },
+            resolver: (() => ({
+                values: {},
+                errors: Object.fromEntries(bad.map(key => [key, { type: 'custom', message: BAD }])),
+            })) as never,
+        })
+        return h(TextInput<Values>, { key: id, control: form.control, name, testID: 'shown' })
+    }
+    const view = render(h(Panel, { name: 'a', id: 'one' }))
+    return (name: string, id: string) => view.rerender(h(Panel, { name, id }))
+}
+
+test('a bad field that left the screen does not stop the focus of the next one', async () => {
+    const change = showOneOf(['a', 'b'])
+    change('b', 'two')
+    await submit()
+    expect(document.activeElement).toBe(screen.getByTestId('shown'))
+})
+
+test('an input that got another name takes no focus for the old one', async () => {
+    const change = showOneOf(['a'])
+    change('b', 'one')
+    await submit()
+    expect(document.activeElement).toBe(document.body)
+})
+
+type List = ReturnType<typeof useFieldArray<{ rows: { name: string }[] }, 'rows'>>
+const adds: [name: string, add: (list: List) => void][] = [
+    ['append', list => list.append({ name: 'b' })],
+    ['prepend', list => list.prepend({ name: 'b' })],
+    ['insert', list => list.insert(1, { name: 'b' })],
+]
+
+test.each(adds)('a new row of a list takes no focus: %s', async (_name, addTo) => {
     let add = () => {}
-    function List() {
+    function Rows() {
         const { control } = useForm({ defaultValues: { rows: [{ name: 'a' }] } })
         const list = useFieldArray({ control, name: 'rows' })
-        add = () => {
-            list.append({ name: 'b' })
-            list.prepend({ name: 'c' })
-            list.insert(1, { name: 'd' })
-        }
+        add = () => addTo(list)
         return list.fields.map((row, index) =>
             h(TextInput<never>, {
                 key: row.id,
@@ -224,9 +257,9 @@ test('a new row of a list takes no focus', async () => {
             })
         )
     }
-    render(h(List))
+    render(h(Rows))
     await act(async () => add())
-    expect(screen.getAllByRole('textbox')).toHaveLength(4)
+    expect(screen.getAllByRole('textbox')).toHaveLength(2)
     expect(document.activeElement).toBe(document.body)
 })
 

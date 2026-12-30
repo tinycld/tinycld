@@ -7,6 +7,7 @@ import {
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
 import { use, useCallback, useLayoutEffect } from 'react'
 import {
+    get,
     type Controller as LibraryController,
     useController as useLibraryController,
     useFieldArray as useLibraryFieldArray,
@@ -55,6 +56,16 @@ export const useController: typeof useLibraryController = props => {
     useLayoutEffect(() => {
         if (setError !== undefined) markFormBehind(setError, isBehind)
     }, [setError, isBehind])
+    const { control, name } = props
+    // The library keeps the control of a field that left the screen, or whose input has another name now. A refused
+    // submit would stop at it, or give the focus to a good field.
+    useLayoutEffect(
+        () => () => {
+            const field = get(control?._fields, name)?._f
+            if (field) field.ref = { name }
+        },
+        [control, name]
+    )
     return controller
 }
 
