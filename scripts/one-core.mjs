@@ -2,7 +2,8 @@
 // through one copy stays signed out in the other. It happens when an import reaches core through the link in
 // node_modules and the bundler does not follow it to packages/core. The same holds for the packages of `STATEFUL`: with
 // two copies, a hook does not find its provider, or a store has two values. Two copies of Yjs do not know the types of
-// each other, and a document then loses changes with no error.
+// each other, and a document can then lose changes. The only sign is a line of Yjs in the console.
+// This reads only the web build: `build-native` writes no maps, so nothing checks the native app.
 // The page of the native editor (scripts/build-editor-page.mjs) is a program of its own with its own document, so its
 // copy of Yjs is right. It is not counted: the maps have only the file that holds the page as one text.
 import { globSync, readFileSync } from 'node:fs'

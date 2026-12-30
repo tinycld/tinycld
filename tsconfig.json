@@ -4,8 +4,8 @@
         "paths": {
             "~/*": ["./*"],
             "@tinycld/core/*": ["./packages/core/*"],
-            // `@ferrobase/client` is a link to a directory with no `node_modules`, and the builds of Ferrobase do not
-            // give it the copies of the app: without these lines they do not find the two
+            // `@ferrobase/client` is a link to a directory with no `node_modules`, and the web build of Ferrobase does
+            // not give it the copies of the app: without these lines it does not find the two
             "yjs": ["./node_modules/yjs"],
             "y-protocols/*": ["./node_modules/y-protocols/*"]
         },

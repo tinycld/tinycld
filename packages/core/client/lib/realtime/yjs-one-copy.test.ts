@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 
 // Core makes the document and the awareness, and `@ferrobase/client/yjs` works on them. With two copies of a module,
-// one side does not know the types of the other, and changes are lost with no error.
+// one side does not know the types of the other, and changes can be lost.
 const removed = vi.hoisted(() => vi.fn())
 
 // The mock stands for the one file that this test loads: a client with another copy does not get it
