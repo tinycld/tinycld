@@ -124,7 +124,7 @@ test('a limit that changed after the page opened: the visitor reads the refusal 
     await expect(visitor.getByTestId('web-form-confirmation')).toBeHidden()
 })
 
-test('a lost answer:Send again stores one submission and uploads the file one time', async ({
+test('a lost answer: Send again stores one submission and uploads the file one time', async ({
     page,
     browser,
     server,
