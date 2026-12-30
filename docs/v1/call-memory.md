@@ -146,15 +146,27 @@ The rows that a call reads count too. These numbers are from the server, in step
 | A withdraw of 50,000 notifications, which reads only ids, in pages | 9.56 |
 
 - A test read 5,000 whole notifications in one call. With the code, that takes 13.7 of the 16 MiB on a Mac (16 less the 2.31 of the table). Lane 1c measured 14 to 15 MiB with another method. The test passed on a Mac and failed on Linux.
-- A call without memory gives the status 500 "the server could not answer this request". Only the log says "out of memory".
+- A call without memory gives the status 500 with the code `out_of_memory` (since the pin `661dfb358`).
 - **A `catch` is no protection.** The end of the memory ends the call, its writes roll back, and no `catch` sees it (G125, in the pin). So code needs no guard.
 - So read many rows in pages, and only the fields that the call needs. Do not write a read without a limit for a collection that grows.
 
 ## Garbage in a cycle stays near the limit
 
-The engine frees an object at once when nothing points at it. Objects that point at each other wait for a collection, and it sets the start of the next one to 1.5 times the size after the last. The server sets no lower start. So above two thirds of the limit (about 10.7 of 16 MiB) no collection starts any more, and a call can end with "out of memory" while it holds garbage.
+The engine frees an object at once when nothing points at it. Objects that point at each other wait for a collection. Since the pin `661dfb358` (G149), the server starts one at each safe point, when the call has more than half of its free memory in use: a JSON call, and each read, write, fetch and timer. An `await` alone is no safe point.
 
-**A local function that calls itself is such a cycle,** also two local functions that call each other. It holds all that it uses from the function around it. Write it as a function of the module or as a method, with what it needs as arguments. It matters most in code that runs one time for each item of a large input.
+**The rule: in code without a safe point that runs one time for each item of a large input, make no cycle.** There, only the engine starts a collection, at 1.5 times the size after the last one, and that can be past the limit. A local function that calls itself is such a cycle, also two local functions that call each other. It holds all that it uses from the function around it. Write it as a function of the module or as a method, with what it needs as arguments. Other code can have such functions.
+
+Measured at the pin `661dfb358`, in a call of 16 MiB. The code made functions in a loop, and each held a list. "Runs" is for each size from 1,000 lists of 4 KiB to 60 lists of 1 MiB:
+
+| The call holds | No cycle | A cycle, no safe point | A cycle, with an `await` | A cycle, with a JSON call |
+|---|---|---|---|---|
+| 0 KiB | runs | runs | runs | runs |
+| 4,000 KiB | runs | the lists of 1 MiB end the call | the same | runs |
+| 8,000 KiB | runs | **each size ends the call** | **the same** | runs |
+
+The compiler of the reports is such code: it writes a statement of up to 1,000 formula parts between two reads. So the rule stays there.
+
+The part from here is from before that pin.
 
 Measured with a report, on 2026-12-25: the compiler made such a function for each cell of a layout, and each one held a compiled statement. Highest memory of the run, in a call with 64 MiB:
 
@@ -184,6 +196,8 @@ The free memory that a run needs, on a Mac, in steps of 250 KiB:
 | 150 accounts in rows, 36 months in columns | 7,250 |
 
 **At the pin `c3f57962b`** the same runs need more, and a call has 16,344 KiB for them. The filters of the read (see "A read rule that keeps the indexes" in `CONVERSION.md`) came at the same time, and nobody measured the two apart. In the steps 7,000, 7,750, 8,250, 8,750 and 9,250 KiB: 60 rows and 36 columns with values 7,750; 100 rows and 36 columns with values 8,750; the same with a row of lookups 9,250; 160 rows and 36 columns with no formula 9,250; 100 accounts and 36 months 7,750. So there is much more room than before.
+
+**At the pin `661dfb358`**, in steps of 500 KiB: 100 rows and 36 columns with values 9,000; the same with a row of lookups 9,500; 190 rows and 32 columns with no formula 9,500; 36 rows and 20 columns with sums of five 8,500; 100 accounts and 36 months 7,500. A long formula needs about 5 KiB for each value in it: 5 columns with a sum of 120 values need 8,500, 5 with 250 need 12,500, and 13 with 250 do not run.
 
 **On Linux a run needs about 1.1 times as much,** as the code does. So with the floor of 8,500 KiB, the most that fits there is a need of about 7,700 on a Mac. In CI, the 100 rows and 36 columns with values ran, with little room. The same with a row of lookups failed, and so did the 100 accounts before the correction above. Do not take a size that only passes on a Mac.
 

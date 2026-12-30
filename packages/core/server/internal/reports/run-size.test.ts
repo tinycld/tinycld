@@ -1,7 +1,6 @@
 // Large statements in the memory of a call. A computed row has a cell in each column, so 100 rows with 36 columns are 3,600
-// formulas. The engine reads them in many small statements, and nothing of one may stay for the next one: QuickJS starts no
-// collection near the end of the memory, so an object in a circle, such as a local function that calls itself, stays until
-// the call ends.
+// formulas. The engine reads them in many small statements, and nothing of one may stay for the next one. An object in a circle,
+// such as a local function that calls itself, stays until the next read or longer: `docs/v1/call-memory.md`.
 import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { post, type RouteWorld, run, startRouteWorld } from './testing/route-world'

@@ -133,6 +133,11 @@ To compare with a field of the row of the report, pick **This row's field**. It 
 
 A formula, with the columns that it reads, has at most 32 levels and 1,000 parts. It reads a chain of at most 32 columns.
 
+Whole numbers and amounts are exact. The largest result is about 9 quintillion (9 with 18 zeros), which is 90 quadrillion in an amount with cents. Above that, the report shows "An amount in the report is too large to total."
+
+- When you add or multiply more than four values, the report does this in groups of four. It also stops when only one group is too large and the full result is not.
+- When one of the values has decimals and the result is not an amount, a very large result does not stop the report. It then shows about 15 correct digits.
+
 ## Arrange the columns
 
 A report never scrolls sideways. Long text gets narrower first and ends in "…". When the columns do not fit on one line, each row wraps.
