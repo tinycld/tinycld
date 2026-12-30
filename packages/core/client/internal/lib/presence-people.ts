@@ -10,13 +10,25 @@ export interface PresentPerson {
 
 const SHOWN_COLOR = /^(#[0-9a-f]{6}|(hsl|rgb)\([\d\s.,%]+\))$/i
 
-/** The person of an awareness state, or null when the state has none: another kind of client can be in the room. */
-export function personOf(state: unknown): PresentPerson | null {
-    const user = (state as { user?: Partial<Record<string, unknown>> } | null | undefined)?.user
+/** The most characters of a name that a screen shows. */
+export const PERSON_NAME_MOST = 60
+
+/** The person of the `user` of an awareness state, or null when it is none. */
+export function userOf(value: unknown): PresentPerson | null {
+    const user = value as Partial<Record<string, unknown>> | null | undefined
     if (typeof user?.id !== 'string' || typeof user.name !== 'string') return null
     const { id, name, color } = user
     const isShown = typeof color === 'string' && SHOWN_COLOR.test(color)
-    return { id, name, color: isShown ? color : undefined }
+    // By code point: a cut in a pair of surrogates leaves a sign that no font has
+    const shown = Array.from(name.slice(0, 2 * PERSON_NAME_MOST))
+        .slice(0, PERSON_NAME_MOST)
+        .join('')
+    return { id, name: shown, color: isShown ? color : undefined }
+}
+
+/** The person of an awareness state, or null when the state has none: another kind of client can be in the room. */
+export function personOf(state: unknown): PresentPerson | null {
+    return userOf((state as { user?: unknown } | null | undefined)?.user)
 }
 
 export const isSamePerson = (a: PresentPerson, b: PresentPerson) =>

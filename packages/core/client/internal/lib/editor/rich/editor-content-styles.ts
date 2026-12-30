@@ -331,6 +331,10 @@ export const EDITOR_CONTENT_STYLES = `
     letter-spacing: 0.01em;
     color: var(--editor-caret-label-color);
     white-space: nowrap;
+    /* A name is what the other client says, so it gets a limit on the screen */
+    max-width: 12em;
+    overflow: hidden;
+    text-overflow: ellipsis;
     user-select: none;
     pointer-events: none;
     box-shadow:
