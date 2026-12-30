@@ -27,7 +27,6 @@ const timeOfId = (id: string) =>
  *
  * Full authority: it skips the rules of `group_members`, which let only a manager delete a row. This is safe: it deletes
  * only the rows of users whose role is or became guest, and a guest is in no group.
- *
  */
 async function removeRows(db: Tx, rows: readonly Membership[]): Promise<void> {
     if (rows.length === 0) return
@@ -59,25 +58,19 @@ async function removeRows(db: Tx, rows: readonly Membership[]): Promise<void> {
  * clock of the server. A row that server code wrote has no entry: then it is the time in the id.
  */
 async function rowsBefore(db: Tx, rows: readonly Membership[], time: number) {
-    const entries = await db.find('core/audit_logs', {
+    const entries = await db.aggregate('core/audit_logs', {
         where: {
             resource_type: { _eq: 'group_members' },
             resource_id: { _in: rows.map(({ id }) => id) },
         },
-        fields: ['resource_id', 'created'],
+        groupBy: ['resource_id'],
+        measures: [{ fn: 'max', field: 'created', as: 'last' }],
     })
-    const written = new Map<string, number>()
-    for (const { resource_id, created } of entries) {
-        written.set(resource_id, Math.max(created, written.get(resource_id) ?? 0))
-    }
+    const written = new Map(entries.map(({ group: [id], values }) => [id, Number(values.last)]))
     return rows.filter(({ id }) => (written.get(id) ?? timeOfId(id)) <= time)
 }
 
-/**
- * Calls `removeNext` with the last id of the part before, until it gives null. The transactions need no key of their own:
- * a run again of a hook skips those that committed, gets their last id, and goes on after it (G130). A run again of the
- * sweep can skip a guest, when the guests changed in the meantime: the next sweep takes that guest.
- */
+/** Deletes those memberships of these users, at most `PART`, that `choose` gives. A run again deletes what is left. */
 async function removeInParts(
     db: AdminDb,
     userIds: readonly string[],

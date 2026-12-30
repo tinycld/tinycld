@@ -16,8 +16,12 @@ const thumbStyle = tva({
 /** With the height of the track, 44 px for a finger. Not at the sides, where a neighbour can be near. Only on native. */
 const HIT_SLOP = { top: 8, bottom: 8 }
 
-/** The same on the web, where `hitSlop` has no effect: a press on a child outside the track is a press on the switch. */
-const TOUCH_AREA = 'hidden web:flex absolute inset-x-0 -top-2 -bottom-2'
+/**
+ * 44 px on the web, where `hitSlop` has no effect: a press on a child outside the track is a press on the switch. Only 4 px
+ * are above, because the area lies over the rows before it, where another switch can be 4 px away. The rows after it lie
+ * over the area.
+ */
+const TOUCH_AREA = 'hidden web:flex absolute inset-x-0 -top-1 -bottom-3'
 
 type SwitchProps = Omit<PressableProps, ChoiceOwnedProps | 'children'> & {
     disabled?: boolean | null

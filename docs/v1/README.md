@@ -95,7 +95,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | G18 | A user disables the own account |
 | G27 | The spec cases that read a mail |
 
-These parts wait for no gap, and are not built: the screens of the demo, the check of `isDemoUser` (`packages/core/server/demo`) before a mail, a webhook and a push (the server code has "Owed" comments), the seed environment `demo`, and the address of a visitor in `demo_leads` with a limit for each network (G19 is merged).
+These parts wait for no gap, and are not built: the screens of the demo, the check of `isDemoUser` (`packages/core/server/demo`) before a mail and a webhook of a rule (both have an "Owed" comment) and before a push, the seed environment `demo`, and the address of a visitor in `demo_leads` with a limit for each network (G19 is merged).
 
 When a user deletes the own account, there is no choice of a person who gets the work, as the old dialog had: `auth.deleteAccount` has no `transferTo`. An owner or an admin who removes the user can choose one.
 

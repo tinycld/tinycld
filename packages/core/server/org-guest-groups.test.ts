@@ -523,7 +523,6 @@ routes.post('/add', async (request, { admin: { db } }) => {
         expect(await groupsOf(owner, id)).toEqual([])
     })
 
-    // A run again skips the first transactions of the run before it, and does not compare them (G130)
     test('a late attempt goes on after the parts that the first one deleted', async () => {
         const { id } = await server.signIn({ role: 'member' })
         const groups = Array.from({ length: 201 }, () => ({ id: newId(), name: newId() }))
