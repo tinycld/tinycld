@@ -4,6 +4,7 @@
 // each cause, sends nothing that a device has. The states are in "The state of the push" in CONVERSION.md.
 
 import type { Db, PushSendOptions, Rec } from 'ferrobase:server'
+import { isDemoUser } from '@tinycld/core/server/demo'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
 import { idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
 import {
@@ -177,6 +178,8 @@ async function sendOne(
         return end('invalid')
     }
     if (decision !== 'deliver') return end(null)
+    // Nothing of a demo user leaves the server. Last, so that a row that ends before this costs no read
+    if (await isDemoUser(db, user)) return end(null)
     // The job tries this one again, so it must not go out now
     if (run.isOver) return 'done'
 
