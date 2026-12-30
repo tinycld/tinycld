@@ -1,6 +1,6 @@
 // Which sites may show the public page of a form in a frame (docs/v1/gaps/g11.md). The path of this pattern shows only
 // the form, with no link into the app and no use of a session, so that a frame gives a site nothing but the form.
-import { pages, type ReadDb } from 'ferrobase:server'
+import { isAllowedFrameOrigin, pages, type ReadDb } from 'ferrobase:server'
 import { TOKEN_SHAPE } from '@tinycld/core/server/internal/forms/web/publications'
 
 /**
@@ -17,7 +17,10 @@ export async function frameSitesOf(db: ReadDb, token: string): Promise<string[] 
     })
     // The save of a publication stores the list in the form that the server takes
     const sites = publication?.allowed_domains.split(' ').filter(Boolean) ?? []
-    return sites.length > 0 ? sites : 'any'
+    if (sites.length === 0) return 'any'
+    // The public URL can change after the save, and one site that is not accepted closes the page for each site
+    const accepted = sites.filter(isAllowedFrameOrigin)
+    return accepted.length > 0 ? accepted : 'none'
 }
 
 // A page load has no user, so no rule can give the row. The token names one publication, and the answer is only its list

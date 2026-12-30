@@ -1,17 +1,15 @@
-// How large a form can be. The hook of `core/forms` and the builder use these.
-import type { FormDefinition } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
-import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
+// How large a form can be. The schema and the hook of `core/forms`, and the builder, use these.
+// The schema reads this file, so its imports are relative
+import { utf8Size } from '../utf8-size'
+import type { FormDefinition } from './definition-schema'
 
 /**
- * The most bytes of a definition, as the JSON text of what the schema gives: the app sends that, and the server stores
- * it.
+ * The most bytes of a definition, as the JSON text of what the schema of a form gives: the app sends that, and the server
+ * stores it.
  *
- * An interim limit: the owner wants no limits of the form engine. Ferrobase makes a copy of the record in each `before`
- * hook (G120), so the hook cannot finish its check of a much larger form in its time. Raise or remove it with G120 and
- * G123.
- *
- * The time of the hook sets the number: on a developer machine, a save of each kind of form of this size passes with 25 ms
- * for a hook, a quarter of its limit. A slow server is about four times slower. With 64 KiB it did not end in time there.
+ * The time of the `before` hook of `core/forms` sets the number: its own parse of the definition takes most of it. On a
+ * developer machine, a save of each kind of form of this size passes with 25 ms for a hook, a quarter of its limit. A
+ * slow server is about four times slower. With 64 KiB a save does not end in 25 ms.
  */
 export const DEFINITION_MAX_BYTES = 32 * 1024
 

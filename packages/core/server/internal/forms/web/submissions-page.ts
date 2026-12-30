@@ -1,4 +1,4 @@
-// The list of the submissions of a web form. A live query cannot give it: one row has up to 900 KB of answers, and a
+// The list of the submissions of a web form. A live query cannot give it: one row has up to 1 MiB of answers, and a
 // subscription gives each client all of them. So this gives the start of the short texts of a page, and the screen reads
 // the one row that it opens.
 import { type CallerDb, reject, rpc } from 'ferrobase:server'

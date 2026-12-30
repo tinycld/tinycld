@@ -135,10 +135,11 @@ describe('the checks of a form', () => {
 
     // The check of so many wrong values can take more than the time of a hook. The client sends such a write again for
     // about 30 s, so the test reads the first answer of the server from the socket, and ends the connection
-    test('refuses 400,000 wrong fields, not with a server error', async () => {
+    test('refuses 16,000 wrong fields, not with a server error', async () => {
         const before = await forms()
         const { client, answers } = await watchedClient()
-        const row = newForm({ definition: { fields: new Array(400_000).fill(0) } })
+        // Almost the most that the column of a definition takes, so the hook gets each of them
+        const row = newForm({ definition: { fields: new Array(16_000).fill(0) } })
         // The write ends with `closed` when the test ends the connection
         const write = insert(client, 'core/forms', row).catch(error => error)
 

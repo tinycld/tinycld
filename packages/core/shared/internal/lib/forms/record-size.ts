@@ -7,19 +7,16 @@ import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
  * The most values of the JSON column of the custom fields of a record: each object, list, text, number, true, false and
  * null counts one. The time of the checks of a hook grows with this number more than with the bytes.
  *
- * An interim limit: the owner wants no limits of the form engine. Raise or remove it with G120 and G123 of Ferrobase.
- *
- * On a developer machine, a write with this number of values, the most bytes and the largest form passes with 25 ms for a
- * hook, a quarter of its limit. A slow server is about four times slower.
+ * The time of a `before` hook sets the number: on a developer machine, a write with this number of values, the most bytes
+ * and the largest form passes with 25 ms for a hook, a quarter of its limit. A slow server is about four times slower.
  */
-export const RECORD_FIELDS_MAX_VALUES = 3_000
+export const RECORD_FIELDS_MAX_VALUES = 6_000
 
 /**
- * The most bytes of that column, as JSON text. Ferrobase makes a copy of the record in each `before` hook (G120).
- *
- * An interim limit, as the one above: raise or remove it with G120 and G123.
+ * The most bytes of that column, as JSON text. The time of a hook sets this one too. One read of server code gives at
+ * most 4 MiB, so a page of records of this size must stay possible.
  */
-export const RECORD_FIELDS_MAX_BYTES = 128 * 1024
+export const RECORD_FIELDS_MAX_BYTES = 256 * 1024
 
 type Fields = Readonly<Record<string, unknown>>
 

@@ -184,6 +184,24 @@ test('an error says no name of the code, and the tab says what is not there yet'
     await expect(page.getByText('To publish a web form')).toBeVisible()
 })
 
+// Only the server knows its address, so it refuses such a site, and the text comes to the field
+test('a site of the same site as the server is refused at its field', async ({ page, baseURL }) => {
+    await openPublishTab(page)
+    const site = `${new URL(baseURL ?? '').protocol}//${new URL(baseURL ?? '').hostname}:4999`
+    const domains = page.getByTestId('web-form-domains')
+    await domains.fill(site)
+    await saveButton(page).click()
+    await expect(domains).toHaveAccessibleDescription(
+        new RegExp(`"${site}" is on the same site as this server`)
+    )
+    await expect(domains).toHaveAttribute('aria-invalid', 'true')
+    await expect(domains).toHaveValue(site)
+
+    await domains.fill('https://example.com')
+    await savePublication(page)
+    await expect(domains).not.toHaveAttribute('aria-invalid', 'true')
+})
+
 test('Copy embed code puts the code that shows on the clipboard', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await openPublishTab(page)

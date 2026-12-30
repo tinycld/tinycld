@@ -135,8 +135,10 @@ hooks.before('core/formsstub_widgets', 'update', double)
 rpc.define('core.probeWrite', async ({ id, set, asUser }, ctx) => {
     await (asUser ? ctx.db : ctx.admin.db).update('core/formsstub_widgets', id, set)
 })
+// \`memo\` is for a text that is too long for the payload of a job
 jobs.define('probe-update', async ({ payload, db }) => {
-    await db.update('core/formsstub_widgets', payload.id, payload.set)
+    const { id, memo, set = { fields: { memo: 'a'.repeat(memo), note: 'x' } } } = payload
+    await db.update('core/formsstub_widgets', id, set)
 })
 rpc.define('core.probeUpdate', async (payload) => {
     await jobs.enqueue('probe-update', payload)
@@ -512,6 +514,16 @@ describe('a form from before an update of the package', () => {
             notInForm('margin')
         )
     })
+
+    test('can be renamed when the built-ins of the host would take it above the limit', async () => {
+        // At the limit, with none of the built-ins of the host
+        const full = largeDefinition('fields', DEFINITION_MAX_BYTES - 50)
+        const id = await createForm()
+        await store(id, full)
+        await update(owner, 'core/forms', id, { name: 'Renamed' })
+        const stored = (await rows(owner, 'core/forms')).find(row => row.id === id)
+        expect(stored).toMatchObject({ name: 'Renamed', definition: full })
+    })
 })
 
 describe('a computed value over the rows of the host', () => {
@@ -729,36 +741,37 @@ describe('the size of the custom fields', () => {
         const tooLarge = refused('invalid_record', 'fields.memo')
         const refuse = (write: () => Promise<unknown>) =>
             inTime(() => expect(write()).rejects.toMatchObject(tooLarge))
-        await refuse(() => create({ form: wide, fields: long(140_000) }))
-        const id = await inTime(() => create({ form: wide, fields: long(100_000) }))
-        await refuse(() => change(id, { fields: long(140_000) }))
-        await call('core.probeFields', { id, fields: JSON.stringify(long(150_000)) })
+        await refuse(() => create({ form: wide, fields: long(280_000) }))
+        const id = await inTime(() => create({ form: wide, fields: long(200_000) }))
+        await refuse(() => change(id, { fields: long(280_000) }))
+        await call('core.probeFields', { id, fields: JSON.stringify(long(300_000)) })
         await inTime(() => change(id, { name: 'renamed' }))
-        expect((await widgetOf(id))?.fields).toEqual(long(150_000))
+        expect((await widgetOf(id))?.fields).toEqual(long(300_000))
         // Smaller, but still above the limit
-        await inTime(() => change(id, { fields: long(145_000) }))
-        await refuse(() => change(id, { fields: long(145_001) }))
-        await serverChange(id, { fields: long(140_000) })
-        expect((await widgetOf(id))?.fields).toEqual(long(140_000))
+        await inTime(() => change(id, { fields: long(290_000) }))
+        await refuse(() => change(id, { fields: long(290_001) }))
+        await call('core.probeUpdate', { id, memo: 280_000 })
+        await settleJobs(server)
+        expect((await widgetOf(id))?.fields).toEqual(long(280_000))
     })
 
     test('counts the values of an earlier form, also when the write leaves them out', async () => {
         const wide = await createForm({ definition: roomy })
         const extra = { ...definition, fields: [...builtins, field('extra', 'markdown')] }
         const other = await createForm({ definition: extra })
-        const id = await create({ form: wide, fields: { memo: 'a'.repeat(100_000) } })
+        const id = await create({ form: wide, fields: { memo: 'a'.repeat(200_000) } })
         await change(id, { form: other })
-        const copies: Row[] = [{}, { memo: 'a'.repeat(100_000) }]
+        const copies: Row[] = [{}, { memo: 'a'.repeat(200_000) }]
         for (const sent of copies) {
-            const write = change(id, { fields: { ...sent, extra: 'b'.repeat(40_000) } })
+            const write = change(id, { fields: { ...sent, extra: 'b'.repeat(80_000) } })
             await expect(write).rejects.toMatchObject({
                 ...refused('invalid_record', 'form'),
                 message: expect.stringContaining('"memo", a field that an earlier form'),
             })
         }
-        await change(id, { fields: { extra: 'b'.repeat(20_000) } })
+        await change(id, { fields: { extra: 'b'.repeat(40_000) } })
         const { memo, extra: stored } = (await widgetOf(id))?.fields as Record<string, string>
-        expect([memo.length, stored.length]).toEqual([100_000, 20_000])
+        expect([memo.length, stored.length]).toEqual([200_000, 40_000])
     })
 })
 

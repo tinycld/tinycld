@@ -112,4 +112,4 @@ Person, Rich text and Markdown fields are not built yet, so no host offers them.
 
 ## Limits
 
-These are interim limits, until Ferrobase has G120 and G123. The constants are in `packages/core/shared/internal/lib/forms/`: `definition-size.ts` (the size of a form) and `record-size.ts` (the custom fields of a record). The builder, the form of a record and the hooks use them. A package does not check them itself.
+The time of a `before` hook sets these limits. The constants are in `packages/core/shared/internal/lib/forms/`: `definition-size.ts` (the size of a form) and `record-size.ts` (the custom fields of a record). The builder, the form of a record and the hooks use them. A package does not check them itself.

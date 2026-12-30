@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { UPLOAD_LEASE_RENEW_MS } from '@tinycld/core/server/internal/forms/web/limits'
 import { insert, rows, type SignedInClient } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog, withLog } from '@tinycld/core/server/internal/server-log'
@@ -28,6 +29,7 @@ import {
     SUBMITS,
     TRIES,
     UPLOAD_BYTES,
+    UPLOAD_LEASE_RENEW_MS,
     UPLOADS,
 } from './internal/forms/web/limits'
 import { allowNetwork } from './internal/forms/web/requests'
@@ -159,6 +161,19 @@ routes.post('/probe/submissions', async (request, ctx) => {
     return Response.json(true)
 }, { public: true })
 
+// A row with answers of \`bytes\` of JSON text, which no submit makes. It gives the refusal of the server, or null
+routes.post('/probe/answers', async (request, ctx) => {
+    const { form, publication, bytes } = await request.json()
+    const answers = { t: 'x'.repeat(bytes - '{"t":""}'.length) }
+    const row = { form, publication, client_id: 'sized-' + bytes, created: Date.now(), answers }
+    try {
+        await ctx.admin.db.create('core/form_submissions', row)
+    } catch (error) {
+        return Response.json({ code: error.code, field: error.field })
+    }
+    return Response.json(null)
+}, { public: true })
+
 routes.post('/probe/prune', async (request, ctx) => {
     const { now, publication, after = null, isLate = false } = await request.json()
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
@@ -209,11 +224,24 @@ routes.post('/probe/anonymous', async (request, ctx) => {
     const free = []
     for (let i = 0; i < 13; i++) free.push(await takePlaces(null, publication))
     const places = free.filter(Boolean)
-    for (const end of places) await end()
+    for (const place of places) await place.free()
     const rule = { name: 'probe.network', limit: 1, windowMs: 60_000 }
     const unknown = { client: null, admin: ctx.admin }
     const allowed = [await allowNetwork(unknown, rule, publication), await allowNetwork(unknown, rule, publication)]
     return Response.json({ places: places.length, allowed })
+}, { public: true })
+
+// A part of a body that the route reads when the upload gave its places back already. The count of its places then
+routes.post('/probe/keep-after-free', async request => {
+    const { publication } = await request.json()
+    const places = await takePlaces(null, publication)
+    await places.free()
+    // Until the test moves the clock to the time of a renewal
+    const start = Date.now()
+    while (Date.now() - start < UPLOAD_LEASE_RENEW_MS) await new Promise(done => setTimeout(done, 20))
+    await places.keep()
+    const found = await kv.list({ prefix: 'forms.uploading:' + publication + ':' })
+    return Response.json(found.length)
 }, { public: true })
 
 routes.post('/probe/places', async request => {
@@ -276,10 +304,14 @@ export interface FormsServer {
     fits: (limit: Limit, form: Form, count: number) => Promise<boolean>
     /** A stamp of the form that the server takes for one that is too young. */
     youngStamp: (form: Form) => Promise<string>
+    /** Stores a submission with answers of `bytes`, and gives the refusal of the server, or null. */
+    storeAnswers: (form: Form, bytes: number) => Promise<{ code: string; field: string } | null>
     /** Stores `count` files for a field, and gives their tickets. */
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
     /** The uploads of the form that are open. */
     places: (form: Form) => Promise<number>
+    /** The places that an upload of the form holds when a `keep` of it runs after its `free`. */
+    keepAfterFree: (form: Form) => Promise<number>
     /** The places of networks that the open uploads of the form hold. An upload frees it after its place of the form. */
     networkPlaces: (form: Form) => Promise<number>
     /** What a request with no known address gets: the upload places of 13 tries, and 2 tries of a limit of 1. */
@@ -378,6 +410,19 @@ export async function startFormsServer(
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })
     const hold = (ms: number) => probe('hold', { ms })
+    async function keepAfterFree({ publication }: Form): Promise<number> {
+        let isDone = false
+        const count: Promise<number> = probe('keep-after-free', { publication }).finally(() => {
+            isDone = true
+        })
+        while (!isDone) {
+            await server.clock.advance(UPLOAD_LEASE_RENEW_MS)
+            await new Promise(resolve => setTimeout(resolve, 100))
+        }
+        return count
+    }
+    const storeAnswers = ({ id, publication }: Form, bytes: number) =>
+        probe('answers', { form: id, publication, bytes })
 
     /** The files of one row. In parts: each file is a commit, and a busy machine makes 100 of them take 10 s. */
     async function storedFiles(count: number) {
@@ -442,6 +487,8 @@ export async function startFormsServer(
         networkPlaces,
         anonymous,
         hold,
+        keepAfterFree,
+        storeAnswers,
         submissions,
         prune,
         lateRun,

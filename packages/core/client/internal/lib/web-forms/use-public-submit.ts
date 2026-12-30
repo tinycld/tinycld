@@ -176,6 +176,7 @@ function useUploads(token: string) {
             const route = publicFormRoute(token, `/files/${encodeURIComponent(field)}`)
             const headers = { ...(await headersOfUpload()), 'x-form-client': clientId }
             const { ticket } = await sendFile(route, files[id].file, headers, {
+                field,
                 onProgress: bytes => {
                     sent.set(id, bytes)
                     report()

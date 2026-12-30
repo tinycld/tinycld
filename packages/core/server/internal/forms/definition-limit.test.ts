@@ -15,13 +15,15 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { inTime as runInTime } from '@tinycld/core/server/internal/server-log'
 import {
-    type Form,
     oldStamp,
     publishForm,
     startFormsServer,
     submitForm,
 } from '@tinycld/core/server/internal/test-web-forms'
 import { DEFINITION_MAX_BYTES } from '@tinycld/core/shared/internal/lib/forms/definition-size'
+import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
+import { ANSWERS_BYTES } from '@tinycld/core/shared/internal/lib/web-forms/answers-column'
+import { MAX_ANSWERS_BYTES } from '@tinycld/core/shared/internal/lib/web-forms/submission'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const HOST = 'core:web_form'
@@ -61,7 +63,8 @@ const create = async (definition: Row, slug?: string) => {
     return id
 }
 
-const TOO_LARGE = { code: 'rejected', reason: 'definition_too_large', field: 'definition' }
+/** The refusal of the server: the column has the limit, so no hook sees such a definition. */
+const TOO_LARGE = { code: 'invalid_row', field: 'definition' }
 
 /** Past the server, for rows that no hook lets in, or that take too long through it. */
 function withDatabase(work: (database: DatabaseSync) => void) {
@@ -73,18 +76,6 @@ function withDatabase(work: (database: DatabaseSync) => void) {
     } finally {
         database.close()
     }
-}
-
-/** A published form whose stored definition is above the limit, as one from before the limit. No hook lets one in. */
-async function oldLargeForm(): Promise<Form & { definition: Row }> {
-    const form = await inTime(() => publishForm(admin))
-    const definition = largeDefinition('fields', 2 * DEFINITION_MAX_BYTES)
-    withDatabase(database =>
-        database
-            .prepare('UPDATE core_forms SET definition = ? WHERE id = ?')
-            .run(JSON.stringify(definition), form.id)
-    )
-    return { ...form, definition }
 }
 
 describe('the limit of a definition', () => {
@@ -107,33 +98,103 @@ describe('the limit of a definition', () => {
     })
 })
 
-describe('a stored form above the limit', () => {
-    test('is read, and its public page takes answers', async () => {
-        const form = await oldLargeForm()
-        expect((await formOf(form.id))?.definition).toEqual(form.definition)
+// A visitor with no account writes the answers, so the column has a limit. The route has a smaller one of its own
+test('the answers of a submission have a limit of bytes', async () => {
+    const form = await inTime(() => publishForm(admin))
+    expect(await forms.storeAnswers(form, ANSWERS_BYTES)).toBeNull()
+    const refusal = { code: 'invalid_row', field: 'answers' }
+    expect(await forms.storeAnswers(form, ANSWERS_BYTES + 1)).toEqual(refusal)
+})
 
-        const shown = await forms.server.fetch(form.path)
-        expect(shown.status).toBe(200)
+// The server adds the computed cells of a table to what the visitor sends, and the column takes both
+describe('a submission with computed cells', () => {
+    const computed = Array.from({ length: 20 }, (_, i) => ({
+        key: `total_of_the_quantity_of_this_row_${i}`,
+        label: 'Total',
+        kind: 'computed',
+        expression: { mul: [{ var: 'qty' }, 1] },
+        decimals: 0,
+    }))
+    const table = {
+        ...{ key: 't', label: 'Table', kind: 'table', page: 'main', width: 'full' },
+        ...{ required: false, hidden: false },
+        columns: [{ key: 'qty', label: 'Qty', kind: 'number' }, ...computed],
+    }
+    const rowsOf = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: `${i}`, qty: 1 }))
+    const storedBytes = (count: number) => {
+        const cells = Object.fromEntries(computed.map(({ key }) => [key, 1]))
+        return utf8Size(JSON.stringify({ t: rowsOf(count).map(row => ({ ...row, ...cells })) }))
+    }
+
+    async function submitRows(count: number) {
+        const form = await inTime(() => publishForm(admin, {}, [table]))
         const stamp = await oldStamp(forms.server, form)
-        const body = { answers: {}, files: {}, clientId: newId(), stamp, website: '' }
-        const response = await submitForm(forms.server, form, body)
+        const answers = { t: rowsOf(count) }
+        const body = { answers, files: {}, clientId: newId(), stamp, website: '' }
+        return { form, response: await submitForm(forms.server, form, body) }
+    }
+
+    test('above the limit of the column is refused at its longest field', async () => {
+        expect(storedBytes(1_500)).toBeGreaterThan(ANSWERS_BYTES)
+        const { response } = await submitRows(1_500)
+        expect(response.status).toBe(400)
+        const text = 'The answers are too long'
+        expect((await response.json()).error).toMatchObject({
+            code: 'answers_too_large',
+            message: text,
+            errors: { 'answers.t': text },
+        })
+    })
+
+    test('just below the limit is stored', async () => {
+        let count = 1_000
+        while (storedBytes(count + 10) <= ANSWERS_BYTES) count += 10
+        expect(storedBytes(count)).toBeGreaterThan(0.98 * ANSWERS_BYTES)
+        const { form, response } = await submitRows(count)
         expect(response.status, await response.text()).toBe(200)
+        const made = await rows(admin, 'core/form_submissions')
+        expect(made.find(row => row.form === form.id)?.answers).toMatchObject({
+            t: { length: count },
+        })
     })
+})
 
-    test('can be archived, renamed and put back', async () => {
-        const { id, definition } = await oldLargeForm()
-        await inTime(() => update(admin, 'core/forms', id, { archived: true, name: 'Old order' }))
-        expect(await formOf(id)).toMatchObject({ archived: true, name: 'Old order', definition })
-        await inTime(() => update(admin, 'core/forms', id, { archived: false }))
-        expect(await formOf(id)).toMatchObject({ archived: false, definition })
-    })
+/**
+ * The answers of the most bytes that a submit takes: rows of 2 cells of a table. A text with a character outside of
+ * Latin-1, such as "€", takes the double of its memory.
+ */
+function largestAnswers() {
+    const count = 4_990
+    const rows = (euros: number) => {
+        const cell = '€'.repeat(euros)
+        return { t: Array.from({ length: count }, (_, i) => ({ id: `${i}`, a: cell, b: cell })) }
+    }
+    const free = MAX_ANSWERS_BYTES - utf8Size(JSON.stringify(rows(0)))
+    return rows(Math.floor(free / (2 * count * utf8Size('€'))))
+}
 
-    test('refuses a smaller definition that is still too large', async () => {
-        const { id, definition } = await oldLargeForm()
-        const smaller = largeDefinition('fields', DEFINITION_MAX_BYTES + 10_000)
-        const write = () => update(admin, 'core/forms', id, { definition: smaller })
-        await inTime(() => expect(write()).rejects.toMatchObject(TOO_LARGE))
-        expect((await formOf(id))?.definition).toEqual(definition)
+test('the largest submit that the limits permit is stored', async () => {
+    const column = (key: string) => ({ key, label: key, kind: 'text' })
+    const table = {
+        ...{ key: 't', label: 'Table', kind: 'table', page: 'main', width: 'full' },
+        ...{ required: false, hidden: false, columns: [column('a'), column('b')] },
+    }
+    const large = largeDefinition('fields', DEFINITION_MAX_BYTES - 500)
+    const fields = [...large.fields, table]
+    const form = await inTime(() => publishForm(admin, {}, fields))
+    const stored = (await formOf(form.id))?.definition
+    expect(utf8Size(JSON.stringify(stored))).toBeGreaterThan(0.95 * DEFINITION_MAX_BYTES)
+
+    const answers = largestAnswers()
+    expect(utf8Size(JSON.stringify(answers))).toBeGreaterThan(0.98 * MAX_ANSWERS_BYTES)
+    const stamp = await oldStamp(forms.server, form)
+    const body = { answers, files: {}, clientId: newId(), stamp, website: '' }
+    const response = await submitForm(forms.server, form, body)
+    expect(response.status, await response.text()).toBe(200)
+    const made = await rows(admin, 'core/form_submissions')
+    expect(made.find(row => row.form === form.id)?.answers).toMatchObject({
+        t: { length: answers.t.length },
     })
 })
 

@@ -10,7 +10,17 @@ const refusal = (status: number, code: string, message: string, errors?: object)
 
 const file = () => new File(['abc'], 'Ünï 1.txt', { type: 'text/plain' })
 
-const send = () => sendFile('https://acme.example/files/cv', file(), { 'X-Form-Client': 'c' }, {})
+const send = () =>
+    sendFile('https://acme.example/files/cv', file(), { 'X-Form-Client': 'c' }, { field: 'cv' })
+
+const tooSlow = 'Ünï 1.txt is uploading too slowly. Try again on a better connection.'
+const slowRefusal = { code: 'too_slow', message: tooSlow, errors: { 'answers.cv': tooSlow } }
+
+/** The connection ends with no answer, `ms` after the start of the request. */
+const connectionEndsAfter = (ms: number) => async () => {
+    vi.advanceTimersByTime(ms)
+    throw new TypeError('failed')
+}
 
 afterEach(() => {
     vi.unstubAllGlobals()
@@ -66,8 +76,32 @@ describe('sendFile', () => {
     })
 
     test('says that the server could not be reached when there is no answer', async () => {
+        vi.useFakeTimers()
         vi.stubGlobal('fetch', answers)
-        answers.mockRejectedValue(new TypeError('failed'))
+        answers.mockImplementation(connectionEndsAfter(29_000))
         await expect(send()).rejects.toMatchObject({ name: 'ServerUnreachableError' })
+    })
+
+    // The server ends a slow body, and its answer has no text for the visitor
+    test('says that the file is too slow for the 408 of the server, at its field', async () => {
+        vi.stubGlobal('fetch', answers)
+        answers.mockResolvedValue(refusal(408, 'request_timeout', 'the body was too slow'))
+        await expect(send()).rejects.toMatchObject(slowRefusal)
+        expect(answers).toHaveBeenCalledTimes(1)
+    })
+
+    // The browser can see only the end of the connection, when it still sends as the server answers
+    // A lost network or a restart of the server ends it in the same way
+    test('does not say that the file was slow for sure when the connection ends after 30 s', async () => {
+        vi.useFakeTimers()
+        vi.stubGlobal('fetch', answers)
+        answers.mockImplementation(connectionEndsAfter(30_000))
+        const text =
+            'The upload of Ünï 1.txt stopped: the connection is too slow or was lost. Try again.'
+        await expect(send()).rejects.toMatchObject({
+            code: 'upload_stopped',
+            message: text,
+            errors: { 'answers.cv': text },
+        })
     })
 })
