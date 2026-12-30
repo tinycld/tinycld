@@ -14,7 +14,7 @@ import type {
     OwnNotificationAnswer,
 } from '@tinycld/core/shared/internal/lib/notify/own-notification'
 
-/** For each user. Each call keeps a row until the user deletes it. */
+/** For each user. Each call makes a row, and no job deletes a row for its age. */
 const OWN_LIMIT: RateRule = { name: 'notify-self', limit: 60, windowMs: 60 * 60 * 1000 }
 
 /** Its error names the type, so call it only for a type that is known: another one can be a long text of the client. */

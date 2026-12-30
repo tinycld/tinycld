@@ -1462,7 +1462,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - `beforeCommit` is the correct place. It runs one time, with the last values of the record.
 - `before` is safe too, but it runs for each write of the record, and a later hook can still change the values.
-- `after` is wrong for it: a server that stops after the commit loses the call. If you must use `after`, give a `key`. See the next part.
+- `after` is second choice. Ferrobase stores its run at the commit, and runs it again after an error or after a stop of the server. So the call can run late, and more than one time: give a `key` (see the next part). After the last attempt the run fails for good, and nothing is sent. In `beforeCommit`, the job of the notification is a part of the write, so no step is between the commit and the job.
 - At the delete of a user, no `beforeCommit` hook runs for a row that goes to the new owner, so this hook sends nothing. To tell the new owner, call `notifyUsers` in `hooks.offboard`: see "Offboard".
 
 ## Notification of the server
