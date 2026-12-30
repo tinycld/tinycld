@@ -150,8 +150,8 @@ test('a refused submit gives the focus also after a reset of the form', async ()
 })
 
 const columns: HostTableColumn[] = [
-    { key: 'item', label: 'Item', kind: 'text' },
-    { key: 'done', label: 'Done', kind: 'toggle' },
+    { key: 'item', label: 'Item', kind: 'text', required: false, hidden: false },
+    { key: 'done', label: 'Done', kind: 'toggle', required: false, hidden: false },
 ]
 
 /** A table of two lines. `path` is the wrong cell, or the table itself. */
