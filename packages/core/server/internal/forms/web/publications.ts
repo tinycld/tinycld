@@ -1,6 +1,14 @@
 // A publication is the public link of a web form. The hooks run for every write, also one with full authority, and the
 // public routes find the form of a link with `livePublication`.
-import { hooks, log, type ReadDb, type Rec, reject, type Tx } from 'ferrobase:server'
+import {
+    hooks,
+    isAllowedFrameOrigin,
+    log,
+    type ReadDb,
+    type Rec,
+    reject,
+    type Tx,
+} from 'ferrobase:server'
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
 import { storedDefinition } from '@tinycld/core/server/internal/forms/stored-definition'
 import { hasRows } from '@tinycld/core/server/internal/has-rows'
@@ -81,6 +89,25 @@ async function prepare(record: Publication, db: Tx) {
     }
 }
 
+/**
+ * Refuses a site that this server cannot let show a page in a frame. Stored, it would be left out of the frame rule of
+ * the form, so that the site shows nothing.
+ */
+function refuseUnframable(sites: string) {
+    const site = sites
+        .split(' ')
+        .filter(Boolean)
+        .find(origin => !isAllowedFrameOrigin(origin))
+    if (site === undefined) return
+    // The server gives one answer for both causes. With https it takes this site, so only the scheme is in the way
+    const isOnlyHttp =
+        site.startsWith('http://') && isAllowedFrameOrigin(site.replace('http://', 'https://'))
+    const text = isOnlyHttp
+        ? `"${site}" uses http, but this server uses https. Write its address with https://, or remove it.`
+        : `"${site}" is on the same site as this server, so it cannot show the form. Use a website on another site, or remove it.`
+    throw reject('invalid_origin', text, { field: 'allowed_domains' })
+}
+
 /** The place of a problem of a definition as the person sees it in the editor. The path is `definition.<path>`. */
 function placeOf(definition: unknown, path: string) {
     const [, part, at] = path.split('.')
@@ -123,6 +150,7 @@ async function refuseInvalidForm(formId: string, db: Tx) {
 hooks.before('core/form_publications', 'create', async ({ record, authority, db }) => {
     if (authority === 'user' || record.token === '') record.token = newToken()
     await prepare(record, db)
+    refuseUnframable(record.allowed_domains)
     await refuseInvalidForm(record.form, db)
 })
 
@@ -146,6 +174,8 @@ hooks.before('core/form_publications', 'update', async ({ record, old, authority
         )
     }
     await prepare(record, db)
+    // The public URL can change after a save. A list that stays must not stop another change, such as turning off
+    if (record.allowed_domains !== old.allowed_domains) refuseUnframable(record.allowed_domains)
 })
 
 // The relation of a submission refuses this too, with a text for no person

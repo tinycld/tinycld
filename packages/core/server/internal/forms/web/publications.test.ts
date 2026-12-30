@@ -230,6 +230,27 @@ describe('the checks of a publication', () => {
         )
     })
 
+    // The public URL of a test server is `http://127.0.0.1:<port>`
+    test('refuses a page of the same site, at a create and at a change of the list', async () => {
+        const made = await publish()
+        for (const site of ['http://127.0.0.1:4999', 'https://127.0.0.1']) {
+            const refusal = {
+                ...refused('invalid_origin', 'allowed_domains'),
+                message: expect.stringContaining(`"${site}" is on the same site`),
+            }
+            await expect(publish({ allowed_domains: site })).rejects.toMatchObject(refusal)
+            await expect(
+                change(made.id as string, { allowed_domains: `https://a.example ${site}` })
+            ).rejects.toMatchObject(refusal)
+        }
+        expect(await read(made.id as string)).toMatchObject({ allowed_domains: '' })
+    })
+
+    test('takes an http site when the server uses http', async () => {
+        const made = await publish({ allowed_domains: 'http://a.example' })
+        expect(made).toMatchObject({ allowed_domains: 'http://a.example' })
+    })
+
     test('stores the sites as one list', async () => {
         const made = await publish()
         const sent = ' https://A.example/  https://b.example '
