@@ -22,7 +22,7 @@ export function StoredText({ page }: { page: string }) {
     const serverFetch = useServerFetch()
     const stored = useMutation({
         mutationFn: async () => {
-            const response = await serverFetch(`/api/livestub/text?page=${page}`)
+            const response = await serverFetch(`/api/livestub/stored?page=${page}`)
             if (!response.ok) throw new Error(`the stored text did not come: ${response.status}`)
             const { text } = await response.json()
             return String(text ?? '')
