@@ -70,6 +70,11 @@ export class RunFacts implements Facts {
         })
     }
 
+    /** The run can show the currency of a source also when it reads no record of it. */
+    hasCurrencyOf({ key }: SourceDefinition): boolean {
+        return this.#currencies.has(key)
+    }
+
     pickedValues(id: string): readonly string[] {
         const known = this.#picked.get(id)
         if (known) return known

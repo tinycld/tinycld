@@ -1,6 +1,8 @@
 import {
+    alias,
     type Expression,
     type ExpressionPart,
+    type Name,
     sql,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { MOST_SCALE } from '@tinycld/core/shared/internal/reports/definition/functions'
@@ -70,15 +72,61 @@ export function divide(a: ExpressionPart, b: ExpressionPart, scale: number): Exp
         FROM (SELECT ${a} AS a, ${b} AS b))`
 }
 
-/** SQLite makes a real number of a whole result past the largest integer, which loses its last digits. */
-const checked = (a: ExpressionPart, b: ExpressionPart, result: Expression): Expression =>
-    sql`(SELECT CASE WHEN typeof(${result}) = 'real' AND typeof(a) = 'integer' AND typeof(b) = 'integer'
-            THEN ${TOO_LARGE} ELSE ${result} END
-        FROM (SELECT ${a} AS a, ${b} AS b))`
+// SQLite makes a real number of a whole result past the largest integer, which loses its last digits. The steps after it
+// are real numbers too. So whole numbers give an exact result, or a failure.
 
-export const add = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a + b`)
-export const subtract = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a - b`)
-export const multiply = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a * b`)
+type Sign = ' + ' | ' * '
+
+/**
+ * SQLite reads at most 1,000 levels of an expression, and `a + b + c + …` has a level for each term. So the terms are in
+ * groups: 1,000 terms have 20 levels, and a formula of 32 levels with 1,000 parts can run.
+ */
+const GROUP = 4
+
+/** `((a0 + a1 + a2 + a3) + (a4 + a5))`. A group alone can pass the largest integer where the whole does not. */
+function inGroups(sign: Sign, terms: readonly (Name | Expression)[]): Expression {
+    if (terms.length <= GROUP) return sql`(${sql.join(terms, sign)})`
+    const groups = Array.from({ length: Math.ceil(terms.length / GROUP) }, (_, i) =>
+        inGroups(sign, terms.slice(i * GROUP, (i + 1) * GROUP))
+    )
+    return inGroups(sign, groups)
+}
+
+const names: Name[] = []
+
+/** The name of a term. A long sum has many of them, so each is one object for all sums. */
+function nameAt(i: number): Name {
+    const name = names[i] ?? alias(`a${i}`)
+    names[i] = name
+    return name
+}
+
+/**
+ * With a real number in the terms, the result is a real number and never a failure. The largest name of a type is
+ * 'integer' when all terms are whole: 'null', 'real' and 'text' come after it. The result of whole terms can be null too:
+ * a group that is past all numbers, times 0.
+ */
+function combined(sign: Sign, terms: readonly ExpressionPart[]): Expression {
+    // `max` of one value is the total of the rows
+    if (terms.length < 2) throw new RangeError('a sum or a product has two terms or more')
+    const result = inGroups(
+        sign,
+        terms.map((_, i) => nameAt(i))
+    )
+    const types = terms.map((_, i) => sql`typeof(${nameAt(i)})`)
+    const columns = terms.map((term, i) => sql`${term} AS ${nameAt(i)}`)
+    return sql`(SELECT CASE WHEN typeof(${result}) <> 'integer' AND max(${sql.join(types, ', ')}) = 'integer'
+            THEN ${TOO_LARGE} ELSE ${result} END
+        FROM (SELECT ${sql.join(columns, ', ')}))`
+}
+
+export const add = (...terms: readonly ExpressionPart[]) => combined(' + ', terms)
+export const multiply = (...terms: readonly ExpressionPart[]) => combined(' * ', terms)
+
+export const subtract = (a: ExpressionPart, b: ExpressionPart): Expression =>
+    sql`(SELECT CASE WHEN typeof(a - b) = 'real' AND 'real' NOT IN (typeof(a), typeof(b))
+            THEN ${TOO_LARGE} ELSE a - b END
+        FROM (SELECT ${a} AS a, ${b} AS b))`
 
 /** `part` as a percentage of `whole`. A share of nothing has no figure: null. */
 export function percent(part: ExpressionPart, whole: ExpressionPart, scale: number): Expression {

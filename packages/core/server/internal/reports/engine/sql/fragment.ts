@@ -9,8 +9,8 @@
 
 export type Value = string | number | boolean | null
 
-type Separator = ', ' | ' AND ' | ' OR ' | ' UNION ALL '
-const SEPARATORS: readonly string[] = [', ', ' AND ', ' OR ', ' UNION ALL '] satisfies Separator[]
+const SEPARATORS = [', ', ' ', ' + ', ' * ', ' AND ', ' OR ', ' UNION ALL '] as const
+type Separator = (typeof SEPARATORS)[number]
 
 export type FieldValue = Exclude<Value, null>
 
@@ -261,7 +261,29 @@ const whole = tagOf<'statement', Statement | Expression | Rows>('statement', [
 /** The rows of one collection or one source, by the alias that the formulas read. */
 export interface Source {
     readonly name: Name
-    readonly rows: Rows
+    /** With a function, the rows have only the values whose names stand in the rest of the statement. */
+    readonly rows: Rows | ((isUsed: IsUsed) => Rows)
+}
+
+export type IsUsed = (name: Name) => boolean
+
+function addNames(names: Set<string>, { shape }: AnyFragment) {
+    if (shape.type === 'alias') names.add(shape.name)
+    const parts = shape.type === 'list' ? shape.items : shape.type === 'text' ? shape.parts : []
+    for (const part of parts) if (isFragment(part)) addNames(names, part)
+}
+
+/** The rows of each source. One source can read those before it, so the last one is first here. */
+function rowsOf(sources: readonly Source[], select: Expression, steps: readonly Step[]): Rows[] {
+    const names = new Set<string>()
+    for (const part of [select, ...steps.map(step => step.select)]) addNames(names, part)
+    const isUsed: IsUsed = name => names.has(aliasText(name))
+    const written = sources.toReversed().map(({ rows }) => {
+        const made = typeof rows === 'function' ? rows(isUsed) : rows
+        addNames(names, made)
+        return made
+    })
+    return written.reverse()
 }
 
 /** Values that more than one place reads, computed one time for each row. It reads sources and the steps before it. */
@@ -283,8 +305,11 @@ export function statement(
     steps: readonly Step[] = []
 ): Statement {
     if (sources.length === 0) throw new TypeError('a statement reads one or more sources')
+    const written = rowsOf(sources, select, steps)
     const parts = [
-        ...sources.map(({ name, rows }) => barrier`${name} AS MATERIALIZED (${rows} LIMIT -1)`),
+        ...written.map(
+            (rows, i) => barrier`${sources[i]?.name ?? null} AS MATERIALIZED (${rows} LIMIT -1)`
+        ),
         // SQLite would write the text of a step again in each place that reads it
         ...steps.map(step => barrier`${step.name} AS MATERIALIZED (${step.select} LIMIT -1)`),
     ]
