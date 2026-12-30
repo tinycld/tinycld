@@ -63,6 +63,17 @@ const send = (
     rest: Partial<Upload> = {}
 ) => uploadFile(server, form, key, { body, stamp, client, ...rest })
 
+/**
+ * The answer to a file whose length is over the limit. The server refuses it by its length and closes the connection, so
+ * the test sends no byte: a write at that time can fail before the client reads the answer.
+ */
+async function refusedByLength({ form, stamp, client }: Opened, size: number) {
+    const headers = { 'Content-Length': String(size) }
+    const sent = openUpload(server, form, 'docs', { stamp, client, name: 'big.bin', headers })
+    const { status, body } = await sent.answer
+    return { status, body }
+}
+
 async function answerOf(response: Response) {
     return { status: response.status, body: await response.json() }
 }
@@ -134,9 +145,8 @@ describe('an upload', () => {
         const bytes = (size: number) => new Uint8Array(size)
         expect((await send(visit, 'docs', bytes(10 * MB))).status).toBe(200)
         const before = storedFiles()
-        const over = await send(visit, 'docs', bytes(10 * MB + 1), { name: 'big.bin' })
         const text = 'big.bin is larger than 10 MB'
-        expect(await answerOf(over)).toEqual({
+        expect(await refusedByLength(visit, 10 * MB + 1)).toEqual({
             status: 413,
             body: {
                 error: { code: 'too_large', message: text, errors: { 'answers.docs': text } },
@@ -148,8 +158,7 @@ describe('an upload', () => {
     test('is never larger than all files of a submission together', async () => {
         const visit = await opened({ max_upload_mb: 1 })
         expect((await send(visit, 'docs', new Uint8Array(MB))).status).toBe(200)
-        const over = await send(visit, 'docs', new Uint8Array(MB + 1), { name: 'big.bin' })
-        expect(await answerOf(over)).toMatchObject({
+        expect(await refusedByLength(visit, MB + 1)).toMatchObject({
             status: 413,
             body: { error: { message: 'big.bin is larger than 1 MB' } },
         })
