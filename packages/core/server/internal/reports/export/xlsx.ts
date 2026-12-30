@@ -25,7 +25,7 @@ import {
     type Rule,
     sheetStyles,
 } from './xlsx-styles'
-import { concatBytes, createZip } from './zip'
+import { createZip } from './zip'
 
 const MIN_WIDTH = 8
 const MAX_WIDTH = 60
@@ -161,8 +161,10 @@ const relationships = (entries: readonly [type: string, target: string][]) =>
         )
         .join('')}</Relationships>`
 
-/** The parts of the package before the sheet. */
-function fixedParts(title: string, styles: string): [name: string, xml: string][] {
+export const SHEET_FILE = 'xl/worksheets/sheet1.xml'
+
+/** The files of the zip before the sheet. */
+function fixedFiles(title: string, styles: string): XlsxWriter['files'] {
     return [
         [
             '[Content_Types].xml',
@@ -196,13 +198,17 @@ function formatsOf(columns: readonly SheetColumn[]): string[] {
     return [MONEY_FORMAT, DATE_FORMAT, DATE_TIME_FORMAT, ...places]
 }
 
-export function createXlsxWriter(sheet: ExportSheet): ExportWriter {
+/** It gives the XML of the sheet. The zip has `files` before it. */
+export interface XlsxWriter extends ExportWriter<string> {
+    readonly files: readonly (readonly [name: string, xml: string])[]
+}
+
+export function createXlsxWriter(sheet: ExportSheet): XlsxWriter {
     const format = cellFormat(sheet)
     const columns = fileColumns(sheet)
     const letters = columns.map((_, i) => columnLetters(i))
     const styles = sheetStyles(formatsOf(columns))
     const rows = rowView(sheet)
-    const zip = createZip()
     const header = headerText(sheet)
     const titles = columns.map(column => columnTitle(column, format))
     const lines = [sheet.heading, sheet.title, header.period, ...sheet.specLines, header.params]
@@ -282,43 +288,59 @@ export function createXlsxWriter(sheet: ExportSheet): ExportWriter {
         )
     }
 
-    // The package parts and the start of the sheet, with the first rows
-    const start = (body: string) => {
+    // The start of the sheet comes with the first rows
+    const take = (body: string) => {
+        if (isStarted) return body
         isStarted = true
-        const parts = fixedParts(sheet.title, styles.xml).map(([name, xml]) => zip.file(name, xml))
-        return [
-            ...parts,
-            zip.start('xl/worksheets/sheet1.xml'),
-            zip.part(sheetStart() + headRows() + body),
-        ]
+        return sheetStart() + headRows() + body
     }
 
     return {
+        files: fixedFiles(sheet.title, styles.xml),
         *write(batch) {
             let body = ''
-            const take = () => (isStarted ? zip.part(body) : concatBytes(start(body)))
             for (const row of batch) {
                 if (rows.keeps(row)) body += rowXml(row)
                 if (body.length < PART) continue
-                yield take()
+                yield take(body)
                 body = ''
             }
-            if (body !== '') yield take()
+            if (body !== '') yield take(body)
         },
         finish(notices) {
-            const out = isStarted ? [] : start('')
+            let body = ''
             const textRow = (text: string) => {
                 rowNumber += 1
                 const cell = textCell(0, rowNumber, styles.of('', false, ''), text)
-                out.push(zip.part(`<row r="${rowNumber}">${cell}</row>`))
+                body += `<row r="${rowNumber}">${cell}</row>`
             }
             // A report with no rows says why in the first row under the headings
             if (!sheet.hasRows) textRow(header.empty)
             // An empty row keeps the notices apart from the table
             rowNumber += 1
             for (const line of noticeLines(notices)) textRow(line)
-            out.push(zip.part('</sheetData></worksheet>'), zip.close(), zip.end())
-            return concatBytes(out)
+            return take(`${body}</sheetData></worksheet>`)
         },
+    }
+}
+
+/** The bytes of the Excel file. `texts` are all the parts of the sheet, from its writer. */
+export async function* xlsxBytes(
+    files: XlsxWriter['files'],
+    texts: AsyncGenerator<string, void>
+): AsyncGenerator<Uint8Array, void> {
+    try {
+        // Before the first bytes, because an error of the first rows still changes the status of the answer
+        const first = await texts.next()
+        const sheet = async function* () {
+            for (let part = first; !part.done; part = await texts.next()) yield part.value
+        }
+        const zip = createZip()
+        for (const [name, xml] of files) yield* zip.file(name, [xml])
+        yield* zip.file(SHEET_FILE, sheet())
+        yield zip.end()
+    } finally {
+        // For an early end
+        await texts.return()
     }
 }

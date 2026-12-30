@@ -1,0 +1,78 @@
+import { readSheet, writtenSheet } from '@tinycld/core/server/internal/reports/export/testing/cells'
+import { typedRows, typedSheet } from '@tinycld/core/server/internal/reports/export/testing/sheets'
+import { unzip } from '@tinycld/core/server/internal/reports/export/testing/unzip'
+import { createXlsxWriter, xlsxBytes } from '@tinycld/core/server/internal/reports/export/xlsx'
+import { createZip } from '@tinycld/core/server/internal/reports/export/zip'
+import { expect, test } from 'vitest'
+
+/** Texts that no compressor makes much smaller, so the data comes in many chunks. */
+const random = (count: number) =>
+    Array.from({ length: count }, () =>
+        Array.from(crypto.getRandomValues(new Uint32Array(5000)), n => n.toString(36)).join(' ')
+    )
+
+test('each file of a zip has its text, also an empty one and one of many parts', async () => {
+    const parts = random(40)
+    const files: [string, string[]][] = [
+        ['a.xml', ['<a>🦁 עברית</a>']],
+        ['empty', []],
+        ['b/large.txt', parts],
+        ['last', ['', 'x', '']],
+    ]
+    const zip = createZip()
+    const bytes: Uint8Array[] = []
+    for (const [name, texts] of files) {
+        for await (const part of zip.file(name, texts)) bytes.push(part)
+    }
+    const whole = Buffer.concat([...bytes, zip.end()])
+    expect([...unzip(whole)]).toEqual(files.map(([name, texts]) => [name, texts.join('')]))
+    expect(whole.length).toBeLessThan(parts.join('').length)
+})
+
+test('an error of the texts is the error of the file', async () => {
+    const failing = function* () {
+        yield 'a'
+        throw new Error('no more rows')
+    }
+    const read = async () => {
+        for await (const part of createZip().file('a', failing())) expect(part).toBeDefined()
+    }
+    await expect(read()).rejects.toThrow('no more rows')
+})
+
+async function* textsOf(writer: ReturnType<typeof createXlsxWriter>, ended: () => void) {
+    try {
+        yield* writer.write(typedRows)
+        yield* random(20)
+        yield writer.finish([])
+    } finally {
+        ended()
+    }
+}
+
+test('the zip of a sheet has its files, and an early end of it ends the texts', async () => {
+    const writer = createXlsxWriter(typedSheet())
+    const texts = async function* () {
+        yield* writer.write(typedRows)
+        yield writer.finish([])
+    }
+    const parts: Uint8Array[] = []
+    for await (const part of xlsxBytes(writer.files, texts())) parts.push(part)
+    const { files } = writtenSheet(createXlsxWriter(typedSheet()), [typedRows])
+    expect([...readSheet(Buffer.concat(parts)).files]).toEqual([...files])
+
+    for (const taken of [1, 25]) {
+        let isEnded = false
+        const other = createXlsxWriter(typedSheet())
+        const file = xlsxBytes(
+            other.files,
+            textsOf(other, () => {
+                isEnded = true
+            })
+        )
+        for (let i = 0; i < taken; i++) await file.next()
+        expect(isEnded).toBe(false)
+        await file.return()
+        expect(isEnded).toBe(true)
+    }
+})

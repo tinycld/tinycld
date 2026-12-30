@@ -8,6 +8,8 @@ import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
+import { unzip } from '@tinycld/core/server/internal/reports/export/testing/unzip'
+import { SHEET_FILE } from '@tinycld/core/server/internal/reports/export/xlsx'
 import { type BulkRows, writeBulk } from '@tinycld/core/server/internal/reports/testing/bulk'
 import { addPage, makeScratchApp } from '@tinycld/core/server/internal/scratch-app'
 
@@ -169,7 +171,12 @@ export async function startLedger(
     }
     return {
         run: (body: object) => call('run', body),
-        exported: (body: object) => call('export', body),
+        /** The `text` of an Excel file is the XML of its sheet. */
+        exported: async (body: { readonly format: string; readonly [name: string]: unknown }) => {
+            const answer = await call('export', body)
+            if (body.format !== 'xlsx' || answer.status !== 200) return answer
+            return { ...answer, text: unzip(answer.bytes).get(SHEET_FILE) ?? '' }
+        },
         /** Only the log says why a call ended with 500 or with a broken answer. */
         logEnd: server.logEnd,
         async stop() {

@@ -56,16 +56,16 @@ export interface ExportSheet {
 
 /**
  * Writes one file in parts. Each `write` takes the next rows of the report in order and gives the next parts of the
- * file; `finish` gives the last bytes. Join all the bytes in order. A writer is for one file.
+ * file; `finish` gives the last one. Join all the parts in order. A writer is for one file.
  */
-export interface ExportWriter {
+export interface ExportWriter<Part = Uint8Array> {
     /** Take each part before the next one: the memory of a call does not have the text of many long rows. */
-    write(rows: readonly ResultRow[]): Iterable<Uint8Array>
+    write(rows: readonly ResultRow[]): Iterable<Part>
     /** `notices`: some are known only after the last row, so a file with its rows in parts has them all at its end. */
-    finish(notices: readonly Notice[]): Uint8Array
+    finish(notices: readonly Notice[]): Part
 }
 
-/** A text of the file with this length becomes bytes. */
+/** A text of the file with this length becomes a part. */
 export const PART = 128 * 1024
 
 /** One line for each code, with each sentence of the code one time. */

@@ -9,14 +9,14 @@ import {
 } from '@tinycld/core/server/internal/reports/definition'
 import { PastRows } from '@tinycld/core/server/internal/reports/engine/run/grouped'
 import { createCsvWriter } from '@tinycld/core/server/internal/reports/export/csv'
-import { createPdfWriter } from '@tinycld/core/server/internal/reports/export/pdf'
+import { createPdfWriter, type PdfPage } from '@tinycld/core/server/internal/reports/export/pdf'
 import { type ExportRows, openExportRows } from '@tinycld/core/server/internal/reports/export/rows'
 import type {
     ExportReader,
     ExportSheet,
     ExportWriter,
 } from '@tinycld/core/server/internal/reports/export/sheet'
-import { createXlsxWriter } from '@tinycld/core/server/internal/reports/export/xlsx'
+import { createXlsxWriter, xlsxBytes } from '@tinycld/core/server/internal/reports/export/xlsx'
 import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import {
     type ExportBody,
@@ -69,22 +69,43 @@ function dataUri({ logo, logoType }: Logo): string | undefined {
     return `data:${logoType};base64,${btoa(parts.join(''))}`
 }
 
-/** The bytes of the file in order. The end of it, also an early one, ends the read of the rows. */
-async function* bytesOf(writer: ExportWriter, rows: ExportRows, format: ExportFormat) {
-    try {
-        for await (const batch of rows.rows()) yield* writer.write(batch)
-        // A PDF makes its whole document here
-        if (format === 'pdf') await newTurn()
-        const last = writer.finish(rows.notices())
-        yield format === 'pdf'
-            ? (await convert.file(last, { from: 'html', to: 'pdf' })).bytes
-            : last
-    } finally {
-        await rows.close()
+async function* partsOf<Part>(
+    writer: ExportWriter<Part>,
+    rows: ExportRows
+): AsyncGenerator<Part, void> {
+    for await (const batch of rows.rows()) yield* writer.write(batch)
+    // A PDF makes its whole document here
+    await newTurn()
+    yield writer.finish(rows.notices())
+}
+
+type Bytes = AsyncGenerator<Uint8Array, void>
+
+async function* fileOf(
+    sheet: ExportSheet,
+    format: ExportFormat,
+    pageOf: () => PdfPage,
+    rows: ExportRows
+): Bytes {
+    if (format === 'csv') yield* partsOf(createCsvWriter(sheet), rows)
+    else if (format === 'xlsx') {
+        const writer = createXlsxWriter(sheet)
+        yield* xlsxBytes(writer.files, partsOf(writer, rows))
+    } else {
+        for await (const html of partsOf(createPdfWriter(sheet, pageOf()), rows)) {
+            yield (await convert.file(html, { from: 'html', to: 'pdf' })).bytes
+        }
     }
 }
 
-type Bytes = ReturnType<typeof bytesOf>
+/** The bytes of the file in order. The end of it, also an early one, ends the read of the rows. */
+async function* bytesOf(...args: Parameters<typeof fileOf>): Bytes {
+    try {
+        yield* fileOf(...args)
+    } finally {
+        await args[3].close()
+    }
+}
 
 interface OpenFile {
     readonly name: string
@@ -141,13 +162,12 @@ async function openFile(
         display: { ...DEFAULT_DISPLAY, ...display },
         reader,
     }
-    const writerOf = () => {
-        if (format === 'csv') return createCsvWriter(sheet)
-        if (format === 'xlsx') return createXlsxWriter(sheet)
-        const page = { made: new Date(), color: brand?.color, logo: brand && dataUri(brand) }
-        return createPdfWriter(sheet, { ...page, logo: page.logo ?? undefined })
-    }
-    const rest = bytesOf(writerOf(), rows, format)
+    const pageOf = () => ({
+        made: new Date(),
+        color: brand?.color,
+        logo: brand ? dataUri(brand) : undefined,
+    })
+    const rest = bytesOf(sheet, format, pageOf, rows)
     const first = await rest.next()
     if (first.done) throw new Error('the file has no bytes')
     const { today } = body.options
