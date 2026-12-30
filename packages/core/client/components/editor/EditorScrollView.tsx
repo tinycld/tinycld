@@ -1,4 +1,5 @@
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
+import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
 import {
     type CaretScroll,
     CaretScrollContext,
@@ -24,6 +25,7 @@ export function EditorScrollView({ children, onScroll, ...props }: ScrollViewPro
     const scrollRef = useRef<ScrollViewInstance | null>(null)
     const offset = useRef(0)
     const overlap = cover?.overlap ?? 0
+    useShowsField(scrollRef, { hostRef, overlap })
 
     // Another value for another height of the keyboard, so that each editor in it shows its caret again
     const scroll = useMemo<CaretScroll>(

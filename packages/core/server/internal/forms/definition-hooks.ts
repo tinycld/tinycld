@@ -4,16 +4,14 @@ import { formHost } from '@tinycld/core/server/internal/forms/hosts'
 import { hasRows } from '@tinycld/core/server/internal/has-rows'
 import { keyFromLabel } from '@tinycld/core/shared/internal/lib/forms/builder/key'
 import { definitionProblems } from '@tinycld/core/shared/internal/lib/forms/check-definition'
-import {
-    DEFINITION_MAX_BYTES,
-    isDefinitionTooLarge,
-} from '@tinycld/core/shared/internal/lib/forms/definition-size'
+import { isDefinitionTooLarge } from '@tinycld/core/shared/internal/lib/forms/definition-size'
 import { reconcileDefinition } from '@tinycld/core/shared/internal/lib/forms/reconcile'
 import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 
 // The checks of each saved form. They run for every write, also one with full authority, so that no seed, import or
-// function stores a form that the app cannot open. The schema has no limit of a length, so the hooks have them.
+// function stores a form that the app cannot open. The limit of the bytes of a definition is in the schema: the server
+// checks it before the hooks, and again for what a hook set. The limits of characters are here.
 
 const NAME_MAX = 120
 const HOST_MAX = 120
@@ -65,28 +63,10 @@ function checkRow(
     return found
 }
 
-function checkSize(json: string) {
-    if (!isDefinitionTooLarge(json)) return
-    throw reject(
-        'definition_too_large',
-        `The definition is too large. It can have at most ${DEFINITION_MAX_BYTES / 1024} KB.`,
-        { field: 'definition' }
-    )
-}
-
-/**
- * The definition to store. `json` is the JSON text of `value`. A refusal names the first problem; the builder shows all
- * of them before it saves.
- */
-function checkedDefinition(value: unknown, json: string, host: FormHostDef): FormDefinition {
-    // Before any parse, which takes long for a large value
-    checkSize(json)
+/** The definition to store. A refusal names the first problem; the builder shows all of them before it saves. */
+function checkedDefinition(value: unknown, host: FormHostDef): FormDefinition {
     const { definition, problems } = definitionProblems(value, host)
-    if (definition !== null) {
-        // The schema adds its defaults, and the stored text has the limit too
-        checkSize(JSON.stringify(definition))
-        return definition
-    }
+    if (definition !== null) return definition
     const [field = 'definition', message = 'The definition is not valid.'] =
         Object.entries(problems)[0] ?? []
     throw reject('invalid_definition', message, { field })
@@ -125,11 +105,7 @@ async function clearOtherDefaults(db: Tx, { id, host }: Form) {
 
 hooks.before('core/forms', 'create', async ({ record, db }) => {
     const host = checkRow(record, 'create')
-    record.definition = checkedDefinition(
-        record.definition,
-        JSON.stringify(record.definition),
-        host
-    )
+    record.definition = checkedDefinition(record.definition, host)
     if (record.is_default) {
         await clearOtherDefaults(db, record)
     } else {
@@ -154,9 +130,7 @@ function isOnlyDefaultCleared(record: Form, old: Form, isSameDefinition: boolean
 }
 
 hooks.before('core/forms', 'update', async ({ record, old, db }) => {
-    // The JSON text of a large definition takes time, so each one is made once
-    const sent = JSON.stringify(record.definition)
-    const isSameDefinition = sent === JSON.stringify(old.definition)
+    const isSameDefinition = JSON.stringify(record.definition) === JSON.stringify(old.definition)
     if (isOnlyDefaultCleared(record, old, isSameDefinition)) return
     if (record.host !== old.host) {
         throw reject('host_immutable', 'A form cannot move to another record type.', {
@@ -176,12 +150,14 @@ hooks.before('core/forms', 'update', async ({ record, old, db }) => {
         ? reconcileDefinition(old.definition, host)
         : record.definition
     // A write that changes nothing in the definition does not check it: the check takes most of the time of a hook.
-    // It also leaves a definition that would be above the limit: a form from before the limit stays usable
-    if (definition !== old.definition) {
-        const json = isSameDefinition ? JSON.stringify(definition) : sent
-        if (!isSameDefinition || !isDefinitionTooLarge(json)) {
-            record.definition = checkedDefinition(definition, json, host)
-        }
+    // A built-in that the host got later can take a definition above the limit of the column. The write then leaves
+    // the stored one, so that the form can still be renamed or archived
+    const isTooLargeToFollow =
+        isSameDefinition &&
+        definition !== old.definition &&
+        isDefinitionTooLarge(JSON.stringify(definition))
+    if (definition !== old.definition && !isTooLargeToFollow) {
+        record.definition = checkedDefinition(definition, host)
     }
     if (record.is_default && !old.is_default) await clearOtherDefaults(db, record)
 })

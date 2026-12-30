@@ -2,9 +2,10 @@ import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { choiceA11y, describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import { type Control, type FieldValues, type Path, useWatch } from 'react-hook-form'
-import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
 import { LiveNoteText } from './LiveNote'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -95,6 +96,9 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
     // missing, so a field that can be cleared is read through useWatch.
     const watched = useWatch({ control, name })
     const value = clearValue === undefined ? field.value : (watched ?? clearValue)
+    const focusRef = useFieldFocus<ViewInstance>(field)
+    const possible = options.filter(option => !option.isDisabled)
+    const focused = possible.find(option => option.value === value) ?? possible[0]
     const { note, noteId } = useInputNote({
         name,
         label,
@@ -113,12 +117,14 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
         const isSelected = value === option.value
         const isDisabled = disabled || option.isDisabled === true
         const onPress = () => choose(option.value)
+        const ref = option === focused ? focusRef : undefined
         if (isSegmented) {
             const state = isSelected ? 'selected' : 'idle'
             // A segment keeps its label whole on one line; the row wraps when they do not fit.
             return (
                 <Pressable
                     key={option.value}
+                    ref={ref}
                     testID={`${name}-${option.value}`}
                     {...choiceA11y('radio', isSelected, isDisabled)}
                     disabled={isDisabled}
@@ -136,6 +142,7 @@ export function RadioInput<T extends FieldValues = Record<string, unknown>>({
         return (
             <Pressable
                 key={option.value}
+                ref={ref}
                 testID={`${name}-${option.value}`}
                 {...choiceA11y('radio', isSelected, isDisabled)}
                 disabled={isDisabled}

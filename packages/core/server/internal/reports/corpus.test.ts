@@ -156,6 +156,46 @@ const CHANGED: Record<string, (recorded: Answer) => Answer> = {
     ),
 }
 
+const named = (name: string, runs: readonly number[]) =>
+    runs.map(run => (run === 1 ? name : `${name} #${run}`))
+
+/**
+ * The collections that no statement of the run reads here. Go joined the records of a link also in a statement that uses no
+ * value of them, such as the groups of a report whose rows are closed. No row of them can change the result.
+ */
+const UNREAD: [topics: string[], runs: string[]][] = [
+    [
+        ['zoo/ledger_entries'],
+        [
+            ...named(
+                'TestABalanceShapedReportShowsNoLedgerLineToAReaderWithoutAGrant',
+                [1, 2, 4, 5]
+            ),
+            ...named('TestAMixedCellNoticeNamesOnlyColumnsBlankOnThisPage', [7]),
+            ...named('TestDetailRowsComputedOnceKeepTheResult', [1, 2]),
+            ...named('TestFilterBoundsKeepTheResult', [3, 4, 9, 12, 13, 18]),
+            ...named('TestKnownLinksKeepTheResult', [1, 2]),
+        ],
+    ],
+    [['zoo/ledger_accounts'], ['TestAColumnRulesValuesAreAskedOnceAndBound']],
+    [
+        ['zoo/animals'],
+        [
+            ...named('TestARunTakesAnyIDForAnOptionsFromSourceParam', [4]),
+            ...named('TestRunHeaderLineNamesTheSourcePicksAndAWholeGroup', [2, 4]),
+        ],
+    ],
+    // A condition with no pick or with an empty list reads no field
+    [
+        ['zoo/stalls'],
+        ["a_param's_list/no_pick", 'an_empty_list', 'not_an_empty_list'].map(
+            run => `TestASelectInAListKeepsItsResult/${run}`
+        ),
+    ],
+    [['users', 'zoo/sites'], ['TestGroupOnly_ClosedGroupKeepsCells']],
+]
+const unreadOf = new Map(UNREAD.flatMap(([topics, runs]) => runs.map(run => [run, topics])))
+
 /** The answers of the hooks that Go did not call, because it left the cells of an empty total away. */
 const HOOKS: Record<string, HookAnswers> = {
     'TestAnAggregateOfALookupReadTwiceKeepsTheResult #5': { 'zoo.meals': { currency: 'USD' } },
@@ -512,7 +552,9 @@ describe.each(AREAS)('%s', area => {
     test.each(corpus.file.cases)('$name', async one => {
         const answer = await corpus.answer(one)
         const recorded = withTotalCells(wantedOf(corpus.file, one))
-        const wanted = CHANGED[one.name]?.(recorded) ?? recorded
+        const changed = CHANGED[one.name]?.(recorded) ?? recorded
+        const unread = unreadOf.get(one.name)
+        const wanted = unread ? withoutTopics(...unread)(changed) : changed
         expect(comparable(answer, wanted)).toEqual(wanted)
     })
 

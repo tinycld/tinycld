@@ -2,10 +2,14 @@ import { MatchPillPair } from '@tinycld/core/client/internal/components/rules/Ma
 import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCard'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { useFormErrors } from '@tinycld/core/client/ui/form'
+import {
+    type FieldErrors,
+    useFieldArray,
+    useFormErrors,
+    useWatch,
+} from '@tinycld/core/client/ui/form'
 import type { DraftDefinition } from '@tinycld/core/shared/internal/lib/forms/builder'
 import type { ReactNode } from 'react'
-import { type FieldErrors, useFieldArray, useWatch } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { ActionEditor } from './ActionEditor'
 import { ConditionEditor, conditionFields, firstOperator } from './ConditionEditor'

@@ -92,7 +92,7 @@ function watchRequests(page: Page) {
     return { api, signed, sockets }
 }
 
-// A site of the same site as the server is not refused in the list, and its frame gets the cookie of a signed-in person
+// The public URL can change after a list is saved, and a frame of a same-site page gets the cookie of a signed-in person
 test('with a signed-in session the page asks nothing as that person, and shows the same', async ({
     page,
     browser,

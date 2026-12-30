@@ -10,10 +10,12 @@ import {
     formFetch,
     formRefusalOf,
 } from '@tinycld/core/client/internal/lib/web-forms/form-fetch'
-import { retryAfterMs, wait } from '@tinycld/core/client/lib/server-fetch'
+import { retryAfterMs, ServerUnreachableError, wait } from '@tinycld/core/client/lib/server-fetch'
 import type { UploadFile, UploadProgress } from '@tinycld/core/client/lib/upload-file-types'
 
 interface SendOptions {
+    /** The key of the file field, where a refusal of this function shows. */
+    field: string
     /** Web only (G20). */
     onProgress?: UploadProgress
     signal?: AbortSignal
@@ -24,11 +26,33 @@ const MAX_TRIES = 3
 
 type Answer = { ticket: string } | { refusal: Error }
 
+/** The server ends no body as too slow before this time. */
+const SERVER_GRACE_MS = 30_000
+
+const atField = (code: string, text: string, field: string) =>
+    new FormRefusal(code, text, { [`answers.${field}`]: text })
+
+/** The server ends a slow body with no text for the visitor. */
+const tooSlow = (file: UploadFile, field: string) =>
+    atField(
+        'too_slow',
+        `${file.name} is uploading too slowly. Try again on a better connection.`,
+        field
+    )
+
+/** A connection that ends late says not why: the server ended a slow body, or the network or the server went away. */
+const stopped = (file: UploadFile, field: string) =>
+    atField(
+        'upload_stopped',
+        `The upload of ${file.name} stopped: the connection is too slow or was lost. Try again.`,
+        field
+    )
+
 export async function sendFile(
     url: string,
     file: UploadFile,
     headers: Record<string, string>,
-    { onProgress, signal = new AbortController().signal }: SendOptions
+    { field, onProgress, signal = new AbortController().signal }: SendOptions
 ): Promise<{ ticket: string }> {
     checkUploadSize(file)
     const timeLimit = {
@@ -39,22 +63,35 @@ export async function sendFile(
     }
     const send = () =>
         withTimeLimit<Answer>(timeLimit, async (cut, restart) => {
-            const response = await formFetch(url, {
-                method: 'POST',
-                headers: {
-                    ...headers,
-                    'content-type': file.type || 'application/octet-stream',
-                    'x-file-name': encodeURIComponent(file.name),
-                },
-                body: await uploadBody(file, cut),
-                signal: cut,
-                onUploadProgress:
-                    onProgress &&
-                    ((sent, total) => {
-                        restart()
-                        onProgress(sent, total)
-                    }),
-            })
+            const body = await uploadBody(file, cut)
+            const start = Date.now()
+            let response: Response
+            try {
+                response = await formFetch(url, {
+                    method: 'POST',
+                    headers: {
+                        ...headers,
+                        'content-type': file.type || 'application/octet-stream',
+                        'x-file-name': encodeURIComponent(file.name),
+                    },
+                    body,
+                    signal: cut,
+                    onUploadProgress:
+                        onProgress &&
+                        ((sent, total) => {
+                            restart()
+                            onProgress(sent, total)
+                        }),
+                })
+            } catch (error) {
+                // A browser that still sends when the server answers can see only the end of the connection
+                const isLate =
+                    error instanceof ServerUnreachableError && Date.now() - start >= SERVER_GRACE_MS
+                if (isLate) return { refusal: stopped(file, field) }
+                throw error
+            }
+            // The answer of the server for a body that was too slow
+            if (response.status === 408) return { refusal: tooSlow(file, field) }
             if (!response.ok) return { refusal: await formRefusalOf(response) }
             const { ticket } = (await response.json()) as { ticket: string }
             return { ticket }

@@ -9,6 +9,8 @@ import {
     relation,
     text,
 } from '@ferrobase/client/schema'
+import { DEFINITION_MAX_BYTES } from '../shared/internal/lib/forms/definition-size'
+import { ANSWERS_BYTES } from '../shared/internal/lib/web-forms/answers-column'
 import type { FormDefinition } from '../shared/lib/forms/definition'
 import { isOwnerOrAdmin } from './roles'
 
@@ -18,7 +20,7 @@ export const forms = {
             host: text({ required: true }),
             name: text({ required: true }),
             slug: text({ required: true }),
-            definition: json<FormDefinition>({ required: true }),
+            definition: json<FormDefinition>({ required: true, maxBytes: DEFINITION_MAX_BYTES }),
             is_default: bool({ required: true, default: false }),
             archived: bool({ required: true, default: false }),
             position: int({ required: true, default: 0 }),
@@ -59,7 +61,7 @@ export const forms = {
         fields: {
             form: relation('forms', { required: true, onDelete: 'restrict' }),
             publication: relation('form_publications', { required: true, onDelete: 'restrict' }),
-            answers: json<Record<string, unknown>>({ required: true }),
+            answers: json<Record<string, unknown>>({ required: true, maxBytes: ANSWERS_BYTES }),
             client_id: text({ required: true }),
             ip_hash: text(),
             user_agent: text(),

@@ -2,6 +2,7 @@ import {
     BELOW_PX,
     useRevealInLayer,
 } from '@tinycld/core/client/internal/components/reveal-below-field'
+import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
 import {
     ShowInScrollContext,
     useShowInScroll,
@@ -44,6 +45,7 @@ function PhoneBody({
     ...props
 }: LayerScrollViewProps & { spaceBelowField: number }) {
     const { ref, offset, onScroll, onLayout, onFocus } = useRevealInLayer(spaceBelowField)
+    useShowsField(ref)
     const shown = useShowInScroll({ scrollRef: ref, offset })
     const noteScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         onScroll(event)

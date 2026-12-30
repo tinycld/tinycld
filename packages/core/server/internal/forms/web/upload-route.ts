@@ -24,7 +24,7 @@ import {
 } from '@tinycld/core/server/internal/forms/web/requests'
 import { checkStamp } from '@tinycld/core/server/internal/forms/web/stamp'
 import { makeTicket } from '@tinycld/core/server/internal/forms/web/ticket'
-import { type BodyFault, watchedBody } from '@tinycld/core/server/internal/forms/web/upload-body'
+import { watchedBody } from '@tinycld/core/server/internal/forms/web/upload-body'
 import { takePlaces } from '@tinycld/core/server/internal/forms/web/upload-places'
 import { allowRequest } from '@tinycld/core/server/rate-limit'
 import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
@@ -88,13 +88,9 @@ const overLimit = (sent: Sent) =>
 const codeOf = (error: unknown) => (error instanceof Error && 'code' in error ? error.code : null)
 
 /** The answer for a body that `files.put` did not store. It throws what is no fault of the upload. */
-function notStored(error: unknown, fault: BodyFault | null, sent: Sent): Response {
+function notStored(error: unknown, isOverLimit: boolean, sent: Sent): Response {
     // The fault of the body that this route made, which `files.put` sees only as a cut
-    if (fault === 'over_limit') return overLimit(sent)
-    if (fault === 'too_slow') {
-        const text = `${sent.name} is uploading too slowly. Try again on a better connection.`
-        return fileRefusal(sent, 408, 'too_slow', text)
-    }
+    if (isOverLimit) return overLimit(sent)
     const code = codeOf(error)
     // The limit of the server, which can be under the limit of the field
     if (code === 'too_large')
@@ -106,13 +102,13 @@ function notStored(error: unknown, fault: BodyFault | null, sent: Sent): Respons
     throw error
 }
 
-async function store(request: Request, sent: Sent) {
+async function store(request: Request, sent: Sent, arrived: () => Promise<void>) {
     const body = request.body ?? new Blob([]).stream()
-    const { stream, fault } = watchedBody(body, sent.limitMb * MB)
+    const { stream, isOverLimit } = watchedBody(body, sent.limitMb * MB, arrived)
     try {
         return await files.put(stream, { name: sent.name, type: UNKNOWN })
     } catch (error) {
-        return notStored(error, fault(), sent)
+        return notStored(error, isOverLimit(), sent)
     }
 }
 
@@ -136,10 +132,16 @@ async function overRate(ctx: RouteContext<true>, publication: string, bytes: num
     return tooMany(HOUR_MS, 'This form has received too many files. Try again in an hour.')
 }
 
-async function receive(request: Request, ctx: RouteContext<true>, publication: string, sent: Sent) {
+async function receive(
+    request: Request,
+    ctx: RouteContext<true>,
+    publication: string,
+    sent: Sent,
+    arrived: () => Promise<void>
+) {
     const refused = await overRate(ctx, publication, sent.length)
     if (refused !== null) return refused
-    const stored = await store(request, sent)
+    const stored = await store(request, sent, arrived)
     if (stored instanceof Response) return stored
     const claimed = request.headers.get('content-type') ?? ''
     const { id: file, size, type } = stored
@@ -184,12 +186,12 @@ async function upload(
         }
     }
     // Before the limits count, so that an upload with no place uses up nothing
-    const freePlaces = await takePlaces(ctx.client, publication.id)
-    if (freePlaces === null) return busy()
+    const places = await takePlaces(ctx.client, publication.id)
+    if (places === null) return busy()
     try {
-        return await receive(request, ctx, publication.id, sent)
+        return await receive(request, ctx, publication.id, sent, places.keep)
     } finally {
-        await freePlaces()
+        await places.free()
     }
 }
 

@@ -1,3 +1,4 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
@@ -59,6 +60,13 @@ const changedColumns = (changes: Partial<PublicationValues>) =>
     Object.fromEntries(
         Object.entries(toColumns(changes)).filter(([, value]) => value !== undefined)
     )
+
+/** A refusal of the server names the column, and the form names that value in another way. */
+function atField(error: unknown) {
+    if (!(error instanceof FerrobaseError) || error.field !== 'allowed_domains') return error
+    const { code, message, reason } = error
+    return new FerrobaseError(code, message, undefined, { field: 'allowedDomains', reason })
+}
 
 // A short "Copied" label; local UI state no other component reads.
 function useCopied() {
@@ -125,7 +133,7 @@ export function usePublication(formId: string, formName: string) {
             })
         },
         onSuccess: (_saved, changed) => markSaved(changed),
-        onError,
+        onError: (error, changed) => onError(atField(error), changed),
     })
     const saveChanges = async () => {
         const changed = await changes()

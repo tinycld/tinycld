@@ -4,6 +4,7 @@ import {
     useRevealBelowField,
 } from '@tinycld/core/client/internal/components/reveal-below-field'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
+import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
 import {
     ShowInScrollContext,
     useShowInScroll,
@@ -52,6 +53,7 @@ function PhoneScrollView({
         isOff,
     })
     const ownRef = reveal.ref
+    useShowsField(ownRef, { hostRef: keyboard.hostRef, overlap: keyboard.cover?.overlap, isOff })
     const mergedRef = useMemo(() => mergeRefs([ref ?? null, ownRef]), [ref, ownRef])
     const shown = useShowInScroll({ scrollRef: ownRef, offset: reveal.offset })
     const Scroller = Platform.OS === 'ios' ? ScrollWithInset : ScrollAboveKeyboard

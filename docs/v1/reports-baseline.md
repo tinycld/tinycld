@@ -1012,6 +1012,26 @@ The last step has three parts: one read of the lines for the four lookups, each 
 - The small reports are about 50 ms faster at this pin, which is not the work of the engine.
 - The month stays slower than at the old pin. A join whose ids are not known before the statement reads the whole joined collection.
 
+**At the pin `661dfb358`**, measured on 2026-12-30 with a release build of it, in the same way. The load was 6.6 to 4.3 for `v1` and 5.1 to 3.9 for the change. The change writes a sum in one subquery, and a statement reads only the values and the links that it uses. Medians of 5, in ms:
+
+| Case | Limit | `v1` | With the change |
+|---|---|---|---|
+| Trial Balance, 300 lines | 100 | 12.2 | 11.7 |
+| Balance Sheet, 300 lines | 300 | 67 | 67 |
+| Trial Balance, 3,000 lines | 70 | 14.8 | 13.1 |
+| Balance Sheet, 3,000 lines | 350 | 73 | 71 |
+| Trial Balance, 30,000 lines | 400 | 40 | 39 |
+| Balance Sheet, 30,000 lines | 1,000 | 152 | 151 |
+| Ledger, 60 accounts | none | 62 | 63 |
+| Ledger, 200 accounts | none | 87 | 88 |
+| Year with a running balance, 50,000 lines | 2,000 | 203 | 195 |
+| One month of one account, 50,000 lines | 1,000 | 107 | 112 |
+| Year with a running balance, 500,000 lines | 2,000 | 1,611 | 1,485 |
+| One month of one account, 500,000 lines | 1,000 | 608 | 563 |
+| Balance Sheet, 500,000 lines | 2,000 | 1,415 | 1,415 |
+| CSV, 500,000 lines | 5,000 | 2,534 | 2,335 |
+| Excel, 500,000 lines | none | 4,597 | 4,352 |
+
 ### Make the data again
 
 `docs/v1/reports-baseline/` has all that is necessary (121 KB):
