@@ -22,9 +22,11 @@ Since the pin `661dfb358` (G148), as Ferrobase states it:
 
 ### The check
 
-`packages/core/server/call-memory.test.ts` measures the room that the load leaves: 16 MiB less the load of the server code of core, with one small package. It fails below `FLOOR`: **6,000 KiB. The number is interim, the owner decides it.** It is in `packages/core/server/internal/call-memory.ts` with `roomAtLoad()`. The measurement is the largest buffer that a module can also make when it loads, in steps of 16 KiB. Linux CI measured 8,416 KiB at `c3f57962b`. Since `661dfb358` the check sets the load limit to 16 MiB for its own servers. So it bounds the growth of the load. It does not show that the server starts: the real limit is 64 MiB.
+`packages/core/server/call-memory.test.ts` measures the load of the server code of core, the engine included, with one small package. It fails above `CEILING`: **10,000 KiB. The number is the owner's decision of 2026-12-30.** It is in `packages/core/server/internal/call-memory.ts` with `roomAtLoad()`. The test prints the load also when it passes.
 
-`CALL_MEMORY_PARTS=1` prints what the load of each import of `server/index.ts` takes. "The check" further down, with the floor of 8,500 KiB, is the old form.
+The load is 16 MiB less the room: the largest buffer that a module can also make when it loads, in steps of 16 KiB. At `661dfb358` the load is 8,000 KiB on a Mac. The check sets the load limit to 16 MiB for its own servers. So it bounds the growth of the load. It does not show that the server starts: the real limit is 64 MiB.
+
+**When the check is red, make the load of core smaller,** for example with a chunk that a call loads with `import()`. **Never raise the number.** A module that registers a route, a job or a hook must load at the start, so only the rest can go behind `import()`. To find the part that grew, compare the table by import of your branch with the one of the base branch: `CALL_MEMORY_PARTS=1` prints what the load of each import of `server/index.ts` takes.
 
 ### Tests of large data
 
@@ -47,7 +49,7 @@ A call of the server (a route, a job, an rpc function) has 16 MiB (16,384 KiB). 
 | `0cf18f2e0` | 10,223 | 9,563 |
 | `d3ebdcda4`: with the audit log and the retention of forms | 10,174 | not measured; about 9,509 expected |
 | `3fd2b3e91`: with the data layer of the reports | 10,118 | not measured; about 9,447 expected |
-| `4653e795f`: with the routes that run a report | 9,925 | not measured; about 9,234 expected, which is below the floor of 9,263 |
+| `4653e795f`: with the routes that run a report | 9,925 | not measured; about 9,234 expected, which is below the floor of that time, 9,263 |
 
 The expected numbers use the ratio of the first line. There the code and the engine took 6,161 KiB on the Mac and 6,821 on Linux, so 1.107 times as much.
 
@@ -185,7 +187,7 @@ The free memory that a run needs, on a Mac, in steps of 250 KiB:
 
 **At the pin `c3f57962b`** the same runs need more, and a call has 16,344 KiB for them. The filters of the read (see "A read rule that keeps the indexes" in `CONVERSION.md`) came at the same time, and nobody measured the two apart. In the steps 7,000, 7,750, 8,250, 8,750 and 9,250 KiB: 60 rows and 36 columns with values 7,750; 100 rows and 36 columns with values 8,750; the same with a row of lookups 9,250; 160 rows and 36 columns with no formula 9,250; 100 accounts and 36 months 7,750. So there is much more room than before.
 
-**On Linux a run needs about 1.1 times as much,** as the code does. So with the floor of 8,500 KiB, the most that fits there is a need of about 7,700 on a Mac. In CI, the 100 rows and 36 columns with values ran, with little room. The same with a row of lookups failed, and so did the 100 accounts before the correction above. Do not take a size that only passes on a Mac.
+**On Linux a run needs about 1.1 times as much,** as the code does. So with 8,500 KiB free, the most that fits there is a need of about 7,700 on a Mac. In CI, the 100 rows and 36 columns with values ran, with little room. The same with a row of lookups failed, and so did the 100 accounts before the correction above. Do not take a size that only passes on a Mac.
 
 A layout with lookups has larger statements, of 300 nodes, because each statement reads the rows of the lookups again. So it needs more memory.
 
@@ -193,13 +195,9 @@ These sizes are those of the engine. The interim limit of 10,000 names and value
 
 `packages/core/server/internal/reports/run-size.test.ts` has its own higher limit, and keeps these sizes: 50 rows and 24 columns, 100 rows and 36 columns with values, 60 rows and 36 columns with values and lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
 
-## The check
+## The needs of the largest calls
 
-`packages/core/server/call-memory.test.ts` fails when less than `FLOOR` is left: 8,500 KiB. **Nobody lowers the floor only to make CI green.** A floor that follows the code down is no alarm. When the check is red, first compare the table by import with the one of the base branch, and look for the part that grew. **Only CI is the real alarm:** a Mac has about 660 KiB more free than Linux, so a change can pass there and fail in CI. The test prints the number also when it passes. The one helper is `freeCallMemory()` in `packages/core/server/internal/call-memory.ts`, which has `FLOOR` too.
-
-**A test of large data runs with the memory of the floor.** Else it goes red when core grows, before this check does, and on Linux before a Mac. `codeToFloor()` of the same file gives server code that takes all the memory above the floor. Example: `packages/core/server/internal/automation/long-text.test.ts`. So take a limit of the product from the floor, and not from what is free now.
-
-The floor was 9,263 KiB, 300 below the first number of CI. The owner approved 9,000 on 2026-12-24, from what the largest calls need. The floor is now 8,500 KiB, by the owner's decision of 2026-12-25. This is interim, until Ferrobase gap G125 is in the pin. The largest need that the floor was made for is the list of persons: about 8,641 KiB, expected on Linux. So between 8,500 KiB and that need, the check no longer proves that this call fits: it only bounds the growth of the code. **Remove or raise it when the pin has G125.** The needs, measured on a Mac. The numbers for Linux are 1.107 times as much, and nobody measured them:
+Measured on a Mac, before the pin had G125. The numbers for Linux are 1.107 times as much, and nobody measured them:
 
 | Call | Mac (KiB) | Linux, expected (KiB) |
 |---|---|---|
@@ -209,8 +207,6 @@ The floor was 9,263 KiB, 300 below the first number of CI. The owner approved 9,
 | The same, and 250 KB of small fields in the definition | 8,461 | 9,366 |
 | The same, and 250 KB of options in the definition | 9,373 | 10,376 |
 | The same, and 500 KB of small fields in the definition | more than 9,933: the submit fails | more |
-
-On Linux, the floor does not cover the list of persons or the last four. A form of the last four needs a limit on its size, not a higher floor.
 
 ## Tried and parked: schemas that are made at their first use
 
@@ -262,9 +258,9 @@ The price:
 - **One file alone gives a third.** A use when a module loads, such as `const { shape } = schema` or a `parse`, makes the schemas again.
 - **A wrong form host fails at its first read,** and not when the server starts.
 - **A package that registers a host makes the schemas at load again,** because `bindFormHost` returns the parsed host.
-- **A lint rule can find a schema at the top level, but not a use at load.** The check finds both, but only when the number goes below the floor.
+- **A lint rule can find a schema at the top level, but not a use at load.** The check finds both, but only when the load goes above the ceiling.
 
-A dynamic `import()` is the other way. It is parked for the same reason. A module that registers a route, a job or a hook must load at the start, so only the rest can go behind it. We did not measure a kept runtime that already has such a module.
+A dynamic `import()` is the other way. Both were parked for the memory of a call. Both are ways to make the load smaller when the check is red. A module that registers a route, a job or a hook must load at the start, so only the rest can go behind `import()`. We did not measure a kept runtime that already has such a module.
 
 ## What Ferrobase will change
 
@@ -277,4 +273,4 @@ Both come after the pin `6fcd7676`, and we did not measure them:
 
 1. A real route or job needs more than the free memory, and it cannot read in pages.
 2. G125 comes later than the start of the feature lanes.
-3. The check goes red, and the cause cannot be removed.
+3. The check goes red. These are ways to make the load smaller.
