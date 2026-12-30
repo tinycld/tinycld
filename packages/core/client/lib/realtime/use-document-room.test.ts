@@ -5,7 +5,7 @@ import { type Connection, newId } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import type { YjsProvider } from '@ferrobase/client/yjs'
 import '@ferrobase/client/yjs'
-import { cleanup, getConfig, renderHook } from '@testing-library/react'
+import { act, cleanup, getConfig, renderHook } from '@testing-library/react'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
 import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import type { DocumentRoom } from '@tinycld/core/client/lib/realtime/types'
@@ -304,6 +304,34 @@ test('edits of an outage stay after the last part left, and reach the server', a
     await pause(3_000)
     const later = await mountSynced(body)
     expect(later.room().doc).not.toBe(doc)
+})
+
+test('edits that a closed connection drops never count as saved', async () => {
+    const { body } = await newPage()
+    const part = await mountSynced(body)
+    // The provider empties its batch before it says that it ends
+    write(part.room().doc, 'lost')
+    act(() => db.close())
+    await until(() => expect(part.room().status).toBe('closed'))
+    expect(part.room().isSaved).toBe(false)
+})
+
+test('an edit after the last part left keeps the room', async () => {
+    const { body } = await newPage()
+    const other = await otherClient(body)
+    const first = await mountSynced(body)
+    const { doc } = first.room()
+    cutNetwork()
+    await until(() => expect(first.room().status).toBe('offline'))
+    // With all saved, the room starts to leave. The editor can still give its last edit
+    first.unmount()
+    write(doc, 'the last words')
+    await pause(2_000)
+
+    const back = mount(body)
+    expect(back.room().doc).toBe(doc)
+    network.isCut = false
+    await until(() => expect(textOf(other.doc)).toBe('the last words'))
 })
 
 test('isSaved is false until the server has the edit', async () => {

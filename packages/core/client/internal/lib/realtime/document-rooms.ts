@@ -189,7 +189,10 @@ export class DocumentRoomLink {
     // Only to "not saved": a flip back at each `ack` would render once for each letter. The timer flips it back.
     private readonly noteUpdate = (_update: Uint8Array, origin: unknown): void => {
         // The updates of the server have the provider as their origin
-        if (origin !== this.provider) this.set({ isSaved: false })
+        if (origin === this.provider) return
+        // Also after the last part left, when the room is about to end
+        clearTimeout(this.leaveTimer)
+        this.set({ isSaved: false })
     }
 
     private checkSaved(): void {
@@ -222,6 +225,8 @@ export class DocumentRoomLink {
         clearTimeout(this.leaveTimer)
         if (this.isEnded || this.users.size > 0 || !this.state.isSaved) return
         this.leaveTimer = setTimeout(() => {
+            // A part or an edit can have come meanwhile
+            if (this.users.size > 0 || !this.state.isSaved) return
             this.stopProvider()
             this.end(null)
         }, LEAVE_AFTER_MS)
@@ -229,7 +234,8 @@ export class DocumentRoomLink {
 
     private end(error: FerrobaseError | null): void {
         if (this.isEnded) return
-        const isSaved = (this.provider?.pending ?? 0) === 0 && !this.hasEarlierEdits
+        // An end never makes an edit saved: a provider that ends drops its batch, so its `pending` says nothing then
+        const { isSaved } = this.state
         this.set({ status: 'closed', reason: null, error, canEdit: false, isSaved })
         this.isEnded = true
         clearTimeout(this.checkTimer)
