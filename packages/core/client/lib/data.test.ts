@@ -15,7 +15,12 @@ import {
 import { belongsToForm, handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { atomic, performMutations } from '@tinycld/core/client/lib/mutations'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession, openSession, type Session } from '@tinycld/core/client/lib/session'
+import {
+    currentSession,
+    openSession,
+    type Session,
+    signOutOf,
+} from '@tinycld/core/client/lib/session'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 import schema from '@tinycld/core/schema'
@@ -411,6 +416,60 @@ describe('the Db of the app', () => {
         await settled(member)
         expect(currentDb()).toBe(member)
         expect(seen).toEqual([null, member])
+    })
+
+    // On a slow network the server ends the session before it reads the close of the socket, and its own close arrives
+    // after the next sign-in
+    test.each([
+        ['on this device', false],
+        ['on each device', true],
+    ])('a close of the old session after a sign-out %s leaves the new one', async (_, everywhere) => {
+        const arrived = Promise.withResolvers<number>()
+        const released = Promise.withResolvers<void>()
+        const given = Promise.withResolvers<void>()
+        const RealSocket = WebSocket
+        class SlowSocket extends RealSocket {
+            override close() {}
+            override addEventListener(type: string, listener: (event: Event) => void) {
+                super.addEventListener(type, async (event: Event) => {
+                    if (type === 'close') {
+                        arrived.resolve((event as CloseEvent).code)
+                        await released.promise
+                        setTimeout(given.resolve)
+                    }
+                    listener(event)
+                })
+            }
+        }
+        setActiveServer(server.url)
+        vi.stubGlobal('WebSocket', SlowSocket)
+        onTestFinished(() => {
+            vi.unstubAllGlobals()
+        })
+        const old = await signIn(OWNER)
+        await settled(old)
+        vi.stubGlobal('WebSocket', RealSocket)
+
+        const { isEnded } = await signOutOf(old.auth, { everywhere })
+        expect(await isEnded).toBe(true)
+        expect(await arrived.promise).toBe(4003)
+        const next = await signIn(OWNER)
+        released.resolve()
+        await given.promise
+        expect(next.auth.state).toBe('signedIn')
+        expect(currentDb()).toBe(next)
+        await settled(next)
+        await next.auth.signOut()
+    })
+
+    test('the end of the present session by the server signs the user out', async () => {
+        setActiveServer(server.url)
+        const db = await signIn(OWNER)
+        await settled(db)
+        const { session } = await sessionOf(OWNER)
+        await signOutOf(session.auth, { everywhere: true })
+        await untilPasses(() => expect(db.auth.state).toBe('signedOut'))
+        expect(currentDb()).toBeNull()
     })
 
     // The change of the row can arrive before the answer of its write. The database then holds the row back until the
