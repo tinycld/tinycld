@@ -1,11 +1,13 @@
 // The size of the buttons depends on the pointer and not on the width: a phone on its side and a tablet have the wide
 // layout and a finger, and a narrow window on a desk has a mouse.
 import type { Locator, Page } from '@playwright/test'
+import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
     findMember,
     layoutSizeOf,
     login,
+    loginAs,
     newInvitedUser,
     openAccountSecurity,
     openMembers,
@@ -127,3 +129,33 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         test('no button is 44 px high', ({ page }) => visitButtons(page, isSmall))
     })
 }
+
+// The track of a switch stays 28 px high, and a finger can also press 8 px above it and below it
+async function openSwitch(page: Page, { email, password }: NewMember) {
+    await loginAs(page, email, password)
+    await openSettingsItem(page, 'Notifications')
+    const target = page.getByTestId('notification-type-comment_mention')
+    await expect(target).toBeEnabled()
+    const box = await target.boundingBox()
+    if (box === null) throw new Error('the switch is not on the screen')
+    return { target, above: { x: box.x + box.width / 2, y: box.y - 6 } }
+}
+
+test.describe('a switch with a finger', () => {
+    test.use({ hasTouch: true })
+    test('takes a tap above its track', async ({ page, newMember }) => {
+        const { target, above } = await openSwitch(page, await newMember())
+        await expect(target).toBeChecked()
+        await page.touchscreen.tap(above.x, above.y)
+        await expect(target).not.toBeChecked()
+    })
+})
+
+test('a switch with a mouse has no area outside its track', async ({ page, newMember }) => {
+    const { target, above } = await openSwitch(page, await newMember())
+    const isPart = await target.evaluate(
+        (element, { x, y }) => element.contains(document.elementFromPoint(x, y)),
+        above
+    )
+    expect(isPart).toBe(false)
+})

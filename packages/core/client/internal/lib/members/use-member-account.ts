@@ -53,7 +53,6 @@ export function useResetLink(userId: string, withProof: WithProof) {
     const step = useMemberStep(RESET_REFUSALS)
     return async (mailTo: string | null) => {
         const options = mailTo === null ? {} : { sendMail: true, sendTo: mailTo }
-        // Owed: no mail when the manager is the demo user, with `isDemoUser` of `server/demo` (G10)
         const reset = await withProof(() =>
             step(auth => auth.admin.passwordResetLink(userId, options))
         )

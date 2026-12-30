@@ -10,7 +10,8 @@ export interface PackageAccessDb {
     /** A field is absent when the reader may not see it. */
     get(
         collection: 'users',
-        id: string
+        id: string,
+        options: { readonly fields: readonly ['role', 'disabled'] }
     ): Promise<{ readonly role?: string; readonly disabled?: boolean } | null>
     find(
         collection: 'core/org_pkg_access',
@@ -48,7 +49,7 @@ export async function packageAccessOf(
     user: { readonly id: string },
     pkg: string
 ): Promise<AccessLevel> {
-    const account = await db.get('users', user.id)
+    const account = await db.get('users', user.id, { fields: ['role', 'disabled'] })
     // A db that may not see the level of this user does not see these fields either. So a hidden row is never `full`.
     if (account?.disabled !== false) return 'none'
     const { role } = account

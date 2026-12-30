@@ -157,7 +157,6 @@ export function useInviteMember({
             if (stored) return stored
             const person = { id, email, ...(name === '' ? {} : { name }) }
             try {
-                // Owed: no mail when the manager is the demo user, with `isDemoUser` of `server/demo` (G10)
                 const { invite } = await inviteStep(auth =>
                     auth.admin.invite({ ...person, role: newRole, sendMail: true })
                 )

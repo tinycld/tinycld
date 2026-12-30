@@ -1,11 +1,12 @@
 'use client'
 import { tva } from '@gluestack-ui/utils/nativewind-utils'
+import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { type ChoiceOwnedProps, PressableChoice } from '@tinycld/core/client/ui/choice'
 import React from 'react'
 import { type Pressable, type PressableProps, View } from 'react-native'
 
 const trackStyle = tva({
-    base: 'flex-row items-center justify-start w-[44px] h-[28px] rounded-full px-[3px] bg-border data-[checked=true]:bg-primary data-[checked=true]:justify-end data-[disabled=true]:opacity-40 data-[invalid=true]:border-2 data-[invalid=true]:border-danger web:cursor-pointer',
+    base: 'flex-row items-center justify-start w-[44px] h-[28px] rounded-full px-[3px] bg-muted data-[checked=true]:bg-primary data-[checked=true]:justify-end data-[disabled=true]:opacity-40 data-[invalid=true]:border-2 data-[invalid=true]:border-danger web:cursor-pointer',
 })
 
 const thumbStyle = tva({
@@ -14,6 +15,9 @@ const thumbStyle = tva({
 
 /** With the height of the track, 44 px for a finger. Not at the sides, where a neighbour can be near. Only on native. */
 const HIT_SLOP = { top: 8, bottom: 8 }
+
+/** The same on the web, where `hitSlop` has no effect: a press on a child outside the track is a press on the switch. */
+const TOUCH_AREA = 'hidden web:flex absolute inset-x-0 -top-2 -bottom-2'
 
 type SwitchProps = Omit<PressableProps, ChoiceOwnedProps | 'children'> & {
     disabled?: boolean | null
@@ -34,6 +38,7 @@ export const Switch = React.forwardRef<React.ComponentRef<typeof Pressable>, Swi
         const isControlled = value !== undefined
         const checked = isControlled ? !!value : internal
         const isDisabledFinal = !!(disabled ?? isDisabled)
+        const isCoarse = useCoarsePointer()
 
         const onPress = () => {
             const next = !checked
@@ -59,6 +64,7 @@ export const Switch = React.forwardRef<React.ComponentRef<typeof Pressable>, Swi
                 data-invalid={dataInvalid}
                 className={trackStyle({ class: className })}
             >
+                {isCoarse ? <View className={TOUCH_AREA} /> : null}
                 <View pointerEvents="none" data-checked={dataChecked} className={thumbStyle({})} />
             </PressableChoice>
         )
