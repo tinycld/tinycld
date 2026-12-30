@@ -44,16 +44,14 @@ export const UPLOAD_BYTES: RateRule = {
     windowMs: HOUR_MS,
 }
 
-// The uploads of one form at one time, so that slow bodies of one form cannot take all places of the route calls
+// The uploads of one form at one time. The server runs at most 16 calls of stream routes at one time, for all forms and
+// all other uploads, so one form must stay below that
 export const UPLOADS_AT_ONCE = 12
-// Of those, the most of one network. The page of a form sends at most 2 files at one time, so this is for two persons,
-// or two tabs
+// Of those, the most of one network, which the server does not limit. The page of a form sends at most 2 files at one
+// time, so this is for two persons, or two tabs
 export const UPLOADS_AT_ONCE_OF_NETWORK = 4
-/** The longest time of a call of a stream route: no upload holds its place longer. */
-export const UPLOAD_PLACE_MS = 10 * 60 * 1000
+// An upload holds its place as a short lease, which it takes again while its body arrives. The server cuts a body that is
+// too slow from outside, so no code of the route runs that could free the place: the lease then ends by itself
+export const UPLOAD_LEASE_MS = 60_000
+export const UPLOAD_LEASE_RENEW_MS = 20_000
 export const BUSY_RETRY_SECONDS = 10
-
-// A slow phone on a poor network sends some 30 to 50 KB each second
-export const MIN_BYTES_PER_SECOND = 16 * 1024
-export const SLOW_GRACE_MS = 30_000
-export const STALL_MS = 20_000

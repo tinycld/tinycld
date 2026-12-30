@@ -209,7 +209,7 @@ routes.post('/probe/anonymous', async (request, ctx) => {
     const free = []
     for (let i = 0; i < 13; i++) free.push(await takePlaces(null, publication))
     const places = free.filter(Boolean)
-    for (const end of places) await end()
+    for (const place of places) await place.free()
     const rule = { name: 'probe.network', limit: 1, windowMs: 60_000 }
     const unknown = { client: null, admin: ctx.admin }
     const allowed = [await allowNetwork(unknown, rule, publication), await allowNetwork(unknown, rule, publication)]

@@ -2,7 +2,6 @@ import { newId } from '@ferrobase/client'
 import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { type TestServer, untilPasses } from '@tinycld/core/server/internal/test-server'
 import {
-    type Answer,
     FIELDS,
     type Form,
     type FormsServer,
@@ -21,6 +20,12 @@ const MB = 1024 * 1024
 const HOUR = 60 * 60 * 1000
 const PLACES = 12
 const HTML = '<!DOCTYPE html><html><body></body></html>'
+// The rule of the server for a slow body counts real time, so these tests make it short: 5 s in place of 30 s, and
+// 1,000 bytes for each second in place of 16 KiB
+const SHORT_RULE = {
+    FERROBASE_ROUTES_STREAM_GRACE_MS: '5000',
+    FERROBASE_ROUTES_STREAM_MIN_BYTES_PER_SECOND: '1000',
+}
 
 let forms: FormsServer
 let server: TestServer
@@ -28,7 +33,7 @@ let clients: ReturnType<typeof testClients>
 let admin: Awaited<ReturnType<ReturnType<typeof testClients>['signIn']>>
 
 beforeAll(async () => {
-    forms = await startFormsServer()
+    forms = await startFormsServer(SHORT_RULE)
     server = forms.server
     // At the start of a window of the limits, so that no test crosses into the next one
     const now = await server.clock.advance(0)
@@ -72,14 +77,10 @@ afterEach(() => {
     beats.clear()
 })
 
-/**
- * An upload that stays open however long the steps of a test take. It sends 1 MB at once, so that no average can end it
- * for a minute, and then a byte each second, so that no silence does.
- */
+/** An upload that stays open however long the steps of a test take: it sends well above the least rate. */
 function held(visit: Opened, name?: string) {
     const open = started(visit, name)
-    open.call.write(new Uint8Array(MB))
-    const beat = setInterval(() => open.call.write('a'), 1_000)
+    const beat = setInterval(() => open.call.write(new Uint8Array(1024)), 200)
     beats.add(beat)
     const end = () => clearInterval(beat)
     return {
@@ -94,31 +95,6 @@ function held(visit: Opened, name?: string) {
 
 const places = ({ form }: Opened, count: number) =>
     untilPasses(async () => expect(await forms.places(form)).toBe(count))
-
-/** Does `step` again and again until the server answers. */
-async function untilAnswered(answer: Promise<Answer>, step: () => Promise<unknown>) {
-    let isAnswered = false
-    const end = answer.finally(() => {
-        isAnswered = true
-    })
-    for (let i = 0; i < 40 && !isAnswered; i++) {
-        await step()
-        await Promise.race([end, new Promise(resolve => setTimeout(resolve, 100))])
-    }
-    expect(isAnswered).toBe(true)
-    return end
-}
-
-const tooSlow = {
-    status: 408,
-    body: {
-        error: {
-            code: 'too_slow',
-            message: 'slow.txt is uploading too slowly. Try again on a better connection.',
-            errors: { 'answers.docs': expect.any(String) },
-        },
-    },
-}
 
 describe('the uploads of a form at one time', () => {
     test('are at most 12, and a refused one counts in no limit', async () => {
@@ -198,26 +174,35 @@ describe('a slow upload', () => {
         expect(storedNames()).not.toContain('cut.txt')
     })
 
-    test('ends after 20 s with no byte, and leaves no file', async () => {
+    // The server ends the call from outside, so no code of the route runs that could free the places
+    test('is ended by the server, keeps its places right after the cut and frees them 60 s later', async () => {
         const visit = await opened()
         const open = started(visit)
         await places(visit, 1)
-        const answer = await untilAnswered(open.answer, () => server.clock.advance(21_000))
-        expect(answer).toMatchObject(tooSlow)
-        await places(visit, 0)
+        expect(await open.answer).toMatchObject({
+            status: 408,
+            body: { error: { code: 'request_timeout' } },
+        })
+        expect(await forms.places(visit.form)).toBe(1)
+        expect(await forms.networkPlaces(visit.form)).toBe(1)
         expect(storedNames()).not.toContain('slow.txt')
+        await server.clock.advance(60_000)
+        expect(await forms.places(visit.form)).toBe(0)
+        expect(await forms.networkPlaces(visit.form)).toBe(0)
     })
 
-    test('ends when its average is too low, also with a byte each 10 s', async () => {
+    test('at a good speed keeps its places for 100 s', async () => {
         const visit = await opened()
-        const open = started(visit)
+        const open = held(visit)
         await places(visit, 1)
-        const answer = await untilAnswered(open.answer, async () => {
-            await server.clock.advance(10_000)
-            open.call.write('a')
-        })
-        expect(answer).toMatchObject(tooSlow)
+        for (let step = 0; step < 4; step++) {
+            await server.clock.advance(25_000)
+            // Some parts arrive at the new time. Nothing tells the test that the route read one
+            await new Promise(resolve => setTimeout(resolve, 1_000))
+        }
+        expect(await forms.places(visit.form)).toBe(1)
+        expect(await forms.networkPlaces(visit.form)).toBe(1)
+        open.drop()
         await places(visit, 0)
-        expect(storedNames()).not.toContain('slow.txt')
     })
 })
