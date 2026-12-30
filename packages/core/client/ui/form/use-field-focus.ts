@@ -1,4 +1,5 @@
 import { showField } from '@tinycld/core/client/internal/components/show-field'
+import { onDrawn } from '@tinycld/core/client/internal/lib/editor/native-host/focus-input'
 import { focusField } from '@tinycld/core/client/internal/lib/forms/focus-field'
 import {
     createContext,
@@ -45,8 +46,8 @@ interface FieldFocusOptions<T> {
  * `useFocusOnError` for a control that this component draws. Gives the ref for it.
  *
  * React Hook Form asks for the focus before the form shows that it is not busy any more. A phone refuses the focus to a
- * locked text input, and React Native does not try that input again. So a locked input takes the focus after the next
- * render, when it is open then.
+ * locked text input, and React Native does not try that input again. So a locked input takes the focus when the phone has
+ * drawn that it is open again.
  */
 export function useFieldFocus<T extends HostInstance>(
     field: BoundField,
@@ -54,17 +55,26 @@ export function useFieldFocus<T extends HostInstance>(
 ) {
     const control = useRef<T | null>(null)
     const isFocusOwed = useRef(false)
+    const stopWaiting = useRef<(() => void) | null>(null)
     useLayoutEffect(() => {
-        const isOwed = isFocusOwed.current
+        if (!isFocusOwed.current || !isEditable) return
         isFocusOwed.current = false
-        if (!isOwed || !control.current) return
-        // A field that stays locked can only come into view
-        if (isEditable) focusField(control.current)
-        else showField(control.current)
+        stopWaiting.current = onDrawn(() => {
+            stopWaiting.current = null
+            if (control.current) focusField(control.current)
+        })
     })
+    useLayoutEffect(() => () => stopWaiting.current?.(), [])
     useFocusOnError(field, () => {
-        isFocusOwed.current = !isEditable && Platform.OS !== 'web'
-        return isFocusOwed.current ? null : control.current
+        if (Platform.OS === 'web') return control.current
+        if (!isEditable) {
+            isFocusOwed.current = true
+            // A field that stays locked can only come into view
+            if (control.current) showField(control.current)
+            return null
+        }
+        // React Hook Form asks two times, and the second time can be before the phone has drawn the open input
+        return stopWaiting.current ? null : control.current
     })
     return useCallback(
         (node: T | null) => {

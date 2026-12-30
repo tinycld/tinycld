@@ -26,7 +26,7 @@ import { type ReactNode, useRef } from 'react'
 import { type Control, set, type UseFormReturn, useFormState } from 'react-hook-form'
 import { AccessibilityInfo, Platform, View, type ViewInstance } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 import { setOS } from '../../../../../tests/native-os'
 
@@ -304,16 +304,28 @@ test.each([
     )
 })
 
-/** As React Native: it remembers the last input that it focused, also when the phone refused that, and does not try again. */
-function focusAsPhone(): void {
+/**
+ * As React Native: it remembers the last input that it focused, also when the phone refused that, and does not try again.
+ * Android gives the focus before the changes of the same frame, so what counts is the lock of the last frame.
+ */
+function focusAsPhone(input: () => HTMLElement): void {
     const focus = HTMLElement.prototype.focus
     let last: HTMLElement | null = null
+    let isDrawnLocked = false
+    let frame = requestAnimationFrame(function draw() {
+        isDrawnLocked = (input() as HTMLInputElement).readOnly
+        frame = requestAnimationFrame(draw)
+    })
+    onTestFinished(() => cancelAnimationFrame(frame))
     vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
         if (last === this) return
         last = this
-        if (!(this as HTMLInputElement).readOnly) focus.call(this)
+        if (!isDrawnLocked) focus.call(this)
     })
 }
+
+const drawn = () =>
+    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
 const lockable: [name: string, draw: (control: Control<Values>, isBusy: boolean) => ReactNode][] = [
     [
@@ -335,25 +347,25 @@ test.each(
 )('on a phone, a refused submit gives the focus to an input that is locked while the form is busy: %s', async (_name, draw) => {
     setOS('ios')
     Object.assign(AccessibilityInfo, { announceForAccessibilityWithOptions: () => {} })
-    focusAsPhone()
     const Busy = ({ control }: { control: Control<Values> }) =>
         draw(control, useFormState({ control }).isSubmitting)
     const check = Promise.withResolvers<void>()
     checked = check.promise
     show(control => h(Busy, { control }), '')
     const input = screen.getByRole('textbox', { name: 'Bad' })
+    focusAsPhone(() => input)
     let submitted: Promise<void> | undefined
     await act(async () => {
         submitted = form.handleSubmit(() => {})()
     })
     expect(input).toHaveProperty('readOnly', true)
+    await drawn()
     await act(async () => {
         check.resolve()
         await submitted
-        await new Promise(resolve => setTimeout(resolve, 5))
     })
     expect(input).toHaveProperty('readOnly', false)
-    expect(document.activeElement).toBe(input)
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
 })
 
 test('on a phone, a refused submit moves the cursor of a screen reader to a choice', async () => {
