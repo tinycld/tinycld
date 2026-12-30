@@ -207,7 +207,11 @@ A layout with lookups has larger statements, of 300 nodes, because each statemen
 
 These sizes are those of the engine. The interim limit of 10,000 names and values refuses some of them before a run: 100 rows and 36 columns with a value in each cell have 15,926.
 
-`packages/core/server/internal/reports/run-size.test.ts` has its own higher limit, and keeps these sizes: 50 rows and 24 columns, 100 rows and 36 columns with values, 60 rows and 36 columns with values and lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report. Nobody measured the memory of a PDF.
+`packages/core/server/internal/reports/run-size.test.ts` has its own higher limit, and keeps these sizes: 50 rows and 24 columns, 100 rows and 36 columns with values, 60 rows and 36 columns with values and lookups, 36 rows and 20 columns with sums, and 100 accounts with 36 months. So the routes of core stay at 16 MiB. `routeMemoryMb` would apply to each route and rpc function of core, and not only to a run of a report.
+
+**A PDF of a report** at the pin `661dfb358`, on a Mac, by the memory of the whole call (16 MiB in an installation). Its bounds are 10,000 rows, 50,000 cells, 2 MiB of rows and 2.5 MiB of HTML. The largest reports below them run in a call of 11 MiB, and the one with groups and 36 columns in 12. These are for a PDF with Latin text. The bytes of the PDF itself count too: one of 7.7 MB passes, and a larger one ends the memory (G140 in `FERROBASE-GAPS.md`).
+
+The converter has its own memory: 1,024 MiB (`convert.memoryMb`), on Linux only. On a Mac its process had at most 650 MiB for these reports. It needs about 12 KiB for each cell of a table, so a report of 103,000 cells had 1,374 MiB, and up to about 300 bytes for each byte of a long text: 2.5 MiB of short words had 730 MiB. Nobody measured it on Linux: there, `export/size.test.ts` in the CI proves only that the largest reports have a PDF.
 
 ## The needs of the largest calls
 

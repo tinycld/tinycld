@@ -1933,6 +1933,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Put the logo in as a `data:` address** of a PNG, a JPEG or a WebP. The converter opens no other address.
 - **Escape each text** that a person wrote (`&`, `<`, `>`, `"` and `'`): it goes into HTML.
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
+- **Bound a long document.** The converter has 1,024 MiB on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
@@ -2983,7 +2984,7 @@ export default {
 The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
-- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, or fewer with many columns. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
+- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, with at most 50,000 cells. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
 - **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
 - **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
 - **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.

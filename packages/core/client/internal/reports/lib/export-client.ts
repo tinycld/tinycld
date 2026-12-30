@@ -22,7 +22,11 @@ import type { ViewState } from './view-state'
 // The export route of a package: the whole report as a file, made on the server with the view's state. The client never
 // makes a file. The email routes send that file as an attachment.
 
-const TOO_LARGE_FOR_A_FILE = 'This report is too large for a file. Choose a shorter period.'
+// A PDF has parts of the fonts, so a report with Chinese, Japanese and Korean text can be too large only as a PDF
+const tooLargeText = (format: ExportFormat) =>
+    format === 'pdf'
+        ? 'This report is too large for a PDF. Choose a shorter period or download CSV.'
+        : 'This report is too large for a file. Choose a shorter period.'
 
 /** The run's options as an export sends them: no page, and the reader's display. */
 export type ExportOptions = Omit<RunOptions, 'cursor' | 'limit' | 'display'> & {
@@ -109,7 +113,7 @@ export async function fetchExport(
     if (!response.ok) {
         const answer: unknown = await response.json().catch(() => null)
         const { code, message } = errorOf(answer)
-        const text = code === OUT_OF_MEMORY ? TOO_LARGE_FOR_A_FILE : textOf(message)
+        const text = code === OUT_OF_MEMORY ? tooLargeText(format) : textOf(message)
         throw new ExportRefusal(response.status, text)
     }
     const bytes = new Uint8Array(await response.arrayBuffer())

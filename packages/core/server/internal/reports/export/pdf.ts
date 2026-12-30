@@ -1,6 +1,6 @@
 // The HTML of the PDF (GO export_pdf.go and export_pdf.html): a header, the notices, then the rows that the view shows
 // in one table for each set of columns. `convert.file` makes the PDF from it. The layout needs all rows, so the
-// writer keeps their texts (a PDF holds a few thousand rows) and gives the file at `finish`.
+// writer keeps their texts (a PDF has at most 10,000 rows) and gives the file at `finish`.
 
 import { PackedList, TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import { formatDateTimeAt } from '@tinycld/core/shared/internal/reports/date-time'
@@ -78,9 +78,12 @@ const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
 // The memory of a call has the plan of the report, the rows and the document at one time, and then the PDF.
-// With these limits, `size.test.ts` makes the largest reports with groups, also in a call with 1 MiB less
-const MOST_ROW_BYTES = 2.5 * 1024 * 1024
-const MOST_HTML = 3 * 1024 * 1024
+// The converter has 1,024 MiB on Linux, and no limit on a Mac, and it needs up to 300 bytes for each byte of a long text.
+// `docs/v1/call-memory.md` has what the largest reports need
+const MOST_ROW_BYTES = 2 * 1024 * 1024
+const MOST_HTML = 2.5 * 1024 * 1024
+/** The cells of all tables. The converter needs about 12 KiB for each one. */
+const MOST_CELLS = 50_000
 /** The length of the text that becomes bytes at one time. */
 const PART = 32 * 1024
 
@@ -194,6 +197,9 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
         const heading = labelColumn ? headingText(labelColumn, format) : ''
         const label = labelWidth(heading, printed)
         const plan = pdfLayout(widths, label)
+        // Each set of columns has the label of each row again
+        const cells = printed.length * (figures.length + plan.sets.length)
+        if (cells > MOST_CELLS) throw new TooLarge()
         const zone = hasDateTimeColumn(shownColumns(sheet.columns, sheet.display.hidden))
             ? `Times in ${sheet.reader.zoneWords}`
             : ''

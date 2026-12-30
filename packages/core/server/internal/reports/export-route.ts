@@ -52,7 +52,7 @@ const LIMITS: Record<ExportFormat, Limit> = {
     csv: SHEET_LIMIT,
     xlsx: SHEET_LIMIT,
     pdf: {
-        // About 220 pages. The converter of the server makes only two files at one time
+        // About 220 pages with few columns. The converter of the server makes only two files at one time
         rows: 10_000,
         message: 'This report has more than 10,000 rows. Narrow the period or download CSV.',
         tooLarge: 'This report is too large for a PDF. Choose a shorter period or download CSV.',

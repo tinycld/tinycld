@@ -239,7 +239,7 @@ Some reports come with an app. You cannot delete such a report while it can run.
 | Size of a definition | 128 KiB, and 10,000 names and values |
 | Shares of one report | 200 |
 | Rows in a CSV or Excel file | 50,000 |
-| Rows in a PDF | 10,000, and fewer with many columns |
+| Rows in a PDF | 10,000, and fewer with more than 5 columns |
 | Time to make a file | 60 seconds |
 
 A statement with computed rows that read many earlier rows can show "the layout's computed rows are too large; reference fewer earlier rows". One with too many columns can show "the computed rows of the layout have too many cells; use fewer rows or columns".

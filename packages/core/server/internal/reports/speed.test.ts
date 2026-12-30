@@ -22,6 +22,7 @@ import {
     startLedger,
 } from '@tinycld/core/server/internal/reports/testing/ledger-server'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
+import { DEFAULT_DISPLAY } from '@tinycld/core/shared/internal/reports/format'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const isMeasured = process.env.REPORTS_SCALE === '1'
@@ -120,11 +121,18 @@ const DEFINITIONS = {
     month: screen({ ...between('2025-03-01', '2025-03-31'), accounts: ['bacc00000000054'] }),
     exportCsv: fileOf('csv'),
     exportExcel: fileOf('xlsx'),
-    // Nearly the most rows of a PDF
-    exportPdf: fileOf('pdf', '2025-03-06'),
+    // 6 columns of about 6,200 rows, which is 74 % of the cells that a PDF can have. One day has 5,952 lines, the next one
+    // in the ledger is too many
+    exportPdf: {
+        ...fileOf('pdf', '2025-03-06'),
+        options: {
+            today: '2025-07-15',
+            display: { ...DEFAULT_DISPLAY, hidden: ['entry', 'type', 'position', 'posted'] },
+        },
+    },
 }
 /** With 500,000 lines, a file has more than these: a PDF counts its pages. */
-const LEAST_IN_FILE = { csv: LINES_IN_FILE, xlsx: LINES_IN_FILE, pdf: 150 }
+const LEAST_IN_FILE = { csv: LINES_IN_FILE, xlsx: LINES_IN_FILE, pdf: 100 }
 
 type Name = keyof typeof DEFINITIONS
 

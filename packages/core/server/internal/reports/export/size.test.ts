@@ -106,12 +106,14 @@ const more = (count: number) =>
 const above = (amount: number) => ({
     filter: { op: 'gt', args: [{ path: field('debit') }, { value: amount }] },
 })
-const byEntry = (columns: object[], amount: number) =>
+const byEntry = (columns: object[], amount: number, open = false) =>
     lines({
         columns: [{ id: 'entry', path: [{ link: 'entry' }], labelField: 'number' }, ...columns],
-        groups: [{ id: 'byEntry', col: 'entry', subtotals: true }],
+        groups: [{ id: 'byEntry', col: 'entry', subtotals: true, open }],
         ...above(amount),
     })
+/** A PDF shows the lines of the open groups only. The other files show them all. */
+const openByEntry = (columns: object[], amount: number) => byEntry(columns, amount, true)
 
 const memo = { id: 'memo', path: field('entry', 'memo') }
 const nested = (...path: string[]) => [{ link: 'lines', mode: 'nest' }, ...field(...path)]
@@ -164,11 +166,11 @@ const SPECS = {
         ...whereNumber('contains', '-'),
     },
     huge: lines({ columns: [memo, debit], ...whereNumber('eq', HUGE, 'entry') }),
-    // 256 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
-    pdfBelow: wordLines(2620),
-    pdfAbove: wordLines(2500),
-    // 9,900 lines, and 10,000 is the most
-    pdfMost: lines({ columns: [...flat, ...more(4)], sort: [{ col: 'date' }], ...above(3030) }),
+    // 204 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
+    pdfBelow: wordLines(3110),
+    pdfAbove: wordLines(2980),
+    // 9,900 lines, and 10,000 is the most. They have 49,500 cells, and 50,000 is the most
+    pdfMost: lines({ columns: [...flat, ...more(2)], sort: [{ col: 'date' }], ...above(3030) }),
     // The first account has more than 1 MiB of texts under it
     accountTexts: {
         ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
@@ -184,12 +186,13 @@ const SPECS = {
     wideGroups: byEntry([...flat, ...more(20)], LEAST),
     ledger: ledgerSpec,
     few: lines({ columns: flat, sort: [{ col: 'date' }], ...above(4150) }),
-    fewWide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(4150) }),
+    fewWide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(4800) }),
     fewGroups: byEntry(flat, 4760),
-    // As `pdfBelow` and `pdfAbove`, and a plan with groups and many columns takes the most memory beside them
-    fewWideGroups: byEntry([...flat, ...more(12)], 3700),
-    moreWideGroups: byEntry([...flat, ...more(12)], 3650),
-    widestGroups: byEntry([...flat, ...more(33)], 4500),
+    // Below and above the limit of the cells, with each group open, and then closed groups with many columns. On a Mac the
+    // converter has no limit, so only the CI proves that it makes them in its memory
+    fewWideGroups: openByEntry([...flat, ...more(12)], 4898),
+    moreWideGroups: openByEntry([...flat, ...more(12)], 4880),
+    widestGroups: byEntry([...flat, ...more(33)], 4850),
 }
 const ids = Object.fromEntries(Object.keys(SPECS).map(name => [name, newId()]))
 
