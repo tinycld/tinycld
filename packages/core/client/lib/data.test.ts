@@ -420,10 +420,10 @@ describe('the Db of the app', () => {
 
     /**
      * The next sockets are as on a slow network: the server ends the session before it reads their close, and its own
-     * close waits. `code` is the one of that close. `restore` makes normal sockets again.
+     * close (4003) waits. `restore` makes normal sockets again.
      */
     function slowSockets() {
-        const arrived = Promise.withResolvers<number>()
+        const arrived = Promise.withResolvers<void>()
         const released = Promise.withResolvers<void>()
         const given = Promise.withResolvers<void>()
         const RealSocket = WebSocket
@@ -431,8 +431,9 @@ describe('the Db of the app', () => {
             override close() {}
             override addEventListener(type: string, listener: (event: Event) => void) {
                 super.addEventListener(type, async (event: Event) => {
-                    if (type === 'close') {
-                        arrived.resolve((event as CloseEvent).code)
+                    // The server also closes a socket that the client left before its `hello`, with another code
+                    if (type === 'close' && (event as CloseEvent).code === 4003) {
+                        arrived.resolve()
                         await released.promise
                         setTimeout(given.resolve)
                     }
@@ -445,7 +446,7 @@ describe('the Db of the app', () => {
             vi.unstubAllGlobals()
         })
         return {
-            code: arrived.promise,
+            sessionClose: arrived.promise,
             restore: () => vi.stubGlobal('WebSocket', RealSocket),
             giveClose: () => {
                 released.resolve()
@@ -466,7 +467,7 @@ describe('the Db of the app', () => {
 
         const { isEnded } = await signOutOf(old.auth, { everywhere })
         expect(await isEnded).toBe(true)
-        expect(await slow.code).toBe(4003)
+        await slow.sessionClose
         const next = await signIn(OWNER)
         await slow.giveClose()
         expect(next.auth.state).toBe('signedIn')
@@ -489,7 +490,7 @@ describe('the Db of the app', () => {
         slow.restore()
 
         await auth.stopImpersonation()
-        expect(await slow.code).toBe(4003)
+        await slow.sessionClose
         await slow.giveClose()
         expect(auth.state).toBe('signedIn')
         expect(currentDb()?.userId).toBe(superuser.userId)
