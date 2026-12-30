@@ -101,6 +101,29 @@ test('a file over the field limit is refused before upload', async ({ page, brow
     expect(posts).toBe(0)
 })
 
+test('a limit that changed after the page opened: the visitor reads the refusal of the server', async ({
+    page,
+    browser,
+}) => {
+    const visitor = await visitAnonymously(browser, await buildAndPublish(page, 'Lowered'))
+    await visitor.getByLabel('Name', { exact: true }).fill('Too Big')
+    // The page has the form already, so it keeps the limit of 10 MB
+    await page.getByTestId('web-form-max-upload').fill('1')
+    await savePublication(page)
+    // The server answers before it reads the file, so the browser still sends most of it when the answer comes
+    await pickFile(visitor, {
+        name: 'big.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.alloc(8 * 1024 * 1024, 1),
+    })
+    const refusal = visitor.waitForResponse(response => response.url().includes('/files/'))
+    await visitor.getByTestId('form-wizard-next').click()
+    expect((await refusal).status()).toBe(413)
+    // Named at the field and in the error summary.
+    await expect(visitor.getByText(/big\.pdf is larger than 1 MB/)).toHaveCount(2)
+    await expect(visitor.getByTestId('web-form-confirmation')).toBeHidden()
+})
+
 test('a lost answer: Send again stores one submission and uploads the file one time', async ({
     page,
     browser,

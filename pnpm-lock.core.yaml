@@ -167,6 +167,7 @@ overrides:
   '@react-navigation/core': 8.0.0-alpha.41
   lib0: 0.2.119
   react-native-svg>css-select: 7.0.0
+  ws@8.23.1: 8.23.4
 
 patchedDependencies:
   lib0@0.2.119: c833bd6a85b70f25f143e4067576706c4b474e5b15e5f786c4e14d7f314a60e3
@@ -6844,18 +6845,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
@@ -7477,7 +7466,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
       wrangler: 4.176.0(@types/node@26.6.11)(vitest@4.1.12(@types/node@26.6.11)(happy-dom@20.14.6)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)))
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -11656,7 +11645,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.11)
       undici: 8.13.1
       workerd: 1.20261210.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -11672,7 +11661,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.11)
       undici: 8.13.1
       workerd: 1.20261216.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -13297,8 +13286,6 @@ snapshots:
       async-limiter: 1.0.1
 
   ws@7.5.16: {}
-
-  ws@8.23.1: {}
 
   ws@8.23.4: {}
 
