@@ -39,7 +39,7 @@ interface RevealOptions {
 }
 
 /**
- * When the keyboard opens, or the user goes to another field, Android scrolls only until the field shows, and the button
+ * When the keyboard opens, or the user goes to another field, a phone scrolls only until the field shows, and the button
  * of a short form stays below the keyboard. This scrolls on until the button shows. Gives the props for the scroll view.
  */
 export function useRevealBelowField(
