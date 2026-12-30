@@ -43,7 +43,8 @@ function isTooLarge(details: unknown): boolean {
 
 /** The call, `large_details` when it has too many or too large ones, or null when its form is wrong. */
 export function readOwn(args: unknown): OwnNotification | 'large_details' | null {
-    // Before zod, which reads each name and value (G132, G133)
+    // Before zod, which reads each name and value. These are the arguments of a function, so no `maxBytes` of a schema
+    // bounds them
     if (
         typeof args === 'object' &&
         args !== null &&

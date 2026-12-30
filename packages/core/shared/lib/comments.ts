@@ -71,7 +71,10 @@ export interface ParsedMention {
     range: { from: number; to: number }
 }
 
-/** A hook that reads a longer text uses all its time, and then the save fails (G132 in `FERROBASE-GAPS.md`). */
+/**
+ * A hook has little time, and one that reads a much longer text can use all of it: then the save fails. A text field can
+ * have `maxBytes`, but core cannot know that the text of a package has one.
+ */
 export const MOST_READ = 100_000
 
 /** The people whom the first 100,000 characters of a body mention, each one time, at the first place. */
@@ -154,8 +157,9 @@ export function readComment(
 
 /**
  * Why nobody can save this body, for the person who writes it. Null when it is right. The fields of the kit ask it, and
- * the server code of the package must ask it too: a text field of a schema has no maximum. A package with
- * `maxCharacters` in `bindComments` gives the same number here.
+ * the server code must ask it too, as `bindComments` does: the `maxBytes` of a text field counts the stored bytes, not
+ * the characters and the people that this counts. A package with `maxCharacters` in `bindComments` gives the same number
+ * here.
  */
 export const commentProblem = (body: string, maxCharacters?: number): string | null =>
     readComment(body, maxCharacters).problem
