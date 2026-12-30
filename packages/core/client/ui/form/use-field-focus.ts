@@ -64,7 +64,13 @@ export function useFieldFocus<T extends HostInstance>(
             if (control.current) focusField(control.current)
         })
     })
-    useLayoutEffect(() => () => stopWaiting.current?.(), [])
+    useLayoutEffect(
+        () => () => {
+            stopWaiting.current?.()
+            stopWaiting.current = null
+        },
+        []
+    )
     useFocusOnError(field, () => {
         if (Platform.OS === 'web') return control.current
         if (!isEditable) {
