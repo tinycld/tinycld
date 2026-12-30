@@ -1962,7 +1962,7 @@ adb -s $S shell dumpsys input_method | grep mInputShown
 
 ## The search
 
-**Nothing of it ran on a device.** `tests/e2e/search-palette.spec.ts` covers the web at both sizes. No package of the app gives a search yet, so put `searchalphastub` and `searchbetastub` of `tests/fixtures/packages/` in `packages/` of a copy of the app.
+**It ran only on an iOS simulator (2026-12-30).** `tests/e2e/search-palette.spec.ts` covers the web at both sizes. No package of the app gives a search yet, so put `searchalphastub` and `searchbetastub` of `tests/fixtures/packages/` in `packages/` of a copy of the app.
 
 | Step | Correct result | iOS | Android |
 |---|---|---|---|
