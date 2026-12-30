@@ -19,9 +19,7 @@ export interface ValueSpec {
 }
 
 /**
- * The limit of a text and a long text with no `maxLength`. A definition cannot give a larger one.
- *
- * An interim limit, as those of `record-size.ts`: raise or remove it with G120 and G123 of Ferrobase.
+ * The default maximum length of a text and a long text with no `maxLength`. A definition cannot give a larger one.
  */
 export const TEXT_DEFAULT_MAX = 10_000
 

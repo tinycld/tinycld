@@ -27,7 +27,7 @@ For a file field, you can set:
 1. Open the form in **Settings**, **Forms**, **Web form**. Save it.
 2. Open the **Publish** tab.
 3. Turn on **Accept submissions**.
-4. In **Websites that may show this form**, type the address of each website with its scheme, for example `https://example.com`. Other sites only. Separate them with spaces. When the list is empty, any website can show the form.
+4. In **Websites that may show this form**, type the address of each website with its scheme, for example `https://example.com`. Other sites only. Separate them with spaces. When the list is empty, any website can show the form. The server does not accept a website on the same site as `{{server-host}}`. When this server uses `https`, it also does not accept an `http` address.
 5. Write the **Message after sending**. It can use Markdown, for a heading, bold text or a link. Only a link with an `http`, `https` or `mailto` address works there, and it opens in a new tab. A picture from another website shows as its text.
 6. Select **Save**, then **Copy embed code**.
 7. Paste the code into the HTML of the website, where the form must show.
