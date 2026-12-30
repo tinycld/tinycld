@@ -8,6 +8,7 @@ import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { FieldNote, FormErrorSummary, useFormErrors } from '@tinycld/core/client/ui/form'
+import { FieldCellContext } from '@tinycld/core/client/ui/form/use-field-focus'
 import { NoteInCell } from '@tinycld/core/client/ui/form/use-input-note'
 import type { FormDefinition, FormField, FormPage } from '@tinycld/core/shared/lib/forms/definition'
 import type { EvalContext, FormState, FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -236,23 +237,25 @@ function Cell(props: CellProps) {
             onPress={mode === 'design' ? () => design?.onSelect?.(field.key) : undefined}
         >
             <NoteInCell value={true}>
-                <FieldInput
-                    host={host}
-                    ui={ui}
-                    field={field}
-                    control={form.control}
-                    getValues={form.getValues}
-                    mode={mode}
-                    recordId={recordId}
-                    options={fieldState?.options}
-                    collab={collab}
-                    onSubmitEditing={props.onSubmitEditing}
-                    containerWidth={containerWidth}
-                    computed={props.computed}
-                    pendingFiles={props.pendingFiles}
-                    isInvalid={Boolean(error)}
-                    errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
-                />
+                <FieldCellContext value={cellRef}>
+                    <FieldInput
+                        host={host}
+                        ui={ui}
+                        field={field}
+                        control={form.control}
+                        getValues={form.getValues}
+                        mode={mode}
+                        recordId={recordId}
+                        options={fieldState?.options}
+                        collab={collab}
+                        onSubmitEditing={props.onSubmitEditing}
+                        containerWidth={containerWidth}
+                        computed={props.computed}
+                        pendingFiles={props.pendingFiles}
+                        isInvalid={Boolean(error)}
+                        errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
+                    />
+                </FieldCellContext>
             </NoteInCell>
         </FieldCell>
     )

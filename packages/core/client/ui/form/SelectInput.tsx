@@ -9,6 +9,7 @@ import type { SelectOption } from './ButtonGroup'
 import { FieldError } from './FieldError'
 import { LiveNoteText } from './LiveNote'
 import { selectSections } from './select-sections'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -64,6 +65,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const triggerRef = useFieldFocus(field, focusOnMount)
 
     const { note, noteId } = useInputNote({
         name,
@@ -107,7 +109,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
 
     const trigger = (
         <Pressable
-            ref={focusOnMount}
+            ref={triggerRef}
             className={`flex-row items-center justify-between gap-2 border rounded-md px-3 ${hasError ? 'border-danger' : 'border-border'}`}
             style={{ minHeight: 44 }}
             accessibilityLabel={`${label}: ${shown}`}

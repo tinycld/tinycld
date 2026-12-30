@@ -10,6 +10,7 @@ import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
 import { LiveNoteText } from './LiveNote'
 import { PasswordRevealButton, usePasswordReveal } from './PasswordRevealButton'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -91,6 +92,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const ref = useFieldFocus(field, inputRef)
 
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
@@ -125,7 +127,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         {...inputProps}
                         {...focusProps}
                         disableFullscreenUI
-                        ref={inputRef}
+                        ref={ref}
                         dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                         secureTextEntry={reveal.secureTextEntry}
                         value={field.value || ''}

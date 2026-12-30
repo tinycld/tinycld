@@ -140,6 +140,14 @@ test.describe('the name', () => {
             await nameField(page).press('Enter')
             await expect(page.getByText(message)).toBeVisible()
         }
+        // The name also saves when the user leaves the field. A refusal must not take them back
+        await nameField(page).press('Tab')
+        await nameField(page).fill('   ')
+        await nameField(page).press('Tab')
+        await expect(page.getByText('Enter your name')).toBeVisible()
+        // The focus of a refused form comes in a later task than its message
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)))
+        await expect(nameField(page)).not.toBeFocused()
         expect(saves.count).toBe(0)
         // 200 letters outside the basic plane are 400 units of UTF-16, and the server takes them
         await nameField(page).fill('𝒜'.repeat(200))

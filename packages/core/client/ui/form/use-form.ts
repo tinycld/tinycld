@@ -5,10 +5,11 @@ import {
     markFormLive,
 } from '@tinycld/core/client/internal/lib/gone-forms'
 import { useIsAbandoned } from '@tinycld/core/client/ui/overlay/covered'
-import { use, useLayoutEffect } from 'react'
+import { use, useCallback, useLayoutEffect } from 'react'
 import {
     type Controller as LibraryController,
     useController as useLibraryController,
+    useFieldArray as useLibraryFieldArray,
     useForm as useLibraryForm,
 } from 'react-hook-form'
 
@@ -59,3 +60,23 @@ export const useController: typeof useLibraryController = props => {
 
 /** `Controller` of React Hook Form, on the `useController` above. */
 export const Controller: typeof LibraryController = props => props.render(useController(props))
+
+const STAYS = { shouldFocus: false }
+
+/**
+ * `useFieldArray` of React Hook Form. A new row takes no focus: the library gives it to the first input of the row, and
+ * the user who presses "Add" two times would lose the button. For a row to type in at once, give `{ shouldFocus: true }`.
+ */
+export const useFieldArray: typeof useLibraryFieldArray = props => {
+    const list = useLibraryFieldArray(props)
+    const { append, prepend, insert } = list
+    return {
+        ...list,
+        append: useCallback((rows, options = STAYS) => append(rows, options), [append]),
+        prepend: useCallback((rows, options = STAYS) => prepend(rows, options), [prepend]),
+        insert: useCallback(
+            (index, rows, options = STAYS) => insert(index, rows, options),
+            [insert]
+        ),
+    }
+}

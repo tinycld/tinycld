@@ -43,7 +43,8 @@ Six plugins in `biome-plugins/` find errors that web and e2e runs do not show:
   ```tsx
   import { useForm, zodResolver, z, TextInput, FormErrorSummary } from '@tinycld/core/client/ui/form'
   ```
-- Do not import `useForm`, `useController` or `Controller` from `react-hook-form`: Biome refuses it. Those of the kit note that the user left the form, so a late refusal of the server shows as a message.
+- Do not import `useForm`, `useController`, `Controller` or `useFieldArray` from `react-hook-form`: Biome refuses it. The first three of the kit note that the user left the form, so a late refusal of the server shows as a message. `useFieldArray` of the kit does not move the focus to a new row.
+- A submit with a bad value gives the focus to the first bad field and brings it into view, on web and native. Each input of the kit does this. A form that saves with no button (when the user leaves a field, or at each change) sets `shouldFocusError: false`, or it takes the user back.
 - Components: `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `MultiSelectInput`, `RadioInput`, `ButtonGroup`, `Toggle`, `PasswordRevealButton`, `FormErrorSummary`.
 - Each input accepts a generic `control` and type-safe `name` via `Path<T>` — pass the `control` from `useForm()` and field names are autocompleted
 - Define a Zod schema per form, pass it via `zodResolver(schema)` to `useForm()`, and let TypeScript infer the form type from `defaultValues` — do not manually specify the generic

@@ -47,7 +47,11 @@ function useDisplayForm(model: ReportViewModel) {
             isShown: !model.display.hidden.includes(column.id),
         })),
     }
-    const form = useForm<DisplayValues>({ resolver: zodResolver(displaySchema), values })
+    const form = useForm<DisplayValues>({
+        resolver: zodResolver(displaySchema),
+        values,
+        shouldFocusError: false,
+    })
     const write = () =>
         void form.handleSubmit(next =>
             model.onDisplayChange({
