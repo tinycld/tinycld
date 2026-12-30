@@ -3,6 +3,7 @@ import { colorForUser } from '@tinycld/core/shared/lib/util/color'
 import { relativePositionToAbsolutePosition } from '@tiptap/y-tiptap'
 import type { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
+import * as z from 'zod/mini'
 
 type State = Record<string, unknown>
 
@@ -10,14 +11,21 @@ type State = Record<string, unknown>
  * The awareness that the carets of an editor read. Each client says what it wants about itself, also one that can only
  * read, and the plugins check none of it: a cursor that cannot be read makes them throw, after which the editor takes no
  * update of the others, and the next edit removes their text. So a state of another person keeps only what is safe.
+ *
+ * The cursor of the own state has the same check, because another client can send a state for the id of this one.
  */
 export function awarenessForCarets(awareness: Awareness, doc: Y.Doc, field: string) {
     const fragment = doc.getXmlFragment(field)
+    const cursorOf = cursorReader(doc, fragment, field)
+    const ownState = (state: State | null): State | null => {
+        if (state === null || state.cursor == null || cursorOf(state.cursor)) return state
+        return { ...state, cursor: null }
+    }
     const cleaned = (): Map<number, State> => {
         const states = new Map<number, State>()
         for (const [client, state] of awareness.getStates()) {
             const isOwn = client === awareness.clientID
-            states.set(client, isOwn ? state : remoteState(state, doc, fragment))
+            states.set(client, isOwn ? (ownState(state) ?? {}) : remoteState(state, cursorOf))
         }
         return states
     }
@@ -28,7 +36,7 @@ export function awarenessForCarets(awareness: Awareness, doc: Y.Doc, field: stri
             return cleaned()
         },
         getStates: cleaned,
-        getLocalState: () => awareness.getLocalState(),
+        getLocalState: () => ownState(awareness.getLocalState()),
         setLocalStateField: (name: string, value: unknown) =>
             awareness.setLocalStateField(name, value),
         on: awareness.on.bind(awareness),
@@ -37,13 +45,14 @@ export function awarenessForCarets(awareness: Awareness, doc: Y.Doc, field: stri
 }
 
 /** A new object each time, because the plugin writes into the user. */
-function remoteState(state: unknown, doc: Y.Doc, fragment: Y.XmlFragment): State {
+function remoteState(state: unknown, cursorOf: CursorReader): State {
     const { user, cursor } = (state ?? {}) as { user?: unknown; cursor?: unknown }
     const person = userOf(user)
     if (person === null) return {}
     const color = hexColor(person.color ?? '') ?? hexColor(colorForUser(person.id))
     const shown = { user: { id: person.id, name: person.name, color } }
-    return isReadable(cursor, doc, fragment) ? { ...shown, cursor } : shown
+    const read = cursorOf(cursor)
+    return read ? { ...shown, cursor: read } : shown
 }
 
 // Each node has a size, so that the walk goes through all parts that it can reach in the editor
@@ -51,18 +60,50 @@ const ANY_MAPPING = { get: () => ({ nodeSize: 1 }) } as unknown as Parameters<
     typeof relativePositionToAbsolutePosition
 >[3]
 
-/** True when the plugin can resolve both ends of `cursor` with no throw. */
-function isReadable(cursor: unknown, doc: Y.Doc, fragment: Y.XmlFragment): boolean {
-    if (typeof cursor !== 'object' || cursor === null) return false
-    const { anchor, head } = cursor as { anchor?: unknown; head?: unknown }
-    try {
-        return [anchor, head].every(end => {
-            const position = Y.createRelativePositionFromJSON(end)
-            return relativePositionToAbsolutePosition(doc, fragment, position, ANY_MAPPING) !== null
+/** A whole number from 0 that has no rounding. */
+const count = z.int().check(z.gte(0))
+const itemId = z.strictObject({ client: count, clock: count })
+
+/**
+ * A cursor as Yjs writes it, or as this editor keeps its own, and nothing else. Yjs takes much more and fails later: a
+ * clock between two characters makes ProseMirror throw, and each unknown `tname` makes a new root in the document.
+ */
+function cursorSchema(field: string) {
+    const end = z
+        .strictObject({
+            type: z.nullish(itemId),
+            tname: z.nullish(z.literal(field)),
+            item: z.nullish(itemId),
+            assoc: z.int(),
         })
-    } catch {
-        // What the other client sent is not a position. There is nothing to tell and nothing to do
-        return false
+        .check(z.refine(({ type, tname, item }) => Boolean(type ?? tname ?? item)))
+    return z.strictObject({ anchor: end, head: end })
+}
+
+type CursorReader = ReturnType<typeof cursorReader>
+
+/** Reads a cursor that the plugin can resolve with no throw. Null for each other value. */
+function cursorReader(doc: Y.Doc, fragment: Y.XmlFragment, field: string) {
+    const schema = cursorSchema(field)
+    return (cursor: unknown) => {
+        const { data } = schema.safeParse(cursor)
+        if (!data) return null
+        try {
+            const isInFragment = [data.anchor, data.head].every(end => {
+                const position = relativePositionToAbsolutePosition(
+                    doc,
+                    fragment,
+                    Y.createRelativePositionFromJSON(end),
+                    ANY_MAPPING
+                )
+                // The plugin cuts a position that is after the end. It does nothing for the others
+                return position !== null && Number.isSafeInteger(position) && position >= 0
+            })
+            return isInFragment ? data : null
+        } catch {
+            // Ids that name no position. There is nothing to tell and nothing to do
+            return null
+        }
     }
 }
 

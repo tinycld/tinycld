@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { buildRichEditorExtensions } from './extensions'
+import { awarenessForCarets } from './remote-carets'
 
 const FIELD = 'prosemirror'
 const BEA = { id: 'u-bea', name: 'Bea', color: '#305500' }
@@ -67,7 +68,18 @@ async function twoPeople() {
         const json = Y.relativePositionToJSON(position)
         return { anchor: json, head: json }
     }
-    return { doc, otherDoc, editor, element, say, text, cursorAt }
+    return { doc, awareness, otherDoc, editor, element, say, text, cursorAt }
+}
+
+/** A state that another client sends with the client id of this one, as the awareness takes it. */
+function forgeOwnState(awareness: Awareness, state: Record<string, unknown>) {
+    const doc = new Y.Doc()
+    doc.clientID = awareness.clientID
+    const forger = new Awareness(doc)
+    // Each write raises the clock, and only a later clock than the own one is taken
+    for (let i = 0; i < 100; i++) forger.setLocalState(state)
+    applyAwarenessUpdate(awareness, encodeAwarenessUpdate(forger, [doc.clientID]), 'other')
+    forger.destroy()
 }
 
 const caretOf = (element: Element) => element.querySelector('.collaboration-carets__caret')
@@ -81,8 +93,21 @@ function elsewhere(doc: Y.Doc) {
     return { anchor: json, head: json }
 }
 
+type Cursor = ReturnType<Awaited<ReturnType<typeof twoPeople>>['cursorAt']>
+
+/** The end of a good cursor, moved to a place between two characters. */
+function between({ item, ...end }: Cursor['anchor']) {
+    return { ...end, item: { client: item.client, clock: item.clock - 0.5 } }
+}
+
 const missing = { client: 424242, clock: 7 }
-const BAD_CURSORS: [string, (doc: Y.Doc) => unknown][] = [
+const BAD_CURSORS: [string, (doc: Y.Doc, good: Cursor) => unknown][] = [
+    ['a fraction in the anchor', (_doc, { anchor, head }) => ({ anchor: between(anchor), head })],
+    ['a fraction in the head', (_doc, { anchor, head }) => ({ anchor, head: between(head) })],
+    [
+        'a fraction in both ends',
+        (_doc, { anchor, head }) => ({ anchor: between(anchor), head: between(head) }),
+    ],
     ['an empty object', () => ({})],
     ['a number', () => 5],
     ['a text', () => 'here'],
@@ -97,8 +122,8 @@ const BAD_CURSORS: [string, (doc: Y.Doc) => unknown][] = [
 ]
 
 test.each(BAD_CURSORS)('a cursor with %s stops no update', async (_name, cursorOf) => {
-    const { doc, otherDoc, editor, element, say, text } = await twoPeople()
-    await say({ user: BEA, cursor: cursorOf(otherDoc) })
+    const { doc, otherDoc, editor, element, say, text, cursorAt } = await twoPeople()
+    await say({ user: BEA, cursor: cursorOf(otherDoc, cursorAt(1)) })
 
     text().insert(3, ' two')
     await settle()
@@ -109,6 +134,50 @@ test.each(BAD_CURSORS)('a cursor with %s stops no update', async (_name, cursorO
     expect(editor.getText()).toBe(whole)
     expect(element.textContent?.replace(/Bea/, '')).toContain(whole)
     expect(doc.getXmlFragment(FIELD).toString()).toBe(`<paragraph>${whole}</paragraph>`)
+})
+
+test('a root name of another person makes no root in the document', async () => {
+    const { doc, say } = await twoPeople()
+    const roots = [...doc.share.keys()]
+    for (const tname of ['made-1', 'made-2']) {
+        const end = { tname, assoc: 0 }
+        await say({ user: BEA, cursor: { anchor: end, head: end } })
+    }
+
+    expect([...doc.share.keys()]).toEqual(roots)
+})
+
+test('a bad own cursor that another client sends stops no update', async () => {
+    const { doc, awareness, editor, say, text } = await twoPeople()
+    await say({ user: BEA })
+    forgeOwnState(awareness, { cursor: { anchor: null, head: null } })
+    await settle()
+
+    editor.commands.focus()
+    text().insert(3, ' two')
+    await settle()
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' three')
+    await settle()
+
+    expect(editor.getText()).toBe('one two three')
+    expect(doc.getXmlFragment(FIELD).toString()).toBe('<paragraph>one two three</paragraph>')
+})
+
+test('the view takes the own cursor as the editor keeps it, and no bad one', async () => {
+    const { doc, awareness, editor, cursorAt } = await twoPeople()
+    const view = awarenessForCarets(awareness, doc, FIELD)
+    editor.commands.focus()
+    await settle()
+    const kept = awareness.getLocalState()?.cursor
+    expect(kept).toBeTruthy()
+    expect(view.getLocalState()?.cursor).toBe(kept)
+
+    const { anchor, head } = cursorAt(1)
+    awareness.setLocalStateField('cursor', { anchor: between(anchor), head })
+
+    expect(view.getLocalState()?.cursor).toBeNull()
+    expect(view.getStates().get(awareness.clientID)?.cursor).toBeNull()
+    expect(view.states.get(awareness.clientID)?.cursor).toBeNull()
 })
 
 test('a good cursor shows, with its name and color', async () => {
