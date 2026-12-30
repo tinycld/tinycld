@@ -190,7 +190,10 @@ const between: Compile = (args, facts) => {
     }
     // A date range param with no value
     if (!high) return conditionOf(sql`NULL`)
-    const test = sql`(${compare(value, 'gte', low, facts)} AND ${compare(value, 'lte', high, facts)})`
+    // The text of a value is there one time where that is possible: with two, each level of a deep formula doubles it
+    const test = [value, low, high].some(isInstant)
+        ? sql`(${compare(value, 'gte', low, facts)} AND ${compare(value, 'lte', high, facts)})`
+        : sql`(${value.fragment} BETWEEN ${low.fragment} AND ${high.fragment})`
     const bounds = [...boundsOf(value, 'gte', low, facts), ...boundsOf(value, 'lte', high, facts)]
     return { ...conditionOf(test), bounds }
 }
@@ -210,7 +213,7 @@ const isIn: Compile = args => {
 
 const isEmpty: Compile = args => {
     const { fragment: value } = at(args, 0)
-    return conditionOf(sql`(${value} IS NULL OR ${value} = '')`)
+    return conditionOf(sql`(NULLIF(${value}, '') IS NULL)`)
 }
 
 const junction =
@@ -254,12 +257,14 @@ const ofText =
     (make: (text: Expression) => Expression): Compile =>
     (args, _facts, call) => ({ type: 'text', fragment: make(textOf(at(args, 0), call)) })
 
-const concat: Compile = (args, _facts, call) => ({
-    type: 'text',
-    fragment: args
-        .map(arg => sql`coalesce(${textOf(arg, call)}, '')`)
-        .reduce((all, text) => sql`${all} || ${text}`, sql`''`),
-})
+/** Nothing counts as an empty text. */
+const concat: Compile = (args, _facts, call) => {
+    const texts = sql.join(
+        args.map(arg => textOf(arg, call)),
+        ', '
+    )
+    return { type: 'text', fragment: sql`concat(${texts})` }
+}
 
 /** Nothing counts as 0. */
 export const numberOf = ({ fragment: value }: SqlValue) => sql`coalesce(${value}, 0)`
@@ -270,13 +275,19 @@ const hasPartOfCent = ({ type, constant }: SqlValue) =>
 const wholeCents = (type: ResultType, value: Expression, args: readonly SqlValue[]) =>
     type === 'money' && args.some(hasPartOfCent) ? round(value, 0) : value
 
+const wholePart = (type: ResultType, value: SqlValue) => wholeCents(type, value.fragment, [value])
+
 const fold =
-    (combine: (a: Expression, b: Expression) => Expression): Compile =>
-    (args, _facts, { op, type }) => {
-        const [first, ...others] = args.map(numberOf)
-        if (!first) throw new Error(`${op} has two values or more`)
-        return { type, fragment: wholeCents(type, others.reduce(combine, first), args) }
-    }
+    (combine: (...terms: readonly Expression[]) => Expression): Compile =>
+    (args, _facts, { type }) => ({
+        type,
+        fragment: wholeCents(type, combine(...args.map(numberOf)), args),
+    })
+
+const difference: Compile = (args, _facts, { type }) => ({
+    type,
+    fragment: wholeCents(type, subtract(numberOf(at(args, 0)), numberOf(at(args, 1))), args),
+})
 
 const extreme =
     (op: 'min' | 'max'): Compile =>
@@ -326,11 +337,10 @@ function oneOf(
     { type, isShownText }: OperatorCall,
     choose: (part: (result: SqlValue) => Expression) => Expression
 ): SqlValue {
-    const whole = (result: SqlValue) => wholeCents(type, result.fragment, [result])
     const isLinked = results.some(result => result.target)
     return {
         type,
-        fragment: choose(whole),
+        fragment: choose(result => wholePart(type, result)),
         ...(isShownText && { shown: choose(shownOf) }),
         ...(isLinked && {
             label: chosen => {
@@ -368,17 +378,24 @@ const chooseCase: Compile = (args, _facts, call) => {
         const cases = pairs.map(
             ({ condition, result }) => sql`WHEN ${condition.fragment} THEN ${part(result)}`
         )
-        return sql`(CASE ${cases.reduce((all, one) => sql`${all} ${one}`)} ELSE ${none} END)`
+        return sql`(CASE ${sql.join(cases, ' ')} ELSE ${none} END)`
     })
 }
 
-const coalesce: Compile = (args, _facts, call) =>
-    oneOf(args, call, part => {
-        const [only, ...others] = args
-        if (only && others.length === 0) return part(only)
+const coalesce: Compile = (args, _facts, call) => {
+    const [only, ...others] = args
+    if (only && others.length === 0) return oneOf(args, call, part => part(only))
+    const found = oneOf(args, call, part => {
+        // A value with no label has the label NULL, and not that of the next value
         const cases = args.map(arg => sql`WHEN ${arg.fragment} IS NOT NULL THEN ${part(arg)}`)
-        return sql`(CASE ${cases.reduce((all, one) => sql`${all} ${one}`)} END)`
+        return sql`(CASE ${sql.join(cases, ' ')} END)`
     })
+    const values = sql.join(
+        args.map(arg => wholePart(call.type, arg)),
+        ', '
+    )
+    return { ...found, fragment: sql`coalesce(${values})` }
+}
 
 /** A comparison of it with the year of a known day bounds the days. */
 const yearOfDay: Compile = (args, facts, call) => {
@@ -429,7 +446,7 @@ const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
     ['contains', contains],
     ['startsWith', startsWith],
     ['add', fold(add)],
-    ['sub', fold(subtract)],
+    ['sub', difference],
     ['mul', fold(multiply)],
     ['div', div],
     ['round', rounded],

@@ -1,4 +1,5 @@
 import {
+    alias,
     type Expression,
     type ExpressionPart,
     sql,
@@ -70,15 +71,44 @@ export function divide(a: ExpressionPart, b: ExpressionPart, scale: number): Exp
         FROM (SELECT ${a} AS a, ${b} AS b))`
 }
 
-/** SQLite makes a real number of a whole result past the largest integer, which loses its last digits. */
-const checked = (a: ExpressionPart, b: ExpressionPart, result: Expression): Expression =>
-    sql`(SELECT CASE WHEN typeof(${result}) = 'real' AND typeof(a) = 'integer' AND typeof(b) = 'integer'
-            THEN ${TOO_LARGE} ELSE ${result} END
-        FROM (SELECT ${a} AS a, ${b} AS b))`
+// SQLite makes a real number of a whole result past the largest integer, which loses its last digits. The steps after it
+// are real numbers too. So whole numbers give an exact result, or a failure.
 
-export const add = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a + b`)
-export const subtract = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a - b`)
-export const multiply = (a: ExpressionPart, b: ExpressionPart) => checked(a, b, sql`a * b`)
+type Sign = ' + ' | ' * '
+
+/**
+ * SQLite reads at most 1,000 levels of an expression, and `a + b + c + …` has a level for each term. So the terms are in
+ * groups: 1,000 terms have 20 levels, and a formula of 32 levels with 1,000 parts can run.
+ */
+const GROUP = 4
+
+/** `((a0 + a1 + a2 + a3) + (a4 + a5))`. A group alone can pass the largest integer where the whole does not. */
+function inGroups(sign: Sign, terms: readonly Expression[]): Expression {
+    if (terms.length <= GROUP) return sql`(${sql.join(terms, sign)})`
+    const groups = Array.from({ length: Math.ceil(terms.length / GROUP) }, (_, i) =>
+        inGroups(sign, terms.slice(i * GROUP, (i + 1) * GROUP))
+    )
+    return inGroups(sign, groups)
+}
+
+/** With a real number in the terms, the result is a real number and never a failure. */
+function combined(sign: Sign, terms: readonly ExpressionPart[]): Expression {
+    const names = terms.map((_, i) => sql`${alias(`a${i}`)}`)
+    const result = inGroups(sign, names)
+    const types = names.map(name => sql`typeof(${name})`)
+    const columns = terms.map((term, i) => sql`${term} AS ${alias(`a${i}`)}`)
+    return sql`(SELECT CASE WHEN typeof(${result}) = 'real' AND 'real' NOT IN (${sql.join(types, ', ')})
+            THEN ${TOO_LARGE} ELSE ${result} END
+        FROM (SELECT ${sql.join(columns, ', ')}))`
+}
+
+export const add = (...terms: readonly ExpressionPart[]) => combined(' + ', terms)
+export const multiply = (...terms: readonly ExpressionPart[]) => combined(' * ', terms)
+
+export const subtract = (a: ExpressionPart, b: ExpressionPart): Expression =>
+    sql`(SELECT CASE WHEN typeof(a - b) = 'real' AND 'real' NOT IN (typeof(a), typeof(b))
+            THEN ${TOO_LARGE} ELSE a - b END
+        FROM (SELECT ${a} AS a, ${b} AS b))`
 
 /** `part` as a percentage of `whole`. A share of nothing has no figure: null. */
 export function percent(part: ExpressionPart, whole: ExpressionPart, scale: number): Expression {

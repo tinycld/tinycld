@@ -9,8 +9,8 @@
 
 export type Value = string | number | boolean | null
 
-type Separator = ', ' | ' AND ' | ' OR ' | ' UNION ALL '
-const SEPARATORS: readonly string[] = [', ', ' AND ', ' OR ', ' UNION ALL '] satisfies Separator[]
+const SEPARATORS = [', ', ' ', ' + ', ' * ', ' AND ', ' OR ', ' UNION ALL '] as const
+type Separator = (typeof SEPARATORS)[number]
 
 export type FieldValue = Exclude<Value, null>
 

@@ -134,6 +134,8 @@ const SUMS: [a: Value, sign: keyof typeof ARITHMETIC, b: Value, want: Value][] =
     [1e20, '*', 2, 2e20],
     [null, '+', 1, null],
 ]
+const ones = (count: number) => Array.from({ length: count }, () => 1)
+const mostAmounts = Array.from({ length: 999 }, () => sql`9007199254740991`)
 const WHOLE_LIMITS: [name: string, value: Expression, want: Value | { code: string }][] = [
     ['the largest integer less itself', subtract(MOST, MOST), 0],
     ['a sum past the largest integer', add(MOST, 1), tooLarge],
@@ -141,6 +143,18 @@ const WHOLE_LIMITS: [name: string, value: Expression, want: Value | { code: stri
     ['a product past the largest integer', multiply(MOST, 2), tooLarge],
     // The last step is a real number, and the step before it was not
     ['a sum of a sum past the largest integer', add(add(MOST, 1), 0.5), tooLarge],
+    ['a sum that comes back from past the largest integer', add(MOST, 1, -1), tooLarge],
+    // With a real term, the sum is a real number and no failure
+    ['a sum with a real term past the largest integer', add(MOST, MOST, 0.5), 2 ** 64],
+    ['a sum of 5 terms', add(1, 2, 4, 8, 16), 31],
+    ['a sum of 1,000 terms', add(...ones(999), 7), 1006],
+    ['a long sum with nothing in one term', add(...ones(249), null), null],
+    ['a long sum past the largest integer', add(...ones(249), MOST), tooLarge],
+    ['a product of 250 terms', multiply(...ones(249), 7), 7],
+    // From left to right, no sum is too large here. The second group alone is
+    ['a group of a sum', add(sql`-${MOST}`, 1, 1, 1, MOST, 1), tooLarge],
+    // An amount of a record is a safe integer, and a formula has at most 1,000 parts, so no group of amounts is too large
+    ['a sum of 999 of the largest amounts', sql`typeof(${add(...mostAmounts)})`, 'integer'],
 ]
 
 const NEW_YORK: Zone['changes'] = [
