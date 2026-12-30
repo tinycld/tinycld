@@ -24,10 +24,7 @@ export async function offboardAccount({
         await db.batch(levels.map(({ id }) => ({ delete: 'core/org_pkg_access', id })))
     }
     deadline.check()
-    // The delete itself writes the row too, so a write with no change would only run the `after` hooks of `users` twice.
-    // The read takes the full row, because at the pin no filter takes a json field, also not with `_is_null`, and no
-    // aggregate takes a field with a read rule, which `metadata` has (G123). The row is not large: `org/user-bounds.ts`
-    // checks the texts, and only server code writes `metadata`
-    const account = await db.get('users', user.id)
+    // The delete itself writes the row too, so a write with no change would only run the `after` hooks of `users` twice
+    const account = await db.get('users', user.id, { fields: ['metadata'] })
     if (account?.metadata != null) await db.update('users', user.id, { metadata: null })
 }

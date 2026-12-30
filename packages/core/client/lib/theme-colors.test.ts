@@ -230,6 +230,20 @@ describe('theme colors', () => {
         }
     })
 
+    // WCAG AA for a control: the track of a switch that is off, beside its surface and beside its thumb
+    it.each([
+        'light',
+        'dark',
+    ])('shows a switch that is off with a contrast of 3 in %s mode', mode => {
+        const track = readFileSync(join(import.meta.dirname, '../ui/switch/index.tsx'), 'utf8')
+        const [, color = ''] = track.match(/ bg-([a-z-]+) data-\[checked=true\]:bg-/) ?? []
+        for (const off of drawnValuesOf(mode, color)) {
+            for (const surface of SURFACES.flatMap(name => valuesOf(mode, name))) {
+                expect(contrast(off, surface), `${off} on ${surface}`).toBeGreaterThanOrEqual(3)
+            }
+        }
+    })
+
     it('makes a link from the text color of the accent, and not from the fill', () => {
         const link = '--color-link: rgb(var(--accent-foreground));'
         expect(css.split(link)).toHaveLength(3)

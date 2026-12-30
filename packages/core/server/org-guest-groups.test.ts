@@ -376,13 +376,22 @@ export default defineManifest({
 })
 `
     const SERVER = `
-import { hooks, reject, routes } from 'ferrobase:server'
+import { hooks, newId, reject, routes } from 'ferrobase:server'
 
 // It makes an attempt of core fail
 hooks.before('group_members', 'delete', async ({ record, db }) => {
     const group = await db.get('user_groups', record.group_id)
     if (group?.description === 'locked') throw reject('locked', 'This group is locked.')
 })
+
+// \`newId()\` takes the time of the machine, and a test moves only the clock of the server
+function idOfNow() {
+    let id = newId().slice(10)
+    for (let time = Date.now(), at = 0; at < 10; at++, time = Math.floor(time / 32)) {
+        id = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[time % 32] + id
+    }
+    return id
+}
 
 const open = { public: true }
 routes.post('/role', async (request, { admin: { db } }) => {
@@ -392,7 +401,7 @@ routes.post('/role', async (request, { admin: { db } }) => {
     return Response.json(null)
 }, open)
 routes.post('/add', async (request, { admin: { db } }) => {
-    await db.create('group_members', await request.json())
+    await db.create('group_members', { ...(await request.json()), id: idOfNow() })
     return Response.json(null)
 }, open)
 `
@@ -473,7 +482,7 @@ routes.post('/add', async (request, { admin: { db } }) => {
         ])
     })
 
-    test('a late attempt removes the groups of a guest, and none of a person who is a member again', async () => {
+    test('a late attempt removes the groups of a guest, and only the old ones of a person who is a member again', async () => {
         const guest = await server.signIn({ role: 'member' })
         const again = await server.signIn({ role: 'member' })
         const before = await makeGroup(owner, guest.id, again.id)
@@ -487,16 +496,33 @@ routes.post('/add', async (request, { admin: { db } }) => {
 
         await giveRole(again.id, 'member', false)
         const later = await makeGroup(owner, again.id)
+        // Server code writes this one, so the audit log has no entry of it
+        const byServer = await makeGroup(owner)
+        expect((await post('add', seat(byServer, again.id))).status).toBe(200)
         await update(owner, 'user_groups', before, { description: null })
         // The delay of the second attempt
         await server.clock.advance(10_000)
         await server.hooks.settled()
 
         expect(await groupsOf(owner, guest.id)).toEqual([])
-        expect((await groupsOf(owner, again.id)).sort()).toEqual([before, later].sort())
+        expect((await groupsOf(owner, again.id)).sort()).toEqual([later, byServer].sort())
     })
 
-    // A run again skips the first transactions of the run before it, and does not compare them (G130)
+    // The clock of the browser is wrong: the time in the id is no proof when the audit log has an entry
+    test('a late attempt removes an old membership whose id has a time of the future', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        const group = await makeGroup(owner)
+        const membership = { ...seat(group, id), id: `7${newId().slice(1)}` }
+        await insert(owner, 'group_members', membership)
+        await update(owner, 'user_groups', group, { description: 'locked' })
+        await giveRole(id, 'guest', false)
+        await giveRole(id, 'member', false)
+        await update(owner, 'user_groups', group, { description: null })
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+        expect(await groupsOf(owner, id)).toEqual([])
+    })
+
     test('a late attempt goes on after the parts that the first one deleted', async () => {
         const { id } = await server.signIn({ role: 'member' })
         const groups = Array.from({ length: 201 }, () => ({ id: newId(), name: newId() }))
