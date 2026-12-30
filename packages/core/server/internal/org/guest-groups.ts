@@ -70,7 +70,10 @@ async function rowsBefore(db: Tx, rows: readonly Membership[], time: number) {
     return rows.filter(({ id }) => (written.get(id) ?? timeOfId(id)) <= time)
 }
 
-/** Deletes those memberships of these users, at most `PART`, that `choose` gives. A run again deletes what is left. */
+/**
+ * Deletes those memberships of these users that `choose` gives, `PART` rows in one write. It takes at most `PART` users. A
+ * run again deletes what is left.
+ */
 async function removeInParts(
     db: AdminDb,
     userIds: readonly string[],
