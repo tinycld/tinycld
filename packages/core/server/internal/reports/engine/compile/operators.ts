@@ -267,7 +267,8 @@ const concat: Compile = (args, _facts, call) => {
 }
 
 /** Nothing counts as 0. */
-export const numberOf = ({ fragment: value }: SqlValue) => sql`coalesce(${value}, 0)`
+export const numberOf = ({ fragment: value, constant }: SqlValue) =>
+    typeof constant === 'number' ? value : sql`coalesce(${value}, 0)`
 
 /** A number that is no amount can have a part of a cent. */
 const hasPartOfCent = ({ type, constant }: SqlValue) =>

@@ -2,6 +2,7 @@ import {
     alias,
     type Expression,
     type ExpressionPart,
+    type Name,
     sql,
 } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { MOST_SCALE } from '@tinycld/core/shared/internal/reports/definition/functions'
@@ -83,7 +84,7 @@ type Sign = ' + ' | ' * '
 const GROUP = 4
 
 /** `((a0 + a1 + a2 + a3) + (a4 + a5))`. A group alone can pass the largest integer where the whole does not. */
-function inGroups(sign: Sign, terms: readonly Expression[]): Expression {
+function inGroups(sign: Sign, terms: readonly (Name | Expression)[]): Expression {
     if (terms.length <= GROUP) return sql`(${sql.join(terms, sign)})`
     const groups = Array.from({ length: Math.ceil(terms.length / GROUP) }, (_, i) =>
         inGroups(sign, terms.slice(i * GROUP, (i + 1) * GROUP))
@@ -91,12 +92,23 @@ function inGroups(sign: Sign, terms: readonly Expression[]): Expression {
     return inGroups(sign, groups)
 }
 
+const names: Name[] = []
+
+/** The name of a term. A long sum has many of them, so each is one object for all sums. */
+function nameAt(i: number): Name {
+    const name = names[i] ?? alias(`a${i}`)
+    names[i] = name
+    return name
+}
+
 /** With a real number in the terms, the result is a real number and never a failure. */
 function combined(sign: Sign, terms: readonly ExpressionPart[]): Expression {
-    const names = terms.map((_, i) => sql`${alias(`a${i}`)}`)
-    const result = inGroups(sign, names)
-    const types = names.map(name => sql`typeof(${name})`)
-    const columns = terms.map((term, i) => sql`${term} AS ${alias(`a${i}`)}`)
+    const result = inGroups(
+        sign,
+        terms.map((_, i) => nameAt(i))
+    )
+    const types = terms.map((_, i) => sql`typeof(${nameAt(i)})`)
+    const columns = terms.map((term, i) => sql`${term} AS ${nameAt(i)}`)
     return sql`(SELECT CASE WHEN typeof(${result}) = 'real' AND 'real' NOT IN (${sql.join(types, ', ')})
             THEN ${TOO_LARGE} ELSE ${result} END
         FROM (SELECT ${sql.join(columns, ', ')}))`
