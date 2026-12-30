@@ -144,7 +144,7 @@ function project(name: 'web' | 'native', files: TestFiles) {
             // The peers of a feature, from the paths that `ferrobase types` writes in it
             tsconfigPaths: true,
             // `@ferrobase/client` is a link to a directory that has no `node_modules`
-            dedupe: ['react', '@tanstack/db'],
+            dedupe: ['react', '@tanstack/db', 'yjs', 'y-protocols'],
         },
         test: {
             name,
