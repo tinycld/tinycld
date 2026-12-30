@@ -4969,7 +4969,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 **A page with a field**
 
 - **A page with a field has `KeyboardScrollView` of `@tinycld/core/client/components/KeyboardScrollView` in place of `ScrollView`.** It takes the same props. With a plain `ScrollView`, the keyboard covers the end of the page on both platforms, and the first press on a button only closes the keyboard.
-- On Android it ends at the top of the keyboard. On iOS it uses `automaticallyAdjustKeyboardInsets`. On the web it is a plain `ScrollView`. Add no `KeyboardAvoidingView` and no margin for the keyboard.
+- On a phone it makes room for the keyboard, and it scrolls until the button or the error text below the field shows. For more than that below a field, such as a hint and a button, give it `spaceBelowField`. On the web it is a plain `ScrollView`. Add no `KeyboardAvoidingView` and no margin for the keyboard.
 - `CoreSettingsScreen` brings it, but not with `isVirtualList`. **Remove the page `ScrollView` of a settings screen of core, with its padding**, or the screen has both two times.
 - It fills its parent, so the parent must have a height. Do not put it inside another scroll view.
 - These have it already: `CoreSettingsScreen` (not with `isVirtualList`), and `FormRenderer` with `scroll`. The screen of a package in `client.settings` brings its own.
