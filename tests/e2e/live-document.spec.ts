@@ -4,7 +4,7 @@ import type { Browser, Page } from '@playwright/test'
 import { withName } from './comment-steps'
 import { type NewMember, newMemberOf } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { loginAs, openSettings, PHONE, realtimeOutage } from './helpers'
+import { layoutSizeOf, loginAs, openSettings, PHONE, realtimeOutage } from './helpers'
 
 const LIST = '/livestub'
 
@@ -195,7 +195,7 @@ test('the right to edit and to read goes away and comes back', async ({
     await page.getByRole('button', { name: 'Let others read', exact: true }).click()
     await expect(body(other.page)).toHaveAttribute('contenteditable', 'false')
     await expect(body(other.page)).toContainText('Of Bea.')
-    await expect(statusOf(other.page)).toHaveText('You can read this document, but not change it')
+    await expect(statusOf(other.page)).toHaveText('You can only read this document')
     await expect(other.page.getByTestId('live-second')).toHaveText('readOnly, cannot edit')
 
     await page.getByRole('button', { name: 'Let others edit', exact: true }).click()
@@ -229,6 +229,11 @@ test('presence and an edit on a phone', async ({ page, browser, server, newMembe
     await typeAtEnd(other.page, 'From a phone.')
     await expect(body(page)).toContainText('From a phone.')
     await expect(statusOf(other.page)).toHaveText('')
+
+    await page.getByRole('button', { name: 'Let others read', exact: true }).click()
+    await expect(statusOf(other.page)).toHaveText('You can only read this document')
+    // One line of the small text
+    expect((await layoutSizeOf(statusOf(other.page))).height).toBeLessThanOrEqual(20)
     await other.context.close()
 })
 
