@@ -95,7 +95,7 @@ const nextFrame = async () => {
 test.each([
     'android',
     'ios',
-] as const)('the page scrolls until the button shows on %s', async os => {
+] as const)('the page asks for the offset that shows the button on %s', async os => {
     setOS(os)
     const scrolled = await openKeyboard('inside')
     expect(scrolled).toHaveBeenCalledWith(
@@ -152,7 +152,7 @@ test('the page scrolls again when the user comes back to a field from one outsid
 test.each([
     'android',
     'ios',
-] as const)('a page before the sign-in shows the hint and the button on %s', async os => {
+] as const)('a page before the sign-in has room for the hint and the button on %s', async os => {
     setOS(os)
     const scrolled = await openKeyboardOn(h(PreAuthScreen, null, ...fields), 'inside')
     expect(scrolled).toHaveBeenCalledWith(

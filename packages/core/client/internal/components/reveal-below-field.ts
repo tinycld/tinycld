@@ -73,7 +73,7 @@ export function useRevealBelowField(
             })
         // Android makes the scroll view smaller in the first frame. Before that, a page at its end cannot scroll on. And
         // with its new size, the scroll view starts a scroll of its own that ends when the field shows: this one comes
-        // after it and stops it.
+        // after it and stops it. iOS also scrolls to the field itself, and `offset` must have the end of that scroll.
         let frame = requestAnimationFrame(() => {
             frame = requestAnimationFrame(reveal)
         })
