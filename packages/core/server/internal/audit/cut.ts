@@ -3,7 +3,7 @@
 
 const TEXT_MAX = 2_000
 const LABEL_MAX = 200
-/** A setting can have JSON of 64 KiB (`SETTING_BYTES` of `schema/limits.ts`), and the log keeps each such value whole. */
+/** The JSON of a setting has no limit of its own. The log keeps a value up to 64 KiB whole. */
 const JSON_MAX = 64 * 1024
 
 /** The start of a long text, with a note of the full length. It never has half of a surrogate pair. */

@@ -90,7 +90,7 @@ From the server, in the app of the check. These parts are the 5,093 KiB of core.
 | `terms` | 8 |
 | `webhooks` | 22 |
 | `rpc` | 147 |
-| `shell/preference-count` (measured with a check of the size) | 8 |
+| `shell/preference-count` (measured when it also checked the size) | 8 |
 
 To print this table again (45 seconds):
 

@@ -1,5 +1,5 @@
-// The schema bounds the size of one preference. Without a limit of their number, one user could store so many rows that a
-// read of the rows of many users ends the memory of the server.
+// Without this limit, one user could store so many preferences that a read of the rows of many users ends the memory of the
+// server.
 import { hooks, reject, type Tx } from 'ferrobase:server'
 
 const MOST_PREFERENCES = 200

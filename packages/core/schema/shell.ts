@@ -9,7 +9,7 @@ import {
     text,
     user,
 } from '@ferrobase/client/schema'
-import { NAME_BYTES, PREFERENCE_BYTES, SETTING_BYTES } from './limits'
+import { NAME_BYTES } from './limits'
 import { isOwnerOrAdmin, notGuest } from './roles'
 
 // `name` was `key` in the old schema: Ferrobase refuses a SQLite keyword as the name of a field.
@@ -24,7 +24,7 @@ const hasNames = (row: Pick<RowProxy<typeof names>, 'app' | 'name'>) =>
 
 export const shell = {
     settings: collection({
-        fields: { ...names, value: json({ maxBytes: SETTING_BYTES }) },
+        fields: { ...names, value: json() },
         indexes: [{ fields: ['app', 'name'], unique: true }],
         // No client deletes a setting.
         rules: {
@@ -37,7 +37,7 @@ export const shell = {
         fields: {
             ...names,
             user: relation('users', { required: true, onDelete: 'cascade' }),
-            value: json({ maxBytes: PREFERENCE_BYTES }),
+            value: json(),
         },
         indexes: [{ fields: ['user', 'app', 'name'], unique: true }],
         rules: {

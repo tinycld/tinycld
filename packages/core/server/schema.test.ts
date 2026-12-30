@@ -17,7 +17,6 @@ import {
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
-import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
@@ -174,40 +173,20 @@ describe('settings', () => {
     })
 })
 
-/** A value whose JSON has this number of bytes. An `é` has two, so a count of characters is not enough. */
-const jsonOf = (bytes: number) => `é${'x'.repeat(bytes - 4)}`
-const KIB = 1024
 // An emoji has four bytes
 const LONGEST_NAME = '🙂'.repeat(NAME_BYTES / 4)
 const LONG_NAMES = [`${LONGEST_NAME}n`, 'n'.repeat(NAME_BYTES + 1)]
-/** The refusal of a value above the `maxBytes` of its field. These clients do not know the schema, so it is the server's. */
+/** The refusal of a text above the `maxBytes` of its field. These clients do not know the schema, so it is the server's. */
 const tooLongFor = (field: string) => ({ code: 'invalid_row', field })
 const refusal = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
 describe('the size of what a client stores', () => {
     const cases = [
-        { address: 'core/user_preferences', limit: 16 * KIB, writer: () => member },
-        { address: 'core/settings', limit: 64 * KIB, writer: () => admin },
+        { address: 'core/user_preferences', writer: () => member },
+        { address: 'core/settings', writer: () => admin },
     ]
     const rowFor = (address: string, client: Client, name: string) =>
         address === 'core/settings' ? setting(name) : preference(client.id, name)
-
-    test.each(cases)('$address takes a value up to its limit', async ({
-        address,
-        limit,
-        writer,
-    }) => {
-        const tooLarge = tooLongFor('value')
-        const client = writer()
-        const row = { ...rowFor(address, client, 'large'), value: jsonOf(limit) }
-        await insert(client, address, row)
-        const larger = { value: jsonOf(limit + 1) }
-        await expect(update(client, address, row.id, larger)).rejects.toMatchObject(tooLarge)
-        await expect(
-            insert(client, address, { ...rowFor(address, client, 'larger'), ...larger })
-        ).rejects.toMatchObject(tooLarge)
-        await update(client, address, row.id, { value: null })
-    })
 
     test.each(cases)('$address takes an app and a name up to their limit', async ({
         address,
@@ -229,32 +208,6 @@ describe('the size of what a client stores', () => {
                 await expect(update(client, address, row.id, long)).rejects.toMatchObject(tooLong)
             }
         }
-    })
-
-    // The check of the storage limit refuses a text too, but its hook parses the value
-    test('the size of a setting is checked before the hooks', async () => {
-        const large = { ...setting(STORAGE_LIMIT.name), value: jsonOf(64 * KIB + 1) }
-        await expect(insert(admin, 'core/settings', large)).rejects.toMatchObject(
-            tooLongFor('value')
-        )
-        const small = { ...large, value: 'x' }
-        await expect(insert(admin, 'core/settings', small)).rejects.toMatchObject(
-            refusal('bad_limit', 'value')
-        )
-    })
-
-    // A hook joins the stored steps and the new ones, and the check must see the result
-    test('the state of the setup stays below the limit when two saves are joined', async () => {
-        const stateOf = (letter: string) => ({
-            startedAt: 'now',
-            acknowledged: [letter.repeat(40 * KIB)],
-            skipped: [],
-        })
-        const row = { ...setting('setup.wizard'), value: stateOf('a') }
-        await insert(owner, 'core/settings', row)
-        await expect(
-            update(owner, 'core/settings', row.id, { value: stateOf('b') })
-        ).rejects.toMatchObject(tooLongFor('value'))
     })
 
     test('hidden_apps takes a name up to its limit', async () => {

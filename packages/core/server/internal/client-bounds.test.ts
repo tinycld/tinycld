@@ -436,10 +436,6 @@ describe('a setting of the classifier', () => {
                 bad
             )
         }
-        // The schema refuses a value that is too large before the hook runs
-        await expect(
-            insert(boss, 'core/settings', setting(name, 'x'.repeat(900_000)))
-        ).rejects.toMatchObject({ code: 'invalid_row', field: 'value' })
         const row = await insert(boss, 'core/settings', setting(name, min))
         await update(boss, 'core/settings', String(row.id), { value: max })
         await expect(
