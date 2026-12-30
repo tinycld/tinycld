@@ -3,7 +3,13 @@ import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, createLiveQueryCollection, eq, type Transaction } from '@tanstack/db'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
-    explained,
+    CREATE_TEXTS,
+    type LabelInput,
+    type NewLabel,
+    UPDATE_TEXTS,
+    useLabelWrites,
+} from '@tinycld/core/client/internal/lib/labels/label-writes'
+import {
     hasCode,
     isGone,
     type RefusalTexts,
@@ -12,21 +18,9 @@ import {
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
 import { inTime } from '@tinycld/core/client/internal/lib/time-limit'
-import {
-    type FormErrorHandler,
-    handleMutationErrorsWithForm,
-} from '@tinycld/core/client/lib/errors'
 import { useMutation, useStagedMutation } from '@tinycld/core/client/lib/mutations'
-import { type NewRecord, saveNewRecord } from '@tinycld/core/client/lib/new-record'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
-import { UserError } from '@tinycld/core/client/lib/user-error'
 import schema from '@tinycld/core/schema'
-import type { FieldValues } from 'react-hook-form'
-
-interface LabelInput {
-    name: string
-    color: string
-}
 
 /** `collection` is the address of the collection of the record, such as `widgets/parts`. */
 interface AssignmentTarget {
@@ -38,15 +32,8 @@ interface AssignmentTarget {
 type Operation = 'create' | 'update' | 'delete' | 'assign' | 'unassign'
 
 const TEXTS: Record<Operation, RefusalTexts> = {
-    create: {
-        rule_denied: 'You cannot make this label.',
-        conflict: 'The label was not saved. Try again.',
-    },
-    update: {
-        rule_denied: 'You cannot change this label.',
-        not_found: 'This label does not exist now.',
-        conflict: 'The label was not saved. Try again.',
-    },
+    create: CREATE_TEXTS,
+    update: UPDATE_TEXTS,
     delete: { rule_denied: 'You cannot change this label.' },
     assign: { rule_denied: 'You cannot use this label.' },
     unassign: { rule_denied: 'You cannot change the labels of this item.' },
@@ -75,14 +62,14 @@ async function deleteFound(found: FoundRows, remove: (ids: string[]) => Transact
 }
 
 /**
- * The writes of labels. Each failure shows a message, so a caller needs no `onError`. A form that makes or changes a
- * label gives itself as `form`, and then gets those errors.
+ * The writes of labels. Each failure shows a message, so a caller needs no `onError`.
  *
  *     const { assignLabel } = useLabelMutations()
  *     assignLabel.mutate({ labelId, recordId, collection: 'widgets/parts' })
  */
-export function useLabelMutations<T extends FieldValues = FieldValues>(form?: FormErrorHandler<T>) {
+export function useLabelMutations() {
     const { userId } = useFerrobase()
+    const { create, change } = useLabelWrites()
     const core = usePackage('core')
     const labels = core.collection(schema.labels)
     const assignments = core.collection(schema.label_assignments)
@@ -97,53 +84,21 @@ export function useLabelMutations<T extends FieldValues = FieldValues>(form?: Fo
             })
             return
         }
-        const isOfForm = operation === 'create' || operation === 'update'
-        const texts = TEXTS[operation]
-        if (!form || !isOfForm) {
-            showRefusal(`labels.${operation}`, texts)(error)
-            return
-        }
-        const options = { operation: `labels.${operation}`, collection: 'core/labels' }
-        handleMutationErrorsWithForm({ ...form, ...options })(explained(error, texts))
+        showRefusal(`labels.${operation}`, TEXTS[operation])(error)
     }
-
-    const changeLabel = ({ id, name, color }: LabelInput & { id: string }) =>
-        labels.update(id, draft => {
-            draft.name = name
-            draft.color = color
-        })
 
     const createLabel = useMutation({
         /**
          * `record` comes from `useNewRecordId`. `isShared` makes a label for each member. Only an owner or an admin may do
          * it, and it is fixed after that.
          */
-        mutationFn: ({
-            record,
-            name,
-            color,
-            isShared = false,
-        }: LabelInput & { record: NewRecord; isShared?: boolean }) => {
-            const kind = isShared
-                ? ({ scope: 'shared', user: null } as const)
-                : ({ scope: 'personal', user: userId } as const)
-            return saveNewRecord(labels, record, {
-                values: { name, color },
-                insert: id => labels.insert({ id, name, color, ...kind }),
-                change: (id, changed) =>
-                    labels.update(id, draft => {
-                        Object.assign(draft, changed)
-                    }),
-            })
-        },
+        mutationFn: (label: NewLabel) => create(label),
         onError: showError('create'),
     })
 
     const updateLabel = useMutation({
-        mutationFn: function* (input: LabelInput & { id: string }) {
-            if (!labels.has(input.id)) throw new UserError('This label does not exist now.')
-            yield changeLabel(input)
-        },
+        mutationFn: ({ id, ...changed }: Partial<LabelInput> & { id: string }) =>
+            change(id, changed),
         onError: showError('update'),
     })
 

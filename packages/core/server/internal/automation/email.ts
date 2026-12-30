@@ -10,6 +10,7 @@ import {
 import { RateLimited, sendOnce } from '@tinycld/core/server/internal/automation/budget'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { cutText } from '@tinycld/core/server/internal/automation/cut-text'
+import { skipForDemoUser } from '@tinycld/core/server/internal/automation/demo-owner'
 import { allEntries, COLLECTION_OF_SIGN_IN } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { EMAILS } from '@tinycld/core/server/internal/automation/limits'
@@ -143,14 +144,13 @@ export const sendEmail: CoreSend = {
     // The server continues the send, because `mail.send` takes no signal
     tooLate: 'The mail server did not answer in time. The email can still arrive.',
     async run(step, { params, signal }) {
+        await skipForDemoUser(step)
         const isOfValue = hasValue(step.action.params.to, step.fields)
         const message = {
             to: recipientOf(params.to ?? '', isOfValue),
             subject: subjectOf(params.subject ?? ''),
             text: textOf(params.body ?? ''),
         }
-        // Owed: here an email of a rule of the demo user is skipped, with `isDemoUser` of `server/demo` (G10). Before the
-        // guards and the claim, so that it takes no place in the hour.
         await checkGuards(step)
         await checkRecipient(step, isOfValue)
         await sendOnce(step, EMAILS, signal, () => send(message, step, isOfValue))

@@ -405,8 +405,10 @@ send, nobody knows if the message left. So the run shows "The server stopped
 during this action. It was not repeated.", and the rule goes on with its next
 action.
 
-**A demo account must send nothing outside.** The two actions do not check this
-yet. Each one gets the check when G10 closes.
+**A rule of a demo user sends no email and calls no web address.** Visitors with
+no account share such a user. The two actions are skipped, and the run shows "This
+is a demo, so nothing was sent." It takes no place in the hour. A demo user gets a
+notification in the app, and no push.
 
 ## The action that sends a notification
 
@@ -443,16 +445,17 @@ yet. Each one gets the check when G10 closes.
 One job starts the rules for an event. It has five attempts, in about 150 s.
 
 **No job reads a record whose texts are too long for its memory**
-(`MAX_ROW_READ` in `memory-cost.ts`). Each rule gets a run with the error "The
-texts of this item are too long, so no rule can use it. No action was done. This
-does not count as a failure of the rule." This is also for a rule whose
+(`MAX_ROW_READ` in `memory-cost.ts`), or that has more than 4 MiB for another
+reason, such as a JSON value. Each rule gets a run with the error "This item is
+too large, so no rule can use it. No action was done. This does not count as a
+failure of the rule." This is also for a rule whose
 conditions do not use the text. `accepts`, `owners`, `wantsRule` and `onRun` get
 the record with the first 8 KiB of each text. It has a JSON value or files only in
 a field that the trigger or `ownerFields` names. `onRun` has the names of these
 texts in `cutFields`. A deleted record is different: its rules run, with the
-first 8 KiB of each text. JSON values count for this limit only beside long texts
-(from about 580,000 characters): the row can then have 4 MiB. With shorter texts, a
-JSON value of some MiB ends the attempts as below.
+first 8 KiB of each text. With many long texts or much JSON, each text is shorter,
+so that all fit in one job. A JSON value below 4 MiB with very many small values can
+still fill the memory, and ends the attempts as below.
 
 - **Each new attempt writes fewer runs.** The sizes are 100, 25, 6 and 1. A next
   job does the rest, and its size grows again when the writes are fast. It stays

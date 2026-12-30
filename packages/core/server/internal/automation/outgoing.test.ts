@@ -1218,18 +1218,43 @@ describe('on a server that reaches the test servers', () => {
         if (scope === 'org') await remove(boss, 'core/rules', id)
     })
 
-    /** Past the server, which takes 1 MiB in one write of a client. One read in a job gives 4 MiB at most. */
-    function makeTooLarge(id: string) {
+    /** A write past the server. */
+    function writeDirectly(sql: string, ...values: string[]) {
         const database = new DatabaseSync(join(data, 'db/data.sqlite'))
         try {
             database.exec('PRAGMA busy_timeout = 10000')
-            database
-                .prepare('UPDATE widgets_parts SET title = ? WHERE id = ?')
-                .run('x'.repeat(5 * 1024 * 1024), id)
+            database.prepare(sql).run(...values)
         } finally {
             database.close()
         }
     }
+
+    /** The server takes 1 MiB in one write of a client. One read in a job gives 4 MiB at most. */
+    const makeTooLarge = (id: string) =>
+        writeDirectly(
+            'UPDATE widgets_parts SET title = ? WHERE id = ?',
+            'x'.repeat(5 * 1024 * 1024),
+            id
+        )
+
+    test('a rule of a demo user sends no email and calls no address', async () => {
+        const [mails, posts] = [smtp.connections, hook.requests.length]
+        // Only a seed or a package makes a demo user, and this server has none
+        writeDirectly('UPDATE users SET demo_package = ? WHERE id = ?', 'widgets', member.id)
+        const [email, webhook] = [emailTo('ada@x.test'), { ...webhookTo(hook.url), uid: 'b' }]
+        const { id } = await makeRule(member, email, { actions: [email, webhook] })
+        await fire(member, [part(member)])
+        const message = 'This is a demo, so nothing was sent.'
+        expect(await resultsOf(member, id)).toEqual([
+            { ref: email.ref, status: 'skipped', message },
+            { ref: webhook.ref, status: 'skipped', message },
+        ])
+        expect([smtp.connections, hook.requests.length]).toEqual([mails, posts])
+        for (const kind of ['email', 'webhook']) {
+            const key = `budget:${kind}:person:${member.id}`
+            expect(await probe(boss, { op: 'get', key }), key).toBeNull()
+        }
+    })
 
     test('a related record that is too large to read has no name, and the action goes on', async () => {
         const whole = part(member)
