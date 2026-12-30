@@ -78,8 +78,12 @@ function socketOf(auth: Session['auth']) {
     return (url: string): WebSocket => {
         const socket = new WebSocket(url)
         const sessionId = auth.session?.id
+        // An impersonation has a session of its own, and `auth.session` stays the one of the superuser
+        const { impersonating } = auth
+        const isPresent = () =>
+            auth.session?.id === sessionId && auth.impersonating === impersonating
         socket.addEventListener('close', event => {
-            if (!SESSION_CLOSE_CODES.has(event.code) || auth.session?.id === sessionId) return
+            if (!SESSION_CLOSE_CODES.has(event.code) || isPresent()) return
             Object.defineProperty(event, 'code', { value: undefined })
         })
         return socket

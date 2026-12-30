@@ -344,8 +344,8 @@ describe('a change of the user', () => {
 
 describe('the Db of the app', () => {
     /** Signs in on the current session, which stays the same object. */
-    async function signIn(email: string): Promise<Db> {
-        await currentSession()?.signIn(email, PASSWORD)
+    async function signIn(email: string, password = PASSWORD): Promise<Db> {
+        await currentSession()?.signIn(email, password)
         const db = currentDb()
         if (db === null) throw new Error('a signed-in user has no Db')
         return db
@@ -418,12 +418,11 @@ describe('the Db of the app', () => {
         expect(seen).toEqual([null, member])
     })
 
-    // On a slow network the server ends the session before it reads the close of the socket, and its own close arrives
-    // after the next sign-in
-    test.each([
-        ['on this device', false],
-        ['on each device', true],
-    ])('a close of the old session after a sign-out %s leaves the new one', async (_, everywhere) => {
+    /**
+     * The next sockets are as on a slow network: the server ends the session before it reads their close, and its own
+     * close waits. `code` is the one of that close. `restore` makes normal sockets again.
+     */
+    function slowSockets() {
         const arrived = Promise.withResolvers<number>()
         const released = Promise.withResolvers<void>()
         const given = Promise.withResolvers<void>()
@@ -441,25 +440,77 @@ describe('the Db of the app', () => {
                 })
             }
         }
-        setActiveServer(server.url)
         vi.stubGlobal('WebSocket', SlowSocket)
         onTestFinished(() => {
             vi.unstubAllGlobals()
         })
+        return {
+            code: arrived.promise,
+            restore: () => vi.stubGlobal('WebSocket', RealSocket),
+            giveClose: () => {
+                released.resolve()
+                return given.promise
+            },
+        }
+    }
+
+    test.each([
+        ['on this device', false],
+        ['on each device', true],
+    ])('a close of the old session after a sign-out %s leaves the new one', async (_, everywhere) => {
+        setActiveServer(server.url)
+        const slow = slowSockets()
         const old = await signIn(OWNER)
         await settled(old)
-        vi.stubGlobal('WebSocket', RealSocket)
+        slow.restore()
 
         const { isEnded } = await signOutOf(old.auth, { everywhere })
         expect(await isEnded).toBe(true)
-        expect(await arrived.promise).toBe(4003)
+        expect(await slow.code).toBe(4003)
         const next = await signIn(OWNER)
-        released.resolve()
-        await given.promise
+        await slow.giveClose()
         expect(next.auth.state).toBe('signedIn')
         expect(currentDb()).toBe(next)
         await settled(next)
         await next.auth.signOut()
+    })
+
+    test('a close of an impersonation that ended leaves the session of the superuser', async () => {
+        setActiveServer(server.url)
+        const target = await signIn(MEMBER)
+        const superuser = await signIn('admin@tinycld.org', 'AdminPass1234!')
+        const { auth } = superuser
+        await settled(superuser)
+        const slow = slowSockets()
+        await auth.impersonate(target.userId)
+        const acting = currentDb()
+        if (acting === null) throw new Error('an impersonation has no Db')
+        await settled(acting)
+        slow.restore()
+
+        await auth.stopImpersonation()
+        expect(await slow.code).toBe(4003)
+        await slow.giveClose()
+        expect(auth.state).toBe('signedIn')
+        expect(currentDb()?.userId).toBe(superuser.userId)
+        await auth.signOut()
+    })
+
+    test('the end of the session before connects the present one again', async () => {
+        setActiveServer(server.url)
+        const db = await signIn(OWNER)
+        await settled(db)
+        const before = db.auth.session?.id ?? ''
+        expect(await signIn(OWNER)).toBe(db)
+        expect(db.auth.session?.id).not.toBe(before)
+
+        const ready = vi.fn()
+        db.connection.onReady?.(ready)
+        ready.mockClear()
+        await db.auth.endSession(before)
+        await untilPasses(() => expect(ready).toHaveBeenCalledTimes(1))
+        expect(db.auth.state).toBe('signedIn')
+        await db.auth.signOut()
     })
 
     test('the end of the present session by the server signs the user out', async () => {
