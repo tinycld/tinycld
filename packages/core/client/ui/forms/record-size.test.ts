@@ -139,18 +139,18 @@ async function refusalOf(result: PatchResult | null, live: Gadget, forms: Forms)
 describe('the size of the custom fields in the form of a record', () => {
     it('counts the values of an earlier form, and says how to make them smaller', async () => {
         const forms = [formOf('f', [note])]
-        const { page, patch } = start(forms, { memo: 'a'.repeat(127_000) })
+        const { page, patch } = start(forms, { memo: 'a'.repeat(255_000) })
         await type(page, 'note', 'b'.repeat(9_000))
         expect(await patch()).toBeNull()
         expect(aboveForm(page)).toContain('"memo", a field that an earlier form of this record had')
         await type(page, 'note', 'b')
         expect(aboveForm(page)).toBeNull()
-        expect((await patch())?.fields).toEqual({ memo: 'a'.repeat(127_000), note: 'b' })
+        expect((await patch())?.fields).toEqual({ memo: 'a'.repeat(255_000), note: 'b' })
     })
 
     it('shows the message for a field that a rule hides', async () => {
         const forms = [formOf('f', [big, note], [hideBig])]
-        const { page, patch } = start(forms, { big: 'a'.repeat(127_000) }, 'Hide')
+        const { page, patch } = start(forms, { big: 'a'.repeat(255_000) }, 'Hide')
         await type(page, 'note', 'b'.repeat(9_000))
         expect(await patch()).toBeNull()
         expect(aboveForm(page)).toContain('"The big", which a rule of the form hides now')
@@ -158,7 +158,7 @@ describe('the size of the custom fields in the form of a record', () => {
 
     it('shows that message also in a form that saves by itself', async () => {
         const forms = [formOf('f', [big, note], [hideBig])]
-        const fields = { big: 'a'.repeat(127_000) }
+        const fields = { big: 'a'.repeat(255_000) }
         const saved: Record<string, unknown>[] = []
         const record: Gadget = { id: 'w', title: 'Hide', form: 'f', fields }
         const save = async (split: { fields: Record<string, unknown> }) => {
@@ -179,7 +179,7 @@ describe('the size of the custom fields in the form of a record', () => {
     })
 
     it('takes the error away when another field gets shorter', async () => {
-        const { page, patch } = start([formOf('f', [big, note])], { big: 'a'.repeat(127_000) })
+        const { page, patch } = start([formOf('f', [big, note])], { big: 'a'.repeat(255_000) })
         await type(page, 'note', 'b'.repeat(9_000))
         expect(await patch()).toBeNull()
         expect(errorOf(page, 'big')).toContain('The most is in "The big". Make it shorter.')
@@ -192,7 +192,7 @@ describe('the size of the custom fields in the form of a record', () => {
 
     it('lets a column above the limit get smaller in steps, as the server does', async () => {
         const forms = [formOf('f', [big, note])]
-        const fields = { big: 'a'.repeat(150_000), note: 'bb' }
+        const fields = { big: 'a'.repeat(300_000), note: 'bb' }
         const { page, now, patch } = start(forms, fields)
         await type(page, 'note', 'b')
         const result = await patch()
@@ -223,7 +223,7 @@ describe('the size of the custom fields in the form of a record', () => {
         }
         await type(page, 'title', 'T')
         await type(page, 'note', 'b'.repeat(9_000))
-        await act(async () => create?.form.setValue('big', 'a'.repeat(127_000)))
+        await act(async () => create?.form.setValue('big', 'a'.repeat(255_000)))
         expect(await submit()).toBeNull()
         expect(errorOf(page, 'big')).toContain('The custom fields are too large')
         await type(page, 'note', 'b')
@@ -588,10 +588,10 @@ describe('a form that changes while a person types', () => {
 
     it('counts a save on its way in the size of the next one', async () => {
         const forms = [formOf('f', [big, note])]
-        const { page, now, patch } = start(forms, { big: 'a'.repeat(120_000) })
+        const { page, now, patch } = start(forms, { big: 'a'.repeat(248_000) })
         await type(page, 'note', 'b'.repeat(9_000))
         expect(await patch()).not.toBeNull()
-        const longer = 'a'.repeat(127_000)
+        const longer = 'a'.repeat(255_000)
         await act(async () => now().form.setValue('big', longer, { shouldDirty: true }))
         expect(await patch()).toBeNull()
         expect(errorOf(page, 'big')).toContain('too large')

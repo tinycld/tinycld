@@ -159,6 +159,19 @@ routes.post('/probe/submissions', async (request, ctx) => {
     return Response.json(true)
 }, { public: true })
 
+// A row with answers of \`bytes\` of JSON text, which no submit makes. It gives the refusal of the server, or null
+routes.post('/probe/answers', async (request, ctx) => {
+    const { form, publication, bytes } = await request.json()
+    const answers = { t: 'x'.repeat(bytes - '{"t":""}'.length) }
+    const row = { form, publication, client_id: 'sized-' + bytes, created: Date.now(), answers }
+    try {
+        await ctx.admin.db.create('core/form_submissions', row)
+    } catch (error) {
+        return Response.json({ code: error.code, field: error.field })
+    }
+    return Response.json(null)
+}, { public: true })
+
 routes.post('/probe/prune', async (request, ctx) => {
     const { now, publication, after = null, isLate = false } = await request.json()
     return Response.json(await prune(ctx.admin.db, publication, after, now, () => isLate))
@@ -276,6 +289,8 @@ export interface FormsServer {
     fits: (limit: Limit, form: Form, count: number) => Promise<boolean>
     /** A stamp of the form that the server takes for one that is too young. */
     youngStamp: (form: Form) => Promise<string>
+    /** Stores a submission with answers of `bytes`, and gives the refusal of the server, or null. */
+    storeAnswers: (form: Form, bytes: number) => Promise<{ code: string; field: string } | null>
     /** Stores `count` files for a field, and gives their tickets. */
     tickets: (form: Form, client: string, field: string, count: number) => Promise<string[]>
     /** The uploads of the form that are open. */
@@ -378,6 +393,8 @@ export async function startFormsServer(
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })
     const hold = (ms: number) => probe('hold', { ms })
+    const storeAnswers = ({ id, publication }: Form, bytes: number) =>
+        probe('answers', { form: id, publication, bytes })
 
     /** The files of one row. In parts: each file is a commit, and a busy machine makes 100 of them take 10 s. */
     async function storedFiles(count: number) {
@@ -442,6 +459,7 @@ export async function startFormsServer(
         networkPlaces,
         anonymous,
         hold,
+        storeAnswers,
         submissions,
         prune,
         lateRun,

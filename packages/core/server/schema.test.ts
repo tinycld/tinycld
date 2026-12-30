@@ -1,5 +1,6 @@
 import { connect, FerrobaseError, newId, type Row } from '@ferrobase/client'
 import { NAME_BYTES } from '@tinycld/core/schema/limits'
+import { largeDefinition } from '@tinycld/core/server/internal/forms/fixtures/large-definitions'
 import {
     type Client,
     denied,
@@ -17,7 +18,9 @@ import {
     syncUrl,
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
+import { DEFINITION_MAX_BYTES } from '@tinycld/core/shared/internal/lib/forms/definition-size'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
+import { utf8Size } from '@tinycld/core/shared/internal/lib/utf8-size'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 
 let server: TestServer
@@ -646,6 +649,36 @@ describe('users', () => {
         for (const [client, row] of expected) {
             expect(await userRow(client, leaver.id)).toEqual(row)
         }
+    })
+})
+
+describe('the size of the definition of a form', () => {
+    const create = (definition: unknown) => {
+        const id = newId()
+        return insert(admin, 'core/forms', {
+            id,
+            host: 'core:web_form',
+            name: 'Order',
+            slug: `size_${id.toLowerCase()}`,
+            definition: definition as Row,
+            is_default: false,
+            archived: false,
+            position: 1,
+        })
+    }
+
+    // The hook calls this one not valid, so the refusal of the size shows that no hook ran before it
+    test('a definition above its limit is refused before the hooks', async () => {
+        const large = { junk: 'x'.repeat(DEFINITION_MAX_BYTES) }
+        await expect(create(large)).rejects.toMatchObject(tooLongFor('definition'))
+    })
+
+    test('a definition that the defaults of the hook take above its limit is refused', async () => {
+        const full = largeDefinition('fields', 1.2 * DEFINITION_MAX_BYTES)
+        const fields = full.fields.map(({ width, required, hidden, ...field }) => field)
+        const sent = { ...full, fields }
+        expect(utf8Size(JSON.stringify(sent))).toBeLessThanOrEqual(DEFINITION_MAX_BYTES)
+        await expect(create(sent)).rejects.toMatchObject(tooLongFor('definition'))
     })
 })
 

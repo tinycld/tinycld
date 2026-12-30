@@ -27,9 +27,10 @@ export type Submission = z.infer<typeof submissionSchema>
 
 /** The body of a page is some 5 deep. */
 const MAX_DEPTH = 16
-// A call of a route has 16 MiB, and a JSON value takes far more memory than its text. An object with keys of its own
-// takes the most, so objects have a limit of their own. A form has no limit of rows for its tables: these allow some
-// 4,900 rows of 2 cells each
+// A call of a route has 16 MiB, and a JSON value takes far more memory than its text: it ends at some 15,000 rows of 2
+// cells, or 60,000 empty objects. An object with keys of its own takes the most, so objects have a limit of their own.
+// Any visitor can send as much as these permit, and no person types more. A form has no limit of rows for its tables:
+// these allow some 4,900 rows of 2 cells each
 const MAX_OBJECTS = 5_000
 const MAX_VALUES = 20_000
 

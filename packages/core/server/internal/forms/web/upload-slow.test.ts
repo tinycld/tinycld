@@ -120,7 +120,15 @@ describe('the uploads of a form at one time', () => {
         const headers = { 'X-Forwarded-For': '203.0.113.9' }
         const one = { ...visit, upload: { ...visit.upload, headers } }
         const open = Array.from({ length: PLACES }, () => held(one))
+        // Each of the others has its refusal before the drop: one that the server takes later would get a free place.
+        // The answer can be lost, because the client still writes
+        let ended = 0
+        const count = () => {
+            ended += 1
+        }
+        for (const { answer } of open) answer.then(count, count)
         await places(visit, 4)
+        await untilPasses(async () => expect(ended).toBe(PLACES - 4))
         const refused = await send(one, 'a')
         expect(refused.status).toBe(503)
         expect(refused.headers.get('retry-after')).toBe('10')
