@@ -65,7 +65,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
         field,
         fieldState: { error },
     } = useController({ name, control })
-    const triggerRef = useFieldFocus(field, focusOnMount)
+    const triggerRef = useFieldFocus(field, { callerRef: focusOnMount })
 
     const { note, noteId } = useInputNote({
         name,

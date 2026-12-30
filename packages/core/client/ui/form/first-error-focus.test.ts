@@ -23,7 +23,7 @@ import { TableField } from '@tinycld/core/client/ui/forms/fields/TableField'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
 import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
 import { type ReactNode, useRef } from 'react'
-import { type Control, set, type UseFormReturn } from 'react-hook-form'
+import { type Control, set, type UseFormReturn, useFormState } from 'react-hook-form'
 import { AccessibilityInfo, Platform, View, type ViewInstance } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -39,9 +39,14 @@ afterEach(() => {
 })
 
 const BAD = 'This value is bad'
+/** The check of a submit waits for it, so that a test can see the form while it is busy. */
+let checked: Promise<void> | undefined
 const schema = z.object({
     first: z.string(),
-    bad: z.unknown().refine(() => false, BAD),
+    bad: z.unknown().refine(async () => {
+        await checked
+        return false
+    }, BAD),
     last: z.string().min(1),
 })
 
@@ -297,6 +302,58 @@ test.each([
     await vi.waitFor(() =>
         expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ top: 160 }))
     )
+})
+
+/** As React Native: it remembers the last input that it focused, also when the phone refused that, and does not try again. */
+function focusAsPhone(): void {
+    const focus = HTMLElement.prototype.focus
+    let last: HTMLElement | null = null
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
+        if (last === this) return
+        last = this
+        if (!(this as HTMLInputElement).readOnly) focus.call(this)
+    })
+}
+
+const lockable: [name: string, draw: (control: Control<Values>, isBusy: boolean) => ReactNode][] = [
+    [
+        'TextInput',
+        (control, isBusy) => h(TextInput<Values>, { control, ...field, editable: !isBusy }),
+    ],
+    [
+        'TextAreaInput',
+        (control, isBusy) => h(TextAreaInput<Values>, { control, ...field, editable: !isBusy }),
+    ],
+    [
+        'NumberInput',
+        (control, isBusy) => h(NumberInput<Values>, { control, ...field, disabled: isBusy }),
+    ],
+]
+
+test.each(
+    lockable
+)('on a phone, a refused submit gives the focus to an input that is locked while the form is busy: %s', async (_name, draw) => {
+    setOS('ios')
+    Object.assign(AccessibilityInfo, { announceForAccessibilityWithOptions: () => {} })
+    focusAsPhone()
+    const Busy = ({ control }: { control: Control<Values> }) =>
+        draw(control, useFormState({ control }).isSubmitting)
+    const check = Promise.withResolvers<void>()
+    checked = check.promise
+    show(control => h(Busy, { control }), '')
+    const input = screen.getByRole('textbox', { name: 'Bad' })
+    let submitted: Promise<void> | undefined
+    await act(async () => {
+        submitted = form.handleSubmit(() => {})()
+    })
+    expect(input).toHaveProperty('readOnly', true)
+    await act(async () => {
+        check.resolve()
+        await submitted
+        await new Promise(resolve => setTimeout(resolve, 5))
+    })
+    expect(input).toHaveProperty('readOnly', false)
+    expect(document.activeElement).toBe(input)
 })
 
 test('on a phone, a refused submit moves the cursor of a screen reader to a choice', async () => {

@@ -174,7 +174,7 @@ function FieldNumberInput<T extends FieldValues>(
         field,
         fieldState: { error },
     } = useController({ name, control })
-    const inputRef = useFieldFocus(field, props.inputRef)
+    const inputRef = useFieldFocus(field, { callerRef: props.inputRef, isEditable: !disabled })
 
     const [typed, setTyped] = useState<TypedText | null>(null)
 

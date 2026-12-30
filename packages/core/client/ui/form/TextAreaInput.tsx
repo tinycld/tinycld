@@ -80,7 +80,9 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
         field,
         fieldState: { error },
     } = useController({ name, control })
-    const ref = useFieldFocus<TextInputInstance>(field)
+    const ref = useFieldFocus<TextInputInstance>(field, {
+        isEditable: inputProps.editable !== false,
+    })
 
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
