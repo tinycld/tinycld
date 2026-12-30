@@ -7,8 +7,8 @@ import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { commentProblem, parseMentions } from '@tinycld/core/shared/lib/comments'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-// How much a hook reads of what a client sent. A hook that runs too long stops a runtime of the server (G132), so these
-// tests count the work, and a refusal alone is not sufficient.
+// How much a hook reads of what a client sent. A hook has little time, and a write fails when its hooks use
+// all of it. So these tests count the work, and a refusal alone is not sufficient.
 
 provideNotificationKinds('gizmos', [
     {
