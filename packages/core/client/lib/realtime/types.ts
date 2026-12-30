@@ -23,8 +23,13 @@ export interface DocumentRoom {
     /** Why the room did not open, or why it ended. A screen tests its `code`. */
     error: FerrobaseError | null
     canEdit: boolean
-    /** False while the server has not acknowledged an edit. Such an edit is only in the memory of the app. */
-    isSaved: boolean
+    /**
+     * An edit has waited a second or more with no `ack` of the server, or waits while the status is not `synced`. Normal
+     * typing never sets it. Such an edit is only in the memory of the app.
+     */
+    isUnsaved: boolean
+    /** True while the server does not have all edits, exact at the call: for a leave guard. It renders nothing. */
+    hasPendingEdits: () => boolean
     /** The signed-in user, for `collab` of the editor. Undefined until the name is known. */
     user: RoomUser | undefined
 }

@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 const nothingToFollow = () => () => {}
 const loading = () => LOADING
+const nothingPending = () => false
 
 /**
  * The live room of a document: `documentId` is the value of a `yjs` field, and null opens nothing. All parts of the app
@@ -63,7 +64,13 @@ export function useDocumentRoom(documentId: string | null): DocumentRoom {
         room?.getState ?? loading,
         room?.getState ?? loading
     )
-    return { ...state, doc: room?.doc ?? null, awareness: room?.awareness ?? null, user }
+    return {
+        ...state,
+        doc: room?.doc ?? null,
+        awareness: room?.awareness ?? null,
+        user,
+        hasPendingEdits: room?.hasPendingEdits ?? nothingPending,
+    }
 }
 
 /** The signed-in user as the others see them, from their live row, so that a new name shows. */

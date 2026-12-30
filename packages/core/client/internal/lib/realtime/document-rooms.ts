@@ -13,8 +13,11 @@ import * as Y from 'yjs'
 /** A room with no part stays this long, so that a new mount and a change of the screen do not leave and join again. */
 const LEAVE_AFTER_MS = 1_000
 
-// The provider has no event for an `ack` (G166 in `FERROBASE-GAPS.md`), so `pending` is read on a timer while it is not 0.
-const UNSAVED_CHECK_MS = 400
+/** With no `ack` for this time while edits wait, they are late. Typing alone never is: each letter brings an `ack`. */
+const LATE_AFTER_MS = 1_000
+
+// The provider has no event for an `ack` (G166 in `FERROBASE-GAPS.md`), so `pending` is read on a timer while edits wait
+const UNSAVED_CHECK_MS = 250
 
 /** The ends that are a normal part of the use: nobody must look into them. */
 const EXPECTED_ENDS: ReadonlySet<string> = new Set([
@@ -30,7 +33,8 @@ export interface RoomState {
     reason: ReadOnlyReason
     error: FerrobaseError | null
     canEdit: boolean
-    isSaved: boolean
+    /** An edit is late: see `DocumentRoom` */
+    isUnsaved: boolean
 }
 
 export const LOADING: RoomState = {
@@ -38,7 +42,7 @@ export const LOADING: RoomState = {
     reason: null,
     error: null,
     canEdit: false,
-    isSaved: true,
+    isUnsaved: false,
 }
 
 /** The place of one part of the app in a room. */
@@ -66,6 +70,11 @@ export class DocumentRoomLink {
     private presence: Presence = {}
     // A provider that the room closed had edits with no `ack`. The new one does not count them
     private hasEarlierEdits = false
+    // The server has not said that it has all edits of this client
+    private hasEdits = false
+    // The `ack`s come in order, so a `pending` below the one of the read before says that the server takes edits
+    private lastPending = 0
+    private progressAt = 0
     private isEnded = false
     private checkTimer: ReturnType<typeof setTimeout> | undefined
     private leaveTimer: ReturnType<typeof setTimeout> | undefined
@@ -90,7 +99,11 @@ export class DocumentRoomLink {
             this.isPageAway = isAway
             this.showPresence()
         })
+        // Before an edit adds to `pending`, so that an `ack` since the last read shows
+        this.doc.on('beforeTransaction', this.readProgress)
         this.doc.on('update', this.noteUpdate)
+        // After each listener of `update`, also the one of the provider, which counts the edit
+        this.doc.on('afterAllTransactions', this.readProgress)
     }
 
     get hasEnded(): boolean {
@@ -98,6 +111,13 @@ export class DocumentRoomLink {
     }
 
     readonly getState = (): RoomState => this.state
+
+    /** True when the server does not have all edits, exact at the call. */
+    readonly hasPendingEdits = (): boolean => {
+        // A provider that ended dropped its edits, so its `pending` says nothing
+        if (this.isEnded || this.provider === null) return this.hasEdits
+        return this.provider.pending > 0 || this.hasEarlierEdits
+    }
 
     readonly subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener)
@@ -151,9 +171,9 @@ export class DocumentRoomLink {
         let { canEdit } = this.state
         if (status === 'synced') canEdit = true
         if (status === 'readOnly' || status === 'refused') canEdit = false
-        const isSaved = provider.pending === 0 && !this.hasEarlierEdits
-        if (isSaved && status === 'synced') this.forgetReopen()
-        this.set({ status, reason, canEdit, isSaved })
+        // At a change of the status the provider counts its edits anew, so a lower number is no `ack` here
+        this.lastPending = provider.pending
+        this.publish({ status, reason, canEdit })
         this.planReopen(reason)
     }
 
@@ -186,23 +206,46 @@ export class DocumentRoomLink {
         }
     }
 
-    // Only to "not saved": a flip back at each `ack` would render once for each letter. The timer flips it back.
     private readonly noteUpdate = (_update: Uint8Array, origin: unknown): void => {
         // The updates of the server have the provider as their origin
         if (origin === this.provider) return
         // Also after the last part left, when the room is about to end
         clearTimeout(this.leaveTimer)
-        this.set({ isSaved: false })
+        if (!this.hasEdits) this.progressAt = performance.now()
+        // The provider may not have counted the edit yet, so this publish must not read `pending`
+        this.hasEdits = true
+        this.publish({}, false)
     }
 
-    private checkSaved(): void {
+    private readonly readProgress = (): void => {
+        const { provider } = this
+        if (provider === null || this.isEnded || !this.hasEdits) return
+        const { pending } = provider
+        if (pending < this.lastPending) this.progressAt = performance.now()
+        this.lastPending = pending
+        this.publish()
+    }
+
+    // The one place that says whether the edits are saved or late
+    private publish(change: Partial<RoomState> = {}, canBeSaved = true): void {
+        const status = change.status ?? this.state.status
+        const isSavedNow = canBeSaved && this.hasEdits && !this.hasPendingEdits()
+        if (isSavedNow) this.hasEdits = false
+        const isLate = status !== 'synced' || performance.now() - this.progressAt >= LATE_AFTER_MS
+        this.set({ ...change, isUnsaved: this.hasEdits && isLate })
+        if (this.hasEdits) this.checkLater()
+        if (!isSavedNow) return
         clearTimeout(this.checkTimer)
-        if (this.state.isSaved || this.isEnded) return
+        this.checkTimer = undefined
+        if (status === 'synced') this.forgetReopen()
+        this.leaveWhenUnused()
+    }
+
+    private checkLater(): void {
+        if (this.checkTimer !== undefined || this.isEnded) return
         this.checkTimer = setTimeout(() => {
-            const isSaved = this.provider?.pending === 0 && !this.hasEarlierEdits
-            if (!isSaved) return this.checkSaved()
-            if (this.state.status === 'synced') this.forgetReopen()
-            this.set({ isSaved })
+            this.checkTimer = undefined
+            this.readProgress()
         }, UNSAVED_CHECK_MS)
     }
 
@@ -210,23 +253,17 @@ export class DocumentRoomLink {
         const next = { ...this.state, ...change }
         const keys = Object.keys(next) as Array<keyof RoomState>
         if (keys.every(key => next[key] === this.state[key])) return
-        const wasSaved = this.state.isSaved
         this.state = next
-        if (wasSaved && !next.isSaved) this.checkSaved()
-        if (next.isSaved) {
-            clearTimeout(this.checkTimer)
-            if (!wasSaved) this.leaveWhenUnused()
-        }
         for (const listener of [...this.listeners]) listener()
     }
 
     // A room with edits that the server does not have stays: without it, a move to another page drops them
     private leaveWhenUnused(): void {
         clearTimeout(this.leaveTimer)
-        if (this.isEnded || this.users.size > 0 || !this.state.isSaved) return
+        if (this.isEnded || this.users.size > 0 || this.hasEdits) return
         this.leaveTimer = setTimeout(() => {
             // A part or an edit can have come meanwhile
-            if (this.users.size > 0 || !this.state.isSaved) return
+            if (this.users.size > 0 || this.hasEdits) return
             this.stopProvider()
             this.end(null)
         }, LEAVE_AFTER_MS)
@@ -235,14 +272,16 @@ export class DocumentRoomLink {
     private end(error: FerrobaseError | null): void {
         if (this.isEnded) return
         // An end never makes an edit saved: a provider that ends drops its batch, so its `pending` says nothing then
-        const { isSaved } = this.state
-        this.set({ status: 'closed', reason: null, error, canEdit: false, isSaved })
+        const isUnsaved = this.hasEdits
+        this.set({ status: 'closed', reason: null, error, canEdit: false, isUnsaved })
         this.isEnded = true
         clearTimeout(this.checkTimer)
         clearTimeout(this.leaveTimer)
         clearTimeout(this.reopenTimer)
         this.stopFollowingPage()
+        this.doc.off('beforeTransaction', this.readProgress)
         this.doc.off('update', this.noteUpdate)
+        this.doc.off('afterAllTransactions', this.readProgress)
         // It has a timer of its own
         this.awareness.destroy()
         const ofConnection = rooms.get(this.connection)

@@ -64,11 +64,14 @@ afterAll(async () => {
 // The tests take the network of one user away. Each user has a host name of their own, so that the other one stays.
 const network = { isCut: false, sockets: new Set<WebSocket>() }
 // What the socket of the member sent of the documents
-const sent = { isUpdateLost: false, lostUpdates: 0, stateRequests: 0 }
+const sent = { isUpdateLost: false, lostUpdates: 0, stateRequests: 0, updates: 0, delayMs: 0 }
+// And the `ack`s that it got
+const received = { acks: 0 }
 const MEMBER_HOST = '//localhost:'
 // The kinds of the binary frames
 const UPDATE = 1
 const STATE_REQUEST = 2
+const ACK = 6
 const ERROR = 8
 let RealSocket: typeof WebSocket
 
@@ -78,7 +81,11 @@ function cuttableSocket() {
             const isOfMember = String(url).includes(MEMBER_HOST)
             // Nothing listens at port 9
             super(isOfMember && network.isCut ? 'ws://127.0.0.1:9' : url)
-            if (isOfMember) network.sockets.add(this)
+            if (!isOfMember) return
+            network.sockets.add(this)
+            this.addEventListener('message', ({ data }) => {
+                if (data instanceof ArrayBuffer && new Uint8Array(data)[0] === ACK) received.acks++
+            })
         }
 
         send(data: Parameters<WebSocket['send']>[0]): void {
@@ -90,7 +97,15 @@ function cuttableSocket() {
                 sent.lostUpdates++
                 return
             }
-            super.send(data)
+            if (kind === UPDATE) sent.updates++
+            if (sent.delayMs === 0 || !this.url.includes(MEMBER_HOST)) {
+                super.send(data)
+                return
+            }
+            // A slow network. Timers of one delay keep the order of the frames
+            setTimeout(() => {
+                if (this.readyState === RealSocket.OPEN) super.send(data)
+            }, sent.delayMs)
         }
     }
 }
@@ -131,6 +146,8 @@ beforeEach(() => {
     network.isCut = false
     network.sockets.clear()
     Object.assign(sent, { isUpdateLost: false, lostUpdates: 0, stateRequests: 0 })
+    Object.assign(sent, { updates: 0, delayMs: 0 })
+    received.acks = 0
     RealSocket = globalThis.WebSocket
     vi.stubGlobal('WebSocket', cuttableSocket())
     db = dbOf(member, server.url.replace('//127.0.0.1:', MEMBER_HOST))
@@ -140,6 +157,7 @@ afterEach(() => {
     cleanup()
     for (const close of opened.splice(0).reverse()) close()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
 })
 
 function dbOf({ id, token }: { id: string; token: string }, url: string): Db {
@@ -287,7 +305,7 @@ test('edits of an outage stay after the last part left, and reach the server', a
     // Offline keeps the right to edit
     expect(first.room().canEdit).toBe(true)
     write(doc, 'typed offline')
-    await until(() => expect(first.room().isSaved).toBe(false))
+    await until(() => expect(first.room().isUnsaved).toBe(true))
     first.unmount()
     await pause(2_000)
 
@@ -313,7 +331,8 @@ test('edits that a closed connection drops never count as saved', async () => {
     write(part.room().doc, 'lost')
     act(() => db.close())
     await until(() => expect(part.room().status).toBe('closed'))
-    expect(part.room().isSaved).toBe(false)
+    expect(part.room().isUnsaved).toBe(true)
+    expect(part.room().hasPendingEdits()).toBe(true)
 })
 
 test('an edit after the last part left keeps the room', async () => {
@@ -334,21 +353,44 @@ test('an edit after the last part left keeps the room', async () => {
     await until(() => expect(textOf(other.doc)).toBe('the last words'))
 })
 
-test('isSaved is false until the server has the edit', async () => {
+test('typing on a slow network is never unsaved, and renders nothing', async () => {
     const { body } = await newPage()
     const other = await otherClient(body)
     const part = await mountSynced(body)
-    await until(() => expect(part.room().isSaved).toBe(true))
+    sent.delayMs = 150
+    // The room takes this time for the age of the edits. It moves only with a letter, and a letter waits for the `ack`s
+    // of all but the last two, so a slow machine cannot make an edit old
+    let time = performance.now()
+    vi.spyOn(performance, 'now').mockImplementation(() => time)
     const before = part.renders.length
-    for (const letter of 'letters') {
+    const letters = 'abcdefghijklmnopqrstuvwxyzabcd'
+    for (const letter of letters) {
+        time += 110
         write(part.room().doc, letter)
-        await pause(30)
+        expect(part.room().hasPendingEdits()).toBe(true)
+        await pause(110)
+        await until(() => expect(received.acks).toBeGreaterThanOrEqual(sent.updates - 2))
     }
-    await until(() => expect(part.room().isSaved).toBe(false))
-    await until(() => expect(part.room().isSaved).toBe(true))
-    await until(() => expect(textOf(other.doc)).toBe('letters'))
-    // Not one render for each letter
-    expect(part.renders.length - before).toBeLessThan('letters'.length)
+    expect(part.renders.length).toBe(before)
+    expect(part.room().isUnsaved).toBe(false)
+
+    await until(() => expect(textOf(other.doc)).toBe(letters))
+    await until(() => expect(part.room().hasPendingEdits()).toBe(false))
+})
+
+test('an edit that the server does not answer is unsaved after about a second', async () => {
+    const { body } = await newPage()
+    const part = await mountSynced(body)
+    expect(part.room().hasPendingEdits()).toBe(false)
+    sent.isUpdateLost = true
+    const start = performance.now()
+    write(part.room().doc, 'lost')
+    expect(part.room().hasPendingEdits()).toBe(true)
+    expect(part.room().isUnsaved).toBe(false)
+
+    await until(() => expect(part.room().isUnsaved).toBe(true))
+    expect(performance.now() - start).toBeGreaterThanOrEqual(1_000)
+    expect(part.room().status).toBe('synced')
 })
 
 test('the right to edit goes away and comes back', async () => {
@@ -379,12 +421,13 @@ test('an update that the server refused is sent again, with the right there', as
     const other = await otherClient(body)
     const part = await mountSynced(body)
     await writeLostUpdate(part, 'late')
-    expect(part.room().isSaved).toBe(false)
+    expect(part.room().hasPendingEdits()).toBe(true)
 
     refuseUpdate(body)
     await until(() => expect(textOf(other.doc)).toBe('late'))
+    await until(() => expect(part.room().hasPendingEdits()).toBe(false))
     await until(() =>
-        expect(part.room()).toMatchObject({ status: 'synced', reason: null, isSaved: true })
+        expect(part.room()).toMatchObject({ status: 'synced', reason: null, isUnsaved: false })
     )
     expect(textOf(other.doc)).toBe('late')
 })
@@ -402,13 +445,14 @@ test('an update that the server refused for the right is sent when the right com
     // The room opens the document again, and the right is still gone
     await until(() => expect(sent.stateRequests).toBe(requests + 1))
     await until(() =>
-        expect(part.room()).toMatchObject({ status: 'readOnly', reason: null, isSaved: false })
+        expect(part.room()).toMatchObject({ status: 'readOnly', reason: null, isUnsaved: true })
     )
     expect(textOf(other.doc)).toBe('')
 
     await change(id, { access: 'edit' })
     await until(() => expect(textOf(other.doc)).toBe('late'))
-    await until(() => expect(part.room()).toMatchObject({ canEdit: true, isSaved: true }))
+    await until(() => expect(part.room()).toMatchObject({ canEdit: true, isUnsaved: false }))
+    expect(part.room().hasPendingEdits()).toBe(false)
     expect(textOf(other.doc)).toBe('late')
 })
 
