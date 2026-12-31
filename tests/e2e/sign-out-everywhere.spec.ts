@@ -378,6 +378,7 @@ async function signInElsewhereDuringPress(
 ): Promise<Page> {
     await loginAs(page, email, password)
     const tab = await page.context().newPage()
+    // full load: the other tab of the same browser starts the app
     await tab.goto('/a/settings')
     await expect(appShell(tab)).toBeVisible()
     await openAccountSecurity(page)

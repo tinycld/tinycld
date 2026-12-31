@@ -36,6 +36,7 @@ test('the sign-in button says that it waits for an earlier request, and only the
     const { email, password } = await newMember()
     const button = page.getByTestId('login-submit')
     await page.clock.install()
+    // full load: the first load of the app, after the clock of the test is in place
     await page.goto('/a/settings')
     await expect(button).toHaveText('Sign in')
 
