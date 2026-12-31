@@ -30,6 +30,7 @@ import { nextRun, parseCron } from '@tinycld/core/shared/internal/lib/automation
 import { qualifyRef } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import {
     checkedSize,
+    isFarTooLarge,
     LARGEST_SIZE,
     sizeOfRule,
 } from '@tinycld/core/shared/internal/lib/automation/rule-size'
@@ -103,8 +104,8 @@ function checkParts(record: Rule, old: Rule | null) {
     const areActionsSame = old !== null && isSame(record.actions, old.actions)
     const hasNewSize =
         hasNewConfig || hasNewConditions || !areActionsSame || record.name !== old?.name
-    // First, because the time of all that follows goes with the size. `save` checks the form that it stores again
-    if (hasNewSize) checkSize(record)
+    // First, because the time of all that follows goes with the size. `save` checks the form that it stores in full
+    if (hasNewSize && isFarTooLarge(record)) checkSize(record)
 
     if (hasNewConfig) {
         const triggerConfig = parsed(triggerConfigSchema, config, 'trigger_config')

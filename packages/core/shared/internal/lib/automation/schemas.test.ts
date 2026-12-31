@@ -117,6 +117,22 @@ describe('ruleActionsSchema', () => {
         }
     })
 
+    it('takes params that are texts, numbers and booleans, and names each other one', () => {
+        const withParams = (params: unknown) =>
+            ruleActionsSchema.safeParse([{ uid: 'a', ref: 'core:notify', params }])
+        const good = { text: 'x', empty: '', count: 1, isOn: false }
+        expect(withParams(good).data).toEqual([{ uid: 'a', ref: 'core:notify', params: good }])
+
+        for (const other of [null, ['x'], { y: 1 }]) {
+            const [issue, ...more] = withParams({ ...good, other }).error?.issues ?? []
+            expect(issue?.path).toEqual([0, 'params', 'other'])
+            expect(more).toEqual([])
+        }
+        for (const params of [null, [], 'x', 1]) {
+            expect(withParams(params).error?.issues[0]?.path).toEqual([0, 'params'])
+        }
+    })
+
     it('defaults params to an empty object', () => {
         const parsed = ruleActionsSchema.parse([{ uid: 'a', ref: 'core:notify' }])
         expect(parsed[0].params).toEqual({})

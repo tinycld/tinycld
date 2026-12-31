@@ -72,11 +72,30 @@ export const triggerConfigSchema = z.object({
 /** The builder gives a new action an id of 26 characters. */
 const MAX_UID = 64
 
+type ActionParams = Record<string, string | number | boolean>
+
+const PARAM_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean'])
+
+// One check for all params. A `z.record` of a `z.union` makes some objects for each value: with 1,200 params, that took
+// more than half of the time of the parse, and the hook of a save has little time
+const actionParams = z.custom<ActionParams>().superRefine((params: unknown, ctx) => {
+    if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+        ctx.addIssue({ code: 'custom', message: 'params must be an object' })
+        return
+    }
+    for (const [key, value] of Object.entries(params)) {
+        if (PARAM_TYPES.has(typeof value)) continue
+        const message = 'a param must be a text, a number or a boolean'
+        ctx.addIssue({ code: 'custom', message, path: [key] })
+    }
+})
+
 export const ruleActionSchema = z.object({
     /** Names the action in its rule: its secret and its results are stored with it. */
     uid: z.string().min(1).max(MAX_UID, `Use ${MAX_UID} characters or fewer.`),
     ref: z.string().regex(REF_RE, 'action ref must be qualified as <pkg>:<id>'),
-    params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
+    /** The parsed action has the same object, and not a copy. */
+    params: actionParams.default({}),
 })
 
 export const ruleActionsSchema = z.array(ruleActionSchema).min(1)
