@@ -84,7 +84,7 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     invalid_email: { text: 'Enter a valid email address.', field: 'email' },
     // Another account has the value. The caller knows which field it is.
     conflict: {},
-    // The text of the server tells how to free a seat
+    // The text of the server tells the reason, and what to do
     seat_refused: {},
     // The text of the package: see `refusalTextOf`
     offboard_refused: {},

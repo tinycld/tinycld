@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { ScopeProvider, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
@@ -129,6 +130,7 @@ interface SaveAsButtonProps {
 
 function SaveAsButton({ isVisible, isDisabled, onPress }: SaveAsButtonProps) {
     const shortcut = useBuilderShortcut('$mod+Shift+s')
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <ShortcutButton
@@ -136,6 +138,7 @@ function SaveAsButton({ isVisible, isDisabled, onPress }: SaveAsButtonProps) {
             label="Save as…"
             shortcut={shortcut}
             variant="outline"
+            className={target}
             onPress={onPress}
             isDisabled={isDisabled}
         />
@@ -146,6 +149,7 @@ function SaveAsButton({ isVisible, isDisabled, onPress }: SaveAsButtonProps) {
 // footer is a row that would size it to its buttons).
 function Footer({ builder, onSaveAs }: { builder: ReportBuilder; onSaveAs: () => void }) {
     const shortcut = useBuilderShortcut('$mod+s')
+    const target = useTouchTarget()
     return (
         <View className="w-full flex-row justify-end gap-2 border-t border-border p-3">
             <SaveAsButton
@@ -158,6 +162,7 @@ function Footer({ builder, onSaveAs }: { builder: ReportBuilder; onSaveAs: () =>
                 label="Save"
                 shortcut={shortcut}
                 serverAction
+                className={target}
                 onPress={builder.onSave}
                 isDisabled={builder.isSaving}
             />

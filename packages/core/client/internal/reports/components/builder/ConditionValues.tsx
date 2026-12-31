@@ -1,4 +1,5 @@
 import { FormulaPlacesPick } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
+import { useTouchInputStyle } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PressableChoice } from '@tinycld/core/client/ui/choice'
@@ -312,6 +313,7 @@ function OneValue({ ctx, item, path, info, part }: ValueProps & { part: 'value' 
     const label = part === 'high' ? `${info.label}, to` : `${info.label} value`
     const onChange = (text: string | null) => setCondition(ctx, path, { [part]: text ?? '' })
     const type = info.field.type
+    const touchStyle = useTouchInputStyle()
     if (type === 'date' || type === 'datetime') {
         return (
             <DateField
@@ -335,6 +337,7 @@ function OneValue({ ctx, item, path, info, part }: ValueProps & { part: 'value' 
             keyboardType={keyboardType}
             testID={testID}
             className="min-w-24 flex-1 rounded-md border border-border px-2 py-2 text-sm text-foreground"
+            style={touchStyle}
         />
     )
 }

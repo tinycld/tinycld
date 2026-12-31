@@ -26,7 +26,7 @@ function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
             <Text className="text-foreground font-medium">Embed code</Text>
             <Text
                 selectable
-                className="text-foreground bg-muted rounded-md p-2 font-mono text-xs"
+                className="text-foreground bg-surface-secondary border border-border rounded-md p-2 font-mono text-xs"
                 testID="web-form-embed-code"
             >
                 {code}

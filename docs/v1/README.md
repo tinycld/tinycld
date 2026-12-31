@@ -108,8 +108,8 @@ These parts wait for no gap, and are not built: the start of a demo (G10 is merg
 | 6 | A field that is owed the focus while it is locked takes it when it is unlocked, also much later (`use-field-focus.ts`). |
 | 7 | The action of a toast can be pressed again until the toast goes. |
 | 8 | The wait of `page-moves.ts` ends only when One answers. |
-| 9 | An invite that a removed person sent stays valid until a manager withdraws it. |
-| 10 | A guest who is a superuser uses no seat. |
+| 9 | An invite that a removed person sent stays valid until a manager withdraws it. The gap is G182. |
+| 10 | Native: when a layer closes below one that is still open, the control that opened it does not get the cursor of a screen reader back. |
 | 11 | A write of a rule gives no audit entry. The write of an app password does not say so. The `metadata` of `auditEvent` is not cut. |
 | 12 | The id of the last user stays on the device after the server ended the session. |
 | 13 | `core/audit_logs` keeps each entry for ever. |
