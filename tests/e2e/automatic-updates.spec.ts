@@ -59,7 +59,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await end(page).fill('01:00')
         await autoSwitch(page).click()
         // The server asks for the password again, and the save then goes on
-        await askForProof(page, `${SETTINGS_ROUTE}/*`)
+        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
         await save(page).click()
         await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
         await page.getByTestId('reauth-submit').click()
@@ -89,13 +89,11 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
     })
 }
 
-test('a refused write in the middle of a change leaves the updates off', async ({
-    page,
-    startSecondServer,
-}) => {
-    const server = await startSecondServer()
-    const writes = watchSettingWrites(page)
-    await login(page, { startAt: server.url })
+const LEFT_OFF = 'Automatic updates are off until you save again.'
+
+/** Updates on, with the zone of London. */
+async function turnOn(page: Page, url: string): Promise<void> {
+    await login(page, { startAt: url })
     await openSettingsItem(page, 'Automatic updates')
     // The server takes a name only with its own letters
     await zone(page).fill('europe/london')
@@ -103,7 +101,12 @@ test('a refused write in the middle of a change leaves the updates off', async (
     await save(page).click()
     await saved(page)
     await expect(zone(page)).toHaveValue('Europe/London')
+}
 
+test('a value that the server refuses writes nothing', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    const writes = watchSettingWrites(page)
+    await turnOn(page, server.url)
     writes.length = 0
     await page.route(`**${SETTINGS_ROUTE}/upgrades.timeZone`, route =>
         route.fulfill({
@@ -115,10 +118,68 @@ test('a refused write in the middle of a change leaves the updates off', async (
     await zone(page).fill('Europe/Paris')
     await save(page).click()
     await expect(page.getByText('The server does not accept this value.')).toBeVisible()
-    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText(LEFT_OFF)).toHaveCount(0)
+    expect(writes).toEqual([])
+})
+
+test('a failed last write leaves the updates off, and the next save turns them on', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const writes = watchSettingWrites(page)
+    await turnOn(page, server.url)
+    writes.length = 0
+    let isFailed = false
+    await page.route(`**${SETTINGS_ROUTE}/upgrades.auto`, route => {
+        if (isFailed || !route.request().postData()?.includes('"value":"on"'))
+            return route.continue()
+        isFailed = true
+        return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'no' } } })
+    })
+    await end(page).fill('06:00')
+    await zone(page).fill('Europe/Paris')
+    await save(page).click()
+    await expect(page.getByText(LEFT_OFF)).toBeVisible()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+    await expect(save(page)).toBeEnabled()
+
+    writes.length = 0
+    await save(page).click()
+    await saved(page)
+    await expect(page.getByText(LEFT_OFF)).toHaveCount(0)
+    expect(writes).toEqual(['upgrades.auto'])
+    await page.reload()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
     await expect(end(page)).toHaveValue('06:00')
     await expect(zone(page)).toHaveValue('Europe/Paris')
-    expect(writes).toEqual(['upgrades.auto', 'upgrades.window', 'upgrades.timeZone'])
+})
+
+test('a cancelled password in the middle of the writes says that the updates are off', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const writes = watchSettingWrites(page)
+    await turnOn(page, server.url)
+    writes.length = 0
+    await askForProof(page, `${SETTINGS_ROUTE}/upgrades.window`, { ofWrite: true })
+    await end(page).fill('06:00')
+    await zone(page).fill('Europe/Paris')
+    await save(page).click()
+    await page.getByTestId('reauth-password').waitFor()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText(LEFT_OFF)).toBeVisible()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+
+    writes.length = 0
+    await save(page).click()
+    await saved(page)
+    await expect(page.getByText(LEFT_OFF)).toHaveCount(0)
+    expect(writes).toEqual(['upgrades.window', 'upgrades.timeZone', 'upgrades.auto'])
+    await page.reload()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 })
 
 test('the audit log says that a setting of the server changed', async ({

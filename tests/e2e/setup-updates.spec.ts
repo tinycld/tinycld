@@ -115,11 +115,14 @@ test('a zone that the server refuses names the zone, and the setup can go on', a
             json: { error: { code: 'invalid_value', message: 'refused' } },
         })
     )
+    const writes = watchSettingWrites(page)
     await autoSwitch(page).click()
     await continueSetupStep(page, APPS)
     const refusal =
-        'The server does not know the time zone “Europe/Berlin”. Choose a time zone in Settings → Automatic updates.'
+        'The server does not know the time zone “Europe/Berlin”. Automatic updates stay off. Choose a time zone in Settings → Automatic updates.'
     await expect(page.getByText(refusal)).toBeVisible()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
+    expect(writes).toEqual([])
     await expectSetupStep(page, APPS)
     await continueSetupStep(page, APPS)
     await expect(setupDone(page)).toBeVisible()

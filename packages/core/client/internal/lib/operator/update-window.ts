@@ -42,13 +42,13 @@ const lengthOf = (start: string, end: string) => (minutesOf(end) - minutesOf(sta
 const isZoneName = (zone: string) => !/^[+-]/.test(zone) && isKnownZone(zone)
 
 /**
- * The server takes a name only with its own letters, such as `Europe/Berlin`, and `Intl` takes it in any case. A name
- * that `Intl` does not know stays as it is.
+ * The server takes a name only with its own letters, such as `Europe/Berlin`, and `Intl` takes it in any case. `Intl`
+ * also turns some names into an old alias (`Asia/Kolkata` into `Asia/Calcutta`), so only its letters are taken.
  */
 function canonicalZone(zone: string): string {
-    return isKnownZone(zone)
-        ? new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone
-        : zone
+    if (!isKnownZone(zone)) return zone
+    const known = new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone
+    return known.toLowerCase() === zone.toLowerCase() ? known : zone
 }
 
 /**

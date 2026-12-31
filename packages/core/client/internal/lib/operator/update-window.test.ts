@@ -146,6 +146,13 @@ describe('the writes of a save', () => {
         expect(updateWrites(held, given)).toEqual([])
     })
 
+    test('keeps a name that `Intl` would turn into an old alias', () => {
+        const given = values({ timeZone: 'Asia/Kolkata' })
+        expect(updateWrites(settings(), given)).toContainEqual(
+            write('upgrades.timeZone', 'Asia/Kolkata')
+        )
+    })
+
     test('writes no key that cannot be written', () => {
         const held = settings({
             window: entry('upgrades.window', '03:00-05:00', {

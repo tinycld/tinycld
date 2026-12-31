@@ -30,7 +30,7 @@ const NO_VERSION = 'The package registry has no version that fits.'
 
 const LEFT_OUT: Readonly<Record<string, string>> = {
     // Also a new minor version of a 0.x app, a new patch of a 0.0.x app, and a pre-release
-    major: 'It is not a safe step: a new major version (for 0.x, a new minor version) or a pre-release. Somebody must update it by hand.',
+    major: 'It is a new major version, or a step that can change how the app works. Somebody must update it by hand.',
     data_loss_needs_permission: 'The new version deletes data.',
     grant_missing: 'The new version asks for a new permission.',
     manifest_capability: 'The new version asks for a new permission.',

@@ -71,6 +71,8 @@ test.each([
     ['not_enough_memory', 'The server did not have enough memory. The next time tries again.'],
 ])('the code %s promises a new try only when no upgrade started', (error, text) => {
     expect(lastUpdateOf([run('failed', result(), { error })])?.status).toBe(text)
+    // The server sends no way back for a closed window: no upgrade started then
+    if (error === 'window_closed') return
     const started = run('failed', result({ wayBack: NOT_NEEDED }), { error })
     expect(lastUpdateOf([started])).toMatchObject({
         status: 'The update failed.',
@@ -95,7 +97,7 @@ test('a stopped server says that nobody knows which versions are in use', () => 
 test.each([
     [
         'major',
-        'It is not a safe step: a new major version (for 0.x, a new minor version) or a pre-release. Somebody must update it by hand.',
+        'It is a new major version, or a step that can change how the app works. Somebody must update it by hand.',
     ],
     ['data_loss_needs_permission', 'The new version deletes data.'],
     ['grant_missing', 'The new version asks for a new permission.'],

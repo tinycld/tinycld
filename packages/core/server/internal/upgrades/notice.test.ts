@@ -77,10 +77,15 @@ describe.each([
     test('before the upgrade started makes no notice: the next window tries again', () => {
         expect(upgradeNotice(result('failed', code, null))).toBeNull()
     })
+})
 
-    test('from an upgrade that started makes a notice: these versions are not tried again', () => {
-        expect(upgradeNotice(result('failed', code, NOT_NEEDED))?.body).toContain(NOT_AGAIN)
-    })
+// The server sends no way back for a closed window: no upgrade started then
+test.each([
+    'npm_unreachable',
+    'set_changed',
+    'not_enough_memory',
+])('the code %s from an upgrade that started makes a notice', code => {
+    expect(upgradeNotice(result('failed', code, NOT_NEEDED))?.body).toContain(NOT_AGAIN)
 })
 
 test('a good update, or a window with no new version, makes no notice', () => {

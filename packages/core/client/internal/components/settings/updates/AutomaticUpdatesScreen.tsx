@@ -77,7 +77,8 @@ function isAllFixed(settings: UpdateSettings) {
 }
 
 function UpdateForm({ settings }: { settings: UpdateSettings }) {
-    const { control, proofDialog, refusal, canSave, isSaving, save } = useUpdateForm(settings)
+    const { control, proofDialog, refusal, leftOff, canSave, isSaving, save } =
+        useUpdateForm(settings)
     const isNoteAtTop = isAllFixed(settings)
     const canWrite = Object.values(settings).some(entry => entry?.writable)
     return (
@@ -94,6 +95,7 @@ function UpdateForm({ settings }: { settings: UpdateSettings }) {
                         onSubmit={save}
                     />
                     <Refusal message={refusal} />
+                    <Refusal message={leftOff} />
                     <SaveButton
                         isVisible={canWrite}
                         isDisabled={!canSave}

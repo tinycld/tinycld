@@ -32,9 +32,9 @@ export function UpdatesQuestion({ settings, hasLead, next }: UpdatesQuestionProp
                 testID="setup-updates-auto"
             />
             <Refusal message={form.refusal} />
+            <Refusal message={form.leftOff} />
             <SetupContinueButton
-                // After a refused zone, the step must not hold the setup: its text says where to choose one
-                onPress={form.isDirty && !form.isZoneRefused ? form.save : next}
+                onPress={form.isDirty ? form.save : next}
                 isDisabled={form.isSaving}
             />
             {form.proofDialog}
