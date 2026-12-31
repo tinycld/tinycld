@@ -37,6 +37,7 @@ import { withoutSecret } from '@tinycld/core/server/internal/automation/stored-s
 import {
     dateOf,
     evaluateConditions,
+    type FoldedTexts,
     numberOf,
     TooSlowError,
 } from '@tinycld/core/shared/internal/lib/automation/evaluate'
@@ -47,6 +48,13 @@ import {
 } from '@tinycld/core/shared/internal/lib/automation/schemas'
 import type { TriggerConfig } from '@tinycld/core/shared/lib/automation/types'
 
+interface OfPerson {
+    /** The long texts in lower case, for the conditions. The rules of the organization share them too. */
+    folded: FoldedTexts
+    /** What the person sees of the event: null for nothing. */
+    seen?: { by: string; visible: Visible | null }
+}
+
 /** What a rule runs for. */
 export interface Subject {
     trigger: NonNullable<ReturnType<typeof findTrigger>>
@@ -54,6 +62,11 @@ export interface Subject {
     record: Row | null
     /** One for all the rules of the event, so that their plans share the starts of the long texts. */
     cuts?: CutTexts
+    /**
+     * What the rules of one person share, for a job that has the rules of each person together. With a long text, both
+     * take most of the time of a rule.
+     */
+    ofPerson?: OfPerson
     isDeleted: boolean
     /** The fields that an update changed. */
     changed: readonly string[]
@@ -78,7 +91,8 @@ export interface Evaluated {
 const NO_CONDITIONS = { match: 'all', groups: [] }
 const BAD_CONDITIONS = 'The conditions of this rule are not correct.'
 const TOO_LONG = 'The conditions of this rule take too long.'
-const NO_TIME_LEFT = 'Your other rules used the time for this event.'
+const NO_TIME_LEFT =
+    'Your other rules used the time for this event. Turn on fewer rules that search in long texts.'
 const BAD_ACTIONS = 'The actions of this rule are not correct.'
 const TOO_LARGE =
     'The values of this record and the actions of this rule are too large together. No action was done.'
@@ -174,6 +188,19 @@ async function visibleFields(
     return { fields, rowSize: sizeOfRow(seen) }
 }
 
+/**
+ * `visibleFields` for a personal rule, with one read of the row for all the rules of the person. The read needs most of the
+ * memory of a job when the row has a long text, so the texts in lower case of the person before go away first.
+ */
+async function visibleToPerson(subject: Subject, actor: Actor): Promise<Visible | null> {
+    const { ofPerson } = subject
+    if (ofPerson?.seen?.by === actor.id) return ofPerson.seen.visible
+    ofPerson?.folded.clear()
+    const visible = await visibleFields(subject, true, actor)
+    if (ofPerson !== undefined) ofPerson.seen = { by: actor.id, visible }
+    return visible
+}
+
 /** The value in the form of a record. An answer of a form is a text, also for a number and a date. */
 function recordValue({ type, value }: DynamicField) {
     if (value === undefined || value === null || value === '') return null
@@ -234,7 +261,9 @@ export async function accessOf(
         const mayHear = !isPersonal || (await mayHearOf(subject, actor))
         return mayHear ? { actor, visible: NOTHING } : null
     }
-    const visible = await visibleFields(subject, isPersonal, actor)
+    const visible = isPersonal
+        ? await visibleToPerson(subject, actor)
+        : await visibleFields(subject, isPersonal, actor)
     return visible && { actor, visible }
 }
 
@@ -295,7 +324,13 @@ export async function evaluate(
     const isMatch = () => {
         isStarted = true
         return conditionTime(RULE_TIME)(isLate =>
-            evaluateConditions(conditions.data, values, Date.now(), isLate)
+            evaluateConditions(
+                conditions.data,
+                values,
+                Date.now(),
+                isLate,
+                subject.ofPerson?.folded
+            )
         )
     }
     try {

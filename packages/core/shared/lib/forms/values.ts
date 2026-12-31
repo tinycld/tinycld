@@ -185,6 +185,8 @@ function columnSchemaFor(c: TableColumn, requiredHere = false): ZodTypeAny {
             const one = choiceSchema(values, missing)
             return needed ? filledCell(missing).pipe(one) : optional(one)
         }
+        case 'user':
+            return needed ? filledCell(missing) : optional(z.string())
         case 'computed':
             // The engine overwrites it; whatever the client held is not validated.
             return z.unknown().optional()

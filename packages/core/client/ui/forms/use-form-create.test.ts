@@ -312,7 +312,7 @@ describe('useFormCreate, a change of the form drops nothing with no message', ()
     })
 })
 
-const noInput = ['user', 'richtext', 'markdown', 'file'] as const
+const noInput = ['richtext', 'markdown', 'file'] as const
 const withNoInput = {
     id: 'f3',
     definition: definitionSchema.parse({
@@ -321,7 +321,7 @@ const withNoInput = {
             ...defaultDefinitionFor(widgetHost).fields,
             ...noInput.map(kind => ({ key: `a_${kind}`, kind, page: 'main', label: kind })),
         ],
-        defaults: { a_user: 'u1', a_richtext: '<p>x</p>', a_markdown: '# x' },
+        defaults: { a_richtext: '<p>x</p>', a_markdown: '# x' },
     }),
 }
 
@@ -333,7 +333,6 @@ describe('useFormCreate, a kind whose input is not available yet', () => {
         act(() => result.current.form.setValue('name', 'W'))
         const split = await result.current.submit()
         expect(split?.fields).toEqual({
-            a_user: 'u1',
             a_richtext: '<p>x</p>',
             a_markdown: '# x',
             a_file: 'x.pdf',
