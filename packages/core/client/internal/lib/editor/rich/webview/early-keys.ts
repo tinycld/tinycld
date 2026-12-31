@@ -1,6 +1,12 @@
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
 
+/** Not `commands.keyboardShortcut`, which loses the selection and the marks that the handler of the key sets. */
+function pressEnter({ view }: Editor) {
+    const enter = new KeyboardEvent('keydown', { key: 'Enter' })
+    view.someProp('handleKeyDown', handle => handle(view, enter))
+}
+
 /**
  * What the user typed before the page had the focus. The app sends it after the focus, so a key can already be in the
  * text then. The early ones go before it, to the place that the caret had at the focus.
@@ -41,7 +47,7 @@ export function createEarlyKeys(editor: Editor) {
             editor.commands.setTextSelection({ from, to })
         }
         for (const [i, line] of lines.entries()) {
-            if (i > 0) editor.commands.keyboardShortcut('Enter')
+            if (i > 0) pressEnter(editor)
             if (line) editor.view.dispatch(editor.state.tr.insertText(line))
         }
         editor.off('transaction', follow)

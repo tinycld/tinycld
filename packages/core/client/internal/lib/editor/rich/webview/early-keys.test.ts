@@ -91,6 +91,33 @@ test('an Enter in a list is a new item, and the keys of the page stay behind it'
     expect(editor.getText()).toContain('two!')
 })
 
+test('three times Enter at the end of code leaves the code, as on a keyboard', () => {
+    const editor = start('```\na\n```')
+    send('focus', 'end')
+    send('typed', '\n\n\nb')
+    const { doc } = editor.state
+    expect(doc.child(0).type.name).toBe('codeBlock')
+    expect(doc.child(0).textContent).toBe('a')
+    expect(doc.child(1).type.name).toBe('paragraph')
+    expect(doc.child(1).textContent).toBe('b')
+})
+
+test('an Enter with a selected line across the page keeps that line', () => {
+    const editor = start('one\n\n---\n\ntwo')
+    editor.commands.setNodeSelection(5)
+    expect(editor.isActive('horizontalRule')).toBe(true)
+    send('focus', 'keep')
+    send('typed', '\nabc')
+    expect(editor.getHTML()).toBe('<p>one</p><hr><p>abc</p><p>two</p>')
+})
+
+test('bold goes on after an Enter', () => {
+    const editor = start('**one**')
+    send('focus', 'end')
+    send('typed', '\ntwo')
+    expect(editor.getHTML()).toBe('<p><strong>one</strong></p><p><strong>two</strong></p>')
+})
+
 test('the rest of the early keys comes before a key of the page too', () => {
     const editor = start('Note')
     send('focus', 'end')
