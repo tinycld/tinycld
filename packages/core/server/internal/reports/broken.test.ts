@@ -215,8 +215,8 @@ test('a report whose check ends the memory of the call is skipped until it is sa
     expect(await probe('hash')).toEqual(expect.any(String))
     expect(skipped(dies)).toHaveLength(1)
 
-    // The work is done, so the cron starts no new build
-    await world.server.clock.advance(61_000)
+    // The work is done, so another call of the build hook starts no work
+    await probe('ensure')
     await settleJobs(world.server)
     expect(skipped(dies)).toHaveLength(1)
 

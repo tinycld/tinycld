@@ -37,7 +37,7 @@ import {
     startRun,
 } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { textLength } from '@tinycld/core/server/internal/reports/engine/run/text-length'
-import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
+import { TooLarge, TooManyChildRows } from '@tinycld/core/server/internal/reports/packed'
 import { foldedSections } from '@tinycld/core/shared/internal/reports/row-cells'
 import type {
     Notice,
@@ -460,7 +460,7 @@ class FileRun {
             return
         }
         // Fewer parents at one time
-        if (rows.length === 1) throw new TooLarge()
+        if (rows.length === 1) throw new TooManyChildRows()
         const half = Math.ceil(rows.length / 2)
         yield* this.#withChildren(rows.slice(0, half))
         yield* this.#withChildren(rows.slice(half))

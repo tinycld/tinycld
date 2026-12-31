@@ -1,6 +1,9 @@
 // A helper of the tests of the reports client: the routes of the reports, answered by the test.
 import { type ServerFetch, untilAborted } from '@tinycld/core/client/lib/server-fetch'
 
+/** The context of a Ferrobase client with no commit to report: a watch that never signals. */
+export const quietContext = { connection: { watch: () => () => {} } }
+
 export interface SentRequest {
     path: string
     method: string

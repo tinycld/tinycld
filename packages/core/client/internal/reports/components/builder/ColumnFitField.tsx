@@ -64,7 +64,7 @@ function useColumnFit(
         isSelected: item.minWidth === fit.minWidth,
         onSelect: () => setFit({ ...fit, minWidth: item.minWidth }),
     }))
-    // One line drops the word setting: it goes only with a wrap (fit.go columnFit).
+    // One line drops the word setting: it goes only with a wrap.
     const longText: PickItem[] = LONG_TEXT.map(item => ({
         id: item.id,
         label: item.label,

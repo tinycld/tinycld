@@ -231,6 +231,35 @@ export const rowsOf = ({ rows = [] }: Answer) =>
         kind === 'detail' ? [cells.title, cells['team@label'], cells.amount] : [kind, cells.amount]
     )
 
+/**
+ * Gives a client with an impersonation session of the owner. `auth.fetch` keeps the own token of the administrator, so
+ * the call that starts the session gives the token here.
+ */
+export async function asImpersonator(server: Awaited<ReturnType<typeof startServer>>) {
+    const authOf = () =>
+        createAuth({ url: server.url, storage: memoryStorage(), plainStorage: memoryStorage() })
+    const own = authOf()
+    await own.signIn('user@tinycld.org', 'TestUser1234!')
+    const manager = authOf()
+    await manager.signIn('admin@tinycld.org', 'AdminPass1234!')
+    await manager.reauth({ password: 'AdminPass1234!' })
+    const answer = await manager.fetch(`${server.url}/api/auth/impersonate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ user: own.user?.id }),
+    })
+    const { accessToken } = (await answer.json()) as { accessToken?: string }
+    if (accessToken === undefined) throw new Error(`no impersonation: ${answer.status}`)
+    return bearerOf(server, accessToken)
+}
+
+function bearerOf(server: Awaited<ReturnType<typeof startServer>>, token: string) {
+    const authorization = `Bearer ${token}`
+    const fetchAs: typeof server.fetch = (path, init) =>
+        server.fetch(path, { ...init, headers: { ...init?.headers, authorization } })
+    return { fetch: fetchAs }
+}
+
 /** Gives a client with an API token of the owner, for the scopes. */
 export async function apiTokens(server: Awaited<ReturnType<typeof startServer>>) {
     const auth = createAuth({
@@ -242,10 +271,7 @@ export async function apiTokens(server: Awaited<ReturnType<typeof startServer>>)
     await auth.reauth({ password: 'TestUser1234!' })
     return async (scopes: ('read' | 'write')[]) => {
         const { token } = await auth.createApiToken({ name: 'Script', scopes, expiresInDays: 1 })
-        const authorization = `Bearer ${token}`
-        const fetchAs: typeof server.fetch = (path, init) =>
-            server.fetch(path, { ...init, headers: { ...init?.headers, authorization } })
-        return { fetch: fetchAs }
+        return bearerOf(server, token)
     }
 }
 

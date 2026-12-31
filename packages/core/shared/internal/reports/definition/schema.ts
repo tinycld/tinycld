@@ -193,7 +193,6 @@ export const specColumnToneSchema = z.strictObject({
     when: specNodeSchema,
     tone: choice('tone', CELL_TONES),
 })
-export type SpecColumnTone = z.infer<typeof specColumnToneSchema>
 
 /** The most characters of a column's blank text. */
 export const MAX_BLANK_TEXT = 40

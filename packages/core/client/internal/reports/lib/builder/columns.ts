@@ -81,7 +81,7 @@ export function describePath(
         return { field, source, viaToMany, mode, labels: [...labels, field.label], target }
     }
     // A path that ends at a to-one link reads the linked record's id; only that last
-    // link must be to-one (bind.go path).
+    // link must be to-one.
     if (lastLink?.cardinality === 'toOne' && source) {
         const label = labels[labels.length - 1] ?? source.label
         const field: CatalogField = {
@@ -119,7 +119,7 @@ export function withHopJoin(hops: readonly SpecHop[], index: number, required: b
 
 /**
  * A column's to-many hop read as a total per row, or as child rows. Child rows show
- * the linked rows there are, so a nest hop has no join (bind.go hopProblem).
+ * the linked rows there are, so a nest hop has no join.
  */
 export function withHopMode(
     hops: readonly SpecHop[],
@@ -136,7 +136,7 @@ export function withHopMode(
 /**
  * The index of the one to-many hop a column path crosses, whose mode may switch; null
  * when it crosses none, or more than one (then every one nests: a total crosses one
- * to-many link, bind.go hopProblem).
+ * to-many link).
  */
 export function switchableModeHop(
     catalog: Catalog,

@@ -4,7 +4,6 @@ import {
 } from '@tinycld/core/client/components/workspace/useBreakpoint'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
-import { useAuth } from '@tinycld/core/client/lib/auth'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { getResolvedAddress } from '@tinycld/core/client/lib/server-address'
@@ -238,7 +237,6 @@ export function useReportView(input: ReportViewInput) {
     const sourceKey = input.sourceKey ?? input.spec?.source
     const prefix = input.urlPrefix ?? ''
     const scope = input.uiScope ?? 'main'
-    const { user } = useAuth()
     const search = useParams<SearchParams>()
     const setParams = useSetPageParams()
     const options = parseViewOptions(defs, search, prefix)
@@ -247,7 +245,7 @@ export function useReportView(input: ReportViewInput) {
     const host = useReportHosts().sourceHost(sourceKey)
     const body =
         broken && !isEditing ? null : runBody(source, defs, options, expansion, sourceKey, host)
-    const run = useReportRun({ body, userId: user.id })
+    const run = useReportRun({ body })
     const windowBreakpoint = useBreakpoint()
     // A view narrower than the window (the drill panel) lays itself out by its own width.
     const breakpoint =

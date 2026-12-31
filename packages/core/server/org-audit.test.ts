@@ -408,7 +408,7 @@ rpc.define('widgets.makeInJob', async ({ id }) => {
 })
 rpc.define('widgets.report', ({ id, actor }, ctx) =>
     auditEvent(ctx.admin.db, {
-        key: null, verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor,
+        key: null, verb: 'reported', resourceType: 'widgets/parts', resourceId: id, actor, via: null,
     })
 )
 rpc.define('widgets.changeLabel', async ({ id, set }, ctx) => {
@@ -422,7 +422,8 @@ hooks.after('widgets/tools', 'create', async ({ record, seq, db }) => {
     await writer.create('widgets/parts', { id, title: 'Restocked', owner: actor })
     await auditEvent(db, {
         key: record.id + ':' + seq,
-        verb: 'restocked', resourceType: 'widgets/parts', resourceId: id, label: 'Bolt', actor, metadata: { from: 'depot' },
+        verb: 'restocked', resourceType: 'widgets/parts', resourceId: id, label: 'Bolt', actor, via: null,
+        metadata: { from: 'depot' },
     })
 })
 
@@ -432,6 +433,7 @@ const checkTwice = async ({ record, seq, db }) => {
     const run = (to, verb) =>
         auditEvent(to, {
             key: record.id + ':' + seq, verb, resourceType: 'widgets/tools', resourceId: record.id, actor: null,
+            via: null,
         })
     await Promise.all([run(db, 'checked'), run(db, 'checked')])
     await run(db, 'counted')
@@ -447,7 +449,7 @@ hooks.after('widgets/tools', 'update', checkTwice)
 const noteCaller = ({ user, record, seq, db }) =>
     auditEvent(db, {
         key: record.id + ':' + seq,
-        verb: 'seen', resourceType: 'widgets/visits', resourceId: record.id, actor: null,
+        verb: 'seen', resourceType: 'widgets/visits', resourceId: record.id, actor: null, via: null,
         metadata: { caller: user === null ? null : user.id },
     })
 hooks.after('widgets/visits', 'create', noteCaller)

@@ -264,6 +264,68 @@ test.describe('the report view', () => {
         await expect(table.getByText('Delta', { exact: true })).toBeVisible()
     })
 
+    test('a sale added in another browser shows in the open report', async ({
+        freshMember,
+        browser,
+    }) => {
+        const { page: p, user } = freshMember
+        await seedSales(p)
+        await makeReport(p, false)
+        const other = await browser.newContext()
+        try {
+            const q = await other.newPage()
+            await loginAs(q, user.email, user.password)
+            const team = uniqueName('Live team')
+            await seedStub(q, {
+                teams: [{ name: team }],
+                sales: [{ team, customer: 'Live Co', amount: 999, cost: 0, day: `${YEAR}-04-01` }],
+            })
+            await expect(
+                p.getByTestId('report-table').getByText('Live Co', { exact: true })
+            ).toBeVisible()
+        } finally {
+            await other.close()
+        }
+    })
+
+    test('a Refresh that fails keeps the figures and says so, until Retry gets them', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        let failure: number | undefined
+        // The answer has the manual mark, so the report has its Refresh button
+        await p.route('**/api/salesstub/reports/run', async route => {
+            if (failure) {
+                await route.fulfill({ status: failure, json: { message: 'no' } })
+                return
+            }
+            const response = await route.fetch()
+            await route.fulfill({
+                response,
+                json: { ...(await response.json()), manual: true, topics: [] },
+            })
+        })
+        await seedSales(p)
+        await makeReport(p, false)
+        const line = p.getByTestId('report-refresh-failed')
+        const figure = p.getByTestId('report-table').getByText('Beta', { exact: true })
+        await expect(figure).toBeVisible()
+        await expect(line).toHaveCount(0)
+
+        for (const status of [500, 429]) {
+            failure = status
+            await p.getByTestId('report-refresh').click()
+            await expect(line).toContainText(
+                'Could not refresh. These figures are from the last run.'
+            )
+            await expect(figure).toBeVisible()
+            failure = undefined
+            await p.getByTestId('report-refresh-retry').click()
+            await expect(line).toHaveCount(0)
+            await expect(figure).toBeVisible()
+        }
+    })
+
     test('Customize changes the number format and hides a column', async ({ p }) => {
         await makeReport(p, false)
         await expect(await cellOf(p, 'amount', 'Alpha')).toHaveText('1,500.00')
@@ -609,7 +671,7 @@ function nextRun(p: Page, isPeriod: (period: string) => boolean) {
     })
 }
 
-// The shipped "Stub calendar year" (register.go.txt `salesstub.calendar_year`):
+// The shipped "Stub calendar year" (`salesstub.calendar_year`):
 // its period opens on This calendar year (E1), and its spec header line prints
 // the stub's one floor row, which the run looks up (E2).
 test.describe('reports: calendar year and header lines', () => {
@@ -687,7 +749,7 @@ test.describe('reports: calendar year and header lines', () => {
     })
 })
 
-// The shipped "Stub empty text" (register.go.txt `salesstub.empty_text`): no sale
+// The shipped "Stub empty text" (`salesstub.empty_text`): no sale
 // matches its filter, so its run always has no row.
 test.describe('reports: own empty text', () => {
     test('a report with its own empty text shows it in place of "No rows" when no row matches', async ({

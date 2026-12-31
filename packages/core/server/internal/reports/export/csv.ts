@@ -1,4 +1,4 @@
-// The CSV file (GO export_csv.go): UTF-8 with a byte order mark, commas, CRLF lines, quoted by RFC 4180. One line of
+// The CSV file: UTF-8 with a byte order mark, commas, CRLF lines, quoted by RFC 4180. One line of
 // headings, then one line for each row: the row's label, then the raw value of each cell. The notices are the last lines.
 
 import { cellCurrency, rowLabelText } from '@tinycld/core/shared/internal/reports/format'
