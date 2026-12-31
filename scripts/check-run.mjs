@@ -48,6 +48,18 @@ export function shardArgs(shard, job) {
     return ['--shard', shard]
 }
 
+/** The tests of core that read each package of packages/, so they also judge a feature. */
+export const APP_WIDE_TESTS = ['packages/core/server/entry-imports.test.ts']
+
+/**
+ * The files of Vitest for `check`, as its filters. With no `--package`, Vitest runs all. A run of one feature also has the
+ * tests of core that judge it: its CI runs no other test of core.
+ */
+export function testFilters(only) {
+    if (only === undefined) return []
+    return [`packages/${only}/`, ...APP_WIDE_TESTS]
+}
+
 /**
  * The outcome of a run of Vitest with a shard. It names the number of files, which `tests/shard-sequencer.ts` prints.
  * Without that line, Vitest did not divide the files. The output shows also after a pass: the log of the CI is the only

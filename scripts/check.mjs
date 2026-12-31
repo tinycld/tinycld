@@ -26,6 +26,7 @@ import {
     shardArgs,
     shardOutcome,
     stepsOfJob,
+    testFilters,
     typesWithLinks,
     withTypes,
 } from './check-run.mjs'
@@ -206,7 +207,7 @@ function proveImports(mode, file) {
 const proveTestingImports = () => proveImports('--testing', 'scripts/import-texts-testing.txt')
 
 function unitTests() {
-    const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...scope]
+    const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...testFilters(only)]
     const outcome = bin('vitest', vitestArgs, { env: { FERROBASE_BIN: FERROBASE } })
     return shard === undefined ? outcome : shardOutcome(outcome)
 }

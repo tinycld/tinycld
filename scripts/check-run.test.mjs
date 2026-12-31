@@ -15,11 +15,13 @@ import { test } from 'node:test'
 import { ShardSequencer } from '../tests/shard-sequencer.ts'
 import { steps as allSteps } from './check.mjs'
 import {
+    APP_WIDE_TESTS,
     OTHER_JOBS,
     runSteps,
     shardArgs,
     shardOutcome,
     stepsOfJob,
+    testFilters,
     typesWithLinks,
     withTypes,
 } from './check-run.mjs'
@@ -325,6 +327,18 @@ test('`check --package` is refused too while a dev server runs', t => {
     assert.match(run.stderr, /a dev server runs/)
     assert.equal(run.stdout, '')
     assert.equal(run.status, 1)
+})
+
+test('`check --package` also runs each test of core that reads all packages', () => {
+    assert.deepEqual(testFilters(undefined), [])
+    assert.deepEqual(testFilters('fruit'), ['packages/fruit/', ...APP_WIDE_TESTS])
+
+    // A new test of core that reads each package must be in the list, or the CI of a feature does not run it
+    const root = join(import.meta.dirname, '..')
+    const reading = globSync('packages/core/**/*.test.ts', { cwd: root })
+        .filter(file => /['"`]packages\/\*\//.test(readFileSync(join(root, file), 'utf8')))
+        .sort()
+    assert.deepEqual(reading, [...APP_WIDE_TESTS].sort())
 })
 
 test('a signal ends `check` after the step that runs, and it lets go of the clone', async t => {
