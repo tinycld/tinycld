@@ -1,5 +1,6 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
 import {
+    Bug,
     Building2,
     CircleUserRound,
     LockKeyhole,
@@ -81,5 +82,13 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         icon: Mail,
         group: 'System',
         operatorGroups: ['settings:mail', 'secrets:mail'],
+    },
+    {
+        id: 'system-error-reports',
+        path: 'error-reports',
+        label: 'Error reports',
+        icon: Bug,
+        group: 'System',
+        operatorGroups: ['settings:pkg.core', 'secrets:pkg.core'],
     },
 ]
