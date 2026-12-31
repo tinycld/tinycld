@@ -122,8 +122,18 @@ test('a skip is only for an optional peer that is not there', () => {
             'it.todo(name)',
             'test(name, { skip: true }, run)',
             "test.skip(!isPackageLinked('a') || isSlow, 'why')",
+            'test(name, { skip: true, timeout: 1 }, run)',
+            'test(name, { timeout: 1, skip: true }, run)',
+            'test(name, { skip }, run)',
+            "describe(name, { 'skip': true }, run)",
+            'it.skip.for([1])(name, run)',
         ],
-        ["test.skip(!isPackageLinked('drive'), 'needs drive')", "await member.skip('core:apps')"]
+        [
+            "test.skip(!isPackageLinked('drive'), 'needs drive')",
+            "test.skip(!isPackageLinked('drive'))",
+            "await member.skip('core:apps')",
+            'await read(client, { skip: 10 }, deps)',
+        ]
     )
 })
 
