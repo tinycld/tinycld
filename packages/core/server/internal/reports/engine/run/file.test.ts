@@ -236,7 +236,12 @@ describe('child rows', () => {
 
     test('are refused when one row has too many of them, and none is left out', () =>
         withMeals(4000, 1, async () => {
-            await expect(openReport(inputOf(nest), 50_000)).rejects.toThrow(TooLarge)
+            const refusal = openReport(inputOf(nest), 50_000)
+            await expect(refusal).rejects.toThrow(TooLarge)
+            // A shorter period does not help: the text names what is too much
+            await expect(refusal).rejects.toThrow(
+                'One row of this report has too many child rows for a file.'
+            )
         }))
 })
 

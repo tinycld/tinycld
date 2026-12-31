@@ -93,7 +93,7 @@ describe('formulaType of the v3 parts', () => {
         expect(formulaType({ param: 'statuses', bound: 'from' }, types)).toBe('text')
     })
 
-    // lookup.go lookupIn: pick sum adds numbers or amounts, and refuses any other value.
+    // A pick sum adds numbers or amounts, and refuses any other value.
     it('offers Add up only on a lookup whose value is a number or an amount', () => {
         const lookupOf = (field: string) => ({
             op: 'lookup',

@@ -74,7 +74,7 @@ export function ChoiceChips({
                 onPress={() => onToggle(choice.id)}
                 onKeyDown={pressOnSpace}
                 {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
-                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
+                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-accent' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
             >
                 <Text className="text-foreground text-sm">{choice.label}</Text>
@@ -212,22 +212,4 @@ export function useCheckOnReturn(isWrong: boolean, check: (() => void) | undefin
 export function PlainNumberText(props: TypedNumberProps<number>) {
     useCheckOnReturn(Number.isNaN(props.value), props.onBlur)
     return <TypedNumber {...props} toDraft={numberOrNaN} />
-}
-
-/** A label over a value that cannot be edited here, such as a key or a kind. */
-export function ReadOnlyRow({
-    label,
-    value,
-    testID,
-}: {
-    label: string
-    value: string
-    testID: string
-}) {
-    return (
-        <View className="mb-3" testID={testID}>
-            <Text className="text-sm font-semibold text-foreground">{label}</Text>
-            <Text className="text-muted-foreground">{value}</Text>
-        </View>
-    )
 }

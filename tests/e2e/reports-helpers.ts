@@ -24,15 +24,6 @@ export const SHIPPED_TITLE = 'Stub larger side'
 export const TEAM_TOTALS_TITLE = 'Stub team totals'
 export const TEAM_BALANCE_TITLE = 'Stub team balance'
 export const STUB_HEADING = 'Stub Sales Co'
-/** The formula column of "Stub larger side" (the fourth column, `larger`). */
-export const SHIPPED_FORMULA = {
-    op: 'if',
-    args: [
-        { op: 'gt', args: [{ col: 'amount' }, { col: 'cost' }] },
-        { col: 'amount' },
-        { col: 'cost' },
-    ],
-}
 /** Two reports with drills, and the report that they open. */
 export const DRILLED_TITLE = 'Stub drilled sales'
 export const DRILLED_PIVOT_TITLE = 'Stub drilled by month'

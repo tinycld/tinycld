@@ -96,6 +96,18 @@ function held(visit: Opened, name?: string) {
 const places = ({ form }: Opened, count: number) =>
     untilPasses(async () => expect(await forms.places(form)).toBe(count))
 
+/**
+ * When the latest place ends. No route gives it: the server keeps it in its own table. The rows of ended places of the
+ * tests before stay there with an older time.
+ */
+function leaseEnd(): number {
+    const [latest] = query(
+        forms.directory,
+        "SELECT max(expires_at) AS at FROM _kv WHERE key LIKE 'forms.uploading%'"
+    )
+    return Number(latest?.at)
+}
+
 describe('the uploads of a form at one time', () => {
     test('are at most 12, and a refused one counts in no limit', async () => {
         const visit = await opened()
@@ -135,8 +147,26 @@ describe('the uploads of a form at one time', () => {
         expect((await send(visit, 'a')).status).toBe(200)
         for (const upload of open) upload.drop()
         await places(visit, 0)
-        await untilPasses(async () => expect(await forms.networkPlaces(visit.form)).toBe(0))
+        await untilPasses(async () => expect(await forms.networkPlaces()).toBe(0))
         expect((await send(one, 'a')).status).toBe(200)
+    })
+
+    // Else one network could hold each place of the server, through the links of some forms
+    test('are at most 4 of one network on all forms together', async () => {
+        const visit = await opened()
+        const other = await opened()
+        const headers = { 'X-Forwarded-For': '203.0.113.10' }
+        const from = (opened: Opened) => ({ ...opened, upload: { ...opened.upload, headers } })
+        const open = Array.from({ length: 4 }, () => held(from(visit)))
+        await places(visit, 4)
+        expect((await send(from(other), 'a')).status).toBe(503)
+        const another = { 'X-Forwarded-For': '203.0.113.11' }
+        const elsewhere = { ...other, upload: { ...other.upload, headers: another } }
+        expect((await send(elsewhere, 'a')).status).toBe(200)
+        for (const upload of open) upload.drop()
+        await places(visit, 0)
+        await untilPasses(async () => expect(await forms.networkPlaces()).toBe(0))
+        expect((await send(from(other), 'a')).status).toBe(200)
     })
 
     // A request with no address has no network: all visitors then share only the limits of the form
@@ -197,11 +227,11 @@ describe('a slow upload', () => {
             body: { error: { code: 'request_timeout' } },
         })
         expect(await forms.places(visit.form)).toBe(1)
-        expect(await forms.networkPlaces(visit.form)).toBe(1)
+        expect(await forms.networkPlaces()).toBe(1)
         expect(storedNames()).not.toContain('slow.txt')
         await server.clock.advance(60_000)
         expect(await forms.places(visit.form)).toBe(0)
-        expect(await forms.networkPlaces(visit.form)).toBe(0)
+        expect(await forms.networkPlaces()).toBe(0)
     })
 
     test('at a good speed keeps its places for 100 s', async () => {
@@ -209,12 +239,13 @@ describe('a slow upload', () => {
         const open = held(visit)
         await places(visit, 1)
         for (let step = 0; step < 4; step++) {
+            const before = leaseEnd()
             await server.clock.advance(25_000)
-            // Some parts arrive at the new time. Nothing tells the test that the route read one
-            await new Promise(resolve => setTimeout(resolve, 1_000))
+            // The route renews the places at a part that it reads after the new time
+            await untilPasses(async () => expect(leaseEnd()).toBeGreaterThan(before))
         }
         expect(await forms.places(visit.form)).toBe(1)
-        expect(await forms.networkPlaces(visit.form)).toBe(1)
+        expect(await forms.networkPlaces()).toBe(1)
         open.drop()
         await places(visit, 0)
     })

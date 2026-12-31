@@ -15,6 +15,7 @@ import { SHARE_ROLES, type ShareRole } from '../../lib/access'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportUIStore } from '../../stores/report-ui-store'
 import { MessageBody } from '../MessageBody'
+import { RemoveShareDialog } from './RemoveShareDialog'
 import { UnpublishDialog } from './UnpublishDialog'
 
 type DirectShare = ReportShares['direct'][number]
@@ -242,6 +243,11 @@ function Sharing({ share }: { share: ReportShares }) {
                 onRemove={share.groups.onRemove}
             />
             <PublishRow share={share} />
+            <RemoveShareDialog
+                loss={share.removeLoss}
+                onClose={share.cancelRemove}
+                onConfirm={share.confirmRemove}
+            />
             <Text testID="report-share-note" className="text-sm text-muted-foreground">
                 Each person sees only the data they can access.
             </Text>

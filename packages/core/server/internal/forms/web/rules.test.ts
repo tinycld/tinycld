@@ -2,7 +2,6 @@ import { globSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import type { FormDeliveries } from '@tinycld/core/server/internal/forms/web/deliveries'
@@ -408,12 +407,11 @@ describe('an e-mail to an address of a visitor needs proof of work', () => {
         const form = await publishForm(admin, {}, ANSWERS)
         const rule = await saveRule(form, { actions: [email('boss@x.test')] })
         // As a write with no user does: no check runs for it
-        const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
-        const database = new DatabaseSync(path ?? '')
-        database
-            .prepare('UPDATE core_rules SET actions = ? WHERE id = ?')
-            .run(JSON.stringify(reply.actions), rule)
-        database.close()
+        withDatabase(forms.server, database => {
+            database
+                .prepare('UPDATE core_rules SET actions = ? WHERE id = ?')
+                .run(JSON.stringify(reply.actions), rule)
+        })
         await update(admin, 'core/form_publications', form.publication, { enabled: false })
         await expect(
             update(admin, 'core/form_publications', form.publication, { enabled: true })
@@ -462,18 +460,20 @@ describe('an e-mail to an address of a visitor needs proof of work', () => {
     test('a check that cannot read the rules refuses the write', async () => {
         const form = await publishForm(admin, { require_pow: true }, ANSWERS)
         const rule = await saveRule(form)
-        const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
-        const database = new DatabaseSync(path ?? '')
-        // The only way to a row that the query cannot read
-        database.exec('PRAGMA ignore_check_constraints = 1')
-        const set = database.prepare('UPDATE core_rules SET actions = ? WHERE id = ?')
-        set.run('not JSON', rule)
+        const set = (actions: string) =>
+            withDatabase(forms.server, database => {
+                // The only way to a row that the query cannot read
+                database.exec('PRAGMA ignore_check_constraints = 1')
+                database
+                    .prepare('UPDATE core_rules SET actions = ? WHERE id = ?')
+                    .run(actions, rule)
+            })
+        set('not JSON')
         const change = update(admin, 'core/form_publications', form.publication, {
             require_pow: false,
         })
         await expect(change).rejects.toThrow()
-        set.run('[]', rule)
-        database.close()
+        set('[]')
         await update(admin, 'core/form_publications', form.publication, { require_pow: false })
     })
 })
@@ -484,10 +484,9 @@ describe('the answers and names of a form', () => {
         const rule = await saveRule(form)
         await send(form, { name: 'Ann' })
         const [first] = await runsOf(rule)
-        const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
-        const database = new DatabaseSync(path ?? '')
-        database.prepare("UPDATE core_forms SET definition = '{}' WHERE id = ?").run(form.id)
-        database.close()
+        withDatabase(forms.server, database => {
+            database.prepare("UPDATE core_forms SET definition = '{}' WHERE id = ?").run(form.id)
+        })
         await admin.connection.call('core.automationRetry', {
             ruleId: rule,
             recordId: String((first as Run).record_id),

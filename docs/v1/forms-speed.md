@@ -12,7 +12,11 @@ The form has 200 fields, `f0` to `f199`, on one page. `f0` to `f9` are tables wi
 
 A form has at most 32 KB now: the time of a hook sets this limit. The schema adds `hidden` and `required` to each column, so this form is above the limit. For a new measurement, make only `f0` to `f3` tables, as the test of a large form in `definition-hooks.test.ts` does.
 
-The hooks of one record have 100 ms of CPU time. Most of the time of a hook is the zod parse of the definition. Until the pin `2e5c2431`, the limit was time of the clock, so a save could pass it on a machine with more work than it can do. The client then sends the write again.
+The hooks of one record have 100 ms of CPU time. Most of the time of a hook is the zod parse of the definition. A save that passes the limit gets `hook_timeout`: nothing is stored, the client does not send the write again, and the user sees an error.
+
+The limits are 32 KB for a form and 256 KiB for a record. The largest form and record need a machine at most about 4 times slower than the development Mac. A slower server refuses them. The correction of G120 makes this better.
+
+A form also has at most 2,000 entries (options, rules, fields, values and parts of formulas together), for wrong definitions get a problem for each entry. Measured with 50 ms for a hook on 2026-12-31: with 2,000, wrong fields and options and the largest valid formulas pass; with 3,000, 3,000 wrong options do not.
 
 `packages/core/server/internal/forms/definition-limit.test.ts` saves each kind of large form at the limit, and fails on a `hook_timeout`, with the default limit of 100 ms. The form above is larger than the limit, so no test saves it.
 

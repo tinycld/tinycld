@@ -129,7 +129,7 @@ interface NoticeProps {
 }
 
 function ReadFailedNotice({ isVisible, onRetry }: NoticeProps) {
-    const look = isVisible ? 'border-b border-border bg-muted px-4 py-1' : ''
+    const look = isVisible ? 'border-b border-border bg-surface-secondary px-4 py-1' : ''
     return (
         <View className={`flex-row items-center gap-3 ${look}`}>
             {/* Always there: a screen reader reads a change of the text, and not an element that comes with its text. */}

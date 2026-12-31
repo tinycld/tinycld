@@ -120,7 +120,7 @@ function columnsRead(source: ReportSource, entries: Entries): [string, string][]
     )
 }
 
-/** The server refuses a filter on a field with a read rule, and only this check knows which fields have one. */
+/** The server refuses a filter on a field with a read rule (G152), and only this check knows which fields have one. */
 function* maskedProblems(source: ReportSource, entries: Entries, schema: SchemaInfo) {
     const { maskedColumns = [] } = source
     const masked = new Set(

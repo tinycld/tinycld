@@ -348,6 +348,15 @@ describe('the kind of a value', () => {
         ['when', '2026-1-31', 'When must be a date (YYYY-MM-DD)'],
         ['when', '2026-01-31 09:30', 'When must be a date (YYYY-MM-DD)'],
         ['when', 5, 'When must be a date (YYYY-MM-DD)'],
+        ['when', '2026-02-30', 'When must be a date (YYYY-MM-DD)'],
+        ['when', '2026-99-99', 'When must be a date (YYYY-MM-DD)'],
+        ['when', '2026-02-30T09:30', 'When must be a date (YYYY-MM-DD)'],
+        ['size', Number.POSITIVE_INFINITY, 'Size must be a number'],
+        ['size', Number.NaN, 'Size must be a number'],
+        ['todo', [{ id: '1', text: { a: 1 }, done: false }], 'Todo has a bad item'],
+        ['todo', [{ id: '1', text: 'a', done: 'yes' }], 'Todo has a bad item'],
+        ['todo', [{ id: '1', text: 'a', done: false, x: 'y' }], 'Todo has a bad item'],
+        ['todo', [{ id: '1', done: false }], 'Todo has a bad item'],
         ['ghost', 1, 'Unknown field ghost'],
         // A name of `Object.prototype` is a key as any other
         ['constructor', 1, 'Unknown field constructor'],
@@ -358,8 +367,20 @@ describe('the kind of a value', () => {
         })
     })
 
-    test.each(['2026-01-31', '2026-01-31T09:30'])('takes the date %s', async when => {
+    test.each(['2026-01-31', '2026-01-31T09:30', '2028-02-29'])('takes the date %s', async when => {
         expect(await errorsOf({ definition: form, record: { fields: { when } } })).toEqual({})
+    })
+
+    test('limits the text of an item of a checklist', async () => {
+        const todo = [{ id: '1', text: 'a'.repeat(10_001), done: false }]
+        expect(await errorsOf({ definition: form, record: { fields: { todo } } })).toEqual({
+            'fields.todo': 'Todo is too long: at most 10,000 characters',
+        })
+    })
+
+    test('takes the items of a checklist as the input makes them', async () => {
+        const todo = [{ id: '1', text: 'Buy paint', done: true }]
+        expect(await errorsOf({ definition: form, record: { fields: { todo } } })).toEqual({})
     })
 
     test('refuses custom fields that are no object', async () => {

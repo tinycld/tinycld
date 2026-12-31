@@ -77,11 +77,13 @@ If another admin saves the **Publish** tab while you edit it, your changes stay.
 
 **Largest upload for each submission (MB)** limits the files of one submission together. One submission can hold at most 100 files.
 
+The files of visitors count in the storage limit of the organization. When it is full, a visitor can send a submission with no file, but not one with files, until you delete some.
+
 ## Spam protection of a web form
 
 Each web form has a hidden trap field and a minimum time to fill it. It also has limits:
 
-- One network can send 5 submissions in 10 minutes to one form, and upload 200 files or 200 MB in an hour. People behind one network address, such as an office, share these limits.
+- One network can send 5 submissions in 10 minutes to one form, and upload 200 files or 200 MB in an hour. It can upload 4 files at one time, on all forms together. People behind one network address, such as an office, share these limits.
 - One form takes 200 submissions, 400 files or 2 GB of files in an hour, from all visitors together.
 - A submission that the form refuses is not one of these. A higher limit stops many refused tries.
 

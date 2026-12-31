@@ -98,11 +98,11 @@ const hasByteOrderMark = (bytes: Buffer) =>
     bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))
 
 /**
- * The count of `report.export` audit rows of a CSV file of this report, read as the
+ * The titles in the `report.export` audit rows of a CSV file of the report, read as the
  * admin (a read only). The format is in the row's metadata, which the Audit log
  * screen does not show.
  */
-async function csvExportAuditRows(server: TestServer): Promise<number> {
+async function csvExportTitles(server: TestServer, reportId: string) {
     const admin = await server.signInAs(TEST_USER_EMAIL)
     const response = await admin.fetch('/api/ferrobase/v1/records/query', {
         method: 'POST',
@@ -111,14 +111,17 @@ async function csvExportAuditRows(server: TestServer): Promise<number> {
             collection: 'core/audit_logs',
             where: {
                 verb: { _eq: 'report.export' },
-                resource_label: { _eq: TEAM_BALANCE_TITLE },
+                resource_id: { _eq: reportId },
             },
             limit: 1000,
         }),
     })
     expect(response.ok).toBe(true)
-    const found: { records: { metadata?: { format?: string } }[] } = await response.json()
-    return found.records.filter(row => row.metadata?.format === 'csv').length
+    type Entry = { resource_label: string | null; metadata?: { format?: string } }
+    const found: { records: Entry[] } = await response.json()
+    return found.records
+        .filter(row => row.metadata?.format === 'csv')
+        .map(row => row.resource_label)
 }
 
 function isExportPost(url: string, method: string): boolean {
@@ -162,11 +165,13 @@ test.describe('report-exports: download', () => {
             )
         ).toBe('toolbar-item-copy-link')
 
-        const auditRowsBefore = await csvExportAuditRows(server)
+        const reportId = new URL(page.url()).pathname.split('/').pop() ?? ''
+        const titlesBefore = await csvExportTitles(server, reportId)
         const sent = page.waitForRequest(r => isExportPost(r.url(), r.method()))
         const download = await downloadReport(page, 'csv')
         const body = (await sent).postDataJSON()
         expect(body.format).toBe('csv')
+        expect(body.reportId).toBe(reportId)
         expect(body.options.sort).toEqual([{ col: 'amount', dir: 'asc' }])
         expect(body.options.display.hidden).toContain('cost')
         expect(body.options.zone.name).not.toBe('')
@@ -189,17 +194,13 @@ test.describe('report-exports: download', () => {
         // This download wrote one audit row of its own: a CSV export of this report.
         // The file's tests run one after another in one worker, and no other spec
         // exports this report, so nothing else adds such a row meanwhile.
-        await expect.poll(() => csvExportAuditRows(server)).toBe(auditRowsBefore + 1)
+        // It has no title: this report is a draft, and each manager reads the log.
+        await expect.poll(() => csvExportTitles(server, reportId)).toEqual([...titlesBefore, null])
         await openSettingsItem(page, 'Audit log')
-        await page.getByRole('textbox', { name: 'Search the changes' }).fill(TEAM_BALANCE_TITLE)
         const exportMark = page.getByText('Report export', { exact: true })
-        await expect(
-            page
-                .getByTestId('audit-row')
-                .filter({ has: exportMark })
-                .filter({ hasText: TEAM_BALANCE_TITLE })
-                .first()
-        ).toBeVisible()
+        const exportRows = page.getByTestId('audit-row').filter({ has: exportMark })
+        await expect(exportRows.first()).toBeVisible()
+        await expect(exportRows.filter({ hasText: TEAM_BALANCE_TITLE })).toHaveCount(0)
     })
 
     test('while the file is prepared the button says so, and the report does not run again', async ({

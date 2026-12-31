@@ -63,6 +63,7 @@ export const forms = {
             publication: relation('form_publications', { required: true, onDelete: 'restrict' }),
             answers: json<Record<string, unknown>>({ required: true, maxBytes: ANSWERS_BYTES }),
             client_id: text({ required: true }),
+            // Stays empty: no code stores an address of a visitor, and none must start
             ip_hash: text(),
             user_agent: text(),
             created: date({ required: true }),
@@ -84,7 +85,8 @@ export const forms = {
             name: text({ required: true }),
             uploaded_by: relation('users', { onDelete: 'setNull' }),
         },
-        indexes: [{ fields: ['submission'] }],
+        // `size`: the recount of the storage needs it
+        indexes: [{ fields: ['submission'] }, { fields: ['size'] }],
         rules: { read: isOwnerOrAdmin, delete: isOwnerOrAdmin },
     }),
 }

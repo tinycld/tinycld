@@ -25,6 +25,14 @@ import type { z } from 'zod'
 // A definition is a few levels deep, and only a formula goes deeper. The schema of a formula calls itself, so a
 // document that is deep enough ends the stack.
 const MAX_DEPTH = 100
+/**
+ * The most options, rules, fields, parts of formulas and values that a form has together: a limit of the form engine.
+ * Each wrong entry gets a problem, and the hook of `core/forms` has a small time limit, so a definition with more is
+ * refused before any entry is read.
+ *
+ * Measured on the development Mac: with 2,000 entries, wrong ones (`0` as fields, `{}` as options) and the valid parts of a formula pass with 50 ms for the hook. With 3,000, the wrong options do not.
+ */
+export const MAX_ENTRIES = 2000
 // So the answer to a large wrong document stays small
 const MAX_PATHS_OF_ONE_KIND = 20
 const MAX_MESSAGES_AT_ONE_PATH = 20
@@ -100,6 +108,19 @@ const isKey = (value: unknown): value is string => keySchema.safeParse(value).su
 function isDeeperThan(value: unknown, levels: number): boolean {
     if (typeof value !== 'object' || value === null) return false
     return levels === 0 || Object.values(value).some(child => isDeeperThan(child, levels - 1))
+}
+
+/** True when the lists of a value, and the keys of its `defaults`, have more than MAX_ENTRIES entries together. */
+function hasTooManyEntries(raw: unknown): boolean {
+    let left = MAX_ENTRIES
+    if (isObject(raw) && isObject(raw.defaults)) left -= Object.keys(raw.defaults).length
+    const count = (value: unknown) => {
+        if (typeof value !== 'object' || value === null) return
+        if (Array.isArray(value)) left -= value.length
+        if (left >= 0) Object.values(value).forEach(count)
+    }
+    count(raw)
+    return left < 0
 }
 
 function valueAt(value: unknown, path: PropertyKey[]): unknown {
@@ -357,6 +378,13 @@ export function definitionProblems(raw: unknown, host: FormHostDef): DefinitionC
     const refused = () => ({ definition: null, problems: problems.all() })
     if (isDeeperThan(raw, MAX_DEPTH)) {
         problems.add([], 'The definition is nested too deeply')
+        return refused()
+    }
+    if (hasTooManyEntries(raw)) {
+        problems.add(
+            [],
+            `The form has too many parts. It can have at most ${MAX_ENTRIES} options, rules, fields and values together.`
+        )
         return refused()
     }
     const parsed = parseWhole(raw)

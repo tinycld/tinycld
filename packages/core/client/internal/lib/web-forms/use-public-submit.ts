@@ -14,6 +14,10 @@ import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pen
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import { sendFile } from '@tinycld/core/client/internal/lib/web-forms/send-file'
 import {
+    ticketsOfSubmit,
+    type Upload,
+} from '@tinycld/core/client/internal/lib/web-forms/tickets-of-submit'
+import {
     FormGoneError,
     fetchPublicForm,
     type PublicForm,
@@ -122,12 +126,16 @@ function idsOf(raw: unknown): string[] {
     return raw ? [String(raw)] : []
 }
 
-/** The values of the file fields, which hold local ids, and all other values. */
+/**
+ * The values of the file fields, which hold local ids, and all other values. Only of fields that the form has: after an
+ * owner removed one, the inputs still hold its value, and the server refuses it.
+ */
 function splitValues(form: PublicForm, values: FormValues) {
     const isFile = new Set(
         form.definition.fields.filter(f => f.kind === 'file').map(f => f.key as string)
     )
-    const entries = Object.entries(values)
+    const keys = new Set<string>(form.definition.fields.map(f => f.key))
+    const entries = Object.entries(values).filter(([key]) => keys.has(key))
     const picked = entries
         .filter(([key]) => isFile.has(key))
         .map(([key, value]) => ({ key, ids: idsOf(value) }))
@@ -138,11 +146,6 @@ function splitValues(form: PublicForm, values: FormValues) {
 interface Ticket {
     ticket: string
     at: number
-}
-
-interface Upload {
-    field: string
-    id: string
 }
 
 /**
@@ -260,16 +263,15 @@ export function usePublicSubmit(o: {
         const content = JSON.stringify({ answers, picked })
         const clientId = ids.of(content)
         const all = picked.flatMap(({ key, ids }) => ids.map(id => ({ field: key, id })))
-        await uploads.send(clientId, all, async () => {
+        const headersOfUpload = async (): Promise<Record<string, string>> => {
             const proof = await pow.fresh()
             const stamped = { 'x-form-stamp': stamp }
             return proof ? { ...stamped, 'x-form-proof': JSON.stringify(proof) } : stamped
-        })
-        const files = Object.fromEntries(
-            picked.map(({ key, ids }) => [
-                key,
-                ids.map(id => uploads.ticketOf(clientId, id)).filter(ticket => ticket !== null),
-            ])
+        }
+        const files = await ticketsOfSubmit(
+            all,
+            id => uploads.ticketOf(clientId, id),
+            () => uploads.send(clientId, all, headersOfUpload)
         )
         // Again: the uploads can take longer than the life of a proof
         const proof = await pow.fresh()
@@ -284,7 +286,10 @@ export function usePublicSubmit(o: {
     const onError = (error: unknown) => {
         // The server can have used up the proof, also when its answer was lost
         pow.spend()
-        if (error instanceof FormRefusal && error.code === 'invalid_stamp') {
+        // The page reads the form again, and the answers of the fields that are still there stay
+        const isOutdated =
+            error instanceof FormRefusal && ['invalid_stamp', 'form_changed'].includes(error.code)
+        if (isOutdated) {
             void queryClient.refetchQueries({ queryKey: publicFormKey(o.token) })
         }
         showFailure(o.host, o.form, o.rhf, error)

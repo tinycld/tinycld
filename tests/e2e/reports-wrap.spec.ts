@@ -92,6 +92,21 @@ async function bottomOf(locator: Locator): Promise<number> {
     return (box?.y ?? 0) + (box?.height ?? 0)
 }
 
+// The page applies a wheel some time after the mouse sends it, so a check that
+// expects nothing to move would pass on the places from before it. This returns
+// two frames after the wheel is in the page.
+async function wheel(p: Page, dx: number, dy: number) {
+    await p.evaluate(() => {
+        const page = window as never as { wheeled: Promise<void> }
+        page.wheeled = new Promise(done => {
+            const after = () => requestAnimationFrame(() => requestAnimationFrame(() => done()))
+            window.addEventListener('wheel', after, { once: true, capture: true, passive: true })
+        })
+    })
+    await p.mouse.wheel(dx, dy)
+    await p.evaluate(() => (window as never as { wheeled: Promise<void> }).wheeled)
+}
+
 // The open status group and the open day group inside it are stuck as one stack
 // while the day's rows scroll under them. The next day's row then pushes the
 // stack up whole: halfway in, the stack is half gone and its bottom sits on that
@@ -242,8 +257,13 @@ test.describe('report rows per width', () => {
 
         const titleY = await yOf(title)
         await table.hover()
-        await p.mouse.wheel(0, 400)
-        await expect.poll(() => yOf(title)).toBe(titleY)
+        await wheel(p, 0, 400)
+        const listMoved = () =>
+            table.evaluate(element =>
+                [element, ...element.querySelectorAll('*')].some(el => el.scrollTop > 0)
+            )
+        await expect.poll(listMoved).toBe(true)
+        expect(await yOf(title)).toBe(titleY)
 
         await p.setViewportSize({ width: 390, height: 844 })
         await expect(table).toHaveCSS('opacity', '1')
@@ -698,20 +718,20 @@ test.describe('report rows per width', () => {
             })
         await expect.poll(headings).toEqual({ count: 9, outside: 0, lines: 1 })
         // Nothing moves sideways: the amount heading's place and every scrollLeft,
-        // read together in one poll after the wheel. The place before the wheel is
-        // read once the headings have settled (the poll above).
+        // read after the wheel. The place before the wheel is read once the
+        // headings have settled (the poll above).
         const x = async (testId: string) => (await p.getByTestId(testId).boundingBox())?.x ?? 0
         const before = await x('report-heading-amount')
         await table.hover()
-        await p.mouse.wheel(300, 0)
-        await expect
-            .poll(async () => ({
-                scrolledSideways: await table.evaluate(element =>
-                    [element, ...element.querySelectorAll('*')].some(el => el.scrollLeft !== 0)
-                ),
-                headingMoved: Math.abs((await x('report-heading-amount')) - before) > 1,
-            }))
-            .toEqual({ scrolledSideways: false, headingMoved: false })
+        await wheel(p, 300, 0)
+        const scrolledSideways = await table.evaluate(element =>
+            [element, ...element.querySelectorAll('*')].some(el => el.scrollLeft !== 0)
+        )
+        const headingMoved = Math.abs((await x('report-heading-amount')) - before) > 1
+        expect({ scrolledSideways, headingMoved }).toEqual({
+            scrolledSideways: false,
+            headingMoved: false,
+        })
         // Every figure keeps its whole value and heading (R12); the short label is whole.
         const isCut = (testId: string) =>
             p.getByTestId(testId).evaluate(el => {

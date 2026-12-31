@@ -32,6 +32,8 @@ export interface ReadDefinition {
     readonly isLive: boolean
     /** Empty for a draft. */
     readonly title: string
+    /** The title in the audit log. Only of a published report: each manager reads the log, and no draft of another person. */
+    readonly logLabel: string | null
 }
 
 // The packages gave them at the load, so they are the same for each call of a runtime
@@ -45,13 +47,16 @@ async function storedOf({ spec, reportId }: DefinitionBody, { db }: RouteContext
     const isDraft = spec !== undefined
     const request = (message: string) => new RouteRefused(400, 'invalid_request', message)
     if (reportId === undefined) {
-        if (isDraft) return { spec, isLive: false, title: '' }
+        if (isDraft) return { spec, isLive: false, title: '', logLabel: null }
         throw request('The request has no spec and no reportId.')
     }
     if (isDraft) throw request('The request has a spec or a reportId, not both.')
-    const row = await db.get('core/reports', reportId, { fields: ['title', 'spec', 'shipped_key'] })
+    const row = await db.get('core/reports', reportId, {
+        fields: ['title', 'spec', 'shipped_key', 'published'],
+    })
     if (row === null) throw noAccess()
-    return { spec: specOf(row), isLive: liveOfShipped(row), title: row.title }
+    const logLabel = row.published ? row.title : null
+    return { spec: specOf(row), isLive: liveOfShipped(row), title: row.title, logLabel }
 }
 
 function checkSize(spec: unknown) {
@@ -86,5 +91,6 @@ export async function readDefinition(
         throw wrongPart('source', message, 'wrong_package')
     }
     const reader: ReportReader = { user: ctx.user, db: ctx.db, query: body.query ?? {} }
-    return { spec, sources, reader, isLive: stored.isLive, title: stored.title }
+    const { isLive, title, logLabel } = stored
+    return { spec, sources, reader, isLive, title, logLabel }
 }

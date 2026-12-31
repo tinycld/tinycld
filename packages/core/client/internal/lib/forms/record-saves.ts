@@ -1,3 +1,4 @@
+import { guardUnload } from '@tinycld/core/client/internal/lib/unload-guard'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { subscribeUsers } from '@tinycld/core/client/lib/session'
 import type { RecordDraft } from '@tinycld/core/client/ui/forms/use-live-draft'
@@ -96,6 +97,9 @@ function endSession(session: SaveSession): void {
         records.delete(recordKey)
     }
 }
+
+// A closed tab loses a save that runs or waits
+guardUnload(() => records.size > 0)
 
 /** Ends each session. */
 export function forgetSaves(): void {

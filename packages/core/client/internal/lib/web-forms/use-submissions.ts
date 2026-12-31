@@ -1,4 +1,4 @@
-// The submissions of a web form. One row has up to 900 KB of answers, so no live query has the rows of the list: a
+// The submissions of a web form. One row has up to 1 MiB of answers, so no live query has the rows of the list: a
 // function of the server gives the start of their texts in pages, a live count says when the pages are old, and only the
 // open submission is a row of the store.
 import { type Connection, ferrobaseAggregate } from '@ferrobase/client'

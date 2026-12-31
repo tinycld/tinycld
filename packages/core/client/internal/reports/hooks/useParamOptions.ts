@@ -21,7 +21,7 @@ const retryTransient = (count: number, error: unknown) => count < 2 && isTransie
 
 /**
  * A choice param's options, a page at a time, searched by label. The server folds
- * case for all of Unicode (tc_fold), so the search is sent as typed and the answer
+ * case for all of Unicode, so the search is sent as typed and the answer
  * is never filtered again here.
  */
 export function useParamOptions(input: {
