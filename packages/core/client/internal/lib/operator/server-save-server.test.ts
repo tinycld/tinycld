@@ -10,7 +10,6 @@ import {
 import {
     createServerSave,
     operatorAccess,
-    removeUnused,
 } from '@tinycld/core/client/internal/lib/operator/server-save'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -157,22 +156,6 @@ describe('backups on a real server', () => {
         await saveBackup({ target: 'local', bucket: 'crew.backups' })
         expect((await entryOf('backup.target'))?.stored?.value).toBe('local')
         expect(await stored('bucket')).toBe('crew.backups')
-    })
-
-    // The rows here are in use, so the server checks each removal: a wrong order is a refusal.
-    // `server-restart.test.ts` has the rows that a start left out
-    test('takes the removals in their order while the section passes its check', async () => {
-        await saveBackup({ ...S3, bucket: 'crew-backups' })
-        const access = operatorAccess(work => work(operator))
-        const marked = async () =>
-            (await access.read()).map(found =>
-                found.stored ? { ...found, stored: { ...found.stored, ignored: true } } : found
-            )
-        await removeUnused({ ...access, read: marked }, BACKUP_FIELDS)
-        const left = (await operator.settings()).keys.filter(
-            ({ key, stored }) => key.startsWith('backup.') && stored !== null
-        )
-        expect(left).toEqual([])
     })
 
     // So each browser test of the list gives the answer in place of the server

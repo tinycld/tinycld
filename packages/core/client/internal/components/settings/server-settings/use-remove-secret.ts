@@ -17,7 +17,7 @@ import { useState } from 'react'
 
 const NEEDED_TEXT = 'The server needs this value for another setting. Change that one first.'
 
-export function refusalOf(error: unknown): string | undefined {
+function refusalOf(error: unknown): string | undefined {
     // The user closed the password dialog
     if (error instanceof FerrobaseError && error.code === 'reauth_cancelled') return undefined
     if (!(error instanceof SignInError)) return 'The server did not answer. Try again.'

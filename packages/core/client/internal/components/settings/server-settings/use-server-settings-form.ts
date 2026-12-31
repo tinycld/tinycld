@@ -29,7 +29,7 @@ import { UserError } from '@tinycld/core/client/lib/user-error'
 import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import { useLiveForm } from '@tinycld/core/client/ui/forms'
 import { useFocusEffect } from 'one'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useFormState, useWatch } from 'react-hook-form'
 
 const keyOf = (fields: readonly ServerField[], name: string) =>
@@ -69,14 +69,22 @@ function reportText(report: Report | 'done' | 'unknown' | null): string | undefi
 }
 
 /** What a save that is done did, which the form does not show by itself. */
-function savedTexts(saved: Saved | undefined, isPending: boolean) {
+function savedTexts(
+    saved: Saved | undefined,
+    fields: readonly ServerField[],
+    entries: readonly OperatorSetting[]
+) {
     if (!saved) return []
+    const entryOf = (key: string | undefined) => entries.find(entry => entry.key === key)
+    const isPending = fields.some(field => entryOf(field.key)?.pending)
+    // Not for a secret that was removed since
+    const isSet = (label: string) => entryOf(fields.find(f => f.label === label)?.key)?.set
     const skipped =
         saved.skipped.length > 0
             ? [`Not saved, because the app cannot change these now: ${saved.skipped.join(', ')}.`]
             : []
     // The secret applies at once, and until the restart it goes with the old values
-    const ahead = isPending ? saved.secretsInUse : []
+    const ahead = isPending ? saved.secretsInUse.filter(isSet) : []
     return [
         ...skipped,
         ...ahead.map(
@@ -138,6 +146,11 @@ export function useServerSettingsForm({
         resolver: zodResolver(secretFormSchema(missing)),
         defaultValues: Object.fromEntries(secretNames.map(secret => [secret, ''])),
     })
+    // The need can go with a change of another input, which does not check the secrets again
+    const unneeded = secretNames.filter(secret => !missing.includes(secret)).join(' ')
+    useEffect(() => {
+        if (unneeded) secrets.clearErrors(unneeded.split(' '))
+    }, [unneeded, secrets.clearErrors])
     const [saved, setSaved] = useState<Saved>()
     const typed = useWatch({ control: secrets.control })
     const hasSecret = secretNames.some(secret => !!typed[secret])
@@ -166,7 +179,7 @@ export function useServerSettingsForm({
                 // The answer of the last write was lost, and the server has each value
                 if (found === 'done') {
                     secrets.reset()
-                    return undefined
+                    return attempt.saved
                 }
                 setFailed(found === null ? undefined : { attempt, at: Date.now() })
                 // A secret that the server has leaves its input. Each other one stays for the next save
@@ -186,7 +199,7 @@ export function useServerSettingsForm({
             setSaved(done)
             live.markSaved(changes)
             // A step that goes on would take the text about a value that is not saved with it
-            if (!done?.skipped.length) onSaved?.()
+            if (done.skipped.length === 0) onSaved?.()
         },
         onError: live.onError,
     })
@@ -203,10 +216,7 @@ export function useServerSettingsForm({
         proofDialog: dialog,
         refusal: errors.root?.message,
         report,
-        notes: savedTexts(
-            saved,
-            fields.some(field => entries.find(({ key }) => key === field.key)?.pending)
-        ),
+        notes: savedTexts(saved, fields, entries),
         canSave,
         isDirty: live.isDirty || hasSecret,
         isSaving: save.isPending,

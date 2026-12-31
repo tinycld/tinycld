@@ -4,7 +4,6 @@ import type { ServerField } from '@tinycld/core/client/internal/lib/operator/ser
 import {
     createServerSave,
     removeStored,
-    removeUnused,
     reportOf,
 } from '@tinycld/core/client/internal/lib/operator/server-save'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
@@ -47,7 +46,6 @@ function server() {
         isReadable: true,
         fails: undefined as Failure | undefined,
         locked: new Set<string>(),
-        ignored: new Set<string>(),
     }
     let clock = 0
     const entry = ({ key, kind }: ServerField): OperatorSetting => {
@@ -62,7 +60,7 @@ function server() {
             stored: found
                 ? {
                       ...{ value, updatedAt: found.updatedAt, updatedBy: 'u' },
-                      ignored: state.ignored.has(key),
+                      ignored: false,
                   }
                 : null,
         }
@@ -198,6 +196,28 @@ describe('a save of server settings', () => {
         expect(await saveOf().run()).toEqual({ skipped: [], secretsInUse: ['Password'] })
     })
 
+    test('after a lost answer of the last write, still says what it did', async () => {
+        const { state, saveOf } = server()
+        state.locked.add('mail.from')
+        state.fails = { write: 'mail.transport', isLost: true }
+        const save = saveOf()
+        expect(await failedRun(save)).toBe('done')
+        expect((await save.attempt()).saved).toEqual({
+            skipped: ['Sender'],
+            secretsInUse: ['Password'],
+        })
+    })
+
+    test('does not say that a secret that was removed since is in use', async () => {
+        const { state, saveOf, access } = server()
+        state.fails = { write: 'mail.smtp.host' }
+        const save = saveOf()
+        await expect(save.run()).rejects.toThrow()
+        const attempt = await save.attempt()
+        state.held.delete('mail.smtp.password')
+        expect(reportOf(attempt, await access.read())).toMatchObject({ inUse: [] })
+    })
+
     test('says which changes it did not write, for a key that is locked now', async () => {
         const { state, saveOf } = server()
         state.locked.add('mail.from')
@@ -233,33 +253,6 @@ describe('a save of server settings', () => {
         const save = saveOf()
         await expect(save.run()).rejects.toThrow()
         expect(JSON.stringify(await save.attempt())).not.toContain('the-secret')
-    })
-})
-
-describe('the removal of the values that are not in use', () => {
-    const holding = (...keys: string[]) => {
-        const found = server()
-        for (const key of keys) found.state.held.set(key, { value: 'x', updatedAt: 1 })
-        return found
-    }
-
-    test('removes what turns sending on first, and no value that is in use', async () => {
-        const all = ['mail.from', 'mail.smtp.host', 'mail.smtp.password', 'mail.transport']
-        const { state, access } = holding(...all)
-        for (const key of ['mail.from', 'mail.smtp.password', 'mail.transport']) {
-            state.ignored.add(key)
-        }
-        await removeUnused(access, FIELDS)
-        expect(state.writes).toEqual(['mail.transport', 'mail.from', 'mail.smtp.password'])
-        expect([...state.held.keys()]).toEqual(['mail.smtp.host'])
-    })
-
-    test('leaves a key that the app cannot change', async () => {
-        const { state, access } = holding('mail.from')
-        state.ignored.add('mail.from')
-        state.locked.add('mail.from')
-        await removeUnused(access, FIELDS)
-        expect(state.writes).toEqual([])
     })
 })
 

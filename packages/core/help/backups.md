@@ -35,7 +35,7 @@ With no other choice, the sets are on the disk of the server, with no encryption
 
 The server uses a new secret access key at once, and the other new values only after a restart. So when you change the S3 place and its secret together, restart the server at once: until then, the new secret goes to the old place.
 
-When the server cannot use a stored value at a start, for example after a wrong key, the page says so. Save a correct value, or select **Remove the values that are not in use**.
+When the server cannot use a stored value at a start, for example after a wrong key, the page says so. Each start tries the stored values again. Correct what is wrong, and then restart the server. When nothing is wrong now, for example after an outage, a restart is enough.
 
 Each server needs its own bucket or folder. After a restore, choose a new folder.
 

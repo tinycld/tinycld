@@ -269,26 +269,3 @@ export function droppedChanges(
         })
         .map(field => field.label)
 }
-
-/** What must go before what, when values go away: the hours, what turns something on, the rest. */
-const removalRank = (field: ServerField) => {
-    if (field.kind === 'schedule') return 0
-    return onValueOf(field) === undefined ? 2 : 1
-}
-
-/** The removals of the stored values that the last start of the server left out, in order. */
-export function planRemovals(
-    fields: readonly ServerField[],
-    entries: readonly OperatorSetting[]
-): PlannedWrite[] {
-    return fields
-        .filter(field => {
-            const entry = entries.find(({ key }) => key === field.key)
-            return !!entry?.writable && !!entry.stored?.ignored
-        })
-        .sort((a, b) => removalRank(a) - removalRank(b))
-        .map(({ name, key, label }) => ({
-            ...{ name, key, label, action: 'remove' as const },
-            isCheckable: false,
-        }))
-}

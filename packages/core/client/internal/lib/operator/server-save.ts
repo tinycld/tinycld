@@ -6,7 +6,6 @@ import {
     droppedChanges,
     type FormValues,
     type PlannedWrite,
-    planRemovals,
     planWrites,
     type ServerField,
 } from '@tinycld/core/client/internal/lib/operator/server-form'
@@ -43,6 +42,8 @@ export interface Attempt {
     answered: readonly string[]
     /** The settings after the failure; undefined when the server did not answer. */
     after: readonly OperatorSetting[] | undefined
+    /** What the save did, for one that turns out to be done. */
+    saved: Saved
 }
 
 export interface Report {
@@ -93,18 +94,12 @@ export function reportOf(
         report[state].push(write.label)
         if (state !== 'stored' || write.action !== 'secret') continue
         const entry = entries.find(({ key }) => key === write.key)
-        if (entry?.appliesAt === 'now') report.inUse.push(write.label)
+        // Not for a secret that was removed since
+        if (entry?.set && entry.appliesAt === 'now') report.inUse.push(write.label)
     }
     if (report.unknown.length > 0) return report
     if (report.missing.length === 0) return 'done'
     return report.stored.length === 0 ? null : report
-}
-
-/** Removes each stored value that the last start left out. A second run removes the rest. */
-export async function removeUnused(server: ServerSettingsAccess, fields: readonly ServerField[]) {
-    for (const next of planRemovals(fields, await server.read())) {
-        await server.write(next)
-    }
 }
 
 /** A removal whose answer was lost is done when the server has no stored value after it. */
@@ -132,6 +127,7 @@ export function createServerSave(
     let planned: PlannedWrite[] = []
     let secretsBefore: Record<string, number | undefined> | undefined
     let last: PlannedWrite | undefined
+    let saved: Saved = { skipped: [], secretsInUse: [] }
     const answered = new Set<string>()
 
     return {
@@ -148,6 +144,14 @@ export function createServerSave(
                     writes.map(({ key }) => [key, secretTime(entries, key)])
                 )
             }
+            const isNow = (key: string) =>
+                entries.find(entry => entry.key === key)?.appliesAt === 'now'
+            saved = {
+                skipped: droppedChanges(fields, entries, changes),
+                secretsInUse: writes
+                    .filter(({ key, action }) => action === 'secret' && isNow(key))
+                    .map(({ label }) => label),
+            }
             // A refusal of a value comes before anything is written
             for (const next of writes.filter(({ isCheckable }) => isCheckable)) {
                 last = next
@@ -158,14 +162,7 @@ export function createServerSave(
                 await server.write(next)
                 answered.add(next.key)
             }
-            const isNow = (key: string) =>
-                entries.find(entry => entry.key === key)?.appliesAt === 'now'
-            return {
-                skipped: droppedChanges(fields, entries, changes),
-                secretsInUse: writes
-                    .filter(({ key, action }) => action === 'secret' && isNow(key))
-                    .map(({ label }) => label),
-            }
+            return saved
         },
         /** The key of the last request, for the field that shows its refusal. */
         lastKey: () => last?.key,
@@ -181,6 +178,7 @@ export function createServerSave(
                 secretsBefore: secretsBefore ?? {},
                 answered: [...answered],
                 after,
+                saved,
             }
         },
     }

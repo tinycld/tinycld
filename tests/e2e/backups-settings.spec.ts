@@ -126,36 +126,28 @@ test('a value of the configuration of the server shows, and cannot be changed', 
     await expect(input(page, 'keep')).toHaveCount(0)
 })
 
-const UNUSED = 'The server did not use the stored value at its last start.'
-
-test('the owner removes the stored values that the server does not use', async ({
-    page,
-    startSecondServer,
-}) => {
-    const server = await startSecondServer()
-    // Only a restart leaves a value out, and a test server has none. `server-restart.test.ts`
-    // does the same with a real restart
-    await changeSettings(page, setting =>
-        setting.key === 'backup.keep' && setting.stored
-            ? { ...setting, value: 7, stored: { ...setting.stored, ignored: true } }
-            : setting
-    )
-    await login(page, { startAt: server.url })
+test('the need for the secret goes with the place and with the hours', async ({ page }) => {
+    await noSets(page)
+    const writes = watchSettingWrites(page)
+    await login(page)
     await openSettingsItem(page, 'Backups')
-    const removeUnused = page.getByTestId('backup-remove-unused')
-    await expect(save(page)).toBeDisabled()
-    await expect(removeUnused).toHaveCount(0)
-
-    await input(page, 'keep').fill('30')
+    await choose(page, 'schedule', 'day')
+    await choose(page, 'target', 's3')
+    await input(page, 'endpoint').fill('https://s3.example.org')
+    await input(page, 'bucket').fill('crew-backups')
+    await input(page, 'accessKeyId').fill('AKEXAMPLE')
+    const needed = page.getByText('This value is necessary for another setting.')
     await save(page).click()
-    await saved(page)
-    await expect(input(page, 'keep')).toHaveValue('30')
-    await expect(page.getByText(UNUSED)).toBeVisible()
-    await removeUnused.click()
-    await page.getByTestId('backup-remove-unused-confirm').click()
-    await expect(removeUnused).toHaveCount(0)
-    await expect(input(page, 'keep')).toHaveValue('')
-    await expect(page.getByText(UNUSED)).toHaveCount(0)
+    await expect(needed).toBeVisible()
+    await choose(page, 'target', 'local')
+    await expect(needed).toHaveCount(0)
+
+    await choose(page, 'target', 's3')
+    await save(page).click()
+    await expect(needed).toBeVisible()
+    await choose(page, 'schedule', 'never')
+    await expect(needed).toHaveCount(0)
+    expect(writes).toEqual([])
 })
 
 test('a value that the app cannot change shows the default in use', async ({ page }) => {

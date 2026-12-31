@@ -14,7 +14,7 @@ import {
     PHONE,
     TEST_USER_PASSWORD,
 } from './helpers'
-import { changeSettings, SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
+import { changeSettings, isDryRun, SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
 
 const PASSWORD_AHEAD =
     'The new password is in use already. Restart the server now, so that the other new values are in use too.'
@@ -260,6 +260,82 @@ test('a change of a key that is locked now is said to be not saved', async ({
         page.getByText('Not saved, because the app cannot change these now: Sender.')
     ).toBeVisible()
     expect(writes).toEqual(['mail.smtp.username'])
+})
+
+test('a save whose last answer was lost still says what it did', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    let isLocked = false
+    await changeSettings(page, setting =>
+        isLocked && setting.key === 'mail.from'
+            ? { ...setting, writable: false, lock: 'deployment' }
+            : setting
+    )
+    await open(page, server.url)
+    await input(page, 'from').fill('crew@example.org')
+    await input(page, 'username').fill('crew')
+    await input(page, 'password').fill(PASSWORD)
+    isLocked = true
+    // The answer of the last write of this save is lost, and not of the check before it
+    await page.route(`**${SETTINGS_ROUTE}/mail.smtp.username`, async route => {
+        if (isDryRun(route.request())) return route.continue()
+        await route.fetch()
+        await route.abort()
+    })
+    await save(page).click()
+    await expect(
+        page.getByText('Not saved, because the app cannot change these now: Sender.')
+    ).toBeVisible()
+    await expect(page.getByText(PASSWORD_AHEAD)).toBeVisible()
+})
+
+test('the text about the new password goes with the password', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await open(page, server.url)
+    await input(page, 'host').fill('smtp.example.org')
+    await input(page, 'password').fill(PASSWORD)
+    await save(page).click()
+    await saved(page)
+    await expect(page.getByText(PASSWORD_AHEAD)).toBeVisible()
+    await page.getByTestId('mail-password-remove').click()
+    await page.getByTestId('mail-password-remove-confirm').click()
+    await expect(state(page)).toHaveText('Not set')
+    await expect(page.getByText(PASSWORD_AHEAD)).toHaveCount(0)
+})
+
+const UNUSED_NOTE =
+    'At its last start, the server did not use some stored values. Each start tries them again. Correct what is wrong, and then restart the server. When nothing is wrong now, for example after an outage, a restart is enough.'
+
+test('the page still says to restart after a save of only the password', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    let isLeftOut = false
+    // Only a restart leaves a value out, and a test server has none. `server-restart.test.ts`
+    // proves the values with a real restart
+    await changeSettings(page, setting =>
+        isLeftOut && setting.key === 'mail.smtp.host' && setting.stored
+            ? { ...setting, pending: false, stored: { ...setting.stored, ignored: true } }
+            : setting
+    )
+    await open(page, server.url)
+    await input(page, 'host').fill('smtp.example.org')
+    await save(page).click()
+    await saved(page)
+    await expect(page.getByText(UNUSED_NOTE)).toHaveCount(0)
+
+    isLeftOut = true
+    await input(page, 'password').fill(PASSWORD)
+    await save(page).click()
+    await saved(page)
+    await expect(page.getByText(UNUSED_NOTE)).toBeVisible()
+    await expect(page.getByText(PENDING)).toHaveCount(0)
 })
 
 test('a password that the user did not save is gone after they leave', async ({ page }) => {

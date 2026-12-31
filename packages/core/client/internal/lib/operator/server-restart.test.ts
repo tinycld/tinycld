@@ -12,11 +12,10 @@ import { BACKUP_FIELDS } from '@tinycld/core/client/internal/components/settings
 import {
     createServerSave,
     operatorAccess,
-    removeUnused,
 } from '@tinycld/core/client/internal/lib/operator/server-save'
 import { serverBuild } from '@tinycld/core/server/internal/server-build'
 import { app, coreBinary } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
 
 const EMAIL = 'owner@example.org'
 const PASSWORD = 'correct horse battery staple'
@@ -97,14 +96,21 @@ async function stop() {
 }
 
 beforeAll(async () => {
-    data = mkdtempSync(join(tmpdir(), 'tinycld-restart-'))
     prebuilt = await serverBuild(inject('serverBuildDir'), coreBinary())
     port = await freePort()
+    await new Promise<void>(done => fakeS3.listen(0, '127.0.0.1', done))
+    endpoint = `http://127.0.0.1:${(fakeS3.address() as AddressInfo).port}`
 })
-afterAll(async () => {
+beforeEach(() => {
+    data = mkdtempSync(join(tmpdir(), 'tinycld-restart-'))
+    s3.takesEach = false
+})
+afterEach(async () => {
     await stop()
-    refusing.close()
     rmSync(data, { recursive: true, force: true })
+})
+afterAll(() => {
+    fakeS3.close()
 })
 
 const save = (operator: Operator, changes: Record<string, string | boolean>) =>
@@ -118,11 +124,18 @@ const backupRows = async (operator: Operator) =>
         ({ key, stored }) => key.startsWith('backup.') && stored !== null
     )
 
-/** An S3 service that refuses each request, as for a wrong key: the start then leaves S3 out. */
-const refusing = createHttpServer((_request, response) => {
-    response.writeHead(403, { 'Content-Type': 'application/xml' })
-    response.end('<Error><Code>AccessDenied</Code><Message>no</Message></Error>')
+/**
+ * An S3 service that takes the bucket only for the access key `AKGOOD`, or for each key while
+ * `takesEach`. A refusal makes the start leave the stored S3 values out.
+ */
+const s3 = { takesEach: false }
+const fakeS3 = createHttpServer((request, response) => {
+    // The request is signed in its query
+    const isTaken = s3.takesEach || request.url?.includes('Credential=AKGOOD%2F')
+    response.writeHead(isTaken ? 200 : 403)
+    response.end()
 })
+let endpoint: string
 
 const S3 = {
     schedule: 'day',
@@ -130,41 +143,70 @@ const S3 = {
     target: 's3',
     pathStyle: true,
     bucket: 'crew-backups',
-    accessKeyId: 'AKEXAMPLE',
+    accessKeyId: 'AKWRONG',
     secretAccessKey: 'a-secret',
 }
+const STORED = [
+    'backup.s3.accessKeyId',
+    'backup.s3.bucket',
+    'backup.s3.endpoint',
+    'backup.s3.pathStyle',
+    'backup.schedule',
+    'backup.target',
+]
 
 const unused = async (operator: Operator) =>
-    (await backupRows(operator)).filter(({ stored }) => stored?.ignored).map(({ key }) => key)
+    (await backupRows(operator))
+        .filter(({ stored }) => stored?.ignored)
+        .map(({ key }) => key)
+        .sort()
 
-/** Restarts, and removes each row that the start left out: the server must take each removal. */
-async function removesAllUnused(env: Record<string, string | undefined>) {
+/** The keys whose stored value the server works with. */
+const inUse = async (operator: Operator) =>
+    (await backupRows(operator))
+        .filter(({ secret, stored, pending }) => !secret && !stored?.ignored && !pending)
+        .map(({ key }) => key)
+        .sort()
+
+async function restart(env: Record<string, string | undefined>): Promise<Operator> {
     await stop()
-    const operator = await start(env)
-    expect(await unused(operator)).toEqual(
-        expect.arrayContaining(['backup.schedule', 'backup.target', 'backup.s3.endpoint'])
-    )
-    await removeUnused(
-        operatorAccess(work => work(operator)),
-        BACKUP_FIELDS
-    )
-    expect(await unused(operator)).toEqual([])
+    return start(env)
+}
+
+const WITH_KEY = { FERROBASE_BACKUP_KEY: BACKUP_KEY }
+
+/** A first start with S3 and hours stored, which the server refuses at the next start. */
+async function storeS3() {
+    const first = await start(WITH_KEY)
+    await save(first, { ...S3, endpoint })
 }
 
 describe('stored values that a start did not use', () => {
-    test('are all removed after an S3 place that does not answer', async () => {
-        const operator = await start({ FERROBASE_BACKUP_KEY: BACKUP_KEY })
-        await new Promise<void>(done => refusing.listen(0, '127.0.0.1', done))
-        const { port: s3Port } = refusing.address() as AddressInfo
-        await save(operator, { ...S3, endpoint: `http://127.0.0.1:${s3Port}` })
-        await removesAllUnused({ FERROBASE_BACKUP_KEY: BACKUP_KEY })
+    test('are all in use after one value is corrected and a restart', async () => {
+        await storeS3()
+        const second = await restart(WITH_KEY)
+        expect(await unused(second)).toEqual(STORED)
+        await save(second, { accessKeyId: 'AKGOOD' })
+        expect(await inUse(await restart(WITH_KEY))).toEqual(STORED)
     })
 
-    test('are all removed after a start with no backup key', async () => {
-        await stop()
-        const operator = await start({ FERROBASE_BACKUP_KEY: BACKUP_KEY })
-        await save(operator, { ...S3, endpoint: 'http://127.0.0.1:9' })
+    test('are all in use after a restart when the reason is gone', async () => {
+        await storeS3()
+        expect(await unused(await restart(WITH_KEY))).toEqual(STORED)
+        s3.takesEach = true
+        expect(await inUse(await restart(WITH_KEY))).toEqual(STORED)
+    })
+
+    test('can be turned off by the normal save, with no backup key', async () => {
+        await storeS3()
         // An undefined value is not passed to the child
-        await removesAllUnused({ FERROBASE_BACKUP_KEY: undefined })
+        const second = await restart({ FERROBASE_BACKUP_KEY: undefined })
+        expect(await unused(second)).toContain('backup.schedule')
+        // Values of the section in the same save: the server cannot check them before the target
+        await save(second, { target: 'local', keep: '30', accessKeyId: 'AKNEW' })
+        await save(second, { schedule: 'never' })
+        const rows = (await backupRows(second)).map(({ key }) => key)
+        expect(rows).not.toContain('backup.schedule')
+        expect(rows).toContain('backup.s3.bucket')
     })
 })

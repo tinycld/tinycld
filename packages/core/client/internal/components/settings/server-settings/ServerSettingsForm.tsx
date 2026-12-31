@@ -54,12 +54,7 @@ export function ServerSettingsForm(props: ServerSettingsFormProps) {
             {form.notes.map(note => (
                 <Refusal key={note} message={note} />
             ))}
-            <UnusedValues
-                name={name}
-                fields={fields}
-                entries={present}
-                onSettled={props.onSettled}
-            />
+            <UnusedValues entries={present} />
             {actions?.(form) ?? (
                 <SaveButton
                     isVisible={present.some(entry => entry.writable)}
