@@ -2,7 +2,8 @@ import { usePackage } from '@ferrobase/client/react'
 import { DocumentStatus } from '@tinycld/core/client/components/DocumentStatus'
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { PageHeading } from '@tinycld/core/client/components/PageHeading'
-import { PresenceAvatars } from '@tinycld/core/client/components/PresenceAvatars'
+import { PageLoading } from '@tinycld/core/client/components/PageLoading'
+import { PresenceAvatars }from '@tinycld/core/client/components/PresenceAvatars'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useDocumentRoom } from '@tinycld/core/client/lib/realtime/use-document-room'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
@@ -62,7 +63,7 @@ function OwnerControl({ page }: { page: PageRow }) {
 export default function LivePageRoute() {
     const { page, isLoading } = usePageRow()
     if (page) return <LivePage key={page.id} page={page} />
-    if (isLoading) return null
+    if (isLoading) return <PageLoading />
     return (
         <View className="flex-1 bg-background p-4">
             <Text testID="live-missing" className="text-foreground">

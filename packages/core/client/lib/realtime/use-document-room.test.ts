@@ -521,6 +521,16 @@ test('a room that cannot open says why', async () => {
     expect(part.room().error?.code).toBe('invalid_id')
 })
 
+test('an edit of a room that did not open is unsaved', async () => {
+    const part = mount('not-an-id')
+    await until(() => expect(part.room().status).toBe('closed'))
+
+    act(() => write(part.room().doc, 'nowhere'))
+
+    expect(part.room().hasPendingEdits()).toBe(true)
+    expect(part.room().isUnsaved).toBe(true)
+})
+
 test('another id never shows the room of the old one', async () => {
     const [first, second] = [await newPage(), await newPage()]
     const part = await mountSynced(first.body)

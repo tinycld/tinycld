@@ -210,8 +210,9 @@ export class DocumentRoomLink {
     }
 
     private readonly noteUpdate = (_update: Uint8Array, origin: unknown): void => {
-        // The updates of the server have the provider as their origin
-        if (origin === this.provider) return
+        // The updates of the server have the provider as their origin. With no provider, also an edit with no origin is
+        // one of this client
+        if (this.provider !== null && origin === this.provider) return
         // Also after the last part left, when the room is about to end
         clearTimeout(this.leaveTimer)
         if (!this.hasEdits) this.progressAt = performance.now()

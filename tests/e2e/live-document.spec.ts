@@ -237,6 +237,29 @@ test('presence and an edit on a phone', async ({ page, browser, server, newMembe
     await other.context.close()
 })
 
+test('a page whose record is not loaded says that it is offline, and opens by itself', async ({
+    page,
+    newMember,
+}) => {
+    const ann = await newMember()
+    const outage = await realtimeOutage(page)
+    await newPage(page, ann)
+    await typeAtEnd(page, 'Still here.')
+    await expect(statusOf(page)).toHaveText('')
+    // No part of the app holds the record of the page after the move
+    await openSettings(page)
+    outage.begin()
+    await page.goBack()
+    await expect(page.getByTestId('page-offline')).toHaveText(
+        'You are offline. This page opens when the connection is back.'
+    )
+    await expect(page.getByTestId('live-page')).toHaveCount(0)
+
+    await outage.end()
+    await expect(body(page)).toContainText('Still here.')
+    await expect(page.getByTestId('page-offline')).toHaveCount(0)
+})
+
 // A server of its own: the test moves its clock past the delay of the derived text
 test('the server stores the text of the document', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
