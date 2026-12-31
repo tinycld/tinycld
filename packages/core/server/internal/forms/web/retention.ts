@@ -1,8 +1,8 @@
 // Deletes the submissions of a web form that are older than the days of its publication. Their files go with them.
 //
 // Visitors choose the number and the size of the submissions, so each publication has a job of its own: a form whose
-// rows are many, slow or impossible to delete does not stop another form. A submission can be 900 KB, and a run of a job
-// has 16 MiB. So the job reads ids only, and deletes one row at a time.
+// rows are many, slow or impossible to delete does not stop another form. A submission can have up to 1 MiB, and a run of
+// a job has 16 MiB. So the job reads ids only, and deletes one row at a time.
 import { cron, type Db, jobs, kv, log } from 'ferrobase:server'
 import {
     cutoffOf,

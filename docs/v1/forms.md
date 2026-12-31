@@ -108,7 +108,7 @@ A host with `files` names the collection that keeps one row for each file of a f
 
 For a host with files, a `beforeCommit` hook of yours that writes the record comes before `bindFormHost`.
 
-Person, Rich text and Markdown fields are not built yet, so no host offers them.
+Person, Rich text and Markdown fields are not built yet. No custom field has these kinds. Do not declare a built-in of these kinds: the form shows "This field is not available yet." for it.
 
 ## Limits
 

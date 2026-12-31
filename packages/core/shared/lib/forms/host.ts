@@ -14,7 +14,6 @@ import {
 } from './definition'
 
 export const BUILTIN_KINDS = [...CUSTOM_KINDS, 'custom', 'section'] as const
-export type BuiltinKind = (typeof BUILTIN_KINDS)[number]
 
 /**
  * One kind of row of a host table (an item line, a description line). A row
