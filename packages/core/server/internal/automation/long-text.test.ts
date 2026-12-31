@@ -22,7 +22,7 @@ import {
     type TestServer,
 } from '@tinycld/core/server/internal/test-server'
 import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const SCHEMA = `
 import { and, bool, collection, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
@@ -174,6 +174,9 @@ afterAll(async () => {
     app?.remove()
     vi.unstubAllEnvs()
 })
+
+// A test that failed can leave a job that waits, and then each later test would fail with it
+afterEach(({ task }) => settleJobs(server, { expected: () => task.result?.state === 'fail' }))
 
 const probe = (client: SignedInClient, args: Row) =>
     client.connection.call('widgets.probe', args) as Promise<Row | null>

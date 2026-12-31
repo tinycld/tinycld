@@ -124,6 +124,7 @@ export function useTaxonomyForm(
         isReady: isReady && isFilled,
         isError,
         retry,
+        isDirty,
         isSaving: isPending,
         canSave,
         canAdd: list.fields.length < MAX_TAXONOMY_LABELS,

@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { setPackageAccess } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { holdWrites } from './held-writes'
+import { deletesIn, holdWrites, watchSaves } from './held-writes'
 import {
     layoutSizeOf,
     login,
@@ -10,7 +10,8 @@ import {
     navigateToPackage,
     openSettingsItem,
     PHONE,
-    signInAsCollaborator,
+    TEST_COLLABORATOR_EMAIL,
+    TEST_COLLABORATOR_PASSWORD,
 } from './helpers'
 
 const row = (page: Page, name: string) => page.getByTestId(`label-row-${name}`)
@@ -65,8 +66,11 @@ test('a shared label reaches each member, and a personal label stays with its us
 }) => {
     await login(page)
     await openLabels(page)
-    const collaborator = await signInAsCollaborator(page)
-    const other = collaborator.page
+    // Not `signInAsCollaborator`: `watchSaves` must start before the page loads the app
+    const context = await browserOf(page).newContext()
+    const other = await context.newPage()
+    const savesOfOther = watchSaves(other)
+    await loginAs(other, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
     await openLabels(other)
 
     await button(page, 'New label').click()
@@ -116,7 +120,8 @@ test('a shared label reaches each member, and a personal label stays with its us
     await button(other, 'Delete label Mine').click()
     await button(other, 'Delete').click()
     await expect(row(other, 'Mine')).toHaveCount(0)
-    await collaborator.close()
+    await expect.poll(() => deletesIn(savesOfOther)).toBe(1)
+    await context.close()
 })
 
 test('of two admins who change a label, each keeps the change of the other', async ({
@@ -350,6 +355,7 @@ test('after a delete, the focus goes to the row that takes the place', async ({
     page,
     newMember,
 }) => {
+    const saves = watchSaves(page)
     const { email, password } = await newMember()
     await loginAs(page, email, password)
     await openLabels(page)
@@ -386,6 +392,8 @@ test('after a delete, the focus goes to the row that takes the place', async ({
         await expect(row(page, name)).toHaveCount(0)
         await expect(button(page, next)).toBeFocused()
     }
+    // The three of this loop, and no one of this page before them
+    await expect.poll(() => deletesIn(saves)).toBe(3)
 })
 
 test('a guest gets a sentence, and no label', async ({ page, newMember }) => {
@@ -401,6 +409,7 @@ test.describe('on a phone', () => {
     test.use({ viewport: PHONE, hasTouch: true })
 
     test('a member makes, renames and deletes a label', async ({ page, newMember }) => {
+        const saves = watchSaves(page)
         const { email, password } = await newMember()
         await loginAs(page, email, password)
         await openLabels(page)
@@ -426,5 +435,6 @@ test.describe('on a phone', () => {
         await expect(row(page, 'Journey')).toHaveCount(0)
         await expect(button(page, 'New label')).toBeFocused()
         await expect(page.getByText('No labels yet', { exact: true })).toBeVisible()
+        await expect.poll(() => deletesIn(saves)).toBe(1)
     })
 })

@@ -64,6 +64,9 @@ const rules = collection({
         // With all fields that the job of the schedules lists by
         { fields: ['enabled', 'next_run_at', 'scope', 'owner', 'size', 'id'] },
     ],
+    // Each member sees which rules the organization has. A condition can have an email address or words of a subject, and
+    // an action the address of a web hook with a key in it, so only a person who can change the rule reads them
+    fieldRules: { conditions: { read: canWriteRule }, actions: { read: canWriteRule } },
     rules: {
         read: row => and(notGuest(), or(eq(row.scope, 'org'), isMine(row))),
         create: row => and(canWriteRule(row), isMine(row), isNamed(row)),
@@ -200,6 +203,9 @@ const classifications = collection({
         applied_action: text(),
         error: text(),
         created: date({ required: true }),
+        // `created` of the last result that is no preview. A preview takes the row and leaves this as it is, so that the
+        // package hears of that result and of no older one
+        real_created: date(),
     },
     indexes: [
         { fields: ['collection', 'record_id', 'user'], unique: true },

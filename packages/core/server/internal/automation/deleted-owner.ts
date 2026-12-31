@@ -288,8 +288,8 @@ export async function cleanUp(
         }
         try {
             // One rule at a time, because the hooks of a write have 100 ms for all its rules. `largest-rule.test.ts` proves
-            // that the largest rule of `RULE_LIMITS` passes on the machine that runs it. The margin on a slower machine
-            // waits for G120
+            // that the largest rule of `RULE_LIMITS` passes on the machine that runs it. A slower machine has less
+            // margin
             await db.transaction(
                 tx => tx.update('core/rules', id, { enabled: false }, { record: false }),
                 { key: `turn-off-${id}` }

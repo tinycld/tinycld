@@ -7,6 +7,7 @@ import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/i
 import {
     checkJobsTable,
     isLimitOfTime,
+    isLoggedLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -144,6 +145,18 @@ test.each([
     'the webhook source probe failed: FerrobaseError hook_timeout',
 ])('a busy machine can give: %s', text => {
     expect(isLimitOfTime(text)).toBe(true)
+})
+
+const logged = (code: string) =>
+    `ERROR context="automation.prune" extra="{\\"error\\":\\"FerrobaseError\\",\\"code\\":\\"${code}\\"}"`
+
+test.each([
+    ['hook_timeout', true],
+    ['server_busy', true],
+    ['transaction_closed', true],
+    ['server_error', false],
+])('a line of the log with the code %s is of a busy machine: %s', (code, isOfTime) => {
+    expect(isLoggedLimitOfTime(logged(code))).toBe(isOfTime)
 })
 
 test('a function of a package can be slow two times, and one that never answers fails the test', async () => {

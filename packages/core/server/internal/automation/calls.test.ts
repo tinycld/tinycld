@@ -688,6 +688,8 @@ describe('the dry run', () => {
             await addLabel(by.member, 'dry bad'),
         ]
         const foreign = await addLabel(by.admin, 'dry good of the admin')
+        // A rule that is on runs for the labels below, so the count of the runs is not zero
+        await makeRule(by.member, ON_LABEL)
         const last = await addLabel(by.member, 'dry good too')
         const runs = async () => {
             await settleJobs(server)

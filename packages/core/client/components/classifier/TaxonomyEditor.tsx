@@ -9,9 +9,11 @@ import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-p
 import type { TaxonomyPreset } from '@tinycld/core/client/lib/classifier/taxonomy-schema'
 import type { TaxonomyScope } from '@tinycld/core/client/lib/classifier/use-taxonomy'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
+import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { FormErrorSummary, SelectInput, useForm } from '@tinycld/core/client/ui/form'
-import { type Ref, useRef } from 'react'
+import { type Ref, useEffect, useRef } from 'react'
 import { View, type ViewInstance } from 'react-native'
 
 interface TaxonomyEditorProps {
@@ -30,6 +32,9 @@ interface TaxonomyEditorProps {
  * The labels from which the classifier chooses for a package, with their order and the text that says when to use each
  * one. Put it in a screen that scrolls, below a title of its own. The server refuses the labels of the organization from
  * a member, so show `scope="org"` only to an owner or an admin.
+ *
+ * It asks before the user leaves the page with labels that are not saved. A change of `app`, `scope` or `isVisible` is
+ * no move of the page, and drops them.
  */
 export function TaxonomyEditor({ isVisible, ...props }: TaxonomyEditorProps) {
     if (!isVisible) return null
@@ -42,14 +47,18 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
     const form = useTaxonomyForm(app, scope, presets)
     const focusAfterRemoval = useRef<string>(null)
     const addButton = useRef<ViewInstance>(null)
+    const question = <LeaveQuestion isDirty={form.isDirty} isSaving={form.isSaving} />
     // An empty list would look like the saved one
     if (!form.isReady) {
         return (
-            <LoadFailure
-                testID={`${testID}-failure`}
-                isVisible={form.isError}
-                onRetry={form.retry}
-            />
+            <>
+                <LoadFailure
+                    testID={`${testID}-failure`}
+                    isVisible={form.isError}
+                    onRetry={form.retry}
+                />
+                {question}
+            </>
         )
     }
     const rows = form.rows.map((row, index) => (
@@ -82,8 +91,51 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
                 isEnabled
             />
             <EditorButtons form={form} addButton={addButton} testID={testID} />
+            {question}
         </View>
     )
+}
+
+interface LeaveQuestionProps {
+    isDirty: boolean
+    isSaving: boolean
+}
+
+/** Holds a move away from the page while a label is not saved, and asks. */
+function LeaveQuestion({ isDirty, isSaving }: LeaveQuestionProps) {
+    const { isConfirming, cancel, discard } = useLeaveGuard(isDirty)
+    // The save ended well while the question was open: nothing is left to ask, and the user wanted to leave
+    const isAnswered = isConfirming && !isDirty
+    useEffect(() => {
+        if (isAnswered) discard()
+    }, [isAnswered, discard])
+    return (
+        <ConfirmDialog
+            isOpen={isConfirming && isDirty}
+            onClose={cancel}
+            // A move that removes the page can come while another page is above it, and it waits for the answer
+            closesOnNavigate={false}
+            onConfirm={discard}
+            {...(isSaving ? SAVING_QUESTION : DISCARD_QUESTION)}
+            cancelLabel="Keep editing"
+            requiresServer={false}
+        />
+    )
+}
+
+const DISCARD_QUESTION = {
+    title: 'Discard changes?',
+    message: 'Your changes to these labels are not saved.',
+    confirmLabel: 'Discard',
+    isDestructive: true,
+}
+
+// The write is on its way, so to leave discards nothing yet. A late refusal shows a message, but the rows are gone.
+const SAVING_QUESTION = {
+    title: 'Leave during the save?',
+    message: 'The labels are still being saved. If the save fails, your changes are lost.',
+    confirmLabel: 'Leave',
+    isDestructive: false,
 }
 
 interface EditorButtonsProps {
