@@ -158,7 +158,12 @@ async function actorOf(db: AuditDb, actor: string | null) {
 }
 
 // The sessions in which another program or another person acts with the name of the user
-const VIA: ReadonlySet<string> = new Set(['api_token', 'impersonation', 'package'])
+const VIA = ['api_token', 'impersonation', 'package'] as const
+
+/** How `session` acted for its user, for the log. Null for the session of the person, and for no session. */
+export function viaOf(session: { readonly kind: string } | null): (typeof VIA)[number] | null {
+    return VIA.find(via => via === session?.kind) ?? null
+}
 
 /**
  * Writes an entry in the log for each change of a record of `address` that a user makes. Call it in the server entry
@@ -183,10 +188,9 @@ export function auditCollection(
                 : [{ record, entry: { resource_id: change.id, ...content } }]
         })
         if (contents.length === 0) return
-        const { kind } = user.session
         const shared = {
             ...(await actorOf(db, user.id)),
-            via: VIA.has(kind) ? kind : null,
+            via: viaOf(user.session),
             resource_type: address,
             created: Date.now(),
         }
@@ -234,12 +238,18 @@ export async function auditEvent(
         resourceId: string
         label?: string
         actor: string | null
+        /**
+         * How the actor acted: `viaOf` of the session of the route or of the hook. A job has no session, so it takes
+         * the value from its payload. Null for the session of the person, and for an event that no session started.
+         */
+        via: ReturnType<typeof viaOf>
         /** Stored whole. Give it short values: the caller cuts a text that a user wrote. */
         metadata?: Record<string, unknown>
     }
 ): Promise<void> {
     const record = {
         ...(await actorOf(db, event.actor)),
+        via: event.via,
         verb: event.verb,
         resource_type: event.resourceType,
         resource_id: event.resourceId,

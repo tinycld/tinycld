@@ -124,7 +124,14 @@ test('a second Send with no network ends with a text, as the first does', async 
     await waitForChallenge(visitor)
     await visitor.context().setOffline(true)
     const unreached = visitor.getByText('The server could not be reached.')
+    // The page waits the minimum fill time of the form before it sends
+    // The page waits the minimum fill time of the form, then asks. It asks for a proof again when the first one was not
+    // solved at the Send, and else it posts the answers
+    const lost = visitor.waitForEvent('requestfailed', request =>
+        /\/(challenge|submit)$/.test(request.url())
+    )
     await sendOf(visitor).click()
+    await lost
     await expect(unreached).toBeVisible()
     await expect(sendOf(visitor)).toBeEnabled()
 
@@ -151,7 +158,12 @@ for (const [when, pow] of [
         if (pow) await waitForChallenge(visitor)
         await page.getByTestId('web-form-enabled').click()
         await savePublication(page)
+        // With proof of work, a Send can ask for a proof again first, and then its refusal is the answer
+        const answer = visitor.waitForResponse(response =>
+            /\/(challenge|submit)$/.test(response.url())
+        )
         await sendOf(visitor).click()
+        await answer
         await expect(visitor.getByTestId('web-form-gone')).toHaveText('This form is not available.')
     })
 }

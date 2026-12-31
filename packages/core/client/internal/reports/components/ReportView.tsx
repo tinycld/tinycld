@@ -18,6 +18,7 @@ import { ReportDocumentHeader } from './ReportDocumentHeader'
 import { ReportHeader } from './ReportHeader'
 import { ReportManualBand } from './ReportManualBand'
 import { ReportNotices } from './ReportNotices'
+import { ReportRefreshFailed } from './ReportRefreshFailed'
 import { EmptyBody, LoadingBody, ProblemsBody } from './ReportStates'
 import { ReportTable } from './ReportTable'
 
@@ -242,6 +243,7 @@ function ReportTop({
             />
             <ReportControls model={model} isSortMenuShown={isSortMenuShown} />
             <ReportManualBand run={model.run} scopeOwner={refreshScope} />
+            <ReportRefreshFailed run={model.run} />
             <ReportNotices
                 notices={model.notices}
                 layoutNotice={layoutNotice}

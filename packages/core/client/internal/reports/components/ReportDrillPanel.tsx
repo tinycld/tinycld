@@ -29,6 +29,7 @@ import { hostRetry } from './ReportFrame'
 import { ReportBackLink } from './ReportHeader'
 import { ReportManualBand } from './ReportManualBand'
 import { ReportNotices } from './ReportNotices'
+import { ReportRefreshFailed } from './ReportRefreshFailed'
 import { ReportBody } from './ReportView'
 
 // Beside the report under a left border, or over it as a page: style values only,
@@ -209,6 +210,7 @@ function DrillReport({ view, targetId }: { view: ReportViewModel; targetId: stri
         <View className="min-h-0 flex-1">
             <ReportControls model={view} isSortMenuShown={table.layout.kind === 'blocks'} />
             <ReportManualBand run={view.run} idPrefix="report-drill" />
+            <ReportRefreshFailed run={view.run} idPrefix="report-drill" />
             <ReportNotices
                 notices={view.notices}
                 layoutNotice={layoutNotice}

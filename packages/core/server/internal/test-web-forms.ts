@@ -23,6 +23,7 @@ const PROBE = `
 import { files, hooks, jobs, kv, reject, routes, tokens } from 'ferrobase:server'
 import { findTrigger } from './internal/automation/entries'
 import {
+    byteCost,
     NETWORK_UPLOAD_BYTES,
     NETWORK_TRIES,
     NETWORK_UPLOADS,
@@ -148,7 +149,7 @@ routes.post('/probe/submissions', async (request, ctx) => {
                 }
             }
         })
-        // A busy machine can pass the 100 ms. Nothing is saved then, so write again, as a client does
+        // A busy machine can pass the 100 ms. Nothing is saved then, so the seed of a test writes again. A client does not
         for (let attempt = 1; ; attempt++) {
             try {
                 await write()
@@ -207,7 +208,7 @@ routes.post('/probe/fill', async (request, ctx) => {
     const { db } = ctx.admin
     const allow = rule => allowRequest({ db, kv }, rule, publication)
     // As the routes do: the bytes are a cost, and each submit and each upload is a request
-    if (limit in BYTE_RULES) return Response.json({ passed: await allow({ ...BYTE_RULES[limit], cost: count }) })
+    if (limit in BYTE_RULES) return Response.json({ passed: await allow({ ...BYTE_RULES[limit], cost: byteCost(count) }) })
     let passed = true
     // Many in one transaction: with a commit for each, a busy machine can pass the 10 s of the call
     for (let left = count; passed && left > 0; left -= 50) {
@@ -250,9 +251,8 @@ routes.post('/probe/places', async request => {
     return Response.json(found.length)
 }, { public: true })
 
-routes.post('/probe/network-places', async request => {
-    const { publication } = await request.json()
-    const found = await kv.list({ prefix: 'forms.uploading-from:' + publication + ':' })
+routes.post('/probe/network-places', async () => {
+    const found = await kv.list({ prefix: 'forms.uploading-from:' })
     return Response.json(found.length)
 }, { public: true })
 
@@ -312,8 +312,8 @@ export interface FormsServer {
     places: (form: Form) => Promise<number>
     /** The places that an upload of the form holds when a `keep` of it runs after its `free`. */
     keepAfterFree: (form: Form) => Promise<number>
-    /** The places of networks that the open uploads of the form hold. An upload frees it after its place of the form. */
-    networkPlaces: (form: Form) => Promise<number>
+    /** The places of networks that all open uploads hold. An upload frees it after its place of the form. */
+    networkPlaces: () => Promise<number>
     /** What a request with no known address gets: the upload places of 13 tries, and 2 tries of a limit of 1. */
     anonymous: (form: Form) => Promise<{ places: number; allowed: boolean[] }>
     /** Holds the one writer of the database for `ms`. The promise ends with the hold. */
@@ -404,8 +404,7 @@ export async function startFormsServer(
     }
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
-    const networkPlaces = ({ publication }: Form): Promise<number> =>
-        probe('network-places', { publication })
+    const networkPlaces = (): Promise<number> => probe('network-places', {})
     const anonymous = ({ publication }: Form) => probe('anonymous', { publication })
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })

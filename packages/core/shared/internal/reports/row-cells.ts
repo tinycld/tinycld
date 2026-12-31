@@ -1,7 +1,7 @@
 import type { ResultRow } from './types'
 
 // Which cells of a row a report shows: a figure shows one time. The screen (rows.ts) and the file of an export
-// (GO export.go exportRows) have the same rule; group-row-cells.json holds its cases.
+// (export/sheet.ts of the server) have the same rule; group-row-cells.json holds its cases.
 
 /** What the rule reads of the definition of a report. */
 export type SubtotalSpec = {

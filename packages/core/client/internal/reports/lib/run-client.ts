@@ -271,7 +271,7 @@ export async function runReport(
 
 /** The rows a run page asks for (group, opening, detail and subtotal rows count, J1a). */
 export const RUN_PAGE_SIZE = 200
-/** The most rows the server gives a page (run.go runLimits.maxPage). */
+/** The most rows the server gives a page (MOST_ROWS of the engine). */
 export const RUN_MAX_PAGE = 1000
 
 export function withPage(body: RunBody, cursor: string, limit = RUN_PAGE_SIZE): RunBody {

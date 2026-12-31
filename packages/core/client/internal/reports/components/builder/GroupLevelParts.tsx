@@ -415,7 +415,7 @@ function openingCellCaption(row: OpeningCellRow, hasValue: boolean) {
 }
 
 // One column of the opening row: no value, or a formula worked out on the level's
-// rows (levels.go levelCtx: totals, group fields, lookups, asked values). A stale
+// rows (totals, group fields, lookups, asked values). A stale
 // cell (Save refuses it) shows its refusal and Remove only.
 function OpeningCell({ builder, index, row, opening, onChange, testID }: OpeningCellProps) {
     const formula = opening.cells[row.col] ?? null

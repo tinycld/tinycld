@@ -182,10 +182,15 @@ describe('an upload', () => {
     test('is for a file field of a live form, from its own page', async () => {
         const visit = await opened()
         const before = storedFiles()
-        for (const key of ['name', 'nope', '__proto__']) {
-            expect(await answerOf(await send(visit, key, PDF)), key).toEqual({
-                status: 404,
-                body: { error: { code: 'unknown_field', message: 'Not a file field' } },
+        expect(await answerOf(await send(visit, 'name', PDF))).toEqual({
+            status: 404,
+            body: { error: { code: 'unknown_field', message: 'Not a file field' } },
+        })
+        // The page can have a field that the form lost
+        for (const key of ['nope', '__proto__']) {
+            expect(await answerOf(await send(visit, key, PDF)), key).toMatchObject({
+                status: 409,
+                body: { error: { code: 'form_changed' } },
             })
         }
         const off = await publishForm(admin, { enabled: false })
@@ -260,8 +265,9 @@ describe('an upload', () => {
     test('counts its Content-Length, and a refusal of the bytes uses no upload', async () => {
         const visit = await opened()
         await forms.fill('uploads', visit.form, 399)
-        await forms.fill('bytes', visit.form, 2048 * MB - 100)
-        expect((await send(visit, 'docs', new Uint8Array(200))).status).toBe(429)
+        // Bytes count in units of 4 KiB, each started one as a whole: one unit is left
+        await forms.fill('bytes', visit.form, 2048 * MB - 4096)
+        expect((await send(visit, 'docs', new Uint8Array(4097))).status).toBe(429)
         // 50 bytes fit, though the limit of the field does not, and upload 400 is still free
         expect((await send(visit, 'docs', new Uint8Array(50))).status).toBe(200)
         expect(await forms.fits('uploads', visit.form, 1)).toBe(false)

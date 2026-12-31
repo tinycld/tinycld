@@ -783,10 +783,12 @@ function CardRow(props: RowProps) {
         />
     ))
     const onBlur = rowBlurOf(table)
+    // Android makes a box with a name one stop of TalkBack, which then skips its texts: see `useBoxFocus`
+    const boxName = Platform.OS === 'web' ? `Row ${index + 1}` : undefined
     return (
         <View
             testID={`${base.ids}-row-${row.id}`}
-            accessibilityLabel={`Row ${index + 1}`}
+            accessibilityLabel={boxName}
             onBlur={onBlur}
             className="rounded-md border border-border p-3 mb-2"
         >

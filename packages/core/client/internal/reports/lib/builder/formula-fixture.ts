@@ -79,7 +79,7 @@ export const IN_PERIOD: SpecNode = {
     op: 'between',
     args: [{ path: [{ field: 'day' }] }, { param: 'period' }],
 }
-/** A team that has a sale over 0: an exists inside a lookup's where (lookup.go lookupCtx.exists). */
+/** A team that has a sale over 0: an exists inside a lookup's where. */
 export const TEAM_WITH_SALES: SpecNode = {
     op: 'lookup',
     source: TEAMS_KEY,

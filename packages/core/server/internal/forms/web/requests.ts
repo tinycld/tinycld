@@ -22,6 +22,14 @@ export const invalidStamp = () =>
     refusal(400, 'invalid_stamp', 'Please reload the form and try again')
 export const invalidProof = () => refusal(400, 'invalid_proof', 'Please wait and try again')
 
+/** The visitor sends something for a field that the form lost. The page reads the form again. */
+export const formChanged = () =>
+    refusal(
+        409,
+        'form_changed',
+        'This form changed while you filled it in. Check your answers and send it again.'
+    )
+
 /** No place for the upload now. */
 export function busy() {
     const response = refusal(503, 'busy', 'The server is busy. Try again in a moment.')
