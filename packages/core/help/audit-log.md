@@ -5,7 +5,7 @@ tags: [audit, log, history, changes, security, sign-in]
 order: 31
 ---
 
-Only an owner or an admin can open the audit log. Nobody can change it.
+Only an owner or an admin can open the audit log. Nobody can change an entry of it.
 
 ## To see who changed something
 
@@ -29,6 +29,21 @@ Some changes have the name of a person who did not make them in their own sessio
 - **in a session that an app started:** an app made the change in a session that it started for the person.
 
 Changes from before this version do not have these texts.
+
+## How long the log keeps a change
+
+To set the time, an owner opens **Settings**, then **Audit log**, and selects **Change** above the list. The choices are:
+
+- **90 days.** The log has this time until an owner chooses another one.
+- **1 year**
+- **3 years**
+- **Never.** The log keeps all changes.
+
+The line above the list tells each owner and admin the time that applies. Only an owner can change it.
+
+The app deletes older changes once each day. **You cannot get a deleted change back**, so the app asks you before it takes a shorter time. A longer time does not bring back changes that are gone.
+
+This time is for the list **Changes** only, not for **Sign-in events**.
 
 ## To find a change
 
