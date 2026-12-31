@@ -32,6 +32,7 @@ async function addServer(page: Page, other: string) {
     await page.setViewportSize(viewport)
     await page.getByTestId('server-address').fill(other)
     await page.getByTestId('connect-submit').click()
+    // the address is the subject: the sign-in form of each server looks the same
     await expect(page).toHaveURL(`${other}/`)
     await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
     await expectSignedInAs(page, TEST_COLLABORATOR_EMAIL)
@@ -81,6 +82,7 @@ test.describe('in the User menu', () => {
         await menuRow(page, server.url).click()
 
         await expectSignedInAs(page, TEST_USER_EMAIL)
+        // the address is the subject: the name of the server that the user came from does not stay in it
         await expect(page).not.toHaveURL(/from-server/)
         expect(new URL(page.url()).host).toBe(hostOf(server.url))
         await openUserMenu(page)

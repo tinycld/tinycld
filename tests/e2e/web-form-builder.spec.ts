@@ -490,6 +490,7 @@ const leaveDialog = (page: Page) => ({
 })
 
 for (const viewport of VIEWPORTS) {
+    // the address is the subject: a move of the history that the guard stops or makes
     test(`asks before the browser Back button leaves a dirty form (${viewport.name})`, async ({
         page,
     }) => {
@@ -596,6 +597,7 @@ const LINKS = [
 ]
 
 for (const link of LINKS) {
+    // the address is the subject: a way out that the guard stops leaves it on the editor
     test(`asks before ${link.name} leaves a dirty form`, async ({ page }) => {
         await page.setViewportSize(link.viewport.size)
         await login(page)
@@ -623,6 +625,7 @@ async function expectHostList(page: Page) {
     await expect(page.getByTestId('forms-new')).toHaveCount(0)
 }
 
+// the address is the subject: a jump that the guard stops leaves it on the editor
 test('asks before a jump of two steps in the history, and Discard makes the whole jump', async ({
     page,
 }) => {
@@ -644,6 +647,7 @@ test('asks before a jump of two steps in the history, and Discard makes the whol
     await expectHostList(page)
 })
 
+// the address is the subject: two presses of Back that the guard stops leave it on the editor
 test('asks once for two presses of Back that come before the answer of the first', async ({
     page,
 }) => {
@@ -672,6 +676,7 @@ test('asks once for two presses of Back that come before the answer of the first
     await expectHostList(page)
 })
 
+// the address is the subject: the guard keeps the history on the editor, with entries behind and ahead of it
 test('three presses of Back go back also when there is a page ahead', async ({ page }) => {
     // Three entries before the editor. A press of the open page adds none, so the first one is another page.
     await login(page, { startAt: '/a/help' })
@@ -702,6 +707,7 @@ test('three presses of Back go back also when there is a page ahead', async ({ p
     await expect.poll(place).toBe(own - 3)
 })
 
+// the address is the subject: the tabs and the preview stay on the address of the editor
 test('a dirty form that stays on the screen asks nothing', async ({ page }) => {
     await login(page)
     await openFormsSettings(page)

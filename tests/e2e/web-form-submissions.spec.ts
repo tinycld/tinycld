@@ -234,12 +234,14 @@ test('the list stays when another admin adds a text field', async ({ page, brows
             if (frame.name === 'core.formSubmissions') calls.push(frame.id)
         })
     )
+    // Before the app loads: the reader collects its signals with a timer of the page
+    await page.clock.install()
     const url = await buildAndPublish(page, 'Changed')
     await postNamed(url, 'Stays')
     await openTab(page)
     await expect(rows(page)).toHaveCount(1)
     // Longer than the reader waits to collect its signals
-    await page.waitForTimeout(3_000)
+    await page.clock.runFor(3_000)
     expect(calls).toHaveLength(1)
 
     const other = await secondAdmin(browser, page)
@@ -356,8 +358,9 @@ test('the id of a file never shows while the file rows load', async ({ page, bro
     await openTab(page)
     await rowOf(page, 'Slow').click()
     await expect.poll(() => held.length).toBeGreaterThan(0)
-    // The row of the submission is here by now, or comes at once
-    await page.waitForTimeout(1_000)
+    // The date of the submission shows that its row is here, so only the rows of the files are still out
+    await expect(detail(page).getByTestId('web-form-submission-received')).not.toBeEmpty()
+    await expect(detail(page).getByText('Loading…', { exact: true })).toBeVisible()
     await expect(detail(page).getByText(/^[0-9A-Z]{26}$/)).toHaveCount(0)
 
     isHeld = false

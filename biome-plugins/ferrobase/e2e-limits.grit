@@ -1,0 +1,49 @@
+// Flags what hides a slow or unstable e2e test: a longer time limit, a retry or a serial run. `biome.json` gives the
+// plugin the specs and their helpers. A limit from a name, such as `timeout: LIMIT_MS`, is not seen.
+language js
+
+or {
+    JsCallExpression(callee = $callee) as $call where {
+        $callee <: r"(?s)(?:.*\.)?(?:setTimeout|slow)",
+        $callee <: r"(?s)(?:test|testInfo|base|it)(?:\.describe)?\.\w+",
+        register_diagnostic(
+            span = $call,
+            message = "Do not give a test more time: correct what makes it slow.",
+            severity = "error"
+        )
+    },
+    JsCallExpression(callee = $callee) as $call where {
+        $callee <: r"(?s).*\.(?:setDefaultTimeout|setDefaultNavigationTimeout|describe\.serial)",
+        register_diagnostic(
+            span = $call,
+            message = "Do not change the time limits of a page, and do not run tests in series.",
+            severity = "error"
+        )
+    },
+    JsPropertyObjectMember(name = $name, value = $value) as $property where {
+        $name <: r"['\x22]?mode['\x22]?",
+        $value <: r"['\x22]serial['\x22]",
+        register_diagnostic(
+            span = $property,
+            message = "Do not run tests in series: give each one the state that it needs.",
+            severity = "error"
+        )
+    },
+    JsPropertyObjectMember(name = $name) as $property where {
+        $name <: r"['\x22]?retries['\x22]?",
+        register_diagnostic(
+            span = $property,
+            message = "Do not retry a test: correct what makes it fail.",
+            severity = "error"
+        )
+    },
+    JsPropertyObjectMember(name = $name, value = $value) as $property where {
+        $name <: r"['\x22]?timeout['\x22]?",
+        $value <: r"5_?00[1-9]|5_?0[1-9]\d|5_?[1-9]\d\d|[6-9]_?\d{3}|[1-9](?:_?\d){4,}",
+        register_diagnostic(
+            span = $property,
+            message = "A time limit is 5,000 ms at most: correct what makes the step slow.",
+            severity = "error"
+        )
+    }
+}

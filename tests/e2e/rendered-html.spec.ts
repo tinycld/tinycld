@@ -511,6 +511,7 @@ test('a link opens in a new tab, and one to a place in the document scrolls to i
 
     const tab = page.waitForEvent('popup')
     await inside.getByText('Out').click()
+    // the address is the subject: the tab has the address of the link
     await expect(await tab).toHaveURL(`${OUTSIDE}/a?b=1`)
     expect(await (await tab).evaluate(() => window.opener)).toBeNull()
     expect(opened).toHaveLength(1)
@@ -557,6 +558,7 @@ test('each button of a mouse acts on a link only through the app', async ({ page
     await link.click({ button: 'right' })
     const tab = page.waitForEvent('popup')
     await link.click({ button: 'middle' })
+    // the address is the subject: the tab has the address of the link
     await expect(await tab).toHaveURL(`${OUTSIDE}/a`)
     // The second press of a double press opens nothing
     await page.waitForTimeout(1100)
@@ -600,6 +602,7 @@ test('the names of a document take no function from the script of core', async (
     await expect(inside.getByText('End')).toBeInViewport()
     const tab = page.waitForEvent('popup')
     await inside.getByText('Own', { exact: true }).click()
+    // the address is the subject: a relative link gets the address of the server
     await expect(await tab).toHaveURL(/\/a\?b=1$/)
     await inside.getByText('More').click()
     await expect(frameOf(page)).toHaveCSS('height', /^[5-6]\d\d\dpx$/)

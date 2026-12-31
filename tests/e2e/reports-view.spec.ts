@@ -186,7 +186,7 @@ test.describe('the report view', () => {
         try {
             const q = await other.newPage()
             await loginAs(q, user.email, user.password)
-            // Opening a pasted link is a full load by nature.
+            // full load: a pasted link opens with a load
             await q.goto(link)
             await expect(q.getByTestId('report-param-day')).toHaveText(
                 new RegExp(`^Day: Feb 1 – Feb 28, ${YEAR}$`)
@@ -293,6 +293,7 @@ test.describe('the report view', () => {
         await p.getByTestId('report-customize-reset').click()
         await expect.poll(() => p.url()).not.toContain('nocents')
         await expect(p.getByTestId('report-param-customer')).toHaveText('Customer: “Gam”')
+        // the address is the subject: the reset leaves the params of the reader in it
         await expect(p).toHaveURL(/p-customer=Gam/)
     })
 

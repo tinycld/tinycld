@@ -61,6 +61,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             await topicLink(page, 'signing-in').click()
             await expect(heading(page, 'Signing in')).toBeVisible()
             await expect(heading(page, 'If you forgot your password')).toBeVisible()
+            // the address is the subject: a topic of the hub is a page with an address of its own
             await expect(page).toHaveURL(/\/a\/help\/core\/signing-in$/)
             await expect(page).toHaveTitle('TinyCld: Test Organization — Help — Signing in')
             await page.getByTestId('help-back').click()
@@ -184,11 +185,11 @@ test('the hub opens the topic of the themes', async ({ page }) => {
     await login(page)
     await page.getByTestId('nav-help').click()
     await topicLink(page, 'themes').click()
-    await expect(page).toHaveURL(/\/a\/help\/core\/themes$/)
     await expect(heading(page, 'Light and dark themes')).toBeVisible()
     await expect(heading(page, 'To choose the accent color')).toBeVisible()
 })
 
+// full load: the test is of old addresses, which no link of the app has
 test('the page of a package has its topics, and an address with no topic says so', async ({
     page,
 }) => {
@@ -197,7 +198,7 @@ test('the page of a package has its topics, and an address with no topic says so
     await expect(topicLink(page, 'groups')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Report an issue with TinyCld' })).toBeVisible()
 
-    // Each one is a first load of an old address
+    // Each one is the first load of an old address
     await page.goto('/a/help/core/no-such-topic')
     await expect(page.getByText(NOT_FOUND)).toBeVisible()
     await page.goto('/a/help/gizmos/colors')

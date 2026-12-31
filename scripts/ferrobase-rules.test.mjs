@@ -62,8 +62,85 @@ test('server code writes SQL as a tagged template', () => {
     )
 })
 
+const SPECS = ['tests/e2e/orders.spec.ts', 'packages/widgets/tests/helpers.ts']
+
+/** As `check`, but one line can have two refusals. */
+function checkSpec(wrong, right) {
+    for (const file of SPECS) {
+        const found = refusedLines({ [file]: [...wrong, ...right] })[file]
+        assert.deepEqual([...new Set(found.map(({ line }) => line))], wrong)
+    }
+}
+
+test('an e2e spec waits for a signal, not for time or for an address', () => {
+    checkSpec(
+        [
+            'await page.waitForTimeout(100)',
+            'await new Promise(resolve => setTimeout(resolve, 100))',
+            'await new Promise<void>(r => { window.setTimeout(r, 1) })',
+            'await page.evaluate(() => new Promise(resolve => setTimeout(() => resolve(1), 250)))',
+            "import { setTimeout as sleep } from 'node:timers/promises'",
+            "await page.waitForLoadState('networkidle')",
+            "await page.goto('/', { waitUntil: 'networkidle' })",
+            'await tab.waitForURL(/from=/)',
+        ],
+        [
+            'await page.clock.runFor(100)',
+            'await new Promise(requestAnimationFrame)',
+            'await new Promise(resolve => socket.once(resolve))',
+            'setTimeout(() => link.click(), 1)',
+        ]
+    )
+})
+
+test('an e2e spec has no longer limit, no retry and no serial run', () => {
+    checkSpec(
+        [
+            'test.setTimeout(1000)',
+            'test.slow()',
+            'testInfo.setTimeout(1000)',
+            'page.setDefaultTimeout(1000)',
+            "test.describe.configure({ mode: 'serial' })",
+            "test.describe.serial('a', run)",
+            'test.describe.configure({ retries: 2 })',
+            'await expect(a).toBeVisible({ timeout: 5_001 })',
+            'await expect(a).toBeVisible({ timeout: 10000 })',
+        ],
+        [
+            'await expect(a).toBeVisible({ timeout: 5_000 })',
+            'await expect(a).toBeVisible({ timeout: 100 })',
+            'window.setTimeout(run, 100)',
+        ]
+    )
+})
+
+test('an e2e spec makes no worker fixture and starts no server', () => {
+    checkSpec(
+        [
+            "const fixture = [make, { scope: 'worker' }]",
+            "import { startServer } from '@ferrobase/client/testing'",
+        ],
+        ["const fixture = [make, { scope: 'test' }]", 'const second = await startSecondServer()']
+    )
+})
+
+test('the harness of the e2e run can do what a spec cannot', () => {
+    const file = 'tests/e2e/harness/test.ts'
+    const lines = ["const fixture = [make, { scope: 'worker' }]", 'test.setTimeout(1)']
+    assert.deepEqual(refusedLines({ [file]: lines })[file], [])
+})
+
 test('a generic rule names nothing of TinyCld', () => {
-    for (const name of ['seed-clock', 'live-query-inner-join', 'role-by-name', 'sql-text']) {
+    const names = [
+        'seed-clock',
+        'live-query-inner-join',
+        'role-by-name',
+        'sql-text',
+        'e2e-waits',
+        'e2e-limits',
+        'e2e-server',
+    ]
+    for (const name of names) {
         const rule = readFileSync(
             new URL(`../biome-plugins/ferrobase/${name}.grit`, import.meta.url),
             'utf8'

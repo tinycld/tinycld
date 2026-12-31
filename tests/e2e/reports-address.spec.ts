@@ -64,6 +64,7 @@ async function reload(page: Page, bodies: string[]) {
     expect(bodies.join()).not.toContain('undefined')
 }
 
+// the address is the subject: what the reader sets goes into it, and what they clear leaves it
 test('an option and a sort that are cleared leave the address', async ({ page, server }) => {
     const [id = ''] = await seedReports(server, [
         { title: uniqueName('Address'), ...SALES, params: [NOTE] },
@@ -96,7 +97,7 @@ test('an option and a sort that are cleared leave the address', async ({ page, s
 })
 
 test('a drill panel and a record panel that are closed stay closed', async ({ page, server }) => {
-    const [target = '', id = ''] = await seedReports(server, [
+    const [target = ''] = await seedReports(server, [
         { title: 'Detail', ...SALES },
         { title: 'Summary', ...SALES },
     ])
@@ -104,7 +105,7 @@ test('a drill panel and a record panel that are closed stay closed', async ({ pa
     await page.setViewportSize(WIDE)
     await login(page, { startAt: HUB })
     await hubRow(page, 'Summary').click()
-    await expect(page).toHaveURL(new RegExp(`/a/reports/${id}$`))
+    await expect(page.getByTestId('report-title')).toHaveText('Summary')
 
     await page.getByTestId('report-cell-amount-Ada').click()
     await expect(page.getByTestId('report-drill-panel')).toBeVisible()
@@ -125,9 +126,10 @@ test('a drill panel and a record panel that are closed stay closed', async ({ pa
 
     // A panel adds no entry to the history: Back leaves the report
     await page.goBack()
-    await expect(page).toHaveURL(/\/a\/reports$/)
+    await expect(hubRow(page, 'Summary')).toBeVisible()
 })
 
+// the address is the subject: the sort of a phone goes into it, and leaves it
 test('on a phone a sort that is cleared leaves the address', async ({ page, server }) => {
     const [id = ''] = await seedReports(server, [{ title: uniqueName('Phone address'), ...SALES }])
     const bodies = await answerRuns(page, '', 5)
@@ -144,12 +146,14 @@ test('on a phone a sort that is cleared leaves the address', async ({ page, serv
     await reload(page, bodies)
 })
 
+// the address is the subject: the tab of the hub leaves it
 test('the tab and the package filter of the hub leave the address', async ({ page }) => {
     await login(page, { startAt: `${HUB}?tab=shared` })
     await page.getByTestId('reports-hub-tab-mine').click()
     await expect(page).not.toHaveURL(/tab=/)
     expect(hasUndefined(page)).toBe(false)
 
+    // full load: the filter of a package is only in the address, and core has no link with it
     await page.goto(`${HUB}?package=widgets`)
     await page.getByTestId('reports-hub-show-all').click()
     await expect(page.getByTestId('reports-hub-filter')).toHaveCount(0)

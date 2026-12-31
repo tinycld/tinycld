@@ -444,6 +444,8 @@ test('a next page that does not load has a sentence and a button', async ({
 })
 
 test('the list is read again when the user comes back to the screen', async ({ page }) => {
+    // Before the app loads: a later read of the start would wait for a timer of the page
+    await page.clock.install()
     const calls = await changeListCalls(page)
     await login(page)
     await openStorage(page)
@@ -451,7 +453,7 @@ test('the list is read again when the user comes back to the screen', async ({ p
     // The reads of the start: a later one of them would show the same
     await expect(async () => {
         const before = calls.count()
-        await page.waitForTimeout(3_000)
+        await page.clock.runFor(3_000)
         expect(calls.count()).toBe(before)
     }).toPass()
     await openSettingsItem(page, 'Labels')

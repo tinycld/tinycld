@@ -26,6 +26,7 @@ declare global {
     }
 }
 
+// full load: each `goto` is the first load of another tab, or a link of a mail that a person opens there
 test('a record shows in the other tab, and no other user sees it', async ({
     context,
     startSecondServer,

@@ -326,6 +326,7 @@ test('a link of a PDF goes to a page that is not drawn, and one to the outside g
     const opened = context.waitForEvent('page')
     await links.nth(1).click()
     const tab = await opened
+    // the address is the subject: the new tab goes to the address of the link in the PDF
     await expect(tab).toHaveURL(outside)
     expect(await tab.evaluate(() => window.opener)).toBeNull()
     await tab.close()

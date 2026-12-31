@@ -193,7 +193,7 @@ test.describe('report failure states', () => {
         const p = await context.newPage()
         await loginAs(p, member.email, member.password)
         await p.setViewportSize({ width: 1440, height: 900 })
-        // Opening a pasted link is a full load by nature.
+        // full load: the member opens a pasted link
         await p.goto(`${sourcePath}?d=${targetId}`)
         await expect(drillPanel(p).getByTestId('report-drill-no-access')).toBeVisible()
         await expect(p.getByTestId('report-title')).toHaveText(DRILLED_TITLE)

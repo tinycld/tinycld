@@ -43,7 +43,15 @@ Plugins also hold rules of the app. The message of each says what to use.
 | `banned-imports.grit` | An import that core replaces (`Image`, `Modal` and `KeyboardAvoidingView` of `react-native`, `useMutation` of TanStack Query, `zustand`, `useYjsDocument`, `test` and `expect` of Playwright in a spec), and each Expo module |
 | `users-read.grit` | `ferrobaseSchema.users` outside `use-users.ts`: use `useUsers()` |
 | `spec-skips.grit` | A skipped test. Only `test.skip(!isPackageLinked(…), …)`, for an optional peer, is permitted |
-| `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template |
+| `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template; in an e2e spec, a sleep, `networkidle`, `waitForURL`, a longer limit, a retry, a serial run, a worker fixture or a server of the spec |
+
+`scripts/spec-rules.mjs` (a step of `pnpm run check`, also with `--package`) refuses in a spec and its helpers what needs a reason in a comment, which a plugin cannot read. Write the comment above the statement, or above a statement that holds it:
+
+| In a spec | Comment |
+|---|---|
+| `goto` of an address that is not `'/'`: a public page, a link from a mail, a second server, a reload that the test is about | `// full load: <reason>` |
+| `toHaveURL`, only when the address is what the test proves. To wait, use what the screen shows | `// the address is the subject: <reason>` |
+| A write with no UI ([Raw writes](docs/v1/test-harness.md)) | `// raw write: <reason>` |
 
 `scripts/app-text.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a word for something outside the repo that serves more than one organization, a link to a help topic that does not exist or whose package can be absent, an example host for the server in a help topic, and `Ctrl` or `Cmd` there.
 

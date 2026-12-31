@@ -57,6 +57,7 @@ test('the bell counts a new notification, and a press on it opens its page', asy
     await expect(rows(page)).toHaveAttribute('href', '/a/settings/about')
     await rows(page).click()
     await expect(page.getByRole('heading', { name: 'About', exact: true })).toBeVisible()
+    // the address is the subject: the press goes to the address of the `href` of the row
     await expect(page).toHaveURL(/\/a\/settings\/about$/)
     await expect(list(page)).toHaveCount(0)
     await expect(bell(page)).toHaveAccessibleName('Notifications')
@@ -99,6 +100,7 @@ test('an open list follows what the user does in another tab', async ({
     await bell(page).click()
     await expect(rows(page)).toHaveCount(2)
     const other = await context.newPage()
+    // full load: the first load of a second tab
     await other.goto('/a/settings/about')
     await expect(bell(other)).toHaveAccessibleName(unread(2))
 
@@ -172,6 +174,7 @@ test('the next user of the browser sees no notification of the user before', asy
     await signIn(page, first)
     await receive(page, 1)
     const other = await context.newPage()
+    // full load: the first load of a second tab
     await other.goto('/a/settings/about')
     await expect(bell(other)).toHaveAccessibleName(unread(1))
     // The session ends in the other tab, with the list open here
