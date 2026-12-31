@@ -11,6 +11,7 @@ import {
     FIELD_KINDS,
     type FormDefinition,
     fieldSchema,
+    hostAllowsColumnKind,
     keySchema,
     pageSchema,
     type RuleAction,
@@ -56,7 +57,9 @@ function kindOf(path: PropertyKey[]): string {
 }
 
 /** Collects the problems, so one refused save names all of them. */
-function problemList() {
+function problemList(host: FormHostDef) {
+    // For the hint of a wrong column kind, which must not name a kind that the host then refuses
+    const columnKinds = TABLE_COLUMN_KINDS.filter(kind => hostAllowsColumnKind(host, kind))
     const byPath = new Map<string, Set<string>>()
     const pathsOfKind = new Map<string, number>()
     const unlisted = new Set<string>()
@@ -83,6 +86,7 @@ function problemList() {
         return [...messages, ...(others ? [`and ${others} more`] : [])].join('; ')
     }
     return {
+        columnKinds,
         add,
         addIssue: ({ path, message, hint }: DefinitionIssue) =>
             add(path, hint ? `${message}. ${hint}` : message),
@@ -131,12 +135,12 @@ function valueAt(value: unknown, path: PropertyKey[]): unknown {
 }
 
 /** The message of zod, with the bad value and what is allowed. */
-function explain(issue: z.core.$ZodIssue, input: unknown): string {
+function explain(issue: z.core.$ZodIssue, input: unknown, columnKinds: string[]): string {
     const value = valueAt(input, issue.path)
     const allowed =
         issue.code === 'invalid_value' ? `Use: ${listNames(issue.values.map(String))}` : ''
     if (issue.path.at(-1) === 'kind' && issue.path.at(-3) === 'columns') {
-        const kinds = `Kinds: ${listNames([...TABLE_COLUMN_KINDS])}`
+        const kinds = `Kinds: ${listNames(columnKinds)}`
         return value === undefined
             ? `is missing. ${kinds}`
             : `${shown(value)} is not a column kind. ${kinds}`
@@ -158,7 +162,7 @@ function read<Output>(
     const parsed = schema.safeParse(value)
     if (parsed.success) return parsed.data
     for (const issue of parsed.error.issues)
-        problems.add([...path, ...issue.path], explain(issue, value))
+        problems.add([...path, ...issue.path], explain(issue, value, problems.columnKinds))
     return undefined
 }
 
@@ -374,7 +378,7 @@ function parseWhole(raw: unknown) {
  * path, also for a value that is no definition at all.
  */
 export function definitionProblems(raw: unknown, host: FormHostDef): DefinitionCheck {
-    const problems = problemList()
+    const problems = problemList(host)
     const refused = () => ({ definition: null, problems: problems.all() })
     if (isDeeperThan(raw, MAX_DEPTH)) {
         problems.add([], 'The definition is nested too deeply')
@@ -401,6 +405,7 @@ export function definitionProblems(raw: unknown, host: FormHostDef): DefinitionC
     for (const issue of validateDefinitionForHost(checked, host)) problems.addIssue(issue)
     // A refusal always names a problem, also one that the reading by parts does not see
     if (problems.isEmpty() && !parsed.success)
-        for (const issue of parsed.error.issues) problems.add(issue.path, explain(issue, raw))
+        for (const issue of parsed.error.issues)
+            problems.add(issue.path, explain(issue, raw, problems.columnKinds))
     return refused()
 }

@@ -113,7 +113,11 @@ export async function setWidth(page: Page, key: string, label: string, width: st
     await propControl(page, `width-${width}`).click()
 }
 
-const COLUMN_NOUNS: Record<string, string> = { computed: 'calculated', select: 'choice list' }
+const COLUMN_NOUNS: Record<string, string> = {
+    computed: 'calculated',
+    select: 'choice list',
+    user: 'person',
+}
 
 export async function addColumn(page: Page, kind: string, label: string): Promise<void> {
     await properties(page).getByTestId('form-column-add').click()
