@@ -48,6 +48,21 @@ async function writeGate(page: Page) {
     }
 }
 
+/**
+ * Keeps the live changes from the page, as a slow connection does, so it does not learn what another person saved. A new
+ * read still gets its answer. Call it before the page loads.
+ */
+async function holdLiveChanges(page: Page) {
+    await page.routeWebSocket(/.*/, socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => server.send(message))
+        server.onMessage(message => {
+            const { t } = JSON.parse(String(message)) as { t: string }
+            if (t !== 'change' && t !== 'delta') socket.send(message)
+        })
+    })
+}
+
 const builder = (page: Page) => page.getByTestId('report-builder')
 const titleInput = (page: Page) => page.getByTestId('report-builder-title')
 const picker = (page: Page) => page.getByTestId('report-builder-picker')
@@ -253,6 +268,45 @@ test('a save asks when another person changed the report', async ({ page, contex
     await page.getByPlaceholder('Report title').press('Enter')
     await expect(builder(page)).toBeHidden()
     await expect(page).not.toHaveURL(new RegExp(id))
+})
+
+// The server compares the version that the save carries, so no save writes over a change that the builder does not know
+test('a save asks when the change of another person has not arrived, also after Overwrite', async ({
+    page,
+    context,
+    server,
+}) => {
+    const { id } = await seedTeamReport(server)
+    await holdLiveChanges(page)
+    await openEditor(page, id)
+    await addColumn(page, ['region'])
+
+    const theirs = uniqueName('Theirs')
+    const other = await context.newPage()
+    await other.goto(`${HUB}/${id}?edit=1`)
+    await addColumn(other, ['id'])
+    await save(other).click()
+    await expect(builder(other)).toBeHidden()
+
+    const ask = page.getByTestId('report-changed-dialog')
+    await save(page).click()
+    await expect(ask).toBeVisible()
+
+    // Another change between the question and its answer
+    await other.getByTestId('report-edit-open').click()
+    await titleInput(other).fill(theirs)
+    await save(other).click()
+    await expect(builder(other)).toBeHidden()
+
+    await page.getByTestId('report-changed-overwrite').click()
+    await expect(ask).toBeVisible()
+    await page.getByTestId('report-changed-overwrite').click()
+    await expect(builder(page)).toBeHidden()
+    // Read by the other page, which has each change. Only the changed part is written, so their title stays
+    await expect(other.getByTestId('report-title')).toHaveText(theirs)
+    await other.getByTestId('report-edit-open').click()
+    await expect(columns(other)).toHaveCount(2)
+    await expect(other.getByRole('button', { name: 'Remove Region' })).toBeVisible()
 })
 
 test('a second save keeps the title that another person gave', async ({

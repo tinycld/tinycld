@@ -6,6 +6,7 @@ import {
     MOST_DEFINITION_BYTES,
     MOST_DEFINITION_PARTS,
 } from '@tinycld/core/shared/internal/reports/limits'
+import { sortedKeys } from '@tinycld/core/shared/internal/reports/version'
 import { isJsonLarger } from '@tinycld/core/shared/lib/json-size'
 
 /**
@@ -15,11 +16,6 @@ import { isJsonLarger } from '@tinycld/core/shared/lib/json-size'
 export function readStoredDefinition(value: unknown): ReportSpec | null {
     const read = readForm(value)
     return 'spec' in read ? read.spec : null
-}
-
-const sortedKeys = (_key: string, value: unknown) => {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
 }
 
 /**
