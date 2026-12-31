@@ -368,12 +368,14 @@ test('with no answer of the server, the form says that the other devices can sti
     await expect(notice(page)).toHaveText(ENDED)
 })
 
-// The sign-in of the other tab stops the held request (gap G175), and the text on the form goes away with the form
-test('a sign-in in another tab while the request is held leaves the failure in the app', async ({
-    page,
-    newMember,
-}) => {
-    const { email, password } = await newMember()
+/**
+ * A press of `page` whose request is held, and then a sign-in in another tab while `page` is hidden. The sign-in stops
+ * the request (gap G175), and the text on the form goes away with the form. The answer is the other tab.
+ */
+async function signInElsewhereDuringPress(
+    page: Page,
+    { email, password }: NewMember
+): Promise<Page> {
     await loginAs(page, email, password)
     const tab = await page.context().newPage()
     await tab.goto('/a/settings')
@@ -389,13 +391,52 @@ test('a sign-in in another tab while the request is held leaves the failure in t
     await signInWith(tab, email, password)
     await expect(appShell(tab)).toBeVisible()
     await expect(appShell(page)).toBeVisible()
+    return tab
+}
+
+const FAILURE = 'The server did not confirm that your other devices are signed out'
+
+test('a sign-in in another tab while the request is held leaves the failure in the app', async ({
+    page,
+    newMember,
+}) => {
+    await signInElsewhereDuringPress(page, await newMember())
     const toast = page.getByTestId('toast-card')
     // A message in a hidden tab would end before anyone reads it
     await expect(toast).toHaveCount(0)
     await showPage(page, 'visible')
-    await expect(toast).toContainText(
-        'The server did not confirm that your other devices are signed out'
-    )
+    await expect(toast).toContainText(FAILURE)
+})
+
+test('the failure waits for the next sign-in when the hidden page is signed out before it shows', async ({
+    page,
+    newMember,
+}) => {
+    const member = await newMember()
+    const tab = await signInElsewhereDuringPress(page, member)
+    await signOut(tab)
+    await expect(form(page)).toBeVisible()
+    await showPage(page, 'visible')
+    await signInWith(page, member.email, member.password)
+    await expect(page.getByTestId('toast-card')).toContainText(FAILURE)
+})
+
+test('a later press of another tab that the server confirms takes the failure away', async ({
+    page,
+    newMember,
+}) => {
+    const member = await newMember()
+    const tab = await signInElsewhereDuringPress(page, member)
+    await openAccountSecurity(tab)
+    await button(tab).click()
+    await confirm(tab).click()
+    await expect(notice(tab)).toHaveText(ENDED)
+    await signInWith(tab, member.email, member.password)
+    await expect(appShell(page)).toBeVisible()
+    await showPage(page, 'visible')
+    // A message would show before this page is open
+    await openSettingsItem(page, 'Profile')
+    await expect(page.getByTestId('toast-card')).toHaveCount(0)
 })
 
 test('a user who is signed in again while the request is held reads the failure in the app', async ({

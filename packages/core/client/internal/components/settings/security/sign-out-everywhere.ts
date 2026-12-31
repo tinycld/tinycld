@@ -1,8 +1,10 @@
 import type { Auth } from '@ferrobase/client/auth'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
+import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { tellAtSignIn } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { whenPageShows } from '@tinycld/core/client/internal/lib/when-page-shows'
 import { useDb } from '@tinycld/core/client/lib/data-context'
+import { log } from '@tinycld/core/client/lib/logger'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import {
@@ -20,6 +22,8 @@ const NOT_ENDED =
 
 interface Press {
     number: number
+    /** The time of the press, which another tab can compare with its own. */
+    at: number
     url: string
     userId: string
 }
@@ -29,18 +33,36 @@ let presses = 0
 const confirmed = new Map<string, number>()
 
 const ownerOf = ({ url, userId }: Press) => `${url} ${userId}`
+/** The store has the time of the last confirmed press, for the other tabs of the browser. */
+const storeKeyOf = (press: Press) => `tinycld_signed_out_everywhere ${ownerOf(press)}`
 
 function noteConfirmed(press: Press): void {
     const owner = ownerOf(press)
     confirmed.set(owner, Math.max(press.number, confirmed.get(owner) ?? 0))
+    try {
+        getKeyValueStorage().setItem(storeKeyOf(press), String(press.at))
+    } catch (error) {
+        log.warn('core.session.sign-out', 'the other tabs do not learn of the sign-out', { error })
+    }
 }
 
-/** The message in the app, when it is still true and the screen is still of the user of `press`. */
+/** Whether the server confirmed a press after this one, of this tab or of another one. */
+function isConfirmedSince(press: Press): boolean {
+    if ((confirmed.get(ownerOf(press)) ?? 0) > press.number) return true
+    try {
+        return Number(getKeyValueStorage().getItem(storeKeyOf(press))) > press.at
+    } catch (error) {
+        log.warn('core.session.sign-out', 'the sign-outs of other tabs are not known', { error })
+        return false
+    }
+}
+
+const isShowing = ({ url, userId }: Press) =>
+    currentSession()?.url === url && currentSession()?.auth.user?.id === userId
+
 function showFailure(press: Press): void {
-    const session = currentSession()
-    if (session?.url !== press.url || session.auth.user?.id !== press.userId) return
     // Here and not before: the server can confirm a later press while this one waits for the sign-in or for the page
-    if ((confirmed.get(ownerOf(press)) ?? 0) > press.number) return
+    if (isConfirmedSince(press)) return
     showErrorNotice({
         title: 'The server did not confirm that your other devices are signed out',
         body: 'Look at Signed-in devices.',
@@ -55,13 +77,25 @@ function showFailure(press: Press): void {
 /** Tells the user of `press` in the app, now or after the next sign-in. After the sign-in of another user it is too late. */
 function tellInApp(press: Press): void {
     let isDone = false
+    let isWaiting = false
     let stop = () => {}
-    stop = subscribeUsers((url, signedInId) => {
-        if (isDone || url !== press.url || signedInId === null) return
+    const end = () => {
         isDone = true
         stop()
-        if (signedInId !== press.userId) return
-        whenPageShows(() => showFailure(press))
+    }
+    const show = () => {
+        isWaiting = false
+        // Signed out again while the page was hidden: the next sign-in tells
+        if (isDone || !isShowing(press)) return
+        end()
+        showFailure(press)
+    }
+    stop = subscribeUsers((url, signedInId) => {
+        if (isDone || url !== press.url || signedInId === null) return
+        if (signedInId !== press.userId) return end()
+        if (isWaiting) return
+        isWaiting = true
+        whenPageShows(show)
     })
     // The first call comes before `subscribeUsers` gives its answer
     if (isDone) stop()
@@ -94,7 +128,8 @@ function followForm(auth: Auth) {
 /** This device is signed out at once. The user hears later what the server did, when the app knows it. */
 export async function signOutEverywhere(auth: Auth): Promise<void> {
     presses += 1
-    const press = { number: presses, url: currentSession()?.url ?? '', userId: auth.user?.id ?? '' }
+    const url = currentSession()?.url ?? ''
+    const press = { number: presses, at: Date.now(), url, userId: auth.user?.id ?? '' }
     const tellOnForm = followForm(auth)
     const { isEnded, wasStopped } = await signOutOf(auth, { everywhere: true })
     const hasEnded = await isEnded
