@@ -20,7 +20,7 @@ import { resetLayers } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
 import type { ReactElement, ReactNode } from 'react'
-import { Platform, Text, TextInput } from 'react-native'
+import { Keyboard, Platform, Text, TextInput } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
@@ -52,6 +52,9 @@ const PANELS = {
 } satisfies Record<string, (isOpen: boolean, children: ReactNode) => ReactElement>
 const ALL = Object.keys(PANELS) as (keyof typeof PANELS)[]
 const NOT_THE_DRAWER = ALL.filter(name => name !== 'drawer')
+
+// The web build of React Native does not have this reader of the keyboard
+Object.assign(Keyboard, { metrics: () => undefined })
 
 const webOS = Platform.OS
 /** Each field that the kit took the focus from. */
