@@ -28,7 +28,7 @@ Decided by the owner (2026-12-21). The owner of a gap is the lane that adds it t
 |---|---|
 | Base lane (Plan 1) | G1, G3, G5, G9, G23, G25, G26, G27, G28, G33, G36, G37, G38, G39, G40, G41, G42, G43, G44, G45, G46, G47, G48, G50, G51, G52, G53, G54, G55, G56, G72, G73, G74, G75, G77, G79, G80, G81, G88, G99, G106, G112, G125 |
 | Lane 1a org | G6, G7, G10, G17, G18, G78, G82, G87, G89, G90, G91, G98, G105, G116, G131, G135 |
-| Lane 1b forms | G11, G19, G32, G83, G86, G113 |
+| Lane 1b forms | G11, G19, G32, G83, G86, G113, G179, G180, G181 |
 | Lane 1c reports | G13, G14, G35, G64, G65, G67, G118, G120, G121, G122 |
 | Lane 1d automation | G84, G100, G101, G107, G115, G132, G134 |
 | Lane 1e notify and editor | G8, G22, G104, G109, G110, G111, G114, G124, G128, G129, G130, G141 |
@@ -202,9 +202,9 @@ G5 and G25 have one brief, so they have one owner. The retrofit of G20 in `uploa
 | G165 | The web build gives `@ferrobase/client/yjs` the app's copies of `yjs` and `y-protocols`. At `661dfb358`, `ONE_COPY_PACKAGES` (`crates/ferrobase-build/src/sources.rs`) does not name them. Interim: two lines of `paths` in `tsconfig.json`; they go with the pin that has it | yes | None | None | queued in Ferrobase |
 | G166 | The Yjs provider has an event for an `ack`. At `661dfb358` it has none, so a client cannot tell when `pending` becomes 0. Interim: a timer in `packages/core/client/internal/lib/realtime/document-rooms.ts` reads `pending` while it is not 0 | yes | None | None | queued in Ferrobase |
 | G167 | A test server applies the `yjs.*` settings. At `661dfb358`, `ferrobase test-server` takes `--set yjs.batchWindowMs=1500` with no error (`serve` refuses a value above 200) and uses the default, 20 ms (`crates/ferrobase/src/test_server.rs`, `SyncSettings::default()`). So a test cannot hold an update before the server saves it | yes | None | None | queued in Ferrobase |
-| no number yet | The server tells a `.docx`, `.xlsx`, OpenDocument or EPUB file from a plain zip. Today it finds some real files as `application/zip`. Interim: `isZipDocument` of `packages/core/shared/internal/lib/web-forms/accept.ts` takes a found zip for the claimed document type | yes | None | None | proposed; the interim is sufficient |
-| no number yet | A stream route gives each address and each route a share of the places. Today the places are for the whole server, so one address or one route can use all of them: about 6 full forms fill them. Not measured again | yes | Lane 1b (the uploads of a web form) | None | proposed |
-| no number yet | An update of a `json` field by top-level key (set and remove). Today a write sends the whole column, so two people who change different keys overwrite each other: see "Edit form of a form host" in `CONVERSION.md` | yes | Lane 1b (the custom fields of a host record) | None | proposed |
+| G180 | The server tells a `.docx`, `.xlsx`, OpenDocument or EPUB file from a plain zip. Today it finds some real files as `application/zip`. Interim: `isZipDocument` of `packages/core/shared/internal/lib/web-forms/accept.ts` takes a found zip for the claimed document type | yes | None | None | proposed; the interim is sufficient |
+| G181 | A stream route gives each address and each route a share of the places. Today the places are for the whole server, so one address or one route can use all of them: about 6 full forms fill them. Not measured again | yes | Lane 1b (the uploads of a web form) | None | proposed |
+| G179 | An update of a `json` field by top-level key (set and remove). Today a write sends the whole column, so two people who change different keys overwrite each other: see "Edit form of a form host" in `CONVERSION.md` | yes | Lane 1b (the custom fields of a host record) | None | proposed |
 
 ## Open work for what the pin has
 

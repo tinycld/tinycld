@@ -2165,7 +2165,7 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 - Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
 - A checklist with `storage: 'rows'` also has its plan in `tableWrites`. Write that plan, and not the items in `rows`: these have the items of other people too, and a compare with your live rows can insert a saved item again.
 - **Positions:** a plan numbers the rows 0, 1, 2. Two people who save at the same moment can leave a gap, or one position two times. The next save of the table puts that right, because it compares with the stored positions of `storedRowsOf`. The rows are in the order of their positions and then of their ids, so each client shows the same order. A screen that only reads uses `tableRowsOf`.
-- The JSON column is written whole, with the values that the client last got. So the older copy wins: a save sets back a custom field that another person saved since then, also after a time with no connection. No message shows. See the row on a `json` field by key in `FERROBASE-GAPS.md`.
+- The JSON column is written whole, with the values that the client last got. So the older copy wins: a save sets back a custom field that another person saved since then, also after a time with no connection. No message shows. G179 corrects it.
 
 ## Package access
 
