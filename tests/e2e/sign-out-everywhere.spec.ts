@@ -301,14 +301,20 @@ test.describe('a sign-out in another tab while the dialog is open', () => {
         await loginAs(otherPage, member.email, member.password)
         await holdTabEvents(page)
         const tab = await openDialogAndTab(page, member)
-        const endSession = await holdRequest(tab, 'continue', SIGN_OUT)
+        const onItsWay = Promise.withResolvers<void>()
+        const ended = Promise.withResolvers<boolean>()
+        // The press stops the request of the tab (gap G186), so a request that is already on its way to the server is
+        // the one that can end the session first: the test sends it itself
+        await tab.route(SIGN_OUT, async route => {
+            await onItsWay.promise
+            ended.resolve((await route.fetch()).ok())
+        })
         const sendPress = await holdRequest(page, 'continue')
         await signOut(tab)
         await confirm(page).click()
         await expect(notice(page)).toHaveText(WAITING)
-        const isEnded = tab.waitForResponse(SIGN_OUT)
-        endSession()
-        expect((await isEnded).ok()).toBe(true)
+        onItsWay.resolve()
+        expect(await ended.promise).toBe(true)
         sendPress()
         await expect(notice(page)).toHaveText(NOT_ENDED)
         await expectOnlyForm(page)
@@ -344,6 +350,30 @@ test('with no answer of the server, the form says that the other devices can sti
     await button(page).click()
     await confirm(page).click()
     await expect(notice(page)).toHaveText(ENDED)
+})
+
+// The sign-in of the other tab stops the held request (gap G175), and the text on the form goes away with the form
+test('a sign-in in another tab while the request is held leaves the failure in the app', async ({
+    page,
+    newMember,
+}) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    const tab = await page.context().newPage()
+    await tab.goto('/a/settings')
+    await expect(appShell(tab)).toBeVisible()
+    await openAccountSecurity(page)
+    // Never released: a sign-in does not wait for it
+    await holdRequest(page, 'abort')
+    await button(page).click()
+    await confirm(page).click()
+    await expect(notice(page)).toHaveText(WAITING)
+    await signInWith(tab, email, password)
+    await expect(appShell(tab)).toBeVisible()
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toContainText(
+        'The server did not confirm that your other devices are signed out'
+    )
 })
 
 test('a user who is signed in again while the request is held reads the failure in the app', async ({

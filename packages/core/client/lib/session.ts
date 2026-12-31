@@ -375,8 +375,10 @@ export function subscribeSession(listener: () => void): () => void {
 export async function signOutOf(
     auth: Auth,
     { everywhere = false } = {}
-): Promise<{ isEnded: Promise<boolean> }> {
+): Promise<{ isEnded: Promise<boolean>; wasStopped: Promise<boolean> }> {
     const { server, storage } = await (everywhere ? auth.signOutAll() : auth.signOut())
+    // A sign-in, in this tab or in another one, stops the request of a sign-out (web)
+    const wasStopped = server.then(({ error }) => error?.code === 'aborted')
     const isEnded = server.then(({ serverEnded, error }) => {
         // Exact: a later version of Ferrobase can give a result that this code does not know
         // A renewal that the server refuses means that there was no session to end. That is not true for the other
@@ -391,7 +393,7 @@ export async function signOutOf(
     })
     const { error } = await storage
     if (error) log.error('core.session.sign-out', error)
-    return { isEnded }
+    return { isEnded, wasStopped }
 }
 
 /** `signOutOf` for a server that leaves the list. Nothing of its last user stays, also after an unfinished sign-in. */

@@ -88,11 +88,12 @@ export async function signOutEverywhere(auth: Auth): Promise<void> {
     presses += 1
     const press = { number: presses, url: currentSession()?.url ?? '', userId: auth.user?.id ?? '' }
     const tellOnForm = followForm(auth)
-    const { isEnded } = await signOutOf(auth, { everywhere: true })
+    const { isEnded, wasStopped } = await signOutOf(auth, { everywhere: true })
     const hasEnded = await isEnded
     if (hasEnded) noteConfirmed(press)
     const isRead = tellOnForm(hasEnded ? ENDED : NOT_ENDED)
-    if (!hasEnded && !isRead) tellInApp(press)
+    // A sign-in stopped the request: it takes the form away, also when it is in another tab
+    if (!hasEnded && (!isRead || (await wasStopped))) tellInApp(press)
 }
 
 /** Signs the user of the screen out on each device. Null when the screen must not offer it. */
