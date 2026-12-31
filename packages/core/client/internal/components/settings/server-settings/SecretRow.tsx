@@ -69,6 +69,7 @@ interface SecretRowProps {
     testID: string
     isNoteAtTop: boolean
     onSubmit: () => void
+    onSettled?: () => void
 }
 
 /** A secret of the server. The app never has its value: it says only whether one is there. */
@@ -79,8 +80,9 @@ export function SecretRow({
     testID,
     isNoteAtTop,
     onSubmit,
+    onSettled,
 }: SecretRowProps) {
-    const removal = useRemoveSecret(field)
+    const removal = useRemoveSecret(field, onSettled)
     return (
         <View>
             <FixedValue

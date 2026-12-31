@@ -36,12 +36,34 @@ const UNKNOWN_PAUSE: StatusText = {
     detail: 'The provider refused a request. Verify the connection to see the reason.',
 }
 
-export function statusText({ available, state, hasKey }: Status): StatusText {
+/** Who can give the server a key, as `useClassifierKey` says it. */
+type KeyWay = 'form' | 'fixed' | 'command' | undefined
+
+const NO_KEY = {
+    command: ' The person who runs the server sets a key of OpenRouter with this command:',
+    form: ' Set a key of OpenRouter below.',
+    fixed: '',
+}
+
+const WITH_KEY = {
+    command: ' For another key, the person who runs the server uses this command:',
+    form: '',
+    fixed: '',
+}
+
+export function statusText({ available, state, hasKey }: Status, way: KeyWay): StatusText {
     if (!hasKey) {
         return {
             tone: 'neutral',
             title: 'No key is set',
-            detail: 'Classification is off. The person who runs the server sets a key of OpenRouter with this command:',
+            detail: `Classification is off.${way ? NO_KEY[way] : ''}`,
+        }
+    }
+    if (state === 'auth_failed' && way === 'form') {
+        return {
+            tone: 'problem',
+            title: 'Classification is paused',
+            detail: 'The provider refused the key. Set a correct key below, then verify the connection.',
         }
     }
     if (state !== undefined && state !== 'ok') return PAUSES[state] ?? UNKNOWN_PAUSE
@@ -49,7 +71,7 @@ export function statusText({ available, state, hasKey }: Status): StatusText {
         return {
             tone: 'good',
             title: 'Classification is on',
-            detail: 'A key is set. For another key, the person who runs the server uses this command:',
+            detail: `A key is set.${way ? WITH_KEY[way] : ''}`,
         }
     }
     return {

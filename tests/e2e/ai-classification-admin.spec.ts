@@ -3,10 +3,20 @@
 // `packages/core/server/classifier/classifier.test.ts`. The tests of a pause here give the answers of the two functions in
 // place of the server, so they cover only the screen. The editor for the labels has no screen in core.
 import type { Page } from '@playwright/test'
+import { askForProof } from './ask-for-proof'
 import { newMemberOf } from './harness/accounts'
+import { withSettings } from './harness/operator-settings'
 import { expect, type TestServer, test } from './harness/test'
 import { watchSaves } from './held-writes'
-import { login, loginAs, openSettings, openSettingsItem, PHONE } from './helpers'
+import {
+    login,
+    loginAs,
+    openSettings,
+    openSettingsItem,
+    PHONE,
+    TEST_USER_PASSWORD,
+} from './helpers'
+import { SETTINGS_ROUTE } from './operator-writes'
 
 const ITEM = 'AI classification'
 
@@ -169,14 +179,83 @@ test('refuses numbers outside their limits', async ({ page }) => {
     await expect(autoAction(page)).toHaveValue('0.9')
 })
 
-test('with no key it shows the command and cannot verify the connection', async ({ page }) => {
-    await login(page)
-    await openSettingsItem(page, ITEM)
+const command = (page: Page) => page.getByTestId('classifier-key-command')
+const keyInput = (page: Page) => page.getByTestId('classifier-key-secret')
+const keyState = (page: Page) => page.getByTestId('classifier-key-secret-state')
+const saveKey = (page: Page) => page.getByTestId('classifier-key-save')
+
+test('for an admin with no key it shows the command, and no input for one', async ({
+    page,
+    startSecondServer,
+}) => {
+    await openAsAdmin(page, await startSecondServer())
     await expect(status(page)).toContainText('No key is set')
-    await expect(page.getByTestId('classifier-key-command')).toHaveText(
+    await expect(command(page)).toHaveText(
         'ferrobase config secret set pkg.core.classifierApiKey --value-stdin'
     )
+    await expect(keyInput(page)).toHaveCount(0)
     await expect(verify(page)).toBeDisabled()
+})
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    // No request goes to the provider, so the key of this test is never checked
+    test(`the owner sets, replaces and removes the key, at ${viewport.width} px`, async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        await page.setViewportSize(viewport)
+        await login(page, { startAt: server.url })
+        await openSettingsItem(page, ITEM)
+        await expect(status(page)).toContainText('No key is set')
+        await expect(keyState(page)).toHaveText('Not set')
+        await expect(command(page)).toHaveCount(0)
+
+        await keyInput(page).fill('first-key-of-the-test')
+        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
+        await saveKey(page).click()
+        await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
+        await page.getByTestId('reauth-submit').click()
+        await expect(keyState(page)).toHaveText('Set')
+        await expect(keyInput(page)).toHaveValue('')
+        await expect(status(page)).toContainText('Classification is on')
+        await expect(verify(page)).toBeEnabled()
+        const kept = await page.evaluate(() =>
+            JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.body.innerHTML])
+        )
+        expect(kept).not.toContain('first-key-of-the-test')
+
+        await keyInput(page).fill('second-key-of-the-test')
+        await saveKey(page).click()
+        await expect(keyInput(page)).toHaveValue('')
+        await expect(keyState(page)).toHaveText('Set')
+
+        await page.getByTestId('classifier-key-secret-remove').click()
+        await page.getByTestId('classifier-key-secret-remove-confirm').click()
+        await expect(keyState(page)).toHaveText('Not set')
+        await expect(status(page)).toContainText('No key is set')
+        const width = await page.evaluate(() => document.documentElement.scrollWidth)
+        expect(width).toBe(viewport.width)
+    })
+}
+
+test('a key of the configuration of the server cannot be changed', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await withSettings(
+        { FERROBASE_PKG_CORE_CLASSIFIER_API_KEY: 'key-of-the-environment' },
+        () => startSecondServer()
+    )
+    await login(page, { startAt: server.url })
+    await openSettingsItem(page, ITEM)
+    await expect(keyState(page)).toHaveText('Set')
+    await expect(
+        page.getByText('The configuration of the server sets this value. Change it there.')
+    ).toBeVisible()
+    await expect(keyInput(page)).toHaveCount(0)
+    await expect(command(page)).toHaveCount(0)
+    await expect(status(page)).toContainText('A key is set.')
 })
 
 test('a refusal of the server shows above the numbers, and they stay', async ({ page }) => {

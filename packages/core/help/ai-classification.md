@@ -10,14 +10,18 @@ With AI classification, an app asks an AI model to choose a label for an item, s
 ## Turn it on
 
 1. Make a key at OpenRouter. Also set a spending limit for the key there.
-2. On the server, run the command below and give it the key. Only the person who runs the server can do this. The app never shows the key, and no user can read it.
-3. Open **Settings → AI classification** and select **Verify connection**. This makes one small request, which costs money too.
+2. Open **Settings → AI classification**. An owner writes the key in **New Key** and selects **Save**. The app can ask for your password. The app never shows the key, and no user can read it.
+3. Select **Verify connection**. This makes one small request, which costs money too.
+
+With no key, classification is off for everyone. To change the key, write the new one and select **Save**. To remove it, select **Remove**.
+
+The person who runs the server can also set the key, with this command on the server:
 
 ```
 ferrobase config secret set pkg.core.classifierApiKey --value-stdin
 ```
 
-With no key, classification is off for everyone. To change the key, run the command again.
+When the configuration of the server sets the key, the app cannot change it.
 
 ## Set the budget
 

@@ -21,12 +21,22 @@ interface FieldRowProps {
     testID: string
     isNoteAtTop: boolean
     onSubmit: () => void
+    onSettled?: () => void
 }
 
-export function FieldRow({ field, entry, control, secretControl, ...row }: FieldRowProps) {
+export function FieldRow(props: FieldRowProps) {
+    const { field, entry, control, secretControl, onSettled, ...row } = props
     if (entry === undefined) return null
     if (field.kind === 'secret') {
-        return <SecretRow field={field} entry={entry} control={secretControl} {...row} />
+        return (
+            <SecretRow
+                field={field}
+                entry={entry}
+                control={secretControl}
+                onSettled={onSettled}
+                {...row}
+            />
+        )
     }
     return (
         <View>

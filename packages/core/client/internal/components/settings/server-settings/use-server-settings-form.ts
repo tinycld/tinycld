@@ -65,6 +65,8 @@ export interface ServerSettingsFormOptions {
     readAt: number
     check?: FormCheck
     onSaved?: () => void
+    /** After each change of the server, also one that failed, for a value that another part reads. */
+    onSettled?: () => void
 }
 
 /**
@@ -78,6 +80,7 @@ export function useServerSettingsForm({
     readAt,
     check,
     onSaved,
+    onSettled,
 }: ServerSettingsFormOptions) {
     const write = useOperatorWrite()
     const refresh = useRefreshOperator()
@@ -134,6 +137,7 @@ export function useServerSettingsForm({
             } finally {
                 // Also after a failure: the writes before it are there, and a refusal can say that a value is fixed now
                 await refresh()
+                onSettled?.()
             }
         },
         onSuccess: (_saved, changes) => {

@@ -23,7 +23,7 @@ function refusalOf(error: unknown): string | undefined {
 }
 
 /** "Remove" of one stored secret: an action of its own, with a question before it. */
-export function useRemoveSecret({ key, name }: ServerField) {
+export function useRemoveSecret({ key, name }: ServerField, onSettled?: () => void) {
     const write = useOperatorWrite()
     const refresh = useRefreshOperator()
     const { withProof, dialog } = useReauth()
@@ -35,6 +35,7 @@ export function useRemoveSecret({ key, name }: ServerField) {
                 await withProof(() => write(operator => operator.removeSetting(key)))
             } finally {
                 await refresh()
+                onSettled?.()
             }
         },
         onSuccess: () => setRefusal(undefined),

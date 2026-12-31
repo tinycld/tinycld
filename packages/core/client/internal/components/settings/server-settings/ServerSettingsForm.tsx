@@ -44,6 +44,7 @@ export function ServerSettingsForm(props: ServerSettingsFormProps) {
                     testID={`${name}-${field.name}`}
                     isNoteAtTop={isNoteAtTop}
                     onSubmit={form.save}
+                    onSettled={props.onSettled}
                 />
             ))}
             <Note isVisible={present.some(entry => entry.pending)} text={pendingText} />
