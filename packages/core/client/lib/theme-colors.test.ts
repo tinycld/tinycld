@@ -249,9 +249,27 @@ describe('theme colors', () => {
         expect(css.split(link)).toHaveLength(3)
     })
 
+    // WCAG AA: the text of a button that the primary color fills
+    it.each(
+        ['light', 'dark'].flatMap(mode =>
+            COLOR_THEMES.map(({ slug }, theme) => ({ mode, slug, theme }))
+        )
+    )('gives primary-foreground a contrast of 4.5 on $slug in $mode mode', part => {
+        const [text, fill] = ['primary-foreground', 'primary'].map(
+            token => valuesOf(part.mode, token)[part.theme]
+        )
+        expect(contrast(text, fill), `${text} on ${fill}`).toBeGreaterThanOrEqual(4.5)
+    })
+
     // Native takes the themes from color-themes.ts, and the web from global.css
     it.each(['light', 'dark'] as const)('has the same color themes for native in %s mode', mode => {
-        for (const token of ['primary', 'accent', 'accent-foreground']) {
+        for (const token of [
+            'primary',
+            'primary-foreground',
+            'ring',
+            'accent',
+            'accent-foreground',
+        ]) {
             const native = COLOR_THEMES.map(theme => theme[mode][`--${token}`])
             expect(native, token).toEqual(valuesOf(mode, token))
         }
