@@ -28,8 +28,6 @@ function SharedBody({ doc, awareness, user, canEdit }: SharedBodyProps) {
 export function LiveBody({ room }: { room: DocumentRoom }) {
     const { doc, awareness, user, canEdit } = room
     if (doc === null || awareness === null || user === undefined) return null
-    // The editor takes the document one time, and "Open again" gives the room a new one
-    return (
-        <SharedBody key={doc.guid} doc={doc} awareness={awareness} user={user} canEdit={canEdit} />
-    )
+    // "Open again" gives the room a new document. `useRichEditor` makes a new editor for it, so this needs no `key`
+    return <SharedBody doc={doc} awareness={awareness} user={user} canEdit={canEdit} />
 }
