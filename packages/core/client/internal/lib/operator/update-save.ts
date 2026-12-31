@@ -27,7 +27,7 @@ export interface UpdateSaveInput {
     deviceZone: string
 }
 
-/** `off`: the server says that the updates are off. `unknown`: the save turned them off, and the server does not answer. */
+/** `off`: the server says that the updates are off. `unknown`: a save turned them off, and the server does not answer. */
 export type LeftOff = 'off' | 'unknown'
 
 export function createUpdateSave(server: UpdateServer, input: UpdateSaveInput) {
@@ -58,13 +58,14 @@ export function createUpdateSave(server: UpdateServer, input: UpdateSaveInput) {
         lastWrite: () => last,
         /** After a failure: whether the updates are off although the user did not turn them off. */
         leftOff: async (): Promise<LeftOff | undefined> => {
+            if (!canBeOff) return undefined
             const isWanted = wanted?.auto ?? shownAuto
-            if (!canBeOff || !isWanted) return undefined
             try {
                 const { auto } = await server.read()
-                return auto?.value === 'on' ? undefined : 'off'
+                return isWanted && auto?.value !== 'on' ? 'off' : undefined
             } catch {
-                // The failure of the save itself is the one that the user sees
+                // The user sees the failure of the save itself. Also when the user wants them off: they can turn the switch
+                // on again before the server answers.
                 return 'unknown'
             }
         },

@@ -100,8 +100,10 @@ export function useUpdateForm(
     const { control } = live.form
     const { errors } = useFormState({ control })
 
-    const [leftOff, setLeftOff] = useState<{ state: LeftOff; at: number }>()
+    const [leftOff, setLeftOff] = useState<{ state: LeftOff; at: number; isWanted: boolean }>()
     const seenLeftOff = useRef(leftOff)
+    // The values of the page can be from before the failed save
+    const isOld = leftOff !== undefined && readAt <= leftOff.at
     const isAutoChosen = useWatch({ control, name: 'auto' })
 
     // The server has the updates off, and the user wants them on: the switch keeps that choice as a change, so that the
@@ -113,12 +115,13 @@ export function useUpdateForm(
         seenLeftOff.current = leftOff
         if (leftOff === undefined) return
         if (!values.auto) {
-            if (isNew || isAutoChosen) live.form.setValue('auto', true, { shouldDirty: true })
-        } else if (readAt > leftOff.at) {
-            // Another device turned them on, or the write with the lost answer came late
+            const isOn = isNew ? leftOff.isWanted : isAutoChosen
+            if (isOn) live.form.setValue('auto', true, { shouldDirty: true })
+        } else if (!isOld) {
+            // Another device turned them on, or the server has the write with the lost answer
             setLeftOff(undefined)
         }
-    }, [leftOff, values.auto, readAt, isAutoChosen, live.form.setValue])
+    }, [leftOff, values.auto, isOld, isAutoChosen, live.form.setValue])
 
     const showFailure = (error: unknown, changes: Partial<UpdateValues>) => {
         live.onError(shownError(error, lastWrite.current, checksTimes), changes)
@@ -129,10 +132,11 @@ export function useUpdateForm(
     }
     const save = useMutation({
         mutationFn: async (changes: Partial<UpdateValues>) => {
+            const isWanted = live.form.getValues('auto')
             const one = createUpdateSave(server, {
                 changes,
                 leftBefore: leftOff?.state,
-                shownAuto: live.form.getValues('auto'),
+                shownAuto: isWanted,
                 deviceZone: readerTimeZone(),
             })
             try {
@@ -141,7 +145,7 @@ export function useUpdateForm(
                 lastWrite.current = one.lastWrite()
                 // Before the refresh: the switch must keep the choice of the user when the new value comes
                 const state = await one.leftOff()
-                setLeftOff(state && { state, at: Date.now() })
+                setLeftOff(state && { state, at: Date.now(), isWanted })
                 throw error
             } finally {
                 // Also after a failure: the writes before it are there, and a refusal can say that a value is fixed now
@@ -155,9 +159,8 @@ export function useUpdateForm(
         },
         onError: showFailure,
     })
-    // While the page has only the old value, the form has no change, and a save is still the way to correct the server
-    const isUnknown = leftOff !== undefined && values.auto
-    const canSave = (live.isDirty || isUnknown) && !save.isPending && !live.isReading
+    // With old values the form can have no change, and a save is still the way to correct the server
+    const canSave = (live.isDirty || isOld) && !save.isPending && !live.isReading
     const saveChanges = async () => {
         const changes = await live.changes()
         if (changes) save.mutate(changes)
@@ -170,8 +173,7 @@ export function useUpdateForm(
         canSave,
         isDirty: live.isDirty,
         /** A failed save left the updates off, and the switch still shows the choice of the user. */
-        leftOff:
-            leftOff && isAutoChosen ? LEFT_OFF[values.auto ? leftOff.state : 'off'] : undefined,
+        leftOff: leftOff && isAutoChosen ? LEFT_OFF[isOld ? leftOff.state : 'off'] : undefined,
         isSaving: save.isPending,
         // The button disables itself. This also stops the Enter key.
         save: () => {

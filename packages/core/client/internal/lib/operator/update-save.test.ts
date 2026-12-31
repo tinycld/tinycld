@@ -119,6 +119,14 @@ describe('a save of the automatic updates', () => {
         expect(await next.leftOff()).toBe('unknown')
     })
 
+    test('keeps the state when the user turns the updates off and the server still does not answer', async () => {
+        const { state, saveOf } = serverWith()
+        state.isReadable = false
+        const save = saveOf({ leftBefore: 'unknown', shownAuto: false })
+        await expect(save.run()).rejects.toThrow('no answer to the read')
+        expect(await save.leftOff()).toBe('unknown')
+    })
+
     test('turns the updates off after a failure, also when another device turned them on', async () => {
         const { state, saveOf } = serverWith({ [AUTO]: 'on' })
         await saveOf({ leftBefore: 'off', shownAuto: false }).run()
