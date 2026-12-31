@@ -1,6 +1,8 @@
 import { useFerrobase, usePackage } from '@ferrobase/client/react'
 import { and, eq, or } from '@tanstack/db'
 import { materialize } from '@tanstack/react-db'
+import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
+import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import schema from '@tinycld/core/schema'
@@ -10,7 +12,7 @@ const isDefined = <T>(value: T | undefined): value is T => value !== undefined
 
 function useLabelRows() {
     const labels = usePackage('core').collection(schema.labels)
-    return useMyLiveQuery(
+    const result = useMyLiveQuery(
         (q, { userId }) =>
             q
                 .from({ label: labels })
@@ -18,15 +20,19 @@ function useLabelRows() {
                 .orderBy(({ label }) => label.name),
         { queryKey: ['labels'] }
     )
+    return { ...result, source: labels }
 }
 
 export type Label = NonNullable<ReturnType<typeof useLabelRows>['data']>[number]
 
 const NO_LABELS: Label[] = []
 
-/** The shared labels and the own ones of the signed-in user, by name. When `isError` is true, `labels` can be empty or old. */
+/**
+ * The shared labels and the own ones of the signed-in user, by name. When `isError` is true, `labels` can be empty or old,
+ * and `retry` reads them again.
+ */
 export function useLabels() {
-    const { data, isReady, isLoadingError, isCrashed } = useLabelRows()
+    const { data, isReady, isLoadingError, isCrashed, collection, source } = useLabelRows()
     const labels = data ?? NO_LABELS
     const labelMap = useMemo(() => new Map(labels.map(label => [label.id, label])), [labels])
     /** Leaves out an id that has no label. */
@@ -34,7 +40,10 @@ export function useLabels() {
         (ids: string[]) => ids.map(id => labelMap.get(id)).filter(isDefined),
         [labelMap]
     )
-    return { labels, labelMap, labelsForIds, isReady, isError: isLoadingError || isCrashed }
+    const retry = () => {
+        reloadQuery(source, collection).catch(error => logFailure('core.labels', error))
+    }
+    return { labels, labelMap, labelsForIds, isReady, isError: isLoadingError || isCrashed, retry }
 }
 
 /**

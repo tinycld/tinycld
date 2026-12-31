@@ -151,7 +151,10 @@ interface PersonLineProps {
 function PersonLine({ person, nameRef }: PersonLineProps) {
     return (
         <>
-            <Avatar user={{ ...person, name: nameOf(person) }} size={28} />
+            {/* The name is beside it, and a screen reader must say it one time */}
+            <View aria-hidden>
+                <Avatar user={{ ...person, name: nameOf(person) }} size={28} />
+            </View>
             <View className="min-w-0 flex-1">
                 <Text ref={nameRef} className="text-sm text-foreground" numberOfLines={1}>
                     {nameOf(person)}

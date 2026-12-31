@@ -82,6 +82,8 @@ function SignInHelp({ member, actions }: SignInHelpSectionProps) {
     const makeResetLink = useResetLink(member.id, withProof)
     const makeLink = useMutation({
         mutationKey: ['members', 'reset-link'],
+        // The answer is a secret, which must not stay in the cache after the drawer
+        gcTime: 0,
         mutationFn: () => makeResetLink(null),
         onSuccess: showLink,
     })

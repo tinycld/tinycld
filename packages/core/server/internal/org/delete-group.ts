@@ -4,9 +4,10 @@ import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 /**
  * The most rows of a collection in one write. The audit log writes an entry for each row in a `beforeCommit` hook, and
- * these hooks have 100 ms: a write of about 350 members can pass that. So a large group goes in parts.
+ * these hooks have 100 ms. On a Mac, 350 members take all of it, so a server that is 4 times slower fails with 100 in
+ * one write. So a large group goes in parts.
  */
-const PART = 100
+const PART = 25
 
 /** A call ends after 10 s, and a part after 1 s. */
 const MOST_MS = 5_000
@@ -17,9 +18,6 @@ type OfGroup = 'group_members' | 'core/report_shares'
 /** At most `PART` rows of the group, and one more when there are others. */
 const rowsOf = (db: Pick<Db, 'find'>, collection: OfGroup, groupId: string) =>
     db.find(collection, { where: { group_id: { _eq: groupId } }, limit: PART + 1 })
-
-const hasManyRows = async (db: Pick<Db, 'find'>, collection: OfGroup, groupId: string) =>
-    (await rowsOf(db, collection, groupId)).length > PART
 
 /** Deletes `PART` rows of the group, or none when the group has no more than that. It says if it deleted them. */
 async function deletePart(tx: Pick<Db, 'find' | 'batch'>, collection: OfGroup, groupId: string) {
@@ -57,14 +55,12 @@ export async function deleteGroupInParts(
     mostMs = MOST_MS
 ): Promise<{ isDone: boolean }> {
     const end = Date.now() + mostMs
+    // Each call, also for a small group: a share or a member can come at any time, and the parts below delete it
+    await checkDelete(db, groupId)
     // Full authority for the shares: it skips the rules of `core/report_shares`, which show a share only to the persons of
     // its report. It is safe: the caller gets no share, and none goes before `checkDelete` said that the caller can
     // delete the group, which takes each share of it anyway.
     const shares = admin.db
-    const isLarge =
-        (await hasManyRows(shares, 'core/report_shares', groupId)) ||
-        (await hasManyRows(db, 'group_members', groupId))
-    if (isLarge) await checkDelete(db, groupId)
     do {
         const hasMoreShares = await shares.transaction(tx =>
             deletePart(tx, 'core/report_shares', groupId)
