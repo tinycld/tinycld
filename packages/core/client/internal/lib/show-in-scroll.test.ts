@@ -1,6 +1,6 @@
 import type { HostInstance, ScrollViewInstance } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { showInScroll } from './show-in-scroll'
+import { noteFieldScroll, showInScroll } from './show-in-scroll'
 
 const VIEW_TOP = 100
 /** Of the heading in the content. */
@@ -70,4 +70,18 @@ test('a later scroll stays, and so does each scroll after a drag', () => {
     dragged.onDrag()
     dragged.scrollTo(350)
     expect(dragged.offset.current).toBe(350)
+})
+
+// The heading of the page and its wrong field come in one change: an error on an earlier page of a form
+test('a scroll of the app to a field stays, and the next heading is held again', () => {
+    const { show, heading, offset, scrollTo } = page(400)
+    show(heading)
+    noteFieldScroll()
+    scrollTo(700)
+    scrollTo(900)
+    expect(offset.current).toBe(900)
+
+    show(heading)
+    scrollTo(350)
+    expect(offset.current).toBe(HEADING_Y - 12)
 })

@@ -16,12 +16,20 @@ interface ScrollPort {
     offset: RefObject<number>
 }
 
+let fieldScrolls = 0
+
+/** Call it before the app scrolls to a field. That scroll stays, also directly after a view was shown. */
+export function noteFieldScroll(): void {
+    fieldScrolls++
+}
+
 /**
  * When the pressed button is gone, TalkBack goes to another text and scrolls to it, so the view that was just shown goes
- * out of sight again. Until `HOLD_MS` later each such scroll is taken back. A drag of the user ends that.
+ * out of sight again. Until `HOLD_MS` later each such scroll is taken back. A drag of the user ends that, and so does a
+ * scroll of the app to a field, such as the wrong field on an earlier page of a form.
  */
 export function showInScroll({ scrollRef, offset }: ScrollPort) {
-    let held: { view: HostInstance; until: number } | null = null
+    let held: { view: HostInstance; until: number; fieldScrolls: number } | null = null
 
     const bring = (view: HostInstance) => {
         scrollRef.current?.measureInWindow((_x, viewTop) => {
@@ -36,12 +44,12 @@ export function showInScroll({ scrollRef, offset }: ScrollPort) {
     }
     return {
         show: (view: HostInstance) => {
-            held = { view, until: Date.now() + HOLD_MS }
+            held = { view, until: Date.now() + HOLD_MS, fieldScrolls }
             bring(view)
         },
         onScrolled: () => {
             if (held === null) return
-            if (Date.now() < held.until) bring(held.view)
+            if (Date.now() < held.until && held.fieldScrolls === fieldScrolls) bring(held.view)
             else held = null
         },
         onDrag: () => {

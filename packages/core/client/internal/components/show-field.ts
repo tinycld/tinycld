@@ -1,3 +1,4 @@
+import { noteFieldScroll } from '@tinycld/core/client/internal/lib/show-in-scroll'
 import { type RefObject, useEffect } from 'react'
 import {
     type HostInstance,
@@ -47,6 +48,7 @@ export function useShowsField(
                     if (top >= viewTop && top + height <= viewTop + seen) return
                     control.measureLayout(content, (_left, y) => {
                         const next = Math.max(0, y - roomAbove(seen, height))
+                        noteFieldScroll()
                         scroll.scrollTo({ y: next, animated: true })
                     })
                 })

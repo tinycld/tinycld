@@ -1,4 +1,5 @@
 import { roomAbove } from '@tinycld/core/client/internal/components/show-field'
+import { noteFieldScroll } from '@tinycld/core/client/internal/lib/show-in-scroll'
 import type { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -32,6 +33,12 @@ export function offsetBelowField(at: FieldInView): number | null {
     const free = at.fieldTop - ABOVE_PX - at.viewTop
     const move = Math.min(hidden, free)
     return move > 0 ? at.offset + move : null
+}
+
+function scrollToField(scroll: ScrollViewInstance | null, y: number | null) {
+    if (y === null) return
+    noteFieldScroll()
+    scroll?.scrollTo({ y, animated: true })
 }
 
 interface RevealOptions {
@@ -71,7 +78,7 @@ export function useRevealBelowField(
                         viewBottom: viewTop + height - cover.overlap,
                         offset: offset.current,
                     })
-                    if (next !== null) scrollRef.current?.scrollTo({ y: next, animated: true })
+                    scrollToField(scrollRef.current, next)
                 })
             })
         // Android makes the scroll view smaller in the first frame. Before that, a page at its end cannot scroll on. And
@@ -95,12 +102,16 @@ export function useRevealBelowField(
 }
 
 /**
- * For a field that is out of sight above, after a turn of the phone or a submit with a bad value. A long field with a part
- * in sight stays.
+ * For a field that is cut or out of sight above, after a turn of the phone or a submit with a bad value. A field that is
+ * higher than the view stays when a part of it is in sight.
  */
 export function offsetInLayer(at: FieldInView): number | null {
-    if (at.fieldBottom > at.viewTop) return offsetBelowField(at)
-    const above = roomAbove(at.viewBottom - at.viewTop, at.fieldBottom - at.fieldTop)
+    const viewHeight = at.viewBottom - at.viewTop
+    const fieldHeight = at.fieldBottom - at.fieldTop
+    const isInSight = at.fieldBottom > at.viewTop
+    const isWhole = at.fieldTop >= at.viewTop
+    if (isWhole || (isInSight && fieldHeight > viewHeight)) return offsetBelowField(at)
+    const above = roomAbove(viewHeight, fieldHeight)
     return Math.max(0, at.offset - (at.viewTop + above - at.fieldTop))
 }
 
@@ -129,7 +140,7 @@ export function useRevealInLayer(below: number) {
                     viewBottom: viewTop + viewHeight,
                     offset: offset.current,
                 })
-                if (next !== null) scrollRef.current?.scrollTo({ y: next, animated: true })
+                scrollToField(scrollRef.current, next)
             })
         })
     }
@@ -149,7 +160,9 @@ export function useRevealInLayer(below: number) {
         onLayout: (event: LayoutChangeEvent) => {
             const before = height.current
             height.current = event.nativeEvent.layout.height
-            if (before !== null && before !== height.current) revealSoon()
+            if (before === null || before === height.current) return
+            // More room without a keyboard: the user closed it, and can be at another place than the field
+            if (height.current < before || Keyboard.isVisible()) revealSoon()
         },
         // The keyboard stays open when the user goes to the next field, and the height stays too
         onFocus: () => {

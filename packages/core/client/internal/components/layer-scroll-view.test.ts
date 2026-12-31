@@ -94,11 +94,29 @@ test('with the keyboard open, it scrolls for the next field too', () => {
     expect(scrollTo).toHaveBeenCalledTimes(1)
 })
 
+// A turn back to portrait gives more room with the keyboard open. Without it, the user closed the keyboard
+test('with more room, the body scrolls only when the keyboard is open', () => {
+    focus('field')
+    layout(200)
+    layout(250)
+    frames()
+    scrollTo.mockClear()
+    layout(300)
+    frames()
+    expect(scrollTo).not.toHaveBeenCalled()
+    vi.spyOn(Keyboard, 'isVisible').mockReturnValue(true)
+    layout(310)
+    frames()
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+})
+
 test('a field above the visible part comes back with its label, and a long one with a part in sight stays', () => {
     const view = { below: BELOW, viewTop: 100, viewBottom: 400, offset: 300 }
     const above = { fieldTop: 20, fieldBottom: 68 }
     expect(offsetInLayer({ ...view, ...above })).toBe(300 - 120)
+    // Its lower half is in sight
+    expect(offsetInLayer({ ...view, fieldTop: 80, fieldBottom: 128 })).toBe(300 - 60)
     // Landscape with the keyboard open: the whole field, and as much of the label as there is room for
     expect(offsetInLayer({ ...view, ...above, viewBottom: 167 })).toBe(300 - 99)
-    expect(offsetInLayer({ ...view, fieldTop: 20, fieldBottom: 380 })).toBeNull()
+    expect(offsetInLayer({ ...view, fieldTop: 20, fieldBottom: 420 })).toBeNull()
 })
