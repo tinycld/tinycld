@@ -64,7 +64,8 @@ vi.mock('@tinycld/core/client/internal/lib/terms/use-package-terms', () => ({
 beforeEach(() => {
     given.apps = [SHOP, STOCK]
     given.hidden = new Set()
-    given.updates = { settings: undefined, isError: false }
+    // Read, and nothing to ask: a user who cannot change the setting
+    given.updates = { settings: {}, isError: false }
     given.role = { isReady: true, isError: false, isOwner: true }
     Object.assign(given.terms, { entries: [], unreadable: [], isReady: true })
     given.setHidden.mockClear()
@@ -102,6 +103,7 @@ describe('the step shows', () => {
 
     it('with no app, after the settings are read, and the setup does not wait for a failed read', () => {
         given.apps = []
+        given.updates.settings = undefined
         expect(isVisible()).toBeUndefined()
         given.updates.isError = true
         expect(isVisible()).toBe(false)
@@ -159,6 +161,27 @@ it('offers no choice for an app whose terms cannot be read', () => {
     show()
     expect(card('shop').getAttribute('aria-disabled')).toBe('true')
     expect(card('shop').textContent).toContain('cannot be read')
+})
+
+const isContinueDisabled = () => useSetupFooterStore.getState().action?.isDisabled
+
+it('holds Continue while the question about updates loads, so that nobody passes it unseen', () => {
+    vi.useFakeTimers()
+    given.updates.settings = undefined
+    show()
+    expect(isContinueDisabled()).toBe(true)
+    // No answer for a long time: the step must not hold the setup
+    act(() => void vi.advanceTimersByTime(5_000))
+    expect(isContinueDisabled()).toBe(false)
+    expect(screen.getByTestId('setup-updates-failure')).toBeTruthy()
+    vi.useRealTimers()
+})
+
+it('gives Continue back when the question cannot be read', () => {
+    given.updates = { settings: undefined, isError: true }
+    show()
+    expect(isContinueDisabled()).toBe(false)
+    expect(screen.getByTestId('setup-updates-failure')).toBeTruthy()
 })
 
 it('shows no card before the terms are known, and Continue is there', () => {

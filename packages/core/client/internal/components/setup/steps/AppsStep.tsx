@@ -2,7 +2,10 @@ import { SetupContinueButton } from '@tinycld/core/client/components/setup/wizar
 import { StepHeading } from '@tinycld/core/client/components/setup/wizard/StepHeading'
 import { TermsDialog } from '@tinycld/core/client/internal/components/package-terms/TermsDialog'
 import { AppList, type TermsBlock } from '@tinycld/core/client/internal/components/settings/AppList'
-import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import {
+    LATE_MS,
+    LoadingOrFailure,
+} from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { useUpdateSettings } from '@tinycld/core/client/internal/components/settings/updates/use-update-settings'
 import {
     UpdatesQuestion,
@@ -10,6 +13,7 @@ import {
 } from '@tinycld/core/client/internal/components/setup/steps/UpdatesQuestion'
 import { useTermsReview } from '@tinycld/core/client/internal/lib/terms/use-terms-review'
 import { useHiddenApps } from '@tinycld/core/client/internal/lib/use-hidden-apps'
+import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
 import { useSortedPackages } from '@tinycld/core/client/lib/packages'
 import type { SetupStepProps } from '@tinycld/core/client/lib/setup/types'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -70,21 +74,31 @@ function AppChoices({ isVisible }: { isVisible: boolean }) {
 /** The question about automatic updates when the owner can answer it, and the Continue of the step. */
 function StepEnd({ hasApps, next }: { hasApps: boolean; next: () => void }) {
     const { settings, isError, retry } = useUpdateSettings()
+    const isLate = useIsAfter(LATE_MS)
     if (settings?.auto?.writable) {
         return <UpdatesQuestion settings={settings} hasLead={hasApps} next={next} />
     }
+    const isUnread = settings === undefined
     return (
         <>
-            <ReadFailure isVisible={isError && !settings} onRetry={retry} />
-            <SetupContinueButton onPress={next} />
+            <QuestionPlace isVisible={isUnread} isError={isError} onRetry={retry} />
+            {/* Continue must not pass a question that is still on its way */}
+            <SetupContinueButton onPress={next} isDisabled={isUnread && !isError && !isLate} />
         </>
     )
 }
 
-function ReadFailure({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => void }) {
+/** In the place of the question until the settings are read. It shows the failure also when no answer comes. */
+function QuestionPlace(props: { isVisible: boolean; isError: boolean; onRetry: () => void }) {
+    const { isVisible, isError, onRetry } = props
     if (!isVisible) return null
     return (
-        <LoadingOrFailure testID="setup-updates-failure" what="value" isError onRetry={onRetry} />
+        <LoadingOrFailure
+            testID="setup-updates-failure"
+            what="value"
+            isError={isError}
+            onRetry={onRetry}
+        />
     )
 }
 

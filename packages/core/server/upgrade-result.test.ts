@@ -26,6 +26,7 @@ let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 let owner: SignedInClient
+let admin: SignedInClient
 let member: SignedInClient
 
 beforeAll(async () => {
@@ -43,6 +44,7 @@ beforeAll(async () => {
     )
     clients = testClients(server)
     owner = await clients.signIn('owner')
+    admin = await clients.signIn('admin')
     member = await clients.signIn('member')
 })
 
@@ -71,21 +73,23 @@ test('the app names the job of core that gets the result', async () => {
     expect(entry.value).toBe('core.upgrade-result')
 })
 
-test('a failed update makes one notice for an administrator, also when it comes twice', async () => {
+test('a failed update makes one notice for an owner and an admin, also when it comes twice', async () => {
     const payload = {
         runId: 'run1',
         state: 'failed',
-        code: 'swap_failed',
+        code: 'hook_timeout',
         packages: [{ name: 'crm', from: '1.0.0', to: '1.1.0' }],
         wayBack: { kind: 'notNeeded' },
     }
     await give(payload)
     await give(payload)
+    const title = 'An automatic update of apps failed'
     const notices = await noticesOf(owner)
     expect(notices).toHaveLength(1)
-    expect(notices[0]).toMatchObject({
-        title: 'An automatic update of apps failed',
-        path: '/a/settings/updates',
-    })
+    expect(notices[0]).toMatchObject({ title, path: '/a/settings/updates' })
+    // Only an owner can open that page, so the notice of an admin leads nowhere
+    const ofAdmin = await noticesOf(admin)
+    expect(ofAdmin).toHaveLength(1)
+    expect(ofAdmin[0]).toMatchObject({ title, path: null })
     expect(await noticesOf(member)).toEqual([])
 })

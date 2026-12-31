@@ -89,6 +89,38 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
     })
 }
 
+test('a refused write in the middle of a change leaves the updates off', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const writes = watchSettingWrites(page)
+    await login(page, { startAt: server.url })
+    await openSettingsItem(page, 'Automatic updates')
+    // The server takes a name only with its own letters
+    await zone(page).fill('europe/london')
+    await autoSwitch(page).click()
+    await save(page).click()
+    await saved(page)
+    await expect(zone(page)).toHaveValue('Europe/London')
+
+    writes.length = 0
+    await page.route(`**${SETTINGS_ROUTE}/upgrades.timeZone`, route =>
+        route.fulfill({
+            status: 400,
+            json: { error: { code: 'invalid_value', message: 'refused' } },
+        })
+    )
+    await end(page).fill('06:00')
+    await zone(page).fill('Europe/Paris')
+    await save(page).click()
+    await expect(page.getByText('The server does not accept this value.')).toBeVisible()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
+    await expect(end(page)).toHaveValue('06:00')
+    await expect(zone(page)).toHaveValue('Europe/Paris')
+    expect(writes).toEqual(['upgrades.auto', 'upgrades.window', 'upgrades.timeZone'])
+})
+
 test('the audit log says that a setting of the server changed', async ({
     page,
     startSecondServer,

@@ -29,8 +29,12 @@ const values = (changes: Partial<UpdateValues> = {}): UpdateValues => ({
     ...changes,
 })
 
-const problems = (given: UpdateValues, checks = { window: true, timeZone: true }) =>
-    updateSchema(checks)
+const problems = (
+    given: UpdateValues,
+    checks = { window: true, timeZone: true },
+    stored = values({ auto: false, start: '01:00', end: '02:00', timeZone: 'UTC' })
+) =>
+    updateSchema(checks, stored)
         .safeParse(given)
         .error?.issues.map(({ path }) => path[0]) ?? []
 
@@ -59,6 +63,19 @@ describe('the schema of the form', () => {
     test('does not check a value that the user cannot change', () => {
         const given = values({ start: '03:00', end: '03:30', timeZone: '' })
         expect(problems(given, { window: false, timeZone: false })).toEqual([])
+    })
+
+    test('lets the updates go off with stored values that it would refuse', () => {
+        const stored = values({ start: '03:00', end: '03:30', timeZone: '+01:00' })
+        expect(problems({ ...stored, auto: false }, undefined, stored)).toEqual([])
+        expect(problems(stored, undefined, stored)).toEqual(['timeZone', 'end'])
+    })
+
+    test('checks a value that changes while the updates are off', () => {
+        const stored = values({ auto: false })
+        expect(problems({ ...stored, end: '03:30' }, undefined, stored)).toEqual(['end'])
+        const zone = { ...stored, timeZone: 'Europe/Nowhere' }
+        expect(problems(zone, undefined, stored)).toEqual(['timeZone'])
     })
 })
 
@@ -106,6 +123,27 @@ describe('the writes of a save', () => {
             write('upgrades.auto', 'off'),
             write('upgrades.window', '03:00-06:00'),
         ])
+    })
+
+    test('turns the updates off while the window and the zone both change', () => {
+        // Each write applies at once, and a run must not see one of them without the other
+        const on = settings({ auto: entry('upgrades.auto', 'on') })
+        expect(updateWrites(on, values({ end: '06:00' }))).toEqual([
+            write('upgrades.auto', 'off'),
+            write('upgrades.window', '03:00-06:00'),
+            write('upgrades.timeZone', 'Europe/Berlin'),
+            write('upgrades.auto', 'on'),
+        ])
+    })
+
+    test('writes the name of a zone as the server reads it', () => {
+        const given = values({ timeZone: 'europe/berlin' })
+        expect(updateWrites(settings(), given)).toContainEqual(
+            write('upgrades.timeZone', 'Europe/Berlin')
+        )
+        const chosen = entry('upgrades.timeZone', 'Europe/Berlin', { source: 'database' })
+        const held = settings({ timeZone: chosen, auto: entry('upgrades.auto', 'on') })
+        expect(updateWrites(held, given)).toEqual([])
     })
 
     test('writes no key that cannot be written', () => {

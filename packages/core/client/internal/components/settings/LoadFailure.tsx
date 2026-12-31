@@ -38,7 +38,7 @@ export function LoadFailure(props: LoadFailureProps) {
 }
 
 /** With no answer from the server there is no error for a long time, so the page says it itself. */
-const LATE_MS = 5_000
+export const LATE_MS = 5_000
 
 type LoadingOrFailureProps = Omit<LoadFailureProps, 'isVisible'> & {
     isError: boolean

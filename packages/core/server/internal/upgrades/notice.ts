@@ -13,10 +13,13 @@ const resultSchema = z.object({
 export type UpgradeResult = z.infer<typeof resultSchema>
 
 /**
- * The server tries these again in its next window with no act of a person, so they make no notice. Each other failure
- * stays until somebody changes something.
+ * The server does not record the set of versions when an attempt fails before its upgrade starts, unless the refusal is
+ * of the set itself, so the next window tries again. These pass with no act of a person, so they make no notice. Other
+ * codes are also tried again, but can fail in each window until somebody looks, so they make one.
+ *
+ * It holds only with no way back: after the upgrade started, the set is recorded as failed, whatever the code.
  */
-const TRIED_AGAIN = new Set([
+const PASSES_BY_ITSELF = new Set([
     'npm_unreachable',
     'window_closed',
     'set_changed',
@@ -24,21 +27,22 @@ const TRIED_AGAIN = new Set([
 ])
 
 const WAY_BACK: Readonly<Record<string, string>> = {
+    notNeeded: 'The old versions stay in use. The server does not try these versions again.',
     downgraded: 'The server went back to the old versions.',
     manual: 'The server could not go back to the old versions. Somebody must look at the server.',
     notRun: 'The new versions are in use, and the update had an error. Somebody must look at the server.',
 }
 
-const STATES: Readonly<Record<string, string>> = {
-    failed: 'The old versions stay in use.',
-    interrupted: 'The server stopped during the update.',
-    done_with_errors: 'The update ended with an error.',
-}
+/** A stop of the server: it says `manual`, but no way back was tried. */
+const STOPPED =
+    'The server stopped during the update. Somebody must look at the server to see which versions are in use.'
 
 function textOf({ state, code, wayBack }: UpgradeResult): string | undefined {
-    const back = WAY_BACK[wayBack?.kind ?? '']
-    if (back !== undefined) return back
-    return TRIED_AGAIN.has(code ?? '') ? undefined : STATES[state]
+    if (state === 'interrupted') return STOPPED
+    // A way back of a later server is still news
+    if (wayBack !== null) return WAY_BACK[wayBack.kind] ?? 'The update had an error.'
+    if (state !== 'failed' || PASSES_BY_ITSELF.has(code ?? '')) return undefined
+    return 'The old versions stay in use.'
 }
 
 export const resultOf = (payload: unknown) => resultSchema.parse(payload)

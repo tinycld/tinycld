@@ -41,8 +41,22 @@ const lengthOf = (start: string, end: string) => (minutesOf(end) - minutesOf(sta
 /** An offset such as `+01:00` is a zone for `Intl`, and no IANA name. */
 const isZoneName = (zone: string) => !/^[+-]/.test(zone) && isKnownZone(zone)
 
-/** Only a value that the user can change is checked: another one must not stop the save. */
-export function updateSchema(checks: { window: boolean; timeZone: boolean }) {
+/**
+ * The server takes a name only with its own letters, such as `Europe/Berlin`, and `Intl` takes it in any case. A name
+ * that `Intl` does not know stays as it is.
+ */
+function canonicalZone(zone: string): string {
+    return isKnownZone(zone)
+        ? new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone
+        : zone
+}
+
+/**
+ * Only a value that the user can change is checked: another one must not stop the save. `stored` are the values of the
+ * server. While the updates stay off, one that did not change is not checked, so a value that was set elsewhere never
+ * stops the user from turning them off.
+ */
+export function updateSchema(checks: { window: boolean; timeZone: boolean }, stored: UpdateValues) {
     return z
         .object({
             auto: z.boolean(),
@@ -50,13 +64,15 @@ export function updateSchema(checks: { window: boolean; timeZone: boolean }) {
             end: z.string().trim(),
             timeZone: z.string().trim(),
         })
-        .superRefine(({ start, end, timeZone }, context) => {
+        .superRefine(({ auto, start, end, timeZone }, context) => {
             const refuse = (path: keyof UpdateValues, message: string) =>
                 context.addIssue({ code: 'custom', path: [path], message })
-            if (checks.timeZone && !isZoneName(timeZone)) {
+            const isZoneInUse = auto || timeZone !== stored.timeZone
+            if (checks.timeZone && isZoneInUse && !isZoneName(timeZone)) {
                 refuse('timeZone', 'Write a time zone, such as Europe/Berlin.')
             }
-            if (!checks.window) return
+            const isWindowInUse = auto || start !== stored.start || end !== stored.end
+            if (!checks.window || !isWindowInUse) return
             const wrong = 'Write the time as HH:MM, such as 03:00.'
             if (!TIME.test(start)) refuse('start', wrong)
             if (!TIME.test(end)) refuse('end', wrong)
@@ -94,14 +110,20 @@ function writeOf(entry: OperatorSetting | undefined, value: string): SettingWrit
 }
 
 /**
- * The writes of the values that differ from the server, in the order that they must go out. The switch goes on last, so
- * that a failed write never leaves updates on with another window than the user chose. It goes off first.
+ * The writes of the values that differ from the server, in the order that they must go out. Each write applies at once
+ * and wakes the scheduler. So the switch goes on last and off first, and while it stays on with more than one other
+ * change, it goes off for the time of the writes: no run sees a part of them, and a failed write leaves the updates off.
  */
 export function updateWrites(settings: UpdateSettings, values: UpdateValues): SettingWrite[] {
     const auto = writeOf(settings.auto, values.auto ? 'on' : 'off')
+    const zone = settings.timeZone
     const others = [
         ...writeOf(settings.window, `${values.start}-${values.end}`),
-        ...writeOf(settings.timeZone, values.timeZone),
+        ...(values.timeZone === zone?.value ? [] : writeOf(zone, canonicalZone(values.timeZone))),
     ]
-    return values.auto ? [...others, ...auto] : [...auto, ...others]
+    if (!values.auto) return [...auto, ...others]
+    const isOn = settings.auto?.value === 'on' && settings.auto.writable
+    if (!isOn || others.length < 2) return [...others, ...auto]
+    const key = UPDATE_KEYS.auto
+    return [{ key, value: 'off' }, ...others, { key, value: 'on' }]
 }

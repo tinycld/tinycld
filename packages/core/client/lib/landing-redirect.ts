@@ -18,6 +18,7 @@ import { getResolvedAddress, probeServer } from '@tinycld/core/client/lib/server
 import { useReadCommittedUrl, useUrl } from '@tinycld/core/client/lib/use-url'
 import { type Href, router } from 'one'
 import { useEffect, useRef } from 'react'
+import { Platform } from 'react-native'
 
 /** The path of an address, in the form of `useUrl`. */
 const pathOf = (address: string) => decodeURIComponent(address.split(/[?#]/)[0])
@@ -88,7 +89,7 @@ function moveOn(from: string, to: string, href: Href, readPath: () => string): v
 
 /**
  * Not with `openPage`: the user did not choose this move, so it must never end one that they chose. As there, the files
- * come first, and the move has no wait. It gives the function that stops all of it.
+ * come first, and the move has no wait after them. It gives the function that stops all of it.
  */
 function sendOn(from: string, href: Href, readPath: () => string): () => void {
     const isHere = () => readPath() === from && !isPageOnItsWay()
@@ -136,6 +137,10 @@ function sendOn(from: string, href: Href, readPath: () => string): () => void {
 
     // With a noted step, the move of this visit is on its way
     if (hasLandingStep(from)) watchForReturn()
+    // On web, a move that comes in the same task as the push to the landing page takes the place of that push: One
+    // keeps one pending change of the history, and writes it later. The page before is then lost from the history of
+    // the browser. So the first load waits until the browser has the entry of the landing page.
+    else if (Platform.OS === 'web') later(0, () => load(0))
     else load(0)
     return () => {
         isStopped = true

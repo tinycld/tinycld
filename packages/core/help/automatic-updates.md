@@ -15,7 +15,7 @@ It updates only the apps that somebody installed on the server from npm. It does
 - the apps that come with the server,
 - apps that were installed from a directory.
 
-To update these, see [Installing packages](help://core:installing-packages).
+The server itself and the apps that come with it change only with a new version of the server. To update an app from a directory, see [Installing packages](help://core:installing-packages).
 
 ## To turn it on
 
@@ -35,13 +35,19 @@ Turn off **Update apps automatically**, then select **Save**.
 
 ## What an update does not do
 
-- It does not take a new major version of an app. Somebody must update it by hand.
+- It does not take a new major version of an app, a new minor version of a 0.x app, or a pre-release. Somebody must update it by hand.
 - It does not delete data, and it gives an app no new permission.
 - A set of versions that failed is not tried again.
 
 ## The last update
 
-**Last update** shows when the server last tried, and which apps changed. When an update fails, the owners and admins get a notification. When the text says that somebody must look at the server, ask the person who manages it.
+**Last update** shows when the server last tried, and which apps changed. When the text says that somebody must look at the server, ask the person who manages it.
+
+## When you get a notification
+
+The owners and admins get a notification when an update fails, when the server stops during an update, or when an update ends with an error. The notification of an owner opens **Automatic updates**.
+
+They get none for a good update. They also get none when nothing changed and the next time tries again by itself: the package registry did not answer, the server was busy, an app changed during the update, or the server did not have enough memory.
 
 ## When the settings cannot be changed
 

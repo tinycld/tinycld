@@ -102,10 +102,27 @@ afterEach(() => {
 const HOME = '/gizmos/home' as Href
 const LONG = 60_000
 
-const land = (first: Href | null) =>
+/** Mounts the landing page, and does nothing more. */
+const mount = (first: Href | null) =>
     renderHook(({ target }) => useLandingRedirect('/gizmos', target), {
         initialProps: { target: first },
     })
+
+/** On web, the hook starts its first load in the next task. */
+const nextTask = () => act(() => void vi.advanceTimersByTime(0))
+
+/** `mount`, and each render followed by the next task. */
+function land(first: Href | null) {
+    const hook = mount(first)
+    nextTask()
+    return {
+        ...hook,
+        rerender: (props: { target: Href | null }) => {
+            hook.rerender(props)
+            nextTask()
+        },
+    }
+}
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
@@ -140,9 +157,25 @@ it('sends a target that comes late, one time', () => {
 
 it('moves one time when StrictMode runs the effects of the page two times', async () => {
     renderHook(() => useLandingRedirect('/gizmos', HOME), { reactStrictMode: true })
+    nextTask()
     expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
     await pass(LONG)
     expect(h.replace).toHaveBeenCalledOnce()
+})
+
+// A move in the task of the push to the landing page would take the place of that push in the history of the browser
+it('moves in the next task, and not in the task that mounts the page', () => {
+    mount(HOME)
+    expect(h.replace).not.toHaveBeenCalled()
+    nextTask()
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
+})
+
+it('does not move a user whose landing page went away before the next task', () => {
+    mount(HOME).unmount()
+    nextTask()
+    expect(h.load).not.toHaveBeenCalled()
+    expect(h.replace).not.toHaveBeenCalled()
 })
 
 it('does not move a user who went to another page before the target came', () => {
@@ -492,7 +525,7 @@ describe('on native', () => {
 
     it('moves at once when the module of the page is there', () => {
         h.loadModule.mockReturnValue({})
-        land(HOME)
+        mount(HOME)
         expect(h.loadModule).toHaveBeenCalledOnce()
         expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
     })
@@ -538,7 +571,7 @@ describe('on native', () => {
         h.loadModule.mockImplementation(() => {
             throw new Error('the module has an error')
         })
-        land(HOME)
+        mount(HOME)
         expect(h.loadModule).toHaveBeenCalledOnce()
         expect(h.replace).toHaveBeenCalledExactlyOnceWith('/gizmos/home')
     })

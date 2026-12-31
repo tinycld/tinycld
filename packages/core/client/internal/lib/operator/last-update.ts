@@ -17,7 +17,8 @@ const resultSchema = z.object({
 type Result = z.infer<typeof resultSchema>
 
 /** Failures that say nothing about the versions: the next window tries them again. */
-const FAILURES: Readonly<Record<string, string>> = {
+/** True only with no way back: after the upgrade started, the server never tries the same versions again. */
+const TRIED_AGAIN: Readonly<Record<string, string>> = {
     npm_unreachable: 'The package registry did not answer. The next time tries again.',
     window_closed: 'The server was busy for all of the time. The next time tries again.',
     set_changed: 'An app changed during the update. The next time tries again.',
@@ -28,7 +29,8 @@ const DOES_NOT_FIT = 'It does not fit the other apps.'
 const NO_VERSION = 'The package registry has no version that fits.'
 
 const LEFT_OUT: Readonly<Record<string, string>> = {
-    major: 'It is a new major version. Somebody must update it by hand.',
+    // Also a new minor version of a 0.x app, a new patch of a 0.0.x app, and a pre-release
+    major: 'It is not a safe step: a new major version (for 0.x, a new minor version) or a pre-release. Somebody must update it by hand.',
     data_loss_needs_permission: 'The new version deletes data.',
     grant_missing: 'The new version asks for a new permission.',
     manifest_capability: 'The new version asks for a new permission.',
@@ -44,7 +46,7 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
 }
 
 const WAY_BACK: Readonly<Record<string, string>> = {
-    notNeeded: 'The old versions stay in use.',
+    notNeeded: 'The old versions stay in use. The server does not try these versions again.',
     downgraded: 'The server went back to the old versions.',
     manual: 'Somebody must look at the server: it could not go back to the old versions.',
     notRun: 'Somebody must look at the server: the new versions are in use, and the update had an error.',
@@ -57,9 +59,15 @@ function statusOf({ state, error }: OperatorRun, result: Result | undefined): st
     if (state === 'queued' || state === 'running') return 'An update is running now.'
     if (state === 'interrupted') return 'The server stopped during the update.'
     if (state === 'done_with_errors') return 'The update ended with an error.'
-    if (state === 'failed') return FAILURES[error ?? ''] ?? 'The update failed.'
+    if (state === 'failed') return failureOf(error, result)
     if (result?.skipped !== undefined) return 'No app was updated.'
-    return result?.packages.length === 0 ? 'No app had a new version.' : 'The apps were updated.'
+    if (result?.packages.length !== 0) return 'The apps were updated.'
+    return (result.leftOut ?? []).length === 0 ? 'No app had a new version.' : 'No app was updated.'
+}
+
+function failureOf(error: string | null, result: Result | undefined): string {
+    const again = result?.wayBack ? undefined : TRIED_AGAIN[error ?? '']
+    return again ?? 'The update failed.'
 }
 
 function leftOutLine({ name, from, to, reason }: NonNullable<Result['leftOut']>[number]): string {
@@ -67,8 +75,17 @@ function leftOutLine({ name, from, to, reason }: NonNullable<Result['leftOut']>[
     return `${name} ${versions}: ${LEFT_OUT[reason] ?? 'The new version cannot be installed.'}`
 }
 
-function notesOf(result: Result | undefined): string[] {
-    const back = WAY_BACK[result?.wayBack?.kind ?? '']
+/** A stop of the server says `manual`, but no way back was tried. */
+const STOPPED = 'Somebody must look at the server to see which versions are in use.'
+
+function backOf({ state }: OperatorRun, result: Result | undefined): string | undefined {
+    const kind = result?.wayBack?.kind
+    if (kind === undefined) return undefined
+    return state === 'interrupted' ? STOPPED : WAY_BACK[kind]
+}
+
+function notesOf(run: OperatorRun, result: Result | undefined): string[] {
+    const back = backOf(run, result)
     const skipped = result?.skipped === 'set_failed_before' ? SKIPPED : undefined
     return [back, skipped].filter(note => note !== undefined)
 }
@@ -83,7 +100,7 @@ export function lastUpdateOf(runs: readonly OperatorRun[]) {
         status: statusOf(run, result),
         packages: (result?.packages ?? []).map(({ name, from, to }) => `${name}: ${from} → ${to}`),
         leftOut: (result?.leftOut ?? []).map(leftOutLine),
-        notes: notesOf(result),
+        notes: notesOf(run, result),
     }
 }
 

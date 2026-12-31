@@ -46,30 +46,57 @@ test('the first run of the automatic upgrade is the last one', () => {
     expect(lastUpdateOf([])).toBeNull()
 })
 
+const NOT_NEEDED = { kind: 'notNeeded' } as const
+
 test.each([
     ['done', result({ packages: [] }), null, 'No app had a new version.'],
     ['running', null, null, 'An update is running now.'],
     ['interrupted', null, null, 'The server stopped during the update.'],
-    ['failed', result(), 'swap_failed', 'The update failed.'],
+    ['failed', result(), 'data_loss_needs_permission', 'The update failed.'],
+    ['failed', result({ wayBack: NOT_NEEDED }), 'hook_timeout', 'The update failed.'],
     [
-        'failed',
-        result(),
-        'npm_unreachable',
-        'The package registry did not answer. The next time tries again.',
+        'done_with_errors',
+        result({ wayBack: { kind: 'downgraded', operation: 'op2' } }),
+        'swap_failed',
+        'The update ended with an error.',
     ],
-    [
-        'failed',
-        result(),
-        'window_closed',
-        'The server was busy for all of the time. The next time tries again.',
-    ],
-    ['done_with_errors', result(), 'swap_failed', 'The update ended with an error.'],
 ] as const)('a run that is %s with the code %s of %o', (state, given, error, status) => {
     expect(lastUpdateOf([run(state, given, { error })])?.status).toBe(status)
 })
 
 test.each([
-    ['major', 'It is a new major version. Somebody must update it by hand.'],
+    ['npm_unreachable', 'The package registry did not answer. The next time tries again.'],
+    ['window_closed', 'The server was busy for all of the time. The next time tries again.'],
+    ['set_changed', 'An app changed during the update. The next time tries again.'],
+    ['not_enough_memory', 'The server did not have enough memory. The next time tries again.'],
+])('the code %s promises a new try only when no upgrade started', (error, text) => {
+    expect(lastUpdateOf([run('failed', result(), { error })])?.status).toBe(text)
+    const started = run('failed', result({ wayBack: NOT_NEEDED }), { error })
+    expect(lastUpdateOf([started])).toMatchObject({
+        status: 'The update failed.',
+        notes: ['The old versions stay in use. The server does not try these versions again.'],
+    })
+})
+
+test('a window where each new version was left out updated nothing', () => {
+    const leftOut = [{ name: 'shop', from: '2.0.0', to: '3.0.0', reason: 'major' }]
+    const shown = lastUpdateOf([run('done', result({ packages: [], leftOut }))])
+    expect(shown?.status).toBe('No app was updated.')
+})
+
+test('a stopped server says that nobody knows which versions are in use', () => {
+    const stopped = result({ wayBack: { kind: 'manual', preMigrationSet: 'set1' } })
+    expect(lastUpdateOf([run('interrupted', stopped, { error: 'interrupted' })])).toMatchObject({
+        status: 'The server stopped during the update.',
+        notes: ['Somebody must look at the server to see which versions are in use.'],
+    })
+})
+
+test.each([
+    [
+        'major',
+        'It is not a safe step: a new major version (for 0.x, a new minor version) or a pre-release. Somebody must update it by hand.',
+    ],
     ['data_loss_needs_permission', 'The new version deletes data.'],
     ['grant_missing', 'The new version asks for a new permission.'],
     ['peer_conflict', 'It does not fit the other apps.'],
@@ -88,22 +115,27 @@ test('an app that was left out names the version that it did not get', () => {
 })
 
 describe('what a person must know', () => {
-    const notesOf = (changes: Partial<AutoUpgradeResult>) =>
-        lastUpdateOf([run('failed', result(changes))])?.notes
+    const notesOf = (changes: Partial<AutoUpgradeResult>, state: OperatorRun['state'] = 'failed') =>
+        lastUpdateOf([run(state, result(changes))])?.notes
 
     test.each([
-        [{ kind: 'notNeeded' }, 'The old versions stay in use.'],
-        [{ kind: 'downgraded', operation: 'op2' }, 'The server went back to the old versions.'],
         [
-            { kind: 'manual', preMigrationSet: null },
+            'done_with_errors',
+            { kind: 'downgraded', operation: 'op2' },
+            'The server went back to the old versions.',
+        ],
+        [
+            'failed',
+            { kind: 'manual', code: 'no_down', preMigrationSet: null },
             'Somebody must look at the server: it could not go back to the old versions.',
         ],
         [
-            { kind: 'notRun', code: 'x' },
+            'done_with_errors',
+            { kind: 'notRun', code: 'hook_failed' },
             'Somebody must look at the server: the new versions are in use, and the update had an error.',
         ],
-    ] as const)('the way back %o', (wayBack, text) => {
-        expect(notesOf({ wayBack })).toEqual([text])
+    ] as const)('a run that is %s with the way back %o', (state, wayBack, text) => {
+        expect(notesOf({ wayBack }, state)).toEqual([text])
     })
 
     test('a set that failed before', () => {

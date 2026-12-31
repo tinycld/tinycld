@@ -64,8 +64,9 @@ const NO_GROUPS: readonly string[] = []
 
 /** The operator groups of the user. Only an owner or an admin can hold one, so no other user asks. */
 export function useOperatorGroups() {
-    const { isAdmin } = useCurrentRole()
-    const { data, isLoading, isError, refetch } = useOperatorRead('me', readGroups, {
+    const { role, isAdmin } = useCurrentRole()
+    // The groups are of the role, which can change while the app is open
+    const { data, isLoading, isError, refetch } = useOperatorRead(`me.${role}`, readGroups, {
         isEnabled: isAdmin,
     })
     return {

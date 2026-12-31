@@ -25,9 +25,11 @@ async function openAppsStep(page: Page, server: TestServer): Promise<void> {
     await expectSetupStep(page, APPS)
 }
 
-/** Loads the Apps step again, so what it shows is what the server has. */
-async function reopenAppsStep(page: Page, server: TestServer): Promise<void> {
-    await page.goto(`${server.url}/a/setup/core~apps`)
+/** Goes Back to the Apps step and loads it again, so what it shows is what the server has. */
+async function reopenAppsStep(page: Page): Promise<void> {
+    await page.goBack()
+    await expectSetupStep(page, APPS)
+    await page.reload()
     await expectSetupStep(page, APPS)
 }
 
@@ -47,7 +49,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         expect(writes).toEqual(['upgrades.timeZone', 'upgrades.auto'])
 
         writes.length = 0
-        await reopenAppsStep(page, server)
+        await reopenAppsStep(page)
         await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
         await autoSwitch(page).click()
         await continueSetupStep(page, APPS)
@@ -55,7 +57,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         expect(writes).toEqual(['upgrades.auto'])
 
         writes.length = 0
-        await reopenAppsStep(page, server)
+        await reopenAppsStep(page)
         await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
         await continueSetupStep(page, APPS)
         await expect(setupDone(page)).toBeVisible()
@@ -89,7 +91,19 @@ test('a save after an old sign-in asks for the password, and keeps the choice', 
     await expect(page.getByTestId('updates-time-zone')).toHaveValue('Europe/Berlin')
 })
 
-test('a save that the server refuses stays on the step with its error', async ({
+// The second time, the files of the next screen are there, and the move off its address comes at once
+test('Back shows the Apps step again, each time', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    await openAppsStep(page, server)
+    for (let round = 0; round < 2; round++) {
+        await continueSetupStep(page, APPS)
+        await expect(setupDone(page)).toBeVisible()
+        await page.goBack()
+        await expectSetupStep(page, APPS)
+    }
+})
+
+test('a zone that the server refuses names the zone, and the setup can go on', async ({
     page,
     startSecondServer,
 }) => {
@@ -103,8 +117,12 @@ test('a save that the server refuses stays on the step with its error', async ({
     )
     await autoSwitch(page).click()
     await continueSetupStep(page, APPS)
-    await expect(page.getByText('The server does not accept this value.')).toBeVisible()
+    const refusal =
+        'The server does not know the time zone “Europe/Berlin”. Choose a time zone in Settings → Automatic updates.'
+    await expect(page.getByText(refusal)).toBeVisible()
     await expectSetupStep(page, APPS)
+    await continueSetupStep(page, APPS)
+    await expect(setupDone(page)).toBeVisible()
 })
 
 test('Skip writes nothing', async ({ page, startSecondServer }) => {
