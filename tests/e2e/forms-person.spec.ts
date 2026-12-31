@@ -2,11 +2,8 @@
 // have the built-in field Lead, and the lines of its orders have the built-in column Who.
 import type { Locator, Page } from '@playwright/test'
 import {
-    addLine,
-    cell,
     createOrder,
     openOrder,
-    pickItem,
     rowIds,
     startOrder,
     uniqueRecord,
@@ -155,6 +152,17 @@ async function addCrew(page: Page) {
     return added
 }
 
+/** A person line of an order: the Who column. */
+async function addPersonLine(page: Page) {
+    const before = await rowIds(page)
+    await page.getByTestId('form-table-lines-add-more').click()
+    await page.getByTestId('form-table-lines-add-person').click()
+    await expect.poll(async () => (await rowIds(page)).length).toBe(before.length + 1)
+    const added = (await rowIds(page)).find(id => !before.includes(id))
+    if (added === undefined) throw new Error('no line was added')
+    return added
+}
+
 const LAYOUTS = [
     { layout: 'in a wide window', viewport: undefined },
     { layout: 'on a phone', viewport: PHONE },
@@ -235,9 +243,7 @@ for (const { layout, viewport } of LAYOUTS) {
         await navigateToPackage(page, 'formsstub')
         if (viewport) await page.setViewportSize(viewport)
         await startOrder(page, name)
-        const line = await addLine(page)
-        await pickItem(page, line, 'widget')
-        await cell(page, line, 'qty').fill('1')
+        const line = await addPersonLine(page)
         await choose(page, `form-table-lines-${line}-who`, TEST_COLLABORATOR_EMAIL)
         await createOrder(page)
 

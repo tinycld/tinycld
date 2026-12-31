@@ -77,7 +77,7 @@ export const orderHost: FormHostDefInput = {
                     key: 'line',
                     label: 'Line',
                     addLabel: 'Add line',
-                    columns: ['item', 'qty', 'rate', 'amount', 'who'],
+                    columns: ['item', 'qty', 'rate', 'amount'],
                 },
                 {
                     key: 'text',
@@ -87,6 +87,14 @@ export const orderHost: FormHostDefInput = {
                     required: ['note'],
                     span: true,
                     shortcut: 'Alt+t',
+                },
+                // A person has a kind of row of its own: an item line has no room for one more column
+                {
+                    key: 'person',
+                    label: 'Person',
+                    addLabel: 'Person line',
+                    columns: ['who'],
+                    span: true,
                 },
             ],
         },
