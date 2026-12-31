@@ -37,7 +37,7 @@ jobs.define('probe-memory', async () => {
     }
 })
 
-rpc.define('core.probeSize', async ({ op, name, payload, rule, count, size, at, ended }, { admin: { db } }) => {
+rpc.define('core.probeSize', async ({ op, name, payload, rule, count, first, last, size, at, ended }, { admin: { db } }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
     if (op === 'after the end') return kv.get(op)
     if (op === 'rule') return void (await db.create('core/rules', payload))
@@ -62,12 +62,12 @@ rpc.define('core.probeSize', async ({ op, name, payload, rule, count, size, at, 
         ) WHERE rule = \${rule}\`)
     if (op === 'bodies') return db.sql\`
         INSERT INTO core_webhook_deliveries (id, source, delivery_id, received_at, body)
-        WITH RECURSIVE one(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM one WHERE n < \${count})
+        WITH RECURSIVE one(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM one WHERE n < \${last})
         SELECT printf('%026d', n), 'widgets', '' || n, \${at}, hex(zeroblob(\${size} / 2)) FROM one\`
     if (op === 'deliveries') return db.sql\`SELECT count(*) AS count FROM core_webhook_deliveries\`
     await db.sql\`
         INSERT INTO core_rule_runs (id, rule, fired_at, matched, results, trigger_summary, run_plan, finished_at)
-        WITH RECURSIVE run(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM run WHERE n < \${count})
+        WITH RECURSIVE run(n) AS (SELECT \${first} UNION ALL SELECT n + 1 FROM run WHERE n < \${last})
         SELECT substr(r.id, 1, 20) || printf('%06d', n), r.id, \${at} + n, 1, '[]', '{}', json_object(
             'trigger', 'core:manual', 'owner', r.owner, 'depth', 0, 'evenIfOff', json('false'), 'actions', json(r.actions),
             'fields', json_array(json_object('key', 'x', 'label', 'X', 'type', 'text', 'value', '漢' || hex(zeroblob(\${size} / 2))))
@@ -151,13 +151,24 @@ const failuresOf = async (rule: string) => {
     return state
 }
 
+/** The text that one statement of a seed writes. */
+const SEED_STATEMENT = 4_000_000
+
+// A write has the CPU limit of a transaction, 1 s. One statement with all the large rows of a test takes about as long,
+// so on a machine with much load it ends with `hook_timeout`
+async function seed(op: string, count: number, size: number, values: Row) {
+    const rows = Math.max(1, Math.floor(SEED_STATEMENT / size))
+    for (let first = 1; first <= count; first += rows)
+        await probe({ ...values, op, size, first, last: Math.min(count, first + rows - 1) })
+}
+
 const addRuns = (
     rule: string,
     count: number,
     size: number,
     at = 1000,
     ended: number | null = null
-) => probe({ op: 'add', rule, count, size, at, ended })
+) => seed('add', count, size, { rule, at, ended })
 
 /** The errors of the jobs, which each test names. */
 async function job(name: string, payload: Row) {
@@ -286,7 +297,7 @@ test('the prune reads no values, so the rules after a large one are pruned too',
 test('the prune reads no body of a delivery, so the runs are pruned too', async () => {
     const rule = await addRule('H')
     await addRuns(rule, 210, 2, 1000, 2000)
-    await probe({ op: 'bodies', count: 40, size: 1_048_576, at: 1000 })
+    await seed('bodies', 40, 1_048_576, { at: 1000 })
     const errors = await job('automation-prune', {})
     const left = await probe({ op: 'deliveries' })
     expect([left, (await runsOf(rule)).length, errors.join()]).toEqual([[{ count: 0 }], 200, ''])
