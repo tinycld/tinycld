@@ -36,6 +36,17 @@ Six plugins in `biome-plugins/` find errors that web and e2e runs do not show:
 | `live-query-key.grit` | `useLiveQuery`, `useLiveSuspenseQuery`, `useLiveInfiniteQuery` or `useMyLiveQuery` with no `queryKey`, or with an empty one | Each render then builds the query again. The key has the name of the query and each value that it uses, and no secret. A value that is absent in the key gives old rows. Tests are free |
 | `no-typeof-dom-global.grit` | `typeof` of `window`, `document`, `navigator` or `location` | These globals exist on native but are not the DOM. Use `Platform.OS === 'web'`. A `typeof` is permitted in the same expression after that check |
 
+Plugins also hold rules of the app. The message of each says what to use.
+
+| Plugin | It refuses |
+|---|---|
+| `banned-imports.grit` | An import that core replaces (`Image`, `Modal` and `KeyboardAvoidingView` of `react-native`, `useMutation` of TanStack Query, `zustand`, `useYjsDocument`, `test` and `expect` of Playwright in a spec), and each Expo module |
+| `users-read.grit` | `ferrobaseSchema.users` outside `use-users.ts`: use `useUsers()` |
+| `spec-skips.grit` | A skipped test. Only `test.skip(!isPackageLinked(…), …)`, for an optional peer, is permitted |
+| `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template |
+
+`scripts/app-text.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a word for something outside the repo that serves more than one organization, a link to a help topic that does not exist or whose package can be absent, an example host for the server in a help topic, and `Ctrl` or `Cmd` there.
+
 ## Forms
 
 - All form components are in `packages/core/client/ui/form/`. Import them from `@tinycld/core/client/ui/form`.

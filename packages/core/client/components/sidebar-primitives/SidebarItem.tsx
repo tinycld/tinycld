@@ -38,6 +38,8 @@ export function SidebarItem({
         if (closesDrawer && isMobile) setDrawerOpen(false)
     }
 
+    const icon = Icon ? <Icon size={18} color={isActive ? activeTextColor : mutedColor} /> : null
+
     return (
         <Pressable
             testID={testID}
@@ -57,9 +59,9 @@ export function SidebarItem({
                         backgroundColor: colorDot,
                     }}
                 />
-            ) : Icon ? (
-                <Icon size={18} color={isActive ? activeTextColor : mutedColor} />
-            ) : null}
+            ) : (
+                icon
+            )}
             <Text
                 numberOfLines={1}
                 className={`flex-1 text-sm ${isActive ? 'font-semibold' : 'text-foreground'}`}

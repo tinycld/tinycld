@@ -1,0 +1,13 @@
+// Flags a test that does not run. The one skip that the documents have is for a spec of an optional peer, in an app
+// without that package: `test.skip(!isPackageLinked(…), …)`. `noSkippedTests` of Biome cannot permit that form.
+language js
+
+JsCallExpression(callee = $callee) as $call where {
+    $callee <: r"(?:test|it|describe|base|testInfo)(?:\.(?:describe|serial|parallel))?\.(?:skip|skipIf|fixme)",
+    $call <: not r"(?s)test\.skip\(\s*!isPackageLinked\(.*",
+    register_diagnostic(
+        span = $call,
+        message = "Do not skip a test: correct what stops it. The one skip is for an optional peer: test.skip(!isPackageLinked(…), …).",
+        severity = "error"
+    )
+}

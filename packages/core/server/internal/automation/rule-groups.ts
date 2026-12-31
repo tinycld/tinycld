@@ -36,7 +36,10 @@ export const placeInGroup = (place: Place, { id, position }: RuleHead): Place =>
 const placeOf = ({ id, scope, owner, position }: RuleHead): Place =>
     scope === 'org' ? { scope, position: position ?? 0, id } : { scope, owner }
 
-const compareTexts = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1)
+function compareTexts(a: string, b: string) {
+    if (a === b) return 0
+    return a < b ? -1 : 1
+}
 
 const compareRules = (a: RulePlace, b: RulePlace) =>
     a.position - b.position || compareTexts(a.id, b.id)

@@ -1,0 +1,19 @@
+// Flags an inner, right or full join in a live query. TanStack DB picks the side that drives such a join by the number of
+// rows in the store, so a new row of the other side can stay away until a reload. A left join keeps the parent query as
+// the driving side.
+language js
+
+or {
+    `$query.innerJoin($...)`,
+    `$query.rightJoin($...)`,
+    `$query.fullJoin($...)`,
+    `$query.join($_, $_, 'inner')`,
+    `$query.join($_, $_, 'right')`,
+    `$query.join($_, $_, 'full')`
+} as $join where {
+    register_diagnostic(
+        span = $join,
+        message = "No inner, right or full join in a live query. Use a left join, or read the related row on its own.",
+        severity = "error"
+    )
+}

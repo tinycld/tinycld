@@ -53,7 +53,8 @@ export function useAccessFacts() {
     const isReady = !hasUser || (hasRole && (hasEachPackage(role) || hasRows))
     const hasFailed =
         account.isLoadingError || account.isCrashed || chosen.isLoadingError || chosen.isCrashed
-    const state: AccessState = isReady ? 'ready' : hasFailed ? 'failed' : 'loading'
+    const unreadyState = hasFailed ? 'failed' : 'loading'
+    const state: AccessState = isReady ? 'ready' : unreadyState
 
     useMissingRead(missingReads, {
         source: users,

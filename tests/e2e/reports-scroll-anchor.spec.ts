@@ -159,7 +159,8 @@ async function jiggleAndWatch(
             let frames = 0
             let watching = true
             const frame = () => {
-                const step = frames === 0 ? 4 : frames % 2 === 0 ? 1 : -1
+                const jiggle = frames % 2 === 0 ? 1 : -1
+                const step = frames === 0 ? 4 : jiggle
                 frames += 1
                 scroller.scrollTop += step
                 moved += step

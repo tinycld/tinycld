@@ -292,7 +292,8 @@ class Grouped {
         while (end < rows.length && counted < limit) {
             const { row } = rows[end] ?? {}
             const isPair = row?.kind === 'group' && rows[end + 1]?.row.kind === 'opening'
-            const take = row?.kind === 'total' ? 0 : isPair ? 2 : 1
+            const width = isPair ? 2 : 1
+            const take = row?.kind === 'total' ? 0 : width
             if (counted + take > limit && counted > 0) break
             counted += take
             end += Math.max(take, 1)

@@ -157,7 +157,8 @@ const padTo = (parts: ComputeExpr[], n: number): ComputeExpr[] => [
 
 function tableOf(expr: ComputeExpr, operands: FormulaOperands): FormulaTable | undefined {
     if (typeof expr !== 'object') return undefined
-    const key = 'sumOf' in expr ? expr.sumOf[0].var : 'count' in expr ? expr.count[0].var : null
+    const countKey = 'count' in expr ? expr.count[0].var : null
+    const key = 'sumOf' in expr ? expr.sumOf[0].var : countKey
     return operands.tables.find(t => t.key === key)
 }
 

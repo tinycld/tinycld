@@ -134,16 +134,10 @@ interface DayCellProps {
 }
 
 function DayCell({ date, isCurrentMonth, isToday, isSelected, onPress, colors }: DayCellProps) {
-    const background = isToday
-        ? colors.primaryColor
-        : isSelected
-          ? `${colors.activeIndicatorColor}30`
-          : undefined
-    const textColor = isToday
-        ? colors.primaryFgColor
-        : isCurrentMonth
-          ? colors.fgColor
-          : colors.mutedColor
+    const selectedBackground = isSelected ? `${colors.activeIndicatorColor}30` : undefined
+    const background = isToday ? colors.primaryColor : selectedBackground
+    const monthTextColor = isCurrentMonth ? colors.fgColor : colors.mutedColor
+    const textColor = isToday ? colors.primaryFgColor : monthTextColor
 
     return (
         <Pressable

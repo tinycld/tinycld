@@ -345,11 +345,10 @@ function NumberInputView({
         : `flex-row items-center ${isCompact ? 'self-start gap-1.5' : 'gap-2'}`
     // min-w-0: on web the <input> otherwise keeps its intrinsic width and
     // pushes the + stepper into the next field (or out of its wrapper).
+    const stepperWidthClass = isCompact ? 'w-20 px-2' : 'flex-1 min-w-0 px-3'
     const inputWidthClass = hideSteppers
         ? `flex-1 min-w-0 ${isCompact ? 'px-2' : 'px-3'}`
-        : isCompact
-          ? 'w-20 px-2'
-          : 'flex-1 min-w-0 px-3'
+        : stepperWidthClass
     const alignClass = align === 'end' ? 'text-right tabular-nums' : 'text-center'
     // Native reads submitBehavior; react-native-web reads only blurOnSubmit.
     const submitBehavior = keepFocusOnSubmit ? 'submit' : undefined

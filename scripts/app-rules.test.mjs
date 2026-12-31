@@ -1,0 +1,121 @@
+// The rules of TinyCld in `biome-plugins/` for imports and for the users of core
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { refusedLines } from './lint-rules.mjs'
+
+function check(file, wrong, right) {
+    const found = refusedLines({ [file]: [...wrong, ...right] })[file]
+    // A line with two names of the list has two refusals
+    assert.deepEqual([...new Set(found.map(({ line }) => line))], wrong)
+}
+
+test('an import that core replaces is refused', () => {
+    check(
+        'packages/widgets/client/a.tsx',
+        [
+            "import { Modal, View } from 'react-native'",
+            "import { Image as Picture } from 'react-native'",
+            "import type { ImageProps, Image } from 'react-native'",
+            "import { KeyboardAvoidingView } from 'react-native'",
+            "export { Modal as Other } from 'react-native'",
+            "import { useMutation } from '@tanstack/react-query'",
+            "import { create } from 'zustand'",
+            "import { persist } from 'zustand/middleware'",
+            "import { useYjsDocument } from '@ferrobase/client/yjs'",
+            "import { File } from 'expo-file-system'",
+            "const later = await import('expo-image')",
+        ],
+        [
+            "import { ImageBackground, ModalProps, View } from 'react-native'",
+            "import { useQuery } from '@tanstack/react-query'",
+            "import { useMutation as save } from '@tinycld/core/client/lib/mutations'",
+            "import { create } from '@tinycld/core/client/lib/store'",
+            "import { Image } from '@tinycld/core/client/components/Image'",
+            "import { exposed } from 'exporter'",
+        ]
+    )
+})
+
+test('a spec takes test and expect from the fixtures', () => {
+    const wrong = [
+        "import { expect, test } from '@playwright/test'",
+        "import { test as base } from '@playwright/test'",
+    ]
+    const right = ["import type { Page } from '@playwright/test'"]
+    check('packages/widgets/tests/a.spec.ts', wrong, right)
+    check('tests/e2e/fixtures.ts', [], wrong)
+})
+
+test('a file that must use the library may', () => {
+    const files = {
+        'packages/core/client/lib/store.ts': ["import { create } from 'zustand'"],
+        'packages/core/client/ui/popover/index.tsx': ["import { Modal } from 'react-native'"],
+        'packages/core/client/lib/mutations.ts': [
+            "import { useMutation } from '@tanstack/react-query'",
+        ],
+        'packages/core/client/lib/use-users.ts': ['const users = ferrobaseSchema.users'],
+    }
+    for (const found of Object.values(refusedLines(files))) assert.deepEqual(found, [])
+})
+
+// A file is in an exempt list only while it needs it, so a list can only get shorter
+test('each file of an exempt list still has what its rule refuses', () => {
+    const core = 'packages/core'
+    const exempt = {
+        [`${core}/client/lib/store.ts`]: `${core}/client/a.ts`,
+        [`${core}/client/ui/popover/index.tsx`]: `${core}/client/a.tsx`,
+        [`${core}/client/internal/lib/markdown/MarkdownImage.tsx`]: `${core}/client/b.tsx`,
+        [`${core}/client/internal/lib/help/use-help-body.ts`]: `${core}/client/c.ts`,
+        [`${core}/client/internal/lib/help/help-hooks.test.ts`]: `${core}/client/d.ts`,
+        [`${core}/client/internal/lib/reencode-picture.native.ts`]: `${core}/client/e.ts`,
+        [`${core}/client/lib/mutations.ts`]: `${core}/client/f.ts`,
+        [`${core}/server/internal/reports/engine/server-read.ts`]: `${core}/server/a.ts`,
+    }
+    const files = Object.fromEntries(
+        Object.entries(exempt).map(([from, to]) => [
+            to,
+            readFileSync(new URL(`../${from}`, import.meta.url), 'utf8').split('\n'),
+        ])
+    )
+    const found = refusedLines(files)
+    for (const [from, to] of Object.entries(exempt)) assert.ok(found[to].length > 0, from)
+})
+
+test('the users are read with the hook of core', () => {
+    check(
+        'packages/widgets/client/a.ts',
+        [
+            'const users = ferrobaseSchema.users',
+            'const a = ferrobaseSchema?.users',
+            "const b = ferrobaseSchema['users']",
+            'const { users: c, orders } = ferrobaseSchema',
+        ],
+        ['const all = ferrobaseSchema.usersOfWidgets', 'const users = useUsers()']
+    )
+    check('packages/widgets/client/lib/use-users.ts', ['const users = ferrobaseSchema.users'], [])
+})
+
+test('a skip is only for an optional peer that is not there', () => {
+    check(
+        'packages/widgets/tests/a.spec.ts',
+        [
+            "test.skip(browserName !== 'chromium', 'why')",
+            "test.skip('a test', async () => {})",
+            'test.describe.skip(name, run)',
+            'test.fixme()',
+            'base.skip(isSlow)',
+            'testInfo.skip()',
+            'it.skipIf(isSlow)(name, run)',
+        ],
+        ["test.skip(!isPackageLinked('drive'), 'needs drive')", "await member.skip('core:apps')"]
+    )
+})
+
+test('an import of a store at run time is refused too', () => {
+    check(
+        'packages/widgets/client/a.ts',
+        ["const a = await import('zustand')", "const b = require('zustand/middleware')"],
+        ["const c = await import('./zustand')"]
+    )
+})
