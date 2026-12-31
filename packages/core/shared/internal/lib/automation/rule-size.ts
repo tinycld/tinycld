@@ -61,8 +61,9 @@ export const sizeOfRule = (rule: RuleParts): number => sizeOf(rule.name, ...valu
  *
  * The `before` hook of a rule has 100 ms of CPU time, and our own checks take most of the time of a write. Measured on
  * a Mac at Ferrobase `661dfb358` (2026-12-31): the largest rule passes with a limit of 12 ms, and with 17 ms when the
- * machine is very busy. The limits stay because a slow machine needs much more. The copy of the row by the server is no longer the main cost, so a change of Ferrobase does
- * not remove them. A save that is too slow fails with `hook_timeout`, and the client does not send it again.
+ * machine is very busy. The limits stay because a slow machine needs much more. The copy of the row by the server is no
+ * longer the main cost, so a change of Ferrobase does not remove them. A save that is too slow fails with
+ * `hook_timeout`, and the client does not send it again.
  */
 export const RULE_LIMITS = {
     actions: 100,
