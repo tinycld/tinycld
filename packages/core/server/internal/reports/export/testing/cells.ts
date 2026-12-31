@@ -1,4 +1,7 @@
 // The cells of the sheet of a written Excel file, for the tests.
+import type { Notice, ResultRow } from '@tinycld/core/shared/internal/reports/types'
+import { SHEET_FILE, type XlsxWriter } from '../xlsx'
+import { partsOf } from './joined'
 import { unzip } from './unzip'
 
 export interface ReadCell {
@@ -18,9 +21,18 @@ function cellValue(type: string | undefined, body: string): ReadCell['value'] {
     return type === 'b' ? raw === '1' : Number(raw)
 }
 
-export function readSheet(file: Uint8Array) {
-    const files = unzip(file)
-    const xml = files.get('xl/worksheets/sheet1.xml') ?? ''
+export const readSheet = (file: Uint8Array) => sheetOfFiles(unzip(file))
+
+/** The sheet of a writer that takes these batches, with no zip. */
+export function writtenSheet(
+    { files, ...writer }: XlsxWriter,
+    ...rows: [batches: readonly (readonly ResultRow[])[], notices?: readonly Notice[]]
+) {
+    return sheetOfFiles(new Map([...files, [SHEET_FILE, partsOf(writer, ...rows).join('')]]))
+}
+
+function sheetOfFiles(files: ReadonlyMap<string, string>) {
+    const xml = files.get(SHEET_FILE) ?? ''
     const styles = files.get('xl/styles.xml') ?? ''
     const cells = new Map<string, ReadCell>()
     for (const match of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {

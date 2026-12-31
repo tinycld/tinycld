@@ -21,11 +21,22 @@ const odd: ResultRow[] = [
     row('3', 'total', 'Total', { amount: 500, cur: 'ZOOX', at: '2026-11-01 07:30:00.000Z' }),
 ]
 
+/** The files of the Excel file. The bytes of the zip are not the same: Node has another compressor than the server. */
+function excelText(): ExportWriter {
+    const encoder = new TextEncoder()
+    const { files, write, finish } = createXlsxWriter(typedSheet())
+    const before = files.flat().join('\n')
+    return {
+        write: batch => [...write(batch)].map(text => encoder.encode(text)),
+        finish: notices => encoder.encode(finish(notices) + before),
+    }
+}
+
 /** Each file as one line: its format, its size and the FNV-1a hash of its bytes. */
 export function exportDigests(): string[] {
     const writers: [string, ExportWriter][] = [
         ['csv', createCsvWriter(typedSheet())],
-        ['xlsx', createXlsxWriter(typedSheet())],
+        ['xlsx', excelText()],
         ['pdf', createPdfWriter(typedSheet(), { made: new Date(Date.UTC(2026, 10, 14, 22, 7)) })],
     ]
     return writers.map(([format, writer]) => {

@@ -575,8 +575,14 @@ describe('what stops a file', () => {
         expect(answer.text).not.toContain('Title')
     })
 
-    test('an error after the first bytes breaks the stream, and no file is cut short', async () => {
+    // A PDF has all its rows before its first bytes
+    test.each([
+        'csv',
+        'xlsx',
+    ])('an error after the first bytes breaks the stream of a %s file, and no file is cut short', async format => {
         const { clients, addReport, logs } = world
+        const broken = () => linesOf(logs, 'reports.export', 'the read broke').length
+        const before = broken()
         const reader = await clients.signIn('guest')
         // Two batches of two rows, and then the total
         for (const amount of [1, 2, 3, BROKEN - 6]) {
@@ -586,10 +592,10 @@ describe('what stops a file', () => {
             })
         }
         const reportId = await addReport(reader, plainOrders())
-        const answer = await ask(reader, bodyOf(reportId))
+        const answer = await ask(reader, bodyOf(reportId, { format }))
         expect(answer.status).toBe(200)
         await expect(answer.arrayBuffer()).rejects.toThrow()
-        expect(linesOf(logs, 'reports.export', 'the read broke')).not.toEqual([])
+        expect(broken()).toBeGreaterThan(before)
     })
 })
 
