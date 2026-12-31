@@ -6,9 +6,11 @@ import {
 import { rowInPlaceOf } from '@tinycld/core/client/internal/components/labels/row-in-place'
 import {
     isFocusLeftOn,
+    showRow,
     useFocusTarget,
 } from '@tinycld/core/client/internal/components/labels/use-focus-target'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     ListColumn,
     ListMessage,
@@ -64,7 +66,7 @@ type DialogKind = 'create' | 'edit' | 'delete'
 const FIRST_HEIGHT = 240
 
 function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
-    const { labels, labelMap, isReady, isError } = useLabels()
+    const { labels, labelMap, isReady, isError, retry } = useLabels()
     const canManage = useCanManageLabel()
     const { dialog, open, close } = useDialogs<DialogKind, Label>('create')
     const [height, setHeight] = useState(FIRST_HEIGHT)
@@ -90,7 +92,7 @@ function LabelManager({ fitsLabels }: { fitsLabels: boolean }) {
                 labels={isReady && !isError ? labels : NO_LABELS}
                 canManage={canManage}
                 header={<NewLabelButton ref={newButton} onPress={openNew} />}
-                empty={<NoRows isReady={isReady} isError={isError} />}
+                empty={<NoRows isReady={isReady} isError={isError} onRetry={retry} />}
                 onOpen={openRow}
                 opener={opener}
                 onHeight={setHeight}
@@ -186,15 +188,6 @@ function useOpener({ list, dialog, open, rows, elseButton }: OpenerOptions) {
     return { opener, openNew: () => openRow('create'), openRow, noteCreated, focusRow }
 }
 
-/** Scrolls only when the row is not on the screen: the next row after a delete stays where it is. */
-function showRow(list: FlashListRef<Label> | null, rowId: string) {
-    const index = list?.props.data?.findIndex(({ id }) => id === rowId) ?? -1
-    if (list === null || index === -1) return
-    const { startIndex, endIndex } = list.computeVisibleIndices()
-    const isOnScreen = index >= startIndex && index <= endIndex
-    if (!isOnScreen) void list.scrollToIndex({ index, viewPosition: 0.5 })
-}
-
 function NewLabelButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () => void }) {
     const touchTarget = useTouchTarget()
     return (
@@ -213,8 +206,23 @@ function NewLabelButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () 
     )
 }
 
-function NoRows({ isReady, isError }: { isReady: boolean; isError: boolean }) {
-    if (isError) return <ListMessage text="The labels did not load." />
+interface NoRowsProps {
+    isReady: boolean
+    isError: boolean
+    onRetry: () => void
+}
+
+function NoRows({ isReady, isError, onRetry }: NoRowsProps) {
+    if (isError) {
+        return (
+            <LoadFailure
+                testID="labels-failure"
+                text="The labels did not load."
+                isVisible
+                onRetry={onRetry}
+            />
+        )
+    }
     if (!isReady) return null
     return <ListMessage text="No labels yet" />
 }

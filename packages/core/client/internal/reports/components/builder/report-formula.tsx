@@ -6,6 +6,10 @@ import {
     FormulaValuePick,
 } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
 import { RULE_INPUT_CLASS } from '@tinycld/core/client/internal/components/forms-builder/rule-parts'
+import {
+    useTouchInputStyle,
+    useTouchTarget,
+} from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useWatch } from '@tinycld/core/client/ui/form'
@@ -77,6 +81,7 @@ function NumberLeaf({ expr, set, id, where }: LeafProps) {
 
 function TextLeaf({ expr, set, id, where }: LeafProps) {
     const placeholderColor = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     if (partOf(expr) !== 'text') return null
     return (
         <PlainInput
@@ -87,6 +92,7 @@ function TextLeaf({ expr, set, id, where }: LeafProps) {
             accessibilityLabel={`Text${where}`}
             testID={`${id}-text`}
             className={RULE_INPUT_CLASS}
+            style={touchStyle}
         />
     )
 }
@@ -116,6 +122,7 @@ interface ListTextProps {
 
 function ListText({ items, numbers, onChange, label, testID }: ListTextProps) {
     const placeholderColor = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     // The typed text is local, so "a," can pass on its way to the next item. A
     // reset or another part's edit replaces the list under it: then show the list.
     const [text, setText] = useState(listText(items))
@@ -134,6 +141,7 @@ function ListText({ items, numbers, onChange, label, testID }: ListTextProps) {
             accessibilityLabel={label}
             testID={testID}
             className={RULE_INPUT_CLASS}
+            style={touchStyle}
         />
     )
 }
@@ -192,7 +200,7 @@ function ValueLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
 }
 
 // The asked values that fit the slot: a Period takes a date range, Is any of a
-// multiple choice, any other slot a single value (params.go paramExpr).
+// multiple choice, any other slot a single value.
 function ParamLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'param') return null
     const here = contextAt(ctx, root, path)
@@ -214,7 +222,7 @@ function ParamLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     )
 }
 
-// The first or last day of a date range param (params.go paramExpr bound).
+// The first or last day of a date range param.
 function BoundLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'bound') return null
     const here = contextAt(ctx, root, path)
@@ -238,7 +246,7 @@ function BoundLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     )
 }
 
-// The section whose total a Percent of a section's total divides by (layout.go):
+// The section whose total a Percent of a section's total divides by:
 // it sits at the top of a column formula, so the column's context holds the sections.
 function SectionLeaf({ ctx, expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'percentOfSection') return null
@@ -281,7 +289,7 @@ function PlacesChoice({ isVisible, ...props }: PlacesChoiceProps) {
 }
 
 // An amount divided by a number, or an average of amounts, keeps whole cents
-// (formula.go div, checkAggregate): its places are not the author's to pick.
+// (as the engine rules): its places are not the author's to pick.
 function PlacesLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     if (!SCALED_PARTS.has(partOf(expr))) return null
     const forced = forcedScaleAt(ctx, root, path)
@@ -343,7 +351,7 @@ function LookupLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
 }
 
 // Has related / Has no related, inside a lookup: the link to the looked-up rows'
-// related rows (lookup.go lookupCtx.exists).
+// related rows.
 function ExistsLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     const part = partOf(expr)
     if (part !== 'exists' && part !== 'notExists') return null
@@ -380,11 +388,13 @@ interface SmallButtonProps {
 }
 
 function SmallButton({ isVisible, text, label, onPress, testID }: SmallButtonProps) {
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
+            className={target}
             onPress={onPress}
             accessibilityLabel={label}
             testID={testID}
@@ -394,7 +404,7 @@ function SmallButton({ isVisible, text, label, onPress, testID }: SmallButtonPro
     )
 }
 
-// A First match gives empty when nothing matches, or its Otherwise (formula.go case).
+// A First match gives empty when nothing matches, or its Otherwise.
 function OtherwiseLeaf({ expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'case') return null
     const has = hasOtherwise(expr)

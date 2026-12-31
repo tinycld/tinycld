@@ -34,6 +34,29 @@ import { deleteGroupInParts } from '@tinycld/core/server/internal/org/delete-gro
 
 // A call with no time left: it stops after one part
 rpc.define('core.probeDeletePart', ({ groupId }, ctx) => deleteGroupInParts(ctx, groupId, 0))
+
+// As \`probeDeletePart\`, but one more share of the report comes after the first read of the shares
+rpc.define('core.probeLateShare', ({ groupId, report, share }, ctx) => {
+    const { db } = ctx.admin
+    let isAdded = false
+    const addShare = async () => {
+        if (isAdded) return
+        isAdded = true
+        await db.create('core/report_shares', { id: share, report, group_id: groupId, role: 'viewer' })
+    }
+    const late = {
+        find: async (...args) => {
+            const rows = await db.find(...args)
+            await addShare()
+            return rows
+        },
+        transaction: async run => {
+            await addShare()
+            return db.transaction(run)
+        },
+    }
+    return deleteGroupInParts({ db: ctx.db, admin: { ...ctx.admin, db: late } }, groupId, 0)
+})
 `
 
 // The server keeps its database here
@@ -166,13 +189,16 @@ const deletePart = ({ connection }: Client, groupId: string) =>
 
 const stopped = { isDone: false }
 
+/** The most rows of a collection in one write of the delete. */
+const PART = 25
+
 for (const { role, count } of [
     { role: 'owner', count: 1_000 },
     { role: 'admin', count: 1_000 },
     { role: 'admin', count: 0 },
     { role: 'admin', count: 1 },
-    { role: 'admin', count: 100 },
-    { role: 'admin', count: 101 },
+    { role: 'admin', count: 25 },
+    { role: 'admin', count: 26 },
 ] as const) {
     test(`an ${role} deletes a group of ${count} members, and the log has each of them`, async () => {
         const manager = await clients.signIn(role)
@@ -201,6 +227,25 @@ test.each([
     }
 })
 
+/** A report with no share. */
+function makeReport(author: Client) {
+    const id = newId()
+    openDatabase()
+        .prepare("INSERT INTO core_reports (id, owner, title, spec) VALUES (?, ?, 'Sales', '{}')")
+        .run(id, author.id)
+    return id
+}
+
+test('a member takes no share away, also when one comes after the first read', async () => {
+    const member = await clients.signIn('member')
+    const group = await makeGroup(1)
+    shareReports(PART, owner, group.id)
+    const args = { groupId: group.id, report: makeReport(owner), share: newId() }
+    const call = member.connection.call('core.probeLateShare', args)
+    await expect(call).rejects.toMatchObject(denied)
+    expect(sharesLeft(group.id)).toBe(PART)
+})
+
 test('two managers delete a group at the same time, and each member has one entry', async () => {
     const [first, second] = [await clients.signIn('admin'), await clients.signIn('admin')]
     const group = await makeGroup(1_000)
@@ -221,7 +266,7 @@ test('a delete that stopped leaves the group with fewer members, and the next on
     const group = await makeGroup(250)
     expect(await deletePart(manager, group.id)).toEqual(stopped)
     expect(isStored(group.id)).toBe(true)
-    expect(membersLeft(group.id)).toBe(150)
+    expect(membersLeft(group.id)).toBe(250 - PART)
 
     // Another manager adds a person in the meantime
     const late = await clients.signIn('member')
@@ -236,10 +281,10 @@ test('a delete that stopped leaves the group with fewer members, and the next on
 
 test('the log names the group beside each member of a part', async () => {
     const manager = await clients.signIn('admin')
-    const group = await makeGroup(101, 'Large crew')
+    const group = await makeGroup(PART + 1, 'Large crew')
     await deletePart(manager, group.id)
     const labels = deletedBy(manager, 'group_members').map(({ label }) => label)
-    expect(labels).toHaveLength(100)
+    expect(labels).toHaveLength(PART)
     for (const label of labels) expect(label).toMatch(/^Large crew: Person \d+$/)
 })
 
@@ -257,7 +302,7 @@ test('the shares of many reports go with the group, and the log has each of them
     const group = await makeGroup(150)
     const shares = shareReports(1_000, author, group.id)
     expect(await deletePart(manager, group.id)).toEqual(stopped)
-    expect(sharesLeft(group.id)).toBe(900)
+    expect(sharesLeft(group.id)).toBe(1_000 - PART)
     expect(membersLeft(group.id)).toBe(150)
     await deleteGroup(manager, group.id)
     expect(isStored(group.id)).toBe(false)

@@ -279,8 +279,7 @@ describe('placing cells (the engine rules)', () => {
     })
 })
 
-// The table the engine runs too (core/server/reports/display_cases_test.go):
-// both sides must place, refuse and cut every case the same way.
+// The table of the engine's checks too: both sides must place, refuse and cut every case the same way.
 const placedSchema = z.object({
     start: z.number(),
     span: z.number(),
@@ -1824,7 +1823,7 @@ describe('a count sheet arrangement', () => {
     })
 })
 
-// spec.go Column.BlankText: a NULL cell with an `<id>@blank` text shows that text
+// Blank text: a NULL cell with an `<id>@blank` text shows that text
 // (cellDisplay), so the row lines treat it as a cell that shows something: a
 // one-line label does not span over it, and a wrapped row keeps its line.
 describe('a NULL cell with a blank text in the row lines', () => {

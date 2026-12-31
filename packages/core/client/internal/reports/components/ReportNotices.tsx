@@ -74,7 +74,7 @@ function BandToggle(props: {
             className="justify-center self-start"
             style={TOGGLE_STYLE}
         >
-            <Text className="text-sm font-semibold text-primary">{props.text}</Text>
+            <Text className="text-sm font-semibold text-link">{props.text}</Text>
         </Pressable>
     )
 }

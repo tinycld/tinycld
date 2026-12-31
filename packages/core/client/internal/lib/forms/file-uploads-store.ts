@@ -2,6 +2,7 @@
 // record, and the field shows it again when they come back.
 import type { PickedFile } from '@tinycld/core/client/file-viewer/picked-file'
 import type { SentCache } from '@tinycld/core/client/internal/lib/forms/record-files'
+import { guardUnload } from '@tinycld/core/client/internal/lib/unload-guard'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 
@@ -14,6 +15,13 @@ export interface FileUpload {
     message?: string
     picked: PickedFile[]
     sent: SentCache
+    /** The files that no second try can send, with the reason. They are not in `picked`. */
+    refused?: RefusedFile[]
+}
+
+export interface RefusedFile {
+    name: string
+    message: string
 }
 
 interface FileUploadsState {
@@ -39,6 +47,10 @@ export const useFileUploads = create<FileUploadsState>()(set => ({
             return { uploads: rest }
         }),
 }))
+
+// A closed tab loses each file that is not stored, also the one of a failed upload. A refused file cannot be stored
+const hasUnstored = ({ phase, picked }: FileUpload) => phase !== 'failed' || picked.length > 0
+guardUnload(() => Object.values(useFileUploads.getState().uploads).some(hasUnstored))
 
 // An upload that runs would go on with no field to show it, and after it a write in the name of the user before
 resetOnUserChange({

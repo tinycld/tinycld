@@ -4,7 +4,7 @@ import { reportBack } from '../lib/report-back'
 import { reportHref, useReportBase } from '../lib/report-base'
 import { useReportRecord } from './useReportRecord'
 
-// A report is opened from the hub, which the router history still holds. Going
+// A report is opened from the hub, which the history still holds. Going
 // back returns to it; a deep link with nothing to go back to lands on the hub.
 export function useBackToReports() {
     const base = useReportBase()

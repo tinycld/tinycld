@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -62,7 +63,7 @@ function offeredAggregates(builder: ReportBuilder, column: ColumnDraft): Aggrega
     if (column.kind === 'formula') {
         return column.formula.node.op === 'percentOfSection' ? [] : FORMULA_AGGREGATES
     }
-    // A write-in column has no total (bind.go writeIn).
+    // A write-in column has no total.
     if (column.kind === 'writeIn') return []
     const info = describePath(builder.catalog, builder.base.key, column.path)
     return info ? aggregatesFor(info.field, info.viaToMany) : []
@@ -97,7 +98,7 @@ function isNumberColumn(
     return describePath(builder.catalog, builder.base.key, column.path)?.field.type === 'number'
 }
 
-// The columns where run.go checkNatural allows a natural sort: the detail cell is text
+// The columns where the engine allows a natural sort: the detail cell is text
 // or a select, never a write-in column (a blank number), and a reader can sort the
 // column from its heading (viewSortPlans): not a hidden column, and not a child row
 // column unless it is the first column of a report with a row label.
@@ -122,7 +123,7 @@ interface ColumnRowProps {
     index: number
     /** The columns whose cells are numbers, amounts or percents. */
     numericIds: ReadonlySet<string>
-    /** The columns whose total may add the rows shown (levels.go detailCell). */
+    /** The columns whose total may add the rows shown. */
     rowsTotalIds: ReadonlySet<string>
     /** The columns that are never cut (numbers, amounts, percents, dates, yes/no). */
     figureIds: ReadonlySet<string>
@@ -465,7 +466,7 @@ const DETAIL_OPTIONS = [
     { value: 'blank', label: 'Leave blank' },
 ]
 
-// The rule of assemble.go groupOnly, for the report author.
+// The engine's rule of a group-only column, for the report author.
 const DETAIL_HINT =
     'Left blank, a value that is not a number, amount or percent shows on the group row, not on its subtotal row.'
 
@@ -473,9 +474,9 @@ const DETAIL_HINT =
  * "On opened rows": a column that names its group (a value from the group's record)
  * can be left blank on the group's opened rows. Offered on a grouped report that does
  * not pivot, never on a column that names opened rows or a nest level's child rows
- * (bind.go detailBlank); a column left blank before that keeps the choice in view, so
+ * (the engine refuses it); a column left blank before that keeps the choice in view, so
  * it can be set back. Such a column whose group cell is not a figure (a text, a date)
- * shows on the group row and not on the group's subtotal row (assemble.go groupOnly).
+ * shows on the group row and not on the group's subtotal row.
  */
 function DetailField({ builder, columns, index }: Omit<ColumnPartProps, 'source'>) {
     const control = builder.form.control
@@ -566,9 +567,9 @@ const NATURAL_LABEL = 'Sort numbers in the text by value (A-2 before A-10)'
 
 /**
  * "Sort numbers in the text by value" (spec `natural`): a heading or Sort chip sort
- * on the column orders by the natural key of its text (run.go detailSelect). Offered
+ * on the column orders by the natural key of its text. Offered
  * on a text or select column that a reader can sort from its heading (naturalColumns;
- * run.go checkNatural refuses any other); turned on before the column stopped being
+ * the engine refuses any other); turned on before the column stopped being
  * one (it became hidden, a child row column, or not text), it stays in view with its
  * refusal, so it can be turned off.
  */
@@ -607,7 +608,7 @@ const BLANK_TEXT_HINT =
 
 /**
  * "Text for a cell with no value" (spec `blankText`): the text a NULL cell shows
- * (Go blankCell, format.ts cellDisplay). Not offered where blankTextRefusal refuses
+ * (format.ts cellDisplay). Not offered where blankTextRefusal refuses
  * it (a write-in or hidden column, the pivot's cell column, a figure left blank on
  * detail rows; binder.blankText and checkBlankTexts refuse it there too); set before
  * the column became one, it stays in view with its refusal, so it can be cleared
@@ -720,7 +721,7 @@ function DetailLabelError({ message }: { message: string | undefined }) {
 
 /**
  * "Row label": opened rows are labelled by the first column, or by a formula (E7). A
- * pivot report has no opened rows (bind.go detail.label); a label set before the
+ * pivot report has no opened rows; a label set before the
  * pivot stays in view with its refusal, so it can be turned off.
  */
 function DetailLabelCard({ builder }: { builder: ReportBuilder }) {
@@ -818,6 +819,7 @@ export function ColumnsSection({
     const naturalIds = naturalColumns(choices, columns, detailLabel !== null)
     const addColumnShortcut = useBuilderShortcut('c')
     const addFormulaShortcut = useBuilderShortcut('f')
+    const target = useTouchTarget()
     const onPick = (path: SpecHop[]) => {
         const info = describePath(builder.catalog, builder.base.key, path)
         if (!info) return
@@ -897,6 +899,7 @@ export function ColumnsSection({
                     shortcut={addFormulaShortcut}
                     variant="outline"
                     size="sm"
+                    className={target}
                     onPress={onAddFormula}
                 />
             </View>

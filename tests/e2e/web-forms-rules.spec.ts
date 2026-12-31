@@ -9,6 +9,7 @@ import {
     buildAndPublish,
     CONFIRMATION,
     fillAndSend,
+    postSubmissions,
     publishForm,
     visitAnonymously,
 } from './public-form-helpers'
@@ -65,14 +66,16 @@ async function send(browser: Browser, url: string, name: string) {
 test('a submission reaches its destination, shows as delivered, and other forms are not affected', async ({
     page,
     browser,
+    server,
 }) => {
     const other = await buildAndPublish(page, 'Other')
     const url = await publishForm(page, 'Leads')
     await addNotifyDestination(page, 'New lead {{fields.name}}')
 
-    // The other form's visitor sends first: by the time the lead shows, a run for the other form would show too
     await send(browser, other, 'Not Me')
     await send(browser, url, 'Lead Visitor')
+    // A run for the other form would be there now too
+    await server.jobs.idle()
 
     await openTab(page, 'submissions')
     await expect(delivery(page)).toHaveText(['1 of 1 delivered'])
@@ -137,9 +140,12 @@ test('a turned-off destination shows Off instead of Retry', async ({ page, brows
 test('a destination added later shows no Retry for an earlier submission', async ({
     page,
     browser,
+    server,
 }) => {
     const url = await buildAndPublish(page, 'Later')
     await send(browser, url, 'Early Visitor')
+    // The job of the submission reads the rules when it runs, so it must end before the destination is there
+    await server.jobs.idle()
     await addNotifyDestination(page, 'A lead')
 
     await openTab(page, 'submissions')
@@ -199,7 +205,7 @@ test('an auto-reply to a form address needs proof of work, which the builder tur
 })
 
 // One call reads the delivery state of the whole page of submissions, not one for each row
-test('the submissions list reads delivery status in one request', async ({ page, browser }) => {
+test('the submissions list reads delivery status in one request', async ({ page, server }) => {
     const calls: string[] = []
     page.on('websocket', socket =>
         socket.on('framesent', ({ payload }) => {
@@ -208,9 +214,16 @@ test('the submissions list reads delivery status in one request', async ({ page,
         })
     )
     const url = await buildAndPublish(page, 'Batch')
-    for (const name of ['Batch One', 'Batch Two']) await send(browser, url, name)
+    // Two visitors in one call, which waits the minimum fill time one time
+    const sendTwo = (names: string[]) =>
+        postSubmissions(url, names.length, (form, index) => ({
+            [form.fields[0].key]: names[index],
+        }))
+    await sendTwo(['Batch One', 'Batch Two'])
+    // Their jobs must end before the destination is there, or it runs for them too
+    await server.jobs.idle()
     await addNotifyDestination(page, 'A lead')
-    for (const name of ['Batch Three', 'Batch Four']) await send(browser, url, name)
+    await sendTwo(['Batch Three', 'Batch Four'])
     await openTab(page, 'submissions')
     const delivered = ['1 of 1 delivered', '1 of 1 delivered']
     await expect(delivery(page)).toHaveText(delivered)

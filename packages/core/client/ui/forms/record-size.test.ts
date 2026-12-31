@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { forgetSaves } from '@tinycld/core/client/internal/lib/forms/record-saves'
 import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
-import { NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { lostChangeText, NOT_IN_FORM } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -490,7 +490,7 @@ describe('a form that changes while a person types', () => {
         expect(notices).toEqual([])
     })
 
-    it('says nothing of a value that the form which the user chose does not have', async () => {
+    it('names a value that the form which the user chose does not have', async () => {
         let create: Create | undefined
         const forms = [wide, other]
         const onRender = (now: Create) => {
@@ -503,7 +503,7 @@ describe('a form that changes while a person types', () => {
         await act(async () => {
             await create?.submit()
         })
-        expect(notices).toEqual([])
+        expect(notices).toEqual([lostChangeText('The size')])
     })
 
     it('says one time that the value of a new record was not saved', async () => {

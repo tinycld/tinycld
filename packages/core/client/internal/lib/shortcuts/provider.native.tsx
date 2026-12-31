@@ -101,7 +101,9 @@ export function ShortcutsProvider({ children }: ShortcutsProviderProps) {
     const handleKeyDown = (event: { nativeEvent: KeyPress }) => {
         const atom = keyPressToAtom(event.nativeEvent)
         if (!atom) return
-        matcherRef.current.feedAtom(atom, { inInput: isTextInputFocused() })
+        // The only mark of a held key that this event has
+        const isRepeat = event.nativeEvent.isLongPress
+        matcherRef.current.feedAtom(atom, { inInput: isTextInputFocused(), isRepeat })
     }
 
     return (

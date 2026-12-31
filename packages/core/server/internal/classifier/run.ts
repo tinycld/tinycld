@@ -8,7 +8,8 @@
 // so long that the step runs again and pays for a second request.
 
 import { type Db, type JobContext, jobs, kv, log, type Tx } from 'ferrobase:server'
-import { activePersons } from '@tinycld/core/server/internal/automation/owner'
+import { isDemoUser } from '@tinycld/core/server/demo'
+import { type Actor, activePersons } from '@tinycld/core/server/internal/automation/owner'
 import {
     evidenceOf,
     optionsOf,
@@ -52,16 +53,24 @@ interface Plan {
     groups: Group[]
 }
 
-/** The users who have a request that waits for this step. */
+/** Nothing that a demo user does may leave the server, and the text of a record goes to the provider. */
+async function withoutDemoUsers(db: Db, users: readonly Actor[]): Promise<Actor[]> {
+    const kept: Actor[] = []
+    for (const user of users) if (!(await isDemoUser(db, user.id))) kept.push(user)
+    return kept
+}
+
+/** The users who have a request that waits for this step. Those who are left out get nothing. */
 async function readMembers(db: Db, { app, requests, step, firstOptions }: StepPayload) {
     const rows = await db.find('core/classifier_requests', {
         where: { id: { _in: requests }, step: { _eq: step } },
     })
     if (rows.length === 0) return null
-    const users = await activePersons(
+    const active = await activePersons(
         db,
         rows.map(({ user }) => user)
     )
+    const users = await withoutDemoUsers(db, active)
     const labelsOf = await readLabels(
         db,
         app,

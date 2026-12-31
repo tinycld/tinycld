@@ -18,6 +18,8 @@ import {
     setTopMatch,
 } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { CatalogTrigger } from '@tinycld/core/shared/internal/lib/automation/api'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
@@ -33,10 +35,36 @@ interface ConditionsCardProps {
  */
 export function ConditionsCard(props: ConditionsCardProps) {
     const { trigger, conditions } = props.form.draft
+    if (conditions.unread !== undefined) return <UnreadConditions form={props.form} />
     if (props.trigger === undefined && trigger !== '') {
         return <StoredConditions hint={noTriggerHint({ trigger })} conditions={conditions} />
     }
     return <ConditionInputs {...props} />
+}
+
+/** For conditions of another form, such as those of a newer version: a save must not lose them. */
+function UnreadConditions({ form }: { form: RuleForm }) {
+    const touchTarget = useTouchTarget()
+    return (
+        <RuleCard title="IF">
+            <Text className="text-sm text-foreground">
+                This version of the app cannot show the conditions of this rule. When you save, they
+                stay as they are.
+            </Text>
+            <Text className="text-xs text-muted-foreground">
+                If you replace them, the rule starts with no conditions and runs each time.
+            </Text>
+            <Button
+                variant="outline"
+                size="sm"
+                className={`self-start ${touchTarget}`}
+                onPress={() => form.setConditions({ match: 'all', groups: [] })}
+                testID="rule-replace-conditions"
+            >
+                <ButtonText>Replace the conditions</ButtonText>
+            </Button>
+        </RuleCard>
+    )
 }
 
 interface StoredConditionsProps {

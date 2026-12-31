@@ -56,6 +56,9 @@ async function removeRows(db: Tx, rows: readonly Membership[]): Promise<void> {
 /**
  * The rows that were there at `time`. A row has no time of its own, so its last entry in the audit log tells it, by the
  * clock of the server. A row that server code wrote has no entry: then it is the time in the id.
+ *
+ * The job for old entries of the log also leaves a row with no entry (`old-audit.ts`), and such a row is older than each
+ * role change that this hook still works on. A time of the future in its id shows it: no server code makes one.
  */
 async function rowsBefore(db: Tx, rows: readonly Membership[], time: number) {
     const entries = await db.aggregate('core/audit_logs', {
@@ -67,7 +70,13 @@ async function rowsBefore(db: Tx, rows: readonly Membership[], time: number) {
         measures: [{ fn: 'max', field: 'created', as: 'last' }],
     })
     const written = new Map(entries.map(({ group: [id], values }) => [id, Number(values.last)]))
-    return rows.filter(({ id }) => (written.get(id) ?? timeOfId(id)) <= time)
+    const now = Date.now()
+    return rows.filter(({ id }) => {
+        const last = written.get(id)
+        if (last !== undefined) return last <= time
+        const made = timeOfId(id)
+        return made <= time || made > now
+    })
 }
 
 /**

@@ -89,13 +89,38 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 |---|---|
 | G6 | Passkeys, and the hand-over to the native app |
 | G7 | Connected apps, OAuth clients, and the consent and device pages |
-| G10 | The start of a demo |
 | G16 | "Require two-step verification" for an owner who is not a superuser |
 | G17 | The change of a username |
 | G18 | A user disables the own account |
 | G27 | The spec cases that read a mail |
 
-These parts wait for no gap, and are not built: the screens of the demo, the seed environment `demo`, and the address of a visitor in `demo_leads` with a limit for each network (G19 is merged).
+These parts wait for no gap, and are not built: the start of a demo (G10 is merged), the screens of the demo, and the seed environment `demo`. `demo_leads.ip` is never written, and the limit of the lead route counts for the whole server, not for each network (G19 is merged).
+
+**Known limits, not corrected before the switch.**
+
+| No. | Limit |
+|---|---|
+| 1 | Android, TalkBack: the cursor can go to a key of the keyboard when the question for a proof opens directly after a choice. Seen 1 time in 10. The cause is not known. |
+| 2 | Some touch areas are below 44 pt: the back control (38), the tabs of a form (32), menu rows in landscape (33), and a switch when the next row is nearer than 12 px. |
+| 3 | Android in landscape: the send button of a reply is mostly below the keyboard. |
+| 4 | Help that opens from the menu or the search does not give the cursor back on native. |
+| 5 | A lower layer that changes its options, or comes back from hidden, goes to the top of the Escape order (`layer-stack.ts`). No caller does this today. |
+| 6 | A field that is owed the focus while it is locked takes it when it is unlocked, also much later (`use-field-focus.ts`). |
+| 7 | The action of a toast can be pressed again until the toast goes. |
+| 8 | The wait of `page-moves.ts` ends only when One answers. |
+| 9 | An invite that a removed person sent stays valid until a manager withdraws it. The gap is G182. |
+| 10 | Native: when a layer closes below one that is still open, the control that opened it does not get the cursor of a screen reader back. |
+| 11 | A write of a rule gives no audit entry. The write of an app password does not say so. The `metadata` of `auditEvent` is not cut. |
+| 12 | The id of the last user stays on the device after the server ended the session. |
+| 13 | Void: the owner sets the time (90 days, 1 year, 3 years, never). |
+| 14 | Each update of a user, also a new avatar color, makes each open picker of persons read again. |
+| 15 | More than 10,000 access rows of one user stop the removal of that user (`offboard/account.ts`). |
+| 16 | A press beside the dialog of a new app password closes it, and the password does not show again. |
+| 17 | Above about 9,000 persons each picker fails with "The persons did not load" (G89). |
+| 18 | Each open of a member reads the states of all members. |
+| 19 | A delete of a large group by the API, and not by the app, fails at the limit of the hooks. |
+| 20 | The Linux freeze of `frozen-page.spec.ts` has no known cause. The jobs of the CI keep the token of the checkout, except one. |
+| 21 | After the server is back, the app connects again only at the next try of the client: up to 12 s later (10 s, times 0.8 to 1.2). The gap is G178. The first test of `landing-overlay.spec.ts` that gives the server back allows 10 s. When the server is back before the fifth try (7.0 to 10.5 s after the cut), the wait is at most about 5.5 s, so about 4.5 s stay. When a slow runner is later than the fifth try, the wait is 8 to 12 s, and the test can fail with no fault of core. It stays as it is until G178. |
 
 When a user deletes the own account, there is no choice of a person who gets the work, as the old dialog had: `auth.deleteAccount` has no `transferTo`. An owner or an admin who removes the user can choose one.
 

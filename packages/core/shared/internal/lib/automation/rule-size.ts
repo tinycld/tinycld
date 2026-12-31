@@ -14,9 +14,16 @@ export function countOf(...values: unknown[]): { values: number; characters: num
         if (typeof value === 'string') characters += value.length
         else if (Array.isArray(value)) for (const item of value) open.push(item)
         else if (typeof value === 'object' && value !== null) {
-            for (const [key, item] of Object.entries(value)) {
+            // Without a pair for each key and without a place in the list for each text: a large rule has mostly short
+            // texts, and the hook of a save has little time
+            const items = value as Readonly<Record<string, unknown>>
+            for (const key of Object.keys(items)) {
                 characters += key.length
-                open.push(item)
+                const item = items[key]
+                if (typeof item === 'string') {
+                    count++
+                    characters += item.length
+                } else open.push(item)
             }
         }
     }
@@ -52,13 +59,11 @@ export const sizeOfRule = (rule: RuleParts): number => sizeOf(rule.name, ...valu
  * The most that a save takes, in the builder and on the server. A rule with the most conditions and with 6 params in
  * each of 100 actions has 1,466 values.
  *
- * Each write of a rule copies all its values some times, and the hooks of a write have 100 ms of CPU time. Measured
- * (2026-12-24): on a Mac, the largest rule needs 10 to 14 ms, with a new secret in each action. With 200 actions and
- * 5,000 values, it needed 28 to 31 ms there. A machine of the CI needed more than 33 ms for the largest rule, so the
- * margin on a slower machine is not proved. That waits for G120. A save that is too slow fails with `hook_timeout`, and
- * the client does not send it again.
- *
- * These numbers are interim. They rise or go when the pin has G120, a `before` hook that does not copy the full record.
+ * The `before` hook of a rule has 100 ms of CPU time, and our own checks take most of the time of a write. Measured on
+ * a Mac at Ferrobase `661dfb358` (2026-12-31): the largest rule passes with a limit of 12 ms, and with 17 ms when the
+ * machine is very busy. The limits stay because a slow machine needs much more. The copy of the row by the server is no
+ * longer the main cost, so a change of Ferrobase does not remove them. A save that is too slow fails with
+ * `hook_timeout`, and the client does not send it again.
  */
 export const RULE_LIMITS = {
     actions: 100,
@@ -81,8 +86,14 @@ const tooLarge = (what: string, most: number, toDo: string) =>
 /**
  * Which limit the rule is over, as a text for the person, or the `size` of a rule that is over none. One count gives
  * both, because the hook of a save has little time.
+ *
+ * With `isRough`, it makes no JSON of a rule whose texts alone are under the limit of the characters. That takes half of
+ * the time, and it does not find a rule that only the marks of the JSON put over the limit.
  */
-export function checkedSize(rule: RuleParts): { problem: string } | { size: number } {
+export function checkedSize(
+    rule: RuleParts,
+    { isRough = false }: { isRough?: boolean } = {}
+): { problem: string } | { size: number } {
     const { actions, values, characters } = RULE_LIMITS
     if (Array.isArray(rule.actions) && rule.actions.length > actions) {
         const what = `${withCommas(rule.actions.length)} actions`
@@ -95,10 +106,9 @@ export function checkedSize(rule: RuleParts): { problem: string } | { size: numb
         return { problem: tooLarge(what, values, 'Remove some, or make a second rule.') }
     }
     // A very long text needs no JSON, which takes time. Its length without the marks of the JSON is near enough
-    const length =
-        count.characters > 2 * characters
-            ? count.characters
-            : JSON.stringify([rule.name, ...parts]).length
+    const needsNoJson =
+        count.characters > 2 * characters || (isRough && count.characters <= characters)
+    const length = needsNoJson ? count.characters : JSON.stringify([rule.name, ...parts]).length
     if (length > characters) {
         const what = `${withCommas(length)} characters in all its texts together`
         const over = length - characters

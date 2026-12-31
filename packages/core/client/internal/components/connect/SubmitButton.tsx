@@ -29,5 +29,5 @@ export function SubmitButton({ label, isBusy, onPress, testID }: SubmitButtonPro
 
 function BusySpinner({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null
-    return <ButtonSpinner className="text-primary-foreground" />
+    return <ButtonSpinner />
 }

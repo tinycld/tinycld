@@ -1,4 +1,5 @@
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import { useTouchInputStyle } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type Control, TextInput, useFieldArray, useWatch } from '@tinycld/core/client/ui/form'
@@ -122,6 +123,7 @@ function DateLiteral({
     isVisible,
 }: { text: string; isVisible: boolean } & Omit<ValueInputProps, 'value'>) {
     const placeholder = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     if (!isVisible) return null
     return (
         <PlainInput
@@ -131,6 +133,7 @@ function DateLiteral({
             placeholder="YYYY-MM-DD"
             placeholderTextColor={placeholder}
             className={RULE_INPUT_CLASS}
+            style={touchStyle}
             accessibilityLabel="Date"
             testID={`${testID}-date`}
         />
@@ -253,6 +256,7 @@ function SetValueInput({
     testID,
 }: SetValueInputProps) {
     const placeholder = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     if (kind === 'select')
         return (
             <SelectValue
@@ -300,6 +304,7 @@ function SetValueInput({
             onChangeText={next => onChange(coerceLiteral(kind, next))}
             placeholderTextColor={placeholder}
             className={RULE_INPUT_CLASS}
+            style={touchStyle}
             accessibilityLabel="Value"
             testID={testID}
         />

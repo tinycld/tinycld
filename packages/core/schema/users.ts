@@ -37,7 +37,8 @@ export default extendUsers({
         metadata: json(),
     },
     fieldRules: {
-        // A manager can take away a picture that must not be there
+        // A manager writes it too, so that a picture that must not be there can go. The rule also permits another
+        // picture in its place, and no screen of core does either
         avatar: { read: ownRowOrNotGuest, write: userOrManager },
         avatar_crop: ownText,
         avatar_color: ownText,

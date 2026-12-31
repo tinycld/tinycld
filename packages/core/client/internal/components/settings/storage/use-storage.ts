@@ -1,7 +1,10 @@
-import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
-import { and, eq, isNull } from '@tanstack/db'
+import { isNull } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
+import {
+    useSettingRow,
+    useSettingWrite,
+} from '@tinycld/core/client/internal/components/settings/use-setting-row'
 import { explained } from '@tinycld/core/client/internal/lib/refusals'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
@@ -19,7 +22,6 @@ import {
 } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { sumBytes } from '@tinycld/core/shared/internal/lib/quota/storage-use'
 
-const useSettings = () => usePackage('core').collection(schema.settings)
 const useCounters = () => usePackage('core').collection(schema.storage_usage)
 
 /**
@@ -27,22 +29,12 @@ const useCounters = () => usePackage('core').collection(schema.storage_usage)
  * `isInvalid`, the row holds something else, and `limit` is 0.
  */
 export function useStorageLimit() {
-    const settings = useSettings()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
-        queryKey: ['storage-limit'],
-        query: q =>
-            q
-                .from({ row: settings })
-                .where(({ row }) =>
-                    and(eq(row.app, STORAGE_LIMIT.app), eq(row.name, STORAGE_LIMIT.name))
-                ),
-    })
-    const row = data?.[0]
+    const { row, isReady, isError } = useSettingRow(STORAGE_LIMIT)
     const stored = row === undefined ? 0 : row.value
     // Only a write with no hook can store such a value, and the server then refuses each write that needs the limit
     const isInvalid = !isStorageLimit(stored)
     const limit = isInvalid ? 0 : stored
-    return { rowId: row?.id, limit, isInvalid, isReady, isError: isLoadingError || isCrashed }
+    return { rowId: row?.id, limit, isInvalid, isReady, isError }
 }
 
 /**
@@ -85,7 +77,7 @@ export interface LimitRow {
 
 /** The form of the limit, and its save. */
 export function useLimitForm({ limit, rowId, isInvalid }: LimitRow) {
-    const settings = useSettings()
+    const write = useSettingWrite(STORAGE_LIMIT)
     const live = useLiveForm<StorageLimitValues>({
         schema: storageLimitSchema,
         name: 'core.storage-limit',
@@ -99,11 +91,7 @@ export function useLimitForm({ limit, rowId, isInvalid }: LimitRow) {
             // An invalid one shows as an empty field, and to save that is a repair.
             if (changes.value === undefined && !isInvalid) return
             const value = valuesToLimit({ value: changes.value ?? '' })
-            yield rowId === undefined
-                ? settings.insert({ id: newId(), ...STORAGE_LIMIT, value })
-                : settings.update(rowId, draft => {
-                      draft.value = value
-                  })
+            yield write(rowId, value)
         },
         onSuccess: (_saved, changes) => live.markSaved(changes),
         onError: (error, changes) => live.onError(explained(error, TEXTS), changes),

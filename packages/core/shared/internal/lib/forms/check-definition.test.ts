@@ -1,7 +1,7 @@
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
 import { describe, expect, it } from 'vitest'
-import { definitionProblems } from './check-definition'
+import { definitionProblems, MAX_ENTRIES } from './check-definition'
 import { widgetHost } from './fixtures/widget'
 
 const main = { key: 'main', title: 'Main' }
@@ -384,6 +384,20 @@ describe('definitionProblems', () => {
         expect(definition).toBeNull()
         expect(Object.keys(problems).length).toBeGreaterThan(0)
         for (const key of Object.keys(problems)) expect(key).toMatch(/^definition(\.|$)/)
+    })
+
+    const entries = (length: number) => new Array(length).fill(0)
+
+    it.each([
+        ['the entries of one list', (n: number) => ({ fields: entries(n) })],
+        [
+            'the entries of all lists and the defaults',
+            (n: number) => ({ pages: entries(1), defaults: { a: 0 }, fields: [entries(n - 3)] }),
+        ],
+    ])('counts %s up to the limit', (_name, build) => {
+        const tooMany = { definition: expect.stringContaining('too many parts') }
+        expect(problemsOf(build(MAX_ENTRIES))).not.toMatchObject(tooMany)
+        expect(problemsOf(build(MAX_ENTRIES + 1))).toEqual(tooMany)
     })
 
     const many = <T>(item: (index: number) => T) =>

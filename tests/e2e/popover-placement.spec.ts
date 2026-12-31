@@ -209,6 +209,8 @@ test.describe('popover placement: keyboard focus once the menu shows', () => {
         await page.keyboard.press('Enter')
         const removeRow = page.getByRole('menuitem', { name: 'Remove server', exact: true })
         await expect(removeRow).toBeVisible()
+        // The menu reads a key only when the focus is in it
+        await expect(page.locator('[role="menu"] :focus')).toHaveCount(1)
         await page.keyboard.press('End')
         await page.keyboard.press('ArrowUp')
         await expect(removeRow).toBeFocused()

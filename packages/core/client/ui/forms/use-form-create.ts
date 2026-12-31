@@ -100,6 +100,8 @@ export function useCreateFromChoices(
     const { schemaRef, resolver } = useSchemaRefResolver(initialSchema, read)
     const form = useForm<FormValues>({ resolver, defaultValues: start, mode: 'onSubmit' })
     useTableErrors(form, definition, host)
+    /** What the user gave in another form, for fields that the form of now does not have. */
+    const dropped = useRef<FormValues>({})
     /** The values of fields that left the form, which the user knows are lost. */
     const toldLost = useRef<FormValues>({})
     /** The values that are not of the user. After a change of the form, the user's own ones are in `filledFrom` too. */
@@ -113,10 +115,12 @@ export function useCreateFromChoices(
         isChanged
     )
     const sayNewLostChanges = (def: FormDefinition) => {
-        const typed = read(form.getValues())
-        const isLost = (key: string) => !def.fields.some(f => f.key === key) && isChanged(key)
+        const isOfForm = (key: string) => def.fields.some(f => f.key === key)
+        const changed = Object.entries(read(form.getValues())).filter(([key]) => isChanged(key))
         const told = toldLost.current
-        toldLost.current = Object.fromEntries(Object.entries(typed).filter(([key]) => isLost(key)))
+        toldLost.current = Object.fromEntries(
+            [...Object.entries(dropped.current), ...changed].filter(([key]) => !isOfForm(key))
+        )
         sayLostChanges(newKeysOf(toldLost.current, told))
     }
 
@@ -136,13 +140,24 @@ export function useCreateFromChoices(
     useEffect(() => {
         if (!definition || !resolvedId || seededFormId.current === resolvedId) return
         seededFormId.current = resolvedId
+        // Else another default form later would take the place of this one, over what the user typed
+        setFormId(resolvedId)
         fill(startingValues(definition, host, context, initial.current))
     }, [definition, resolvedId, fill, context, host])
 
     const switchForm = (nextId: string) => {
         const next = forms.find(f => f.id === nextId)
         if (!next) return
-        const current = form.getValues()
+        const current: FormValues = { ...form.getValues() }
+        // A field that only `dropped` has is null or absent in the form
+        for (const [key, value] of Object.entries(dropped.current)) current[key] ??= value
+        const given = next.definition.fields.map(f => f.key as string)
+        const left = Object.fromEntries(
+            Object.entries(current).filter(
+                ([key]) => !given.includes(key) && (key in dropped.current || isChanged(key))
+            )
+        )
+        const returned = Object.keys(dropped.current).filter(key => given.includes(key))
         const kept: FormValues = {}
         for (const f of next.definition.fields) {
             const value = current[f.key]
@@ -155,8 +170,9 @@ export function useCreateFromChoices(
                     : value
         }
         const untouched = Object.fromEntries(
-            Object.entries(kept).filter(([key]) => !isChanged(key))
+            Object.entries(kept).filter(([key]) => !returned.includes(key) && !isChanged(key))
         )
+        dropped.current = left
         fill(
             startingValues(next.definition, host, context, kept),
             startingValues(next.definition, host, context, untouched)
@@ -184,7 +200,12 @@ export function useCreateFromChoices(
     )
 
     const submit = async (): Promise<SplitValues | null> => {
-        if (!definition) return null
+        if (!definition) {
+            // While the forms load, the dialog shows that itself
+            const message = 'This form is no longer available. Select another form.'
+            if (isReady) form.setError('root', { type: 'custom', message })
+            return null
+        }
         const { state, sentOf, recordOf, splitOf, sizeProblem } = writeNow(definition)
         const schema = buildSchema(definition, host, state, schemas, recordSchema, recordOf)
         schemaRef.current = withRecordSizeLimit(schema, sizeProblem)

@@ -1,4 +1,4 @@
-/** The segment of core's route `reports/[id]`: the router gives it with the search params. */
+/** The segment of core's route `reports/[id]`: One gives it with the search params. */
 const ROUTE_PARAM = 'id'
 
 /** `path` with the search params of an address. A key that `path` has already stays as it is. */

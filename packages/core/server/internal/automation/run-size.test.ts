@@ -87,7 +87,8 @@ beforeAll(async () => {
     const entry = join(app.dir, 'packages/core/server/index.ts')
     writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
-    // These tests are about the memory. A hook copies a large row, and on a slow machine its 100 ms can end first (G120)
+    // For one test only, of the memory: a rule of 3.3 MB, which no save takes. The hook that turns it off copies the row
+    // (G120), and that needs 35 to 50 ms on a Mac, too near to the real 100 ms for a slow machine. The others pass at 12 ms
     vi.stubEnv('FERROBASE_SERVER_CODE_HOOK_LIMIT_MS', '5000')
     server = await startWithJobs(() =>
         startServer({ app: app.dir, binary: app.binary, env: 'test' })

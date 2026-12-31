@@ -107,6 +107,22 @@ describe('a stored rule', () => {
         })
         expect(draftOfRule(rule({ actions: { no: 'list' } })).actions).toEqual([])
     })
+
+    test('keeps conditions that this client cannot read, until the user replaces them', () => {
+        const later = { match: 'none', groups: [{ match: 'all', conditions: [] }] }
+        for (const conditions of [later, 'none', []]) {
+            const draft = draftOfRule(rule({ conditions }))
+            expect(rowOfDraft({ ...draft, name: 'Other' }).conditions).toEqual(conditions)
+            const replaced = { ...draft, conditions: { match: 'all' as const, groups: [] } }
+            expect(rowOfDraft(replaced).conditions).toEqual({ match: 'all', groups: [] })
+            expect(isSameDraft(draft, replaced)).toBe(false)
+        }
+        // No value is no condition, and not one that nobody can read
+        expect(rowOfDraft(draftOfRule(rule({ conditions: null }))).conditions).toEqual({
+            match: 'all',
+            groups: [],
+        })
+    })
 })
 
 describe('the conditions of a save', () => {

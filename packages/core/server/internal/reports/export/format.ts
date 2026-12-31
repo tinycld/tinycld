@@ -1,5 +1,5 @@
 // The text of an export. A cell of the PDF reads as on screen (`cellDisplay` of the shared module); a CSV and an
-// Excel file have the raw value of each cell (GO export_format.go RawCell).
+// Excel file have the raw value of each cell.
 
 import { roundHalfAwayToWhole } from '@tinycld/core/shared/internal/lib/forms/expression'
 import { wallTimeAt, type Zone } from '@tinycld/core/shared/internal/reports/date-time'

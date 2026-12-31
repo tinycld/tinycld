@@ -3,6 +3,7 @@
 // of the fixture package `automationstub`, because core itself puts labels on no record.
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { deletesIn, watchSaves } from './held-writes'
 import { login, navigateToPackage, openSettingsItem, PHONE } from './helpers'
 
 test.use({ seedEnv: 'test-many-labels' })
@@ -55,10 +56,23 @@ async function addShared(page: Page, name: string) {
     await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
+const savesOfPages = new WeakMap<Page, string[]>()
+
+/** `watchSaves` must start before the page loads the app. */
+async function signIn(page: Page) {
+    savesOfPages.set(page, watchSaves(page))
+    await login(page)
+}
+
 async function deleteLabel(page: Page, name: string) {
+    const saves = savesOfPages.get(page)
+    if (saves === undefined) throw new Error('the page did not sign in with `signIn`')
+    const before = deletesIn(saves)
     await button(page, `Delete label ${name}`).click()
     await button(page, 'Delete').click()
     await expect(row(page, name)).toHaveCount(0)
+    // The row goes before the server has the delete, and the end of the page would drop it
+    await expect.poll(() => deletesIn(saves)).toBeGreaterThan(before)
 }
 
 async function expectNewLabelShown(page: Page, name: string) {
@@ -74,13 +88,15 @@ async function expectNewLabelShown(page: Page, name: string) {
 
 // One test, so that the second screen knows which label is the last one
 test('the last label can be changed and deleted, and the focus follows it', async ({ page }) => {
-    await login(page)
+    await signIn(page)
     for (const { viewport, last, before } of [
         { viewport: WIDE, last: 'Label 300', before: 'Label 299' },
         { viewport: PHONE, last: 'Label 299', before: 'Label 298' },
     ]) {
         await page.setViewportSize(viewport)
         await openLabels(page)
+        // The count is 0 until the list has drawn
+        await expect(rows(page).first()).toBeVisible()
         expect(await rows(page).count()).toBeLessThan(60)
 
         await scrollTo(page, row(page, last))
@@ -117,7 +133,7 @@ for (const { size, viewport } of [
 
         // Each name sorts to the end of the list, which is not in the page when the dialog closes
         test('a new label shows, with the focus on its button', async ({ page }) => {
-            await login(page)
+            await signIn(page)
             await openLabels(page)
             await button(page, 'New label').click()
             await nameInput(page).press('Escape')
@@ -126,7 +142,7 @@ for (const { size, viewport } of [
         })
 
         test('a new label shows in the dialog of a package too', async ({ page }) => {
-            await login(page)
+            await signIn(page)
             await navigateToPackage(page, 'automationstub')
             await button(page, 'Manage labels').click()
             await expect(row(page, 'Label 001')).toBeVisible()
@@ -136,7 +152,7 @@ for (const { size, viewport } of [
         test('the dialog of a package shows the list, no higher than the screen', async ({
             page,
         }) => {
-            await login(page)
+            await signIn(page)
             await navigateToPackage(page, 'automationstub')
             await button(page, 'Manage labels').click()
             const dialog = page.getByRole('dialog', { name: 'Labels' })
@@ -167,7 +183,7 @@ async function makeWithLateRow(page: Page, name: string) {
             else send()
         })
     })
-    await login(page)
+    await signIn(page)
     await openLabels(page)
     await button(page, 'New label').click()
     await nameInput(page).fill(name)
@@ -295,7 +311,7 @@ for (const { place, name, to } of [
     }) => {
         await page.addInitScript(holdTimersOfScroll)
         await page.setViewportSize(PHONE)
-        await login(page)
+        await signIn(page)
         await openLabels(page)
         await rename(page, name, 'Label 250 b')
         await startHolding(page)
@@ -312,7 +328,7 @@ for (const { place, name, to } of [
 test('Tab goes through the rows in their order, also those that were not in the page', async ({
     page,
 }) => {
-    await login(page)
+    await signIn(page)
     await openLabels(page)
     await button(page, 'New label').focus()
     await expect(row(page, 'Label 060')).toHaveCount(0)
@@ -330,11 +346,11 @@ test('a label that comes in above does not move the rows on the screen', async (
     browser,
     server,
 }) => {
-    await login(page)
+    await signIn(page)
     await openLabels(page)
     const context = await browser.newContext({ baseURL: server.url })
     const other = await context.newPage()
-    await login(other)
+    await signIn(other)
     await openLabels(other)
 
     // At the top, the new row shows, and the button above the rows stays

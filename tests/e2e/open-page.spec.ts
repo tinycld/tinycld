@@ -72,9 +72,8 @@ test('a press of the open page starts no move, and the next press wins', async (
     await settingsLink(page, 'Profile').click()
     const profile = page.getByTestId('profile-name')
     await expect(profile).toBeVisible()
-    // A move to the open page asks for the file at the press. With no such move, nothing is held.
-    if (held.isAsked()) await held.release()
-    await expect(profile).toBeVisible()
+    // A move to the open page asks for the file at the press, so no such move started
+    expect(held.isAsked()).toBe(false)
     expect(await moves()).toEqual(['/a/settings/profile'])
 })
 

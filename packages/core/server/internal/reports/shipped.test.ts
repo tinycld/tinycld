@@ -29,7 +29,6 @@ provideShippedReport({
 })
 `
 
-const MINUTE = 60_000
 const UNPUBLISHED = shippedReports.filter(report => report.unpublished).map(({ key }) => key)
 
 interface Stored {
@@ -83,21 +82,23 @@ async function build() {
     await settleJobs(world.server)
 }
 
-const minute = async () => {
-    await world.server.clock.advance(MINUTE)
+/** A read of a route of the reports, which starts the work when the hook of the build could not do it. */
+async function read(client: SignedInClient) {
+    const answer = await client.fetch('/api/core/reports/sources')
+    expect(answer.status).toBe(200)
     await settleJobs(world.server)
 }
 
-test('with no owner and no admin nothing ships, and the next minute tries again', async () => {
-    await minute()
+test('with no owner and no admin nothing ships, and the next read tries again', async () => {
+    await read(member)
     expect(await shipped()).toEqual([])
     expect(await probe('hash')).toBeNull()
 })
 
-test('the cron ships each report one time, for the oldest owner before an admin', async () => {
+test('each report ships one time, for the oldest owner before an admin', async () => {
     admin = await world.clients.signIn('admin')
     owner = await world.clients.signIn('owner')
-    await minute()
+    await read(member)
     const found = await shipped()
     expect(found.map(report => report.shipped_key).sort()).toEqual(
         shippedReports.map(({ key }) => key).sort()

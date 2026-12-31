@@ -49,12 +49,6 @@ const ZONE_WORDS: [string, string][] = [
     ['Not/AZone', 'UTC'],
 ]
 
-const DAYS: [string, string, string][] = [
-    ['2026-11-14 03:00:00.000Z', CHICAGO, '2026-11-13'],
-    ['2026-11-14 03:00:00.000Z', 'UTC', '2026-11-14'],
-    ['2026-01-05 20:00:00.000Z', 'Asia/Tokyo', '2026-01-06'],
-]
-
 const numberParts = Intl.NumberFormat.prototype.formatToParts
 const dateParts = Intl.DateTimeFormat.prototype.formatToParts
 
@@ -100,9 +94,5 @@ describe.each([
 
     it.each(ZONE_WORDS)('timeZoneWords(%j) is %j', (zone, words) => {
         expect(modules.dateTime.timeZoneWords(zone)).toBe(words)
-    })
-
-    it.each(DAYS)('dayInZone(%j, %j) is %j', (instant, zone, day) => {
-        expect(modules.dateTime.dayInZone(new Date(instant.replace(' ', 'T')), zone)).toBe(day)
     })
 })

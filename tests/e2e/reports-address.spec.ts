@@ -150,6 +150,13 @@ test('the tab and the package filter of the hub leave the address', async ({ pag
     await expect(page).not.toHaveURL(/tab=/)
     expect(hasUndefined(page)).toBe(false)
 
+    // To another tab and back in one screen
+    await page.getByTestId('reports-hub-tab-published').click()
+    await expect(page).toHaveURL(/[?&]tab=published/)
+    await page.getByTestId('reports-hub-tab-mine').click()
+    await expect(page).not.toHaveURL(/tab=/)
+    expect(page.url()).not.toContain('undefined')
+
     await page.goto(`${HUB}?package=widgets`)
     await page.getByTestId('reports-hub-show-all').click()
     await expect(page.getByTestId('reports-hub-filter')).toHaveCount(0)

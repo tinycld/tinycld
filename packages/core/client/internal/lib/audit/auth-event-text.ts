@@ -78,6 +78,9 @@ export const eventName = (event: string): string =>
 
 const FACTS = ['name', 'role', 'email', 'method', 'protocol', 'reason'] as const
 
+/** The facts whose value is a word of the server, such as `recovery_code`. A name and an email stay as they are. */
+const CODES = new Set<string>(['role', 'method', 'protocol', 'reason'])
+
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
 /**
@@ -90,7 +93,8 @@ export function eventFacts({ detail }: Pick<EventRow, 'detail'>): string | null 
     const change = isText(old) && isText(now) ? [`${old} → ${now}`] : []
     const facts = FACTS.flatMap(key => {
         const value = detail[key]
-        return isText(value) ? [`${wordsOf(key)}: ${value.replaceAll('_', ' ')}`] : []
+        if (!isText(value)) return []
+        return [`${wordsOf(key)}: ${CODES.has(key) ? value.replaceAll('_', ' ') : value}`]
     })
     const count = typeof detail.count === 'number' ? [`Count: ${detail.count}`] : []
     return [...change, ...facts, ...count].join(' · ') || null
