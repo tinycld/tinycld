@@ -244,11 +244,20 @@ test('a page whose record is not loaded says that it is offline, and opens by it
 }) => {
     const ann = await newMember()
     const outage = await realtimeOutage(page)
-    await newPage(page, ann)
+    const path = await newPage(page, ann)
     await typeAtEnd(page, 'Still here.')
-    await expect(statusOf(page)).toHaveText('')
-    // No part of the app holds the record of the page after the move
+    // The server has the text when another tab shows it. The empty status does not prove that, and the full load below
+    // drops what was not sent
+    const second = await page.context().newPage()
+    await second.goto(path)
+    await expect(body(second)).toContainText('Still here.')
+    await second.close()
     await openSettings(page)
+    // A full load, for a store with no record. After a move alone, the store can hold the record of the page that the
+    // person left for up to a second more, until the browser is idle. The page then shows with its text
+    await page.reload()
+    // The rail shows an app only when the access of the user came. Without it, the shell opens no page of a package
+    await expect(page.getByTestId('nav-shortcutstub')).toBeVisible()
     outage.begin()
     await page.goBack()
     await expect(page.getByTestId('page-offline')).toHaveText(
