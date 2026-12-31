@@ -133,7 +133,7 @@ export function useRefreshMemberStates() {
 export function useMembers() {
     const accountStep = useAccountStep()
     const userId = useDb()?.userId
-    const { data: rows, isReady, isError } = useMemberRows()
+    const { data: rows, isReady, isError, retry: retryRows } = useMemberRows()
     const query = useQuery({
         queryKey: STATES_KEY,
         queryFn: ({ signal }) => readStates(accountStep, signal),
@@ -174,7 +174,10 @@ export function useMembers() {
         isError,
         hasStates: states !== undefined,
         statesFailed: query.isError || (states === undefined && query.errorUpdateCount > 0),
+        /** Reads the states again. */
         retry,
+        /** Reads the persons again, after `isError`. */
+        retryRows,
     }
 }
 

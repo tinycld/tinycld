@@ -63,7 +63,11 @@ test.describe('the More drawer of a phone', () => {
         await expect(page.getByTestId('more-drawer')).toHaveCount(0)
         await held.release()
         await expect(heading(page, 'Help')).toBeFocused()
-        const trail = await page.evaluate(() => window.focusTrail)
+        // Longer than the steps of a move of the focus, which take some frames: a second one then shows in the trail
+        const trail = await page.evaluate(async () => {
+            for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame)
+            return window.focusTrail
+        })
         expect(trail?.filter(name => name !== 'nav-help')).toEqual(['Help'])
     })
 

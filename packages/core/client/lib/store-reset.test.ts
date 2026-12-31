@@ -221,6 +221,23 @@ test('a failed write of the owner stops neither the import nor the later resets'
     expect(localStorage.getItem('draft_test.owner')).toBeNull()
 })
 
+// The server can refuse the version of the app (close 4005): the same user then gets a new `Db`
+test('a new connection of the same user keeps the draft', async () => {
+    const app = await startApp()
+    const { currentDb, reopenStaleDb } = await import('@tinycld/core/client/lib/data')
+    await app.signIn(OWNER)
+    const useDraft = app.loadDraftStore()
+    useDraft.setState({ text: 'of the owner' })
+    const refused = currentDb()
+    if (refused === null) throw new Error('a signed-in user has no Db')
+    await untilPasses(() => expect(refused.connection.status()).toBe('open'))
+    const stale = vi.spyOn(refused.connection, 'status').mockReturnValue('stale')
+    onTestFinished(() => stale.mockRestore())
+    reopenStaleDb()
+    await untilPasses(() => expect(currentDb()).not.toBe(refused))
+    expect(useDraft.getState().text).toBe('of the owner')
+})
+
 test('a store whose saved state comes later is an error in the log', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())

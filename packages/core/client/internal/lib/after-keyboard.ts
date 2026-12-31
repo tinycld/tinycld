@@ -21,7 +21,12 @@ export function afterKeyboard(move: (isStillWanted?: () => boolean) => void): ()
         if (!isWanted) return
         holdLayerFocus()
         requestAnimationFrame(() => {
-            if (isWanted) move(() => isWanted)
+            if (!isWanted) return
+            // The move asks just before it moves: that ends the watch
+            move(() => {
+                stopWatch()
+                return isWanted
+            })
         })
     }
     const hides = Keyboard.addListener('keyboardDidHide', land)

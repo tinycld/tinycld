@@ -1,3 +1,4 @@
+import type { FlashListRef } from '@shopify/flash-list'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useCallback, useRef } from 'react'
 import { Platform, type ViewInstance } from 'react-native'
@@ -28,6 +29,16 @@ export function useFocusTarget() {
         wait.current = undefined
     }, [])
     return { ref, focus, forget }
+}
+
+/** Scrolls only when the row is not on the screen: the next row after a delete stays where it is. */
+export function showRow<Row extends { id: string }>(list: FlashListRef<Row> | null, rowId: string) {
+    const index = list?.props.data?.findIndex(({ id }) => id === rowId) ?? -1
+    if (list === null || index === -1) return false
+    const { startIndex, endIndex } = list.computeVisibleIndices()
+    const isOnScreen = index >= startIndex && index <= endIndex
+    if (!isOnScreen) void list.scrollToIndex({ index, viewPosition: 0.5 })
+    return true
 }
 
 /** Native does not tell where the focus is. */

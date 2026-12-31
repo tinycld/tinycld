@@ -7,7 +7,7 @@ import { Check } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 
 interface ColorChoiceProps {
-    /** The stored text. The server takes each text, so it can be no color of the list. */
+    /** The stored text. The server refuses a new wrong one, but a stored one can be no color of the list. */
     selected: string | null | undefined
     onSelect: (color: AvatarColor) => void
 }
