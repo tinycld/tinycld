@@ -277,7 +277,6 @@ describe('the default form of a host', () => {
     })
 })
 
-// `docs/v1/forms-speed.md` has the times of such a save
 // A visitor with no session fills a web form, and must get no list and no name of a member
 describe('a web form and persons', () => {
     const personColumn = { key: 'who', kind: 'user', label: 'Who', required: false, hidden: false }
@@ -301,6 +300,7 @@ describe('a web form and persons', () => {
     })
 })
 
+// `docs/v1/forms-speed.md` has the times of such a save
 test('stores a large form as it was sent, with one version for each save', async () => {
     const columns = Array.from({ length: 20 }, (_, i) => ({
         key: `c${i}`,

@@ -112,7 +112,7 @@ Rich text and Markdown fields are not built yet. No custom field has these kinds
 
 ## Persons
 
-A form has a Person field (one person, or a list) and a table can have a Person column (one person in a cell). A host with `kinds` permits both with `'user'`. A form that a visitor without an account gets must not permit `'user'`: the web form host does not.
+A form has a Person field (one person, or a list) and a table can have a Person column (one person in a cell). A host with no `kinds` permits both. A host with `kinds` permits both only with `'user'` in the list. A form that a visitor without an account gets must have `kinds` without `'user'`, as the web form host does.
 
 A built-in Person field is a `kind: 'user'` entry on a column of your record. Declare that column as `relation('users', { onDelete: 'setNull' })`, or with `multiple` for a list. The same applies to a `user` column of a table whose rows are records of your collection: the client writes it as any other cell, so the relation and the rules of your collection are what check it. For custom fields and custom tables, core checks each new person at a write.
 
