@@ -32,7 +32,10 @@ import {
  *   row first in view when the scroll started, and the rows opened between the
  *   two moved the content down.
  *
- * The file's shared member owns the 40 sales that two of the tests read.
+ * When the list leaves the top, each row stays in its element, so the focus stays on
+ * its row, and rows that came at the top do not move the list.
+ *
+ * The file's shared member owns the 40 sales that the tests with `p` read.
  */
 
 const GROUPS = 40
@@ -84,23 +87,14 @@ async function groupedByDay(p: Page) {
 // be in view).
 async function toTop(row: Locator, below = 0) {
     await scrollRowTo(row, below)
-    // Polled, not read once: the jump away from offset 0 turns the list's anchor
-    // on, and FlashList then corrects the offset over the next renders, so a read
-    // right after the scroll can see the row some rows away from where it settles.
-    await expect
-        .poll(
-            async () => {
-                const list = await listScroller(row)
-                const gap = await row.evaluate(
-                    (element, scroller) =>
-                        element.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
-                    list
-                )
-                return Math.abs(gap - below)
-            },
-            { message: `the row is ${below} px under the list top` }
-        )
-        .toBeLessThanOrEqual(1)
+    const gap = await row.evaluate(
+        (element, scroller) =>
+            element.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        await listScroller(row)
+    )
+    expect(Math.abs(gap - below), `the row is ${below} px under the list top`).toBeLessThanOrEqual(
+        1
+    )
 }
 
 /** Records the row's top edge on every frame until the returned stop is called. */
