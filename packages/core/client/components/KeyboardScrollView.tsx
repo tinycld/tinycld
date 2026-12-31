@@ -5,6 +5,10 @@ import {
 } from '@tinycld/core/client/internal/components/reveal-below-field'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
 import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
+import {
+    ShowInScrollContext,
+    useShowInScroll,
+} from '@tinycld/core/client/internal/lib/show-in-scroll'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { type ComponentProps, useMemo } from 'react'
 import { Platform, ScrollView, View } from 'react-native'
@@ -35,6 +39,7 @@ function PhoneScrollView({
     ref,
     onScroll,
     onFocus,
+    onScrollBeginDrag,
     spaceBelowField,
     ...props
 }: KeyboardScrollViewProps & { spaceBelowField: number }) {
@@ -50,16 +55,26 @@ function PhoneScrollView({
     const ownRef = reveal.ref
     useShowsField(ownRef, { hostRef: keyboard.hostRef, overlap: keyboard.cover?.overlap, isOff })
     const mergedRef = useMemo(() => mergeRefs([ref ?? null, ownRef]), [ref, ownRef])
+    const shown = useShowInScroll({ scrollRef: ownRef, offset: reveal.offset })
     const Scroller = Platform.OS === 'ios' ? ScrollWithInset : ScrollAboveKeyboard
     return (
-        <Scroller
-            scrollEventThrottle={16}
-            {...props}
-            ref={mergedRef}
-            onScroll={reveal.onScroll}
-            onFocus={reveal.onFocus}
-            keyboard={keyboard}
-        />
+        <ShowInScrollContext value={shown.show}>
+            <Scroller
+                scrollEventThrottle={16}
+                {...props}
+                ref={mergedRef}
+                onScroll={event => {
+                    reveal.onScroll(event)
+                    shown.onScrolled()
+                }}
+                onScrollBeginDrag={event => {
+                    shown.onDrag()
+                    onScrollBeginDrag?.(event)
+                }}
+                onFocus={reveal.onFocus}
+                keyboard={keyboard}
+            />
+        </ShowInScrollContext>
     )
 }
 

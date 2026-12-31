@@ -16,6 +16,8 @@ This document gives one outcome to each directory of `core/server/`.
 
 "Built" means that the function is in Ferrobase at this commit. "Planned" means that an approved Ferrobase spec has the function, but it is not built at this commit. 12 `removed` rows are mostly planned: `caldav`, `carddav`, `deliveryevents`, `editcheckpoint`, `maildomains`, `mailhost`, `mailproto`, `outboundstats`, `realtime`, `sendercontainment`, `sendquota`, `yjsdoc`. A lane that needs one of them waits for that Ferrobase part.
 
+**Built since, for live documents:** the pin of today has the rooms, the awareness, the access checks, `yjs.onAppend`, the versions, `yjs.state` and `yjs.apply` (`realtime`, `editcheckpoint`, `yjsdoc`). "Live documents" in `CONVERSION.md` says how to use them. A visitor of a share link cannot open a document yet (G164).
+
 ## Columns
 
 - **Lines:** Go lines, without test files.

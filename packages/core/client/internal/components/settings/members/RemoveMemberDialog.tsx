@@ -60,6 +60,9 @@ const workOptions = (name: string) => [
     },
 ]
 
+/** The persons below "Find the new owner": five rows of 44 and the note. */
+const HEIR_RESULTS_PX = 260
+
 /** Long enough for a list of counts. */
 const NEWS_MS = 12_000
 
@@ -170,7 +173,7 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
             testID="member-remove-dialog"
             onRestoreFocus={onRestoreFocus}
         >
-            <Dialog.Body>
+            <Dialog.Body spaceBelowField={HEIR_RESULTS_PX}>
                 <Refusal message={form.error ?? undefined} />
                 <Text className="text-sm text-foreground">
                     {`${name} loses the access at once. The sessions, the app passwords, an open invite and the devices for notifications go. The name and the avatar stay on the work.`}

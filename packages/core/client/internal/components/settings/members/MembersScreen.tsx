@@ -1,3 +1,4 @@
+import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import {
     ListMessage,
@@ -118,15 +119,17 @@ function MemberManager() {
                 accessibilityLabel={isWeb ? 'Members' : undefined}
                 className="flex-1 web:outline-none"
             >
-                <MemberList
-                    members={isError ? [] : found}
-                    onOpen={openMember}
-                    openedRow={openedRow}
-                    openedId={openedId}
-                    header={header}
-                    empty={<NoRows isError={isError} isReady={isReady} />}
-                    footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
-                />
+                <AboveKeyboard>
+                    <MemberList
+                        members={isError ? [] : found}
+                        onOpen={openMember}
+                        openedRow={openedRow}
+                        openedId={openedId}
+                        header={header}
+                        empty={<NoRows isError={isError} isReady={isReady} />}
+                        footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
+                    />
+                </AboveKeyboard>
             </View>
             <InviteDialog
                 key={`invite-${dialog.id}`}

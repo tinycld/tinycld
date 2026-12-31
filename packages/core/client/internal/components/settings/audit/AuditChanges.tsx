@@ -1,4 +1,5 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
+import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
 import {
     type AuditChoices,
     AuditFilters,
@@ -122,36 +123,42 @@ function Entries({ log, header, isFiltered, labelOfType, ...on }: EntriesProps) 
             tabIndex={-1}
             className="flex-1 web:outline-none"
         >
-            <FlashList<AuditEntry>
-                ref={list}
-                testID="audit-list"
-                data={entries}
-                extraData={openIds}
-                keyExtractor={({ id }) => id}
-                renderItem={({ item, index }) => (
-                    <ListColumn>
-                        <AuditRow
-                            entry={item}
-                            typeName={labelOfType(item.resource_type)}
-                            isOpen={openIds.has(item.id)}
-                            isFirst={index === 0}
-                            isLast={index === last}
-                            onToggle={() => toggle(item.id)}
-                        />
-                    </ListColumn>
-                )}
-                ListHeaderComponent={<ListColumn>{header}</ListColumn>}
-                ListEmptyComponent={
-                    <NoEntries log={log} isFiltered={isFiltered} onRetry={onRetry} />
-                }
-                ListFooterComponent={<ListEnd log={log} onShowBefore={onShowBefore} />}
-                // The place below is for the notice of new changes, which must not cover the last row
-                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 80 }}
-                // Else the list scrolls when a message comes into the header, and hides it
-                maintainVisibleContentPosition={{ disabled: true }}
-                // On a device, the first tap after a search would only close the keyboard
-                keyboardShouldPersistTaps="handled"
-            />
+            <AboveKeyboard>
+                <FlashList<AuditEntry>
+                    ref={list}
+                    testID="audit-list"
+                    data={entries}
+                    extraData={openIds}
+                    keyExtractor={({ id }) => id}
+                    renderItem={({ item, index }) => (
+                        <ListColumn>
+                            <AuditRow
+                                entry={item}
+                                typeName={labelOfType(item.resource_type)}
+                                isOpen={openIds.has(item.id)}
+                                isFirst={index === 0}
+                                isLast={index === last}
+                                onToggle={() => toggle(item.id)}
+                            />
+                        </ListColumn>
+                    )}
+                    ListHeaderComponent={<ListColumn>{header}</ListColumn>}
+                    ListEmptyComponent={
+                        <NoEntries log={log} isFiltered={isFiltered} onRetry={onRetry} />
+                    }
+                    ListFooterComponent={<ListEnd log={log} onShowBefore={onShowBefore} />}
+                    // The place below is for the notice of new changes, which must not cover the last row
+                    contentContainerStyle={{
+                        paddingHorizontal: 16,
+                        paddingTop: 4,
+                        paddingBottom: 80,
+                    }}
+                    // Else the list scrolls when a message comes into the header, and hides it
+                    maintainVisibleContentPosition={{ disabled: true }}
+                    // On a device, the first tap after a search would only close the keyboard
+                    keyboardShouldPersistTaps="handled"
+                />
+            </AboveKeyboard>
             <NewChanges isVisible={log.hasNew} onShow={showNew} />
         </View>
     )

@@ -1,6 +1,7 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
 import {
     type CommentActions,
     CommentItem,
@@ -27,10 +28,9 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
-import { type ReactNode, type Ref, type RefObject, useEffect, useRef, useState } from 'react'
+import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
 import {
     Keyboard,
     type LayoutChangeEvent,
@@ -90,24 +90,6 @@ export function CommentDrawer({ isOpen, ...props }: CommentDrawerProps) {
                 </AboveKeyboard>
             </DrawerContent>
         </Drawer>
-    )
-}
-
-/**
- * For the panel of a tablet, which does nothing for the keyboard while the window stays as high as it was. The content
- * ends at the top of the keyboard. A browser gives no size of its keyboard here, and nothing changes there.
- */
-function AboveKeyboard({ children }: { children: ReactNode }) {
-    const { hostRef, onHostLayout, cover } = useKeyboardCover(true)
-    return (
-        <View
-            ref={hostRef}
-            onLayout={onHostLayout}
-            className="min-h-0 flex-1"
-            style={{ paddingBottom: cover?.overlap ?? 0 }}
-        >
-            {children}
-        </View>
     )
 }
 
