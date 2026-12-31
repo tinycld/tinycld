@@ -1,5 +1,6 @@
 // A document that two people have open: their edits, their presence, an outage and a change of the right. The page is in
 // the fixture package `livestub`. `use-document-room.test.ts` of core has each case of the room itself.
+import { readFile } from 'node:fs/promises'
 import type { Browser, Page } from '@playwright/test'
 import { withName } from './comment-steps'
 import { type NewMember, newMemberOf } from './harness/accounts'
@@ -234,6 +235,197 @@ test('presence and an edit on a phone', async ({ page, browser, server, newMembe
     await expect(statusOf(other.page)).toHaveText('You can only read this document')
     // One line of the small text
     expect((await layoutSizeOf(statusOf(other.page))).height).toBeLessThanOrEqual(20)
+    await other.context.close()
+})
+
+test('a page whose record is not loaded says that it is offline, and opens by itself', async ({
+    page,
+    newMember,
+}) => {
+    const ann = await newMember()
+    const outage = await realtimeOutage(page)
+    await newPage(page, ann)
+    await typeAtEnd(page, 'Still here.')
+    await expect(statusOf(page)).toHaveText('')
+    // No part of the app holds the record of the page after the move
+    await openSettings(page)
+    outage.begin()
+    await page.goBack()
+    await expect(page.getByTestId('page-offline')).toHaveText(
+        'No connection to the server. This page opens when the connection is back.'
+    )
+    await expect(page.getByTestId('live-page')).toHaveCount(0)
+
+    await outage.end()
+    await expect(body(page)).toContainText('Still here.')
+    await expect(page.getByTestId('page-offline')).toHaveCount(0)
+})
+
+const lostWork = (page: Page) => page.getByTestId('lost-work')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** Presses "Save a copy" in the notice, and gives the name and the text of the file. */
+async function saveCopy(page: Page): Promise<{ name: string; text: string }> {
+    const started = page.waitForEvent('download')
+    await lostWork(page).getByRole('button', { name: 'Save a copy', exact: true }).click()
+    const download = await started
+    return {
+        name: download.suggestedFilename(),
+        text: await readFile(await download.path(), 'utf8'),
+    }
+}
+
+test('changes that wait while the right to edit is gone can be saved as a copy', async ({
+    page,
+    browser,
+    server,
+    newMember,
+}) => {
+    const ann = await withName(server, await newMember(), 'Ann')
+    const bea = await withName(server, await newMember(), 'Bea')
+    const path = await newPage(page, ann)
+    let outage: Awaited<ReturnType<typeof realtimeOutage>> | undefined
+    const other = await openPageAs(browser, bea, path, async second => {
+        outage = await realtimeOutage(second)
+    })
+    await typeAtEnd(page, 'Of Ann. ')
+    await expect(body(other.page)).toContainText('Of Ann.')
+
+    outage?.begin()
+    await expect(statusOf(other.page)).toHaveText('Offline')
+    await typeAtEnd(other.page, 'Of Bea.')
+    await button(page, 'Let others read').click()
+    await expect(page.getByTestId('live-access')).toHaveText('Others: read')
+    await outage?.end()
+
+    await expect(lostWork(other.page)).toContainText(
+        'You cannot change this document now. Your changes are sent when you can change it again.'
+    )
+    // The notice speaks, so the status says nothing
+    await expect(statusOf(other.page)).toHaveText('')
+    await expect(button(other.page, 'Open again')).toHaveCount(0)
+    const copy = await saveCopy(other.page)
+    expect(copy).toEqual({ name: `Page of ${ann.id}.md`, text: 'Of Ann. Of Bea.' })
+    await expect(lostWork(other.page)).toContainText('A copy is saved.')
+
+    // The changes stay, and go out when the right is back
+    await button(page, 'Let others edit').click()
+    await expect(body(page)).toContainText('Of Ann. Of Bea.')
+    await expect(lostWork(other.page)).toHaveCount(0)
+    await other.context.close()
+})
+
+test('a person who left the page is told that changes were not saved', async ({
+    page,
+    browser,
+    server,
+    newMember,
+}) => {
+    const ann = await withName(server, await newMember(), 'Ann')
+    const bea = await withName(server, await newMember(), 'Bea')
+    const path = await newPage(page, ann)
+    let outage: Awaited<ReturnType<typeof realtimeOutage>> | undefined
+    const other = await openPageAs(browser, bea, path, async second => {
+        outage = await realtimeOutage(second)
+    })
+
+    outage?.begin()
+    await expect(statusOf(other.page)).toHaveText('Offline')
+    await typeAtEnd(other.page, 'Left behind.')
+    await openSettings(other.page)
+    await button(page, 'Let others none').click()
+    await expect(page.getByTestId('live-access')).toHaveText('Others: none')
+    await outage?.end()
+
+    await expect(lostWork(other.page)).toContainText(`Changes to “Page of ${ann.id}” are not saved`)
+    await expect(lostWork(other.page)).toContainText(
+        'This document was deleted, or you can no longer open it.'
+    )
+    // With no copy, "Dismiss" asks first
+    await button(other.page, 'Dismiss').click()
+    await expect(other.page.getByText('Without a copy, you can lose these changes.')).toBeVisible()
+    await button(other.page, 'Cancel').click()
+    // With a copy saved, nothing is left to tell of
+    expect((await saveCopy(other.page)).text).toBe('Left behind.')
+    await expect(lostWork(other.page)).toHaveCount(0)
+    await other.context.close()
+})
+
+test('many notices of the shell scroll on a phone', async ({ page, newMember }) => {
+    const ann = await newMember()
+    await loginAs(page, ann.email, ann.password, { startAt: LIST })
+    const field = page.getByRole('textbox', { name: 'New page', exact: true })
+    const titles = [1, 2, 3, 4, 5].map(number => `Page ${number} of ${ann.id}`)
+    for (const title of titles) {
+        await field.fill(title)
+        await field.press('Enter')
+        await expect(field).toHaveValue('')
+    }
+
+    // By the keyboard, because the notices of the pages before cover the top of the app
+    for (const [index, title] of titles.entries()) {
+        await page.getByRole('link', { name: `Open ${title}`, exact: true }).press('Enter')
+        await canType(page)
+        await button(page, 'Write the locked part').press('Enter')
+        await expect(lostWork(page)).toHaveCount(index + 1)
+        await page.goBack()
+        await expect(body(page)).toHaveCount(0)
+    }
+    await page.setViewportSize(PHONE)
+
+    await expect(lostWork(page)).toHaveCount(titles.length)
+    const notices = await layoutSizeOf(page.getByTestId('lost-work-notices'))
+    expect(notices.height).toBeLessThanOrEqual(PHONE.height * 0.6)
+    await expect(lostWork(page).last()).not.toBeInViewport({ ratio: 1 })
+    await lostWork(page).last().scrollIntoViewIfNeeded()
+    await expect(lostWork(page).last()).toBeInViewport({ ratio: 1 })
+
+    // Only the region for a screen reader has the heading and the sentence in one text
+    const said = (number: number) =>
+        page.getByText(`Changes to “Page ${number} of ${ann.id}” are not saved. The server`)
+    await expect(said(5)).toHaveCount(1)
+    await lostWork(page).last().getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await page.getByTestId('lost-work-confirm').click()
+    await expect(lostWork(page)).toHaveCount(titles.length - 1)
+    // A notice that was said is not said again
+    await expect(said(4)).toHaveCount(0)
+})
+
+test('a refused change can be saved, and the document opens again, on a phone', async ({
+    page,
+    browser,
+    server,
+    newMember,
+}) => {
+    const ann = await withName(server, await newMember(), 'Ann')
+    const bea = await withName(server, await newMember(), 'Bea')
+    const path = await newPage(page, ann)
+    const other = await openPageAs(browser, bea, path)
+    await typeAtEnd(other.page, 'Kept text.')
+    await expect(body(page)).toContainText('Kept text.')
+    await other.page.setViewportSize(PHONE)
+
+    await button(other.page, 'Write the locked part').click()
+    await expect(lostWork(other.page)).toContainText('The server did not accept your changes.')
+    await expect(body(other.page)).toHaveAttribute('contenteditable', 'false')
+    await expect(statusOf(other.page)).toHaveText('')
+    const card = await layoutSizeOf(lostWork(other.page))
+    expect(card.width).toBeLessThanOrEqual(PHONE.width)
+    await expect(button(other.page, 'Open again')).toBeInViewport({ ratio: 1 })
+
+    // With no copy, "Open again" asks first
+    await button(other.page, 'Open again').click()
+    await expect(other.page.getByText('Your changes that are not saved are removed.')).toBeVisible()
+    await button(other.page, 'Cancel').click()
+    expect((await saveCopy(other.page)).text).toBe('Kept text.')
+    await button(other.page, 'Open again').click()
+
+    await expect(lostWork(other.page)).toHaveCount(0)
+    // The editor is on the new document: what it writes arrives
+    await canType(other.page)
+    await expect(body(other.page)).toContainText('Kept text.')
+    await typeAtEnd(other.page, ' And more.')
+    await expect(body(page)).toContainText('Kept text. And more.')
     await other.context.close()
 })
 

@@ -21,7 +21,11 @@ export default defineSchema({
             owner: relation('users', { required: true, onDelete: 'cascade' }),
             /** What the members who are not the owner can do */
             access: enumOf(['edit', 'read', 'none'], { required: true }),
-            body: yjs({ text: { field: 'body_text', from: 'xmlFragment:prosemirror' } }),
+            // No client can write `locked`, so a write of it is how a spec gets a refusal of the server
+            body: yjs({
+                protectedKeys: ['locked'],
+                text: { field: 'body_text', from: 'xmlFragment:prosemirror' },
+            }),
             body_text: text({ derived: true }),
         },
         // Who can write the body can also write the row, so the fields that decide this are of the owner alone

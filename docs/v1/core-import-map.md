@@ -276,10 +276,10 @@ No area waits as a whole. **Built since:** the pin has the server side of live d
 
 ### Client pieces that need a live connection
 
+The old client, `lib/realtime/client.ts`, `use-realtime-room.ts` and `protocols.ts`, is removed. A package uses `client/lib/realtime/use-document-room`.
+
 | Piece | Why it cannot work without the server |
 |---|---|
-| `core/lib/realtime/client.ts` | It is the client of the sync protocol (`yjs`, `y-protocols/sync`, `y-protocols/awareness`). |
-| `core/lib/realtime/use-realtime-room.ts` | It opens a room and makes the document and the presence state of that room. |
 | `core/components/PresenceAvatars.tsx` | It shows the other users of a room. Without a room there are none. |
 
 `calc`, `text` and `boards` import these pieces. The design already blocks those three packages on Yjs. `mail`, `drive` and `books` do not import them.
@@ -290,8 +290,6 @@ Test files are not in this table.
 
 | File (in `core/`) | Area | Without a live connection |
 |---|---|---|
-| `lib/realtime/client.ts` | `editor` | Does not work. |
-| `lib/realtime/use-realtime-room.ts` | `editor` | Does not work. |
 | `lib/realtime/use-remote-awareness.ts` | `editor` | Gives an empty list. It imports types only. |
 | `lib/realtime/use-y-undo-manager.ts` | `editor` | Works on a local document. |
 | `components/PresenceAvatars.tsx` | `editor` | Shows no users. |

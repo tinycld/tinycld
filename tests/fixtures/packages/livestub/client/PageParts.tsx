@@ -1,6 +1,7 @@
 import { usePackage } from '@ferrobase/client/react'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
+import type { DocumentRoom } from '@tinycld/core/client/lib/realtime/types'
 import { useDocumentRoom } from '@tinycld/core/client/lib/realtime/use-document-room'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
@@ -14,6 +15,15 @@ export function SecondPart({ body }: { body: string | null }) {
         <Text testID="live-second" className="text-muted-foreground">
             {`${status}, ${right}`}
         </Text>
+    )
+}
+
+/** An edit that the server refuses for good, as one that only server code can make. */
+export function LockedWrite({ doc }: { doc: DocumentRoom['doc'] }) {
+    return (
+        <Button size="sm" variant="outline" onPress={() => doc?.getMap('locked').set('at', 1)}>
+            <ButtonText>Write the locked part</ButtonText>
+        </Button>
     )
 }
 
