@@ -9,6 +9,11 @@ export const EDITOR_READY = 'editor-ready'
 export const APP_INIT = 'init'
 /** Host to page: puts the caret in the editor. The payload is a `FocusPosition` of `host-commands.ts`. */
 export const APP_FOCUS = 'focus'
+/**
+ * Host to page, after `focus`: a text that the user typed before the page had the focus. It goes to the place of the caret
+ * at that focus, before what the user typed since.
+ */
+export const APP_TYPED = 'typed'
 /** Host to page: `{ bottom }`, how much of the page the keyboard covers, in CSS pixels. */
 export const APP_KEYBOARD_INSET = 'keyboard-inset'
 /** Page to host, with no namespace: the state for the toolbar. It is the whole state each time. */

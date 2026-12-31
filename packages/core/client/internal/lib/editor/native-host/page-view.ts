@@ -26,11 +26,14 @@ export const isPlaced = ({ width, height }: Size) =>
 export const hiddenInputProps = (isWanted: boolean) =>
     ({
         editable: isWanted,
-        // Each key goes away
-        value: '',
         caretHidden: true,
-        // Enter would take the focus away, and Android would give it to another view
-        submitBehavior: 'submit',
+        // The keys go on to the text of the page (`takeEarly` of `focus-input.ts`). The keyboard does not see that text, so
+        // it would begin each of them with a capital
+        autoCapitalize: 'none',
+        // Enter is a new line in a page too. In an input of one line it would take the focus away, and Android would give
+        // it to another view
+        multiline: true,
+        submitBehavior: 'newline',
         importantForAccessibility: 'no-hide-descendants',
         importantForAutofill: 'no',
     }) as const

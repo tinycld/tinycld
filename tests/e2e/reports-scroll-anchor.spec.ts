@@ -6,6 +6,7 @@ import {
     chooseOption,
     holdRuns,
     listScroller,
+    openReportStub,
     openReportsHub,
     SALES_SOURCE,
     saveNewReport,
@@ -31,7 +32,10 @@ import {
  *   row first in view when the scroll started, and the rows opened between the
  *   two moved the content down.
  *
- * The file's shared member owns the 40 sales that two of the tests read.
+ * When the list leaves the top, each row stays in its element, so the focus stays on
+ * its row, and rows that came at the top do not move the list.
+ *
+ * The file's shared member owns the 40 sales that the tests with `p` read.
  */
 
 const GROUPS = 40
@@ -83,23 +87,14 @@ async function groupedByDay(p: Page) {
 // be in view).
 async function toTop(row: Locator, below = 0) {
     await scrollRowTo(row, below)
-    // Polled, not read once: the jump away from offset 0 turns the list's anchor
-    // on, and FlashList then corrects the offset over the next renders, so a read
-    // right after the scroll can see the row some rows away from where it settles.
-    await expect
-        .poll(
-            async () => {
-                const list = await listScroller(row)
-                const gap = await row.evaluate(
-                    (element, scroller) =>
-                        element.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
-                    list
-                )
-                return Math.abs(gap - below)
-            },
-            { message: `the row is ${below} px under the list top` }
-        )
-        .toBeLessThanOrEqual(1)
+    const gap = await row.evaluate(
+        (element, scroller) =>
+            element.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        await listScroller(row)
+    )
+    expect(Math.abs(gap - below), `the row is ${below} px under the list top`).toBeLessThanOrEqual(
+        1
+    )
 }
 
 /** Records the row's top edge on every frame until the returned stop is called. */
@@ -355,6 +350,53 @@ function jumps(frames: Frame[]): Jumps {
 }
 
 test.describe('scroll position on web', () => {
+    test('a row keeps the focus when the list leaves the top', async ({ p }) => {
+        await groupedByDay(p)
+        const row = rowOf(p, dayOf(10))
+        await row.focus()
+        const last = rowOf(p, dayOf(GROUPS - 1))
+        await expect(last).not.toBeAttached()
+        await toTop(rowOf(p, dayOf(25)))
+        // The list draws the last row only in its render after the scroll
+        await expect(last).toBeAttached()
+        await expect(row).toBeFocused()
+    })
+
+    test('a new first row at the top does not move the list when it leaves the top', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        const team = await seedAnchorSales(p)
+        const other = await p.context().newPage()
+        await other.goto('/a/settings')
+        await openReportStub(other)
+        await groupedByDay(p)
+        // The list holds a row only away from the top, so it goes away and back first
+        const list = await listScroller(rowOf(p, dayOf(0)))
+        await toTop(rowOf(p, dayOf(25)))
+        await expect(rowOf(p, dayOf(GROUPS - 1))).toBeAttached()
+        await list.evaluate(scroller => scroller.scrollTo(0, 0))
+        await expect(rowOf(p, dayOf(0))).toBeInViewport()
+        await seedStub(other, {
+            sales: [{ team, customer: 'Earlier', amount: 1, cost: 1, quantity: 1, day: dayOf(-1) }],
+        })
+        // A report runs again when the app comes back to the foreground
+        await p.evaluate(() => {
+            document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+        })
+        await expect(rowOf(p, dayOf(-1))).toBeInViewport()
+        const offsets = await list.evaluate(async scroller => {
+            const found: number[] = []
+            scroller.scrollBy(0, 30)
+            for (let i = 0; i < 30; i++) {
+                await new Promise(requestAnimationFrame)
+                found.push(scroller.scrollTop)
+            }
+            return found
+        })
+        expect(offsets).toEqual(offsets.map(() => 30))
+    })
+
     test('rows opening above a still list keep the row in view in place', async ({
         freshMember,
     }) => {

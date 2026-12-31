@@ -84,11 +84,13 @@ test('the hidden input can take the focus only during an edit', () => {
     expect(hiddenInputProps(true).editable).toBe(true)
 })
 
-test('the hidden input keeps no text, stays at Enter, and a screen reader does not see it', () => {
+test('the hidden input keeps each key, also Enter, and a screen reader does not see it', () => {
     for (const isEditing of [true, false]) {
+        expect(hiddenInputProps(isEditing)).not.toHaveProperty('value')
         expect(hiddenInputProps(isEditing)).toMatchObject({
-            value: '',
-            submitBehavior: 'submit',
+            multiline: true,
+            submitBehavior: 'newline',
+            autoCapitalize: 'none',
             importantForAccessibility: 'no-hide-descendants',
             importantForAutofill: 'no',
         })

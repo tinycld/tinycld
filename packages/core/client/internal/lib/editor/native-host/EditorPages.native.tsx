@@ -1,3 +1,4 @@
+import { isEditorFocused } from '@tinycld/core/client/internal/lib/shortcuts/editor-focus-state'
 import { markAsNoUserField } from '@tinycld/core/client/ui/overlay/user-field'
 import { One } from 'one'
 import { createRef, useCallback, useEffect, useSyncExternalStore } from 'react'
@@ -77,9 +78,19 @@ function BlurForPress() {
     return null
 }
 
-/** The user can press on a text while another input has the focus. The keys must not go on to that input. */
+/**
+ * The user can press on a text while another input has the focus, and the keys must not go on to that input. With no
+ * input, the keyboard opens now, and not when the page is ready: the first page of the app needs one to two seconds. The
+ * page of an open edit keeps the focus until it moves, because it takes the keys itself.
+ */
 function takeFocusForPress() {
-    if (otherInput()) hiddenInput.current?.focus()
+    if (!isEditorFocused()) hiddenInput.current?.focus()
+}
+
+/** Android ignores it when a key came that JS did not hear of yet. `noteText` then gets that key. */
+function emptyHiddenInput() {
+    hiddenInput.current?.clear()
+    focusInput.noteText('')
 }
 
 function HiddenInput() {
@@ -91,6 +102,9 @@ function HiddenInput() {
     useEffect(() => {
         focusInput.note({ isWanted, isReady: false })
         return onDrawn(() => focusInput.note({ isWanted, isReady: true }))
+    }, [isWanted])
+    useEffect(() => {
+        if (!isWanted) emptyHiddenInput()
     }, [isWanted])
     useEffect(() => () => focusInput.note(null), [])
     useEffect(() => focusInput.onPress(takeFocusForPress), [])
@@ -104,6 +118,7 @@ function HiddenInput() {
                 ref={setHiddenInput}
                 onFocus={() => focusInput.noteFocus(true)}
                 onBlur={() => focusInput.noteFocus(false)}
+                onChangeText={focusInput.noteText}
                 {...hiddenInputProps(isWanted)}
             />
         </View>

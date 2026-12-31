@@ -183,6 +183,78 @@ test('the end of another window is told one time', () => {
     expect(heard).toHaveBeenCalledOnce()
 })
 
+/** An input that is enabled and has the focus, for one edit. */
+function typing() {
+    const input = createFocusInput()
+    const end = input.want()
+    input.noteFocus(true)
+    return { input, end }
+}
+
+test('the page takes one time what the user typed before the blur, and only the new part after the next one', () => {
+    const { input } = typing()
+    input.noteText('h')
+    input.noteText('he')
+    expect(input.takeEarly()).toBe('')
+    input.noteFocus(false)
+    expect(input.takeEarly()).toBe('he')
+    expect(input.takeEarly()).toBe('')
+    input.noteFocus(true)
+    input.noteText('hell')
+    input.noteFocus(false)
+    expect(input.takeEarly()).toBe('ll')
+})
+
+test('a text that the user deletes again is no early key', () => {
+    const { input } = typing()
+    input.noteText('one')
+    input.noteFocus(false)
+    input.takeEarly()
+    input.noteFocus(true)
+    input.noteText('on')
+    input.noteText('ona')
+    input.noteFocus(false)
+    expect(input.takeEarly()).toBe('a')
+})
+
+test('the keys of an edit that is over do not come in the next one, also when Android sends them late', () => {
+    const { input, end } = typing()
+    input.noteText('old')
+    input.noteFocus(false)
+    end()
+    expect(input.takeEarly()).toBe('')
+    input.noteText('older')
+    input.want()
+    input.noteFocus(true)
+    input.noteText('oldernew')
+    input.noteFocus(false)
+    expect(input.takeEarly()).toBe('new')
+})
+
+test('a work after a press waits until the hidden input was told of it', async () => {
+    const input = createFocusInput()
+    const steps: string[] = []
+    input.onPress(() => steps.push('told'))
+    await input.afterPress()
+    input.note({ isWanted: false, isReady: true })
+    input.wantForPress()
+    const wait = input.afterPress().then(() => steps.push('work'))
+    await Promise.resolve()
+    expect(steps).toEqual([])
+    input.note(ENABLED)
+    await wait
+    expect(steps).toEqual(['told', 'work'])
+})
+
+test('the wait after a press ends with the press', async () => {
+    const input = createFocusInput()
+    input.note({ isWanted: false, isReady: true })
+    const end = input.wantForPress()
+    const wait = input.afterPress()
+    end()
+    await expect(wait).resolves.toBeUndefined()
+})
+
 beforeEach(() => {
     vi.useFakeTimers()
 })
