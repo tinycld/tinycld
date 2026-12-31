@@ -41,9 +41,17 @@ Plugins also hold rules of the app. The message of each says what to use.
 | Plugin | It refuses |
 |---|---|
 | `banned-imports.grit` | An import that core replaces (`Image`, `Modal` and `KeyboardAvoidingView` of `react-native`, `useMutation` of TanStack Query, `zustand`, `useYjsDocument`, `test` and `expect` of Playwright in a spec), and each Expo module |
+| `form-rules.grit` | `rules` on a `Controller` or in `useController`, a `canSubmit` that does not read `isValid`, `z.coerce` and `z.preprocess` in client and shared code (`tsc` finds a `transform` to another type) |
+| `secure-input.grit` | An input with `secureTextEntry` and no `textContentType`: `password`, `newPassword`, or `none` for a secret that is no password of a user |
 | `users-read.grit` | `ferrobaseSchema.users` outside `use-users.ts`: use `useUsers()` |
+| `raw-colors.grit` | In UI code, a color value (`#…`, `rgb()`, `hsl()`, or a named color in a prop) and a class of the Tailwind palette, such as `bg-white`: use a token or `useThemeColor` |
+| `sideways-scroll.grit` | `horizontal` on a `ScrollView` or a list, and a class `overflow-x-auto` or `overflow-x-scroll`. A table never scrolls sideways; the list in the plugin has the two places that are no table |
+| `jsx-return.grit` | In the returned JSX: a `.map()`, `cond && <X />`, and a ternary whose arm is a fragment, an element with elements in it, or a component of ours. Make the list above the return, and give the component an `isVisible` prop |
+| `own-mocks.grit` | `vi.mock` of a module of TinyCld: a relative path, `~/` or `@tinycld/`. The list in the plugin has the test files that still do it. It only gets shorter |
 | `spec-skips.grit` | A skipped test. Only `test.skip(!isPackageLinked(…), …)`, for an optional peer, is permitted |
-| `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template |
+| `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template, a `find` of server code with no `limit` or no `fields` (a read that must give every row and fail above the limit of Ferrobase has `// No limit: <reason>` in its options) |
+
+`scripts/gap-numbers.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a comment with "interim" and no gap number, and a gap number with no row in `FERROBASE-GAPS.md`.
 
 `scripts/app-text.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a word for something outside the repo that serves more than one organization, a link to a help topic that does not exist or whose package can be absent, an example host for the server in a help topic, and `Ctrl` or `Cmd` there.
 

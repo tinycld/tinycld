@@ -84,7 +84,7 @@ function gitFiles(dir) {
 }
 
 /** The files of core are those of this repo. A feature in `packages/` is a repo of its own, or a directory with no git. */
-function filesOf(name) {
+export function filesOf(name) {
     if (name === 'core') return gitFiles(APP_DIR)
     const root = `packages/${name}`
     if (existsSync(join(APP_DIR, root, '.git')))

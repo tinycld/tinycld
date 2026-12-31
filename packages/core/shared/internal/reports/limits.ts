@@ -1,7 +1,7 @@
 // The limits of the definition of a report. Check both before you send a definition: the refusal of the client needs no
 // server, and a save that is much too large ends in a time limit with no reason.
 //
-// Both are an interim. The hook of a save parses a new definition, and has 100 ms. The slowest definition inside the limits
+// Both are an interim (see G120 of FERROBASE-GAPS.md). The hook of a save parses a new definition, and has 100 ms. The slowest definition inside the limits
 // passes with 14 ms on an M4 Pro. Keep a factor of 6 or more for slow servers: with two times these numbers it needed 33 ms
 // there, and saves failed on a CI runner. The parts set the time, not the bytes.
 

@@ -57,6 +57,7 @@ async function heirOf({ user, actor, self, db }: Context): Promise<string | null
                 id: { _neq: user.id },
             },
             orderBy: [{ field: 'id', direction: 'asc' }],
+            fields: ['id'],
             limit: 1,
         })
         if (first !== undefined) return first.id
@@ -72,6 +73,7 @@ async function sharesOfUser(userId: string, { db, deadline }: Work) {
         const found = await db.find('core/report_shares', {
             where: { user: { _eq: userId }, id: { _gt: after } },
             orderBy: BY_ID,
+            fields: ['report'],
             limit: PAGE,
         })
         deadline.check()
@@ -99,6 +101,7 @@ async function ownedOfShared(userId: string, work: Work): Promise<ReadonlySet<st
         const found = await db.find('core/reports', {
             where: { id: { _in: ids.slice(start, start + MOST_VALUES) }, owner: { _eq: userId } },
             fields: ['id'],
+            limit: MOST_VALUES,
         })
         for (const { id } of found) owned.add(id)
         deadline.check()
@@ -144,6 +147,8 @@ async function planMoves(context: Context) {
     const open = await db.find('core/reports', {
         where: { owner: { _eq: user.id }, ...OPEN },
         fields: ['id'],
+        // `toMove` counted them in this transaction
+        limit: MOST_MOVED,
     })
     deadline.check()
     return { heir, open: open.map(({ id }) => id), draftsKept }

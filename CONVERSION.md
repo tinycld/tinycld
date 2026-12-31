@@ -1093,6 +1093,7 @@ function ColorField({ control }: { control: Control<BinValues> }) {
 - **A dialog closes only when `markSaved(changes).isClean` is true.** The inputs stay open during a save, so the user can type more before the answer. With a plain `onClose()` that text is gone with no word. Do not read `isDirty` in `onSuccess`: it is of the last render. A settings form does not need `isClean`.
 - **Keep Save off while `save.isPending` or `live.isReading` is true**, also for the Enter key and the shortcut. With two saves open at the same time, the second one can write over a value that another person saved between them, with no note.
 - **The schema gives the type that it takes** (`trim()` is right): the form shows the checked values. Do not use `z.coerce`, `z.preprocess` or a `transform` to another type. tsc finds the `transform`. It finds `z.coerce` only when you name the type, as in `useLiveForm<BinValues>({ … })`, and it never finds `z.preprocess`: with no name, the type of the field becomes `unknown`. Change the names or types of the columns in `valuesOf` and in `mutationFn`, and write there only the keys that `changes` has.
+- **An input with `secureTextEntry` has a `textContentType`:** `password` or `newPassword` for the password of the user, and `none` for each other secret, such as the password of a file, because iOS would else offer a password.
 - **Give each key of the schema an input that shows its error.** For a field with no input on the screen, a stored value that the schema refuses stops the save with a message, such as "Note: Too long", and the user cannot correct it.
 - **The note** is in `TextInput`, `TextAreaInput`, `NumberInput`, `SelectInput`, `Toggle`, `RadioInput`, `ButtonGroup` and `MultiSelectInput`. It cuts a long value, and "Show all" shows the rest. For another control use `FieldNote`, as `ColorField`. An input with `hideError` shows no note: then draw it with `FieldNote` too.
 - For the question before the user leaves, give `isDirty` to `useLeaveGuard` of `@tinycld/core/client/lib/use-leave-guard`. A text that the user types while the row loads is a change too: it stays, and gets a note when the row comes. So the inputs need no lock during the load.
@@ -3552,7 +3553,11 @@ hooks.offboard(async ({ user, to, db }) => {
     if (to !== null && to.role !== 'guest') return
     // Ferrobase gave the links to the new owner before this hook. A guest cannot read them, so nobody could close them
     const where = { owner: { _eq: (to ?? user).id }, is_active: { _eq: true } }
-    const open = await db.find('widgets/share_links', { where })
+    const open = await db.find('widgets/share_links', {
+        where,
+        // No limit: a link after a limit would stay open
+        fields: ['id'],
+    })
     for (const { id } of open) await db.update('widgets/share_links', id, { is_active: false })
     return { linksClosed: open.length }
 })
@@ -4581,7 +4586,7 @@ export const widgetFiles = collection(
 
 **The pin `fb8af7eb`: delete the data directory of each clone.** The server does not start on a data directory of an older pin (code `storage`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. Delete `../<clone>-build` too: `ferrobase build` refuses the format of an older pin. Then run `../ferrobase/ferrobase types --app .`.
 
-**At this pin, a read of server code has bounds** (G123). A `db.find` with no `limit` fails with `too_many_rows` when more than 10,000 rows match: it never gives a part. Each `db.get` and `db.find` fails with `result_too_large` above a quarter of the memory of the call: 4 MiB in a job or a route, 32 MiB in a hook. So a read of many rows has a `limit` and pages by an `orderBy` cursor, and a read of large rows names its `fields`. The full rules are in "db.find" of the `README.md` of Ferrobase.
+**At this pin, a read of server code has bounds** (G123). A `db.find` with no `limit` fails with `too_many_rows` when more than 10,000 rows match: it never gives a part. Each `db.get` and `db.find` fails with `result_too_large` above a quarter of the memory of the call: 4 MiB in a job or a route, 32 MiB in a hook. So a read of many rows has a `limit` and pages by an `orderBy` cursor, and a read of large rows names its `fields`. The full rules are in "db.find" of the `README.md` of Ferrobase. The lint asks each `db.find` of server code for `limit` and `fields`. A read that must give every row, and fail above 10,000, has no `limit` and says why in a comment in its options: `// No limit: <reason>`.
 
 The pin `6fcd7676` has these. No code of core uses them yet, but for the SQL read: `packages/core/server/internal/quota/use-by-user.ts` is an example of it. The lane that needs one uses it, and moves the text to a recipe. The full text is in the `README.md` of Ferrobase, in the section that each part names.
 

@@ -140,12 +140,14 @@ async function newlyMentioned(
     return ids.filter(id => !known.has(id))
 }
 
-/** A guest cannot see the people of the organization, so a guest mentions nobody. */
+/** The roles that see the people of the organization. A guest does not, and an empty role gives no access. */
+const MAY_MENTION: ReadonlySet<string> = new Set(['owner', 'admin', 'member'])
+
 async function canMention(db: Tx, { comment, isOfServer }: MentionInput): Promise<boolean> {
     const { author } = comment
     if (author === null) return isOfServer === true
     const [person] = await activeUsers(db, { ids: [author] })
-    return person !== undefined && person.role !== 'guest'
+    return person !== undefined && MAY_MENTION.has(person.role)
 }
 
 /**

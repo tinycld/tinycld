@@ -82,6 +82,9 @@ export function ToastRenderer() {
     }, [])
     const placement = useToastPlacement()
     const inertExemptRef = useInertExempt()
+    const cards = toasts.map(toast => (
+        <ToastCard key={toast.id} toast={toast} edge={placement.edge} />
+    ))
 
     return (
         // Also with no toast: a screen reader says what comes into a live region that it already knows, and it can miss
@@ -98,9 +101,7 @@ export function ToastRenderer() {
                 style={{ position: 'absolute', gap: 8, ...placement.style }}
                 pointerEvents="box-none"
             >
-                {toasts.map(toast => (
-                    <ToastCard key={toast.id} toast={toast} edge={placement.edge} />
-                ))}
+                {cards}
             </View>
         </OverlayPortal>
     )

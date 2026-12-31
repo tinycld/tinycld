@@ -84,6 +84,7 @@ async function removeInParts(
             const rows = await tx.find('group_members', {
                 where: { user: { _in: [...userIds] }, id: { _gt: last } },
                 orderBy: [{ field: 'id', direction: 'asc' }],
+                fields: ['group_id', 'user'],
                 limit: PART,
             })
             const end = rows.at(-1)
@@ -99,6 +100,8 @@ async function rowsOfGuests(db: Tx, rows: readonly Membership[]) {
     const guests = await db.find('users', {
         where: { id: { _in: [...new Set(rows.map(({ user }) => user))] }, role: { _eq: 'guest' } },
         fields: ['role'],
+        // `rows` is one part
+        limit: PART,
     })
     const ids = new Set(guests.map(({ id }) => id))
     return rows.filter(({ user }) => ids.has(user))

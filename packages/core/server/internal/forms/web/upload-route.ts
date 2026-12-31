@@ -124,6 +124,7 @@ async function overRate(ctx: RouteContext<true>, publication: string, bytes: num
     if (!isNetworkAllowed) {
         return tooMany(HOUR_MS, 'Too many files from your network. Try again in an hour.')
     }
+    // Full authority: the counts of a limit are of no user, and a visitor has no session
     const server = { db: ctx.admin.db, kv }
     const isAllowed =
         (await allowRequest(server, { ...UPLOAD_BYTES, cost: bytes }, publication)) &&

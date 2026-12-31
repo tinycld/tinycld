@@ -14,6 +14,7 @@ type Finder = Pick<ReadDb, 'find'>
 export async function ruleSecret(db: Finder, ruleId: string, actionUid: string) {
     const [row] = await db.find('core/rule_secrets', {
         where: { _and: [{ rule: { _eq: ruleId } }, { action_uid: { _eq: actionUid } }] },
+        fields: ['value'],
         limit: 1,
     })
     return row?.value ?? null

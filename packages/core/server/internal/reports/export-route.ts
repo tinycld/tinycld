@@ -248,7 +248,7 @@ export async function exportRoute(request: Request, ctx: RouteContext): Promise<
             title = definition.title
             return openFile(body, definition, ctx, signal)
         })
-        // Before the answer: nobody gets a file that the log does not have
+        // Before the answer: nobody gets a file that the log does not have. Full authority: no client may write the log
         await auditEvent(ctx.admin.db, {
             key: null,
             verb: 'report.export',

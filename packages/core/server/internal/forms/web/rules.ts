@@ -116,6 +116,7 @@ function sendsToAnswer(actions: unknown) {
 async function autoReplyRule(tx: Tx, form: string): Promise<string | null> {
     const found = await tx.find('core/rules', {
         where: { trigger_ref: { _eq: FORM_SUBMITTED_TRIGGER }, enabled: { _eq: true } },
+        fields: ['name', 'trigger_config', 'actions'],
         limit: MOST_RULES + 1,
     })
     if (found.length > MOST_RULES) {
@@ -153,6 +154,7 @@ async function checkNumberOnForm(tx: Tx, id: unknown, form: string) {
         const page = await tx.find('core/rules', {
             where: { ...ON_FORM_RULES, id: { _gt: after } },
             orderBy: [{ field: 'id', direction: 'asc' }],
+            fields: ['trigger_config'],
             limit: RULES_IN_PAGE,
         })
         others += page.filter(
@@ -183,6 +185,7 @@ provideRuleCheck(async (rule: Row, tx) => {
     if (!sendsToAnswer(rule.actions)) return
     const [open] = await tx.find('core/form_publications', {
         where: { form: { _eq: form }, require_pow: { _eq: false } },
+        fields: ['id'],
         limit: 1,
     })
     if (open === undefined) return

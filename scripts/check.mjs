@@ -295,6 +295,14 @@ export const steps = [
         () =>
             run(process.execPath, ['scripts/app-text.mjs', ...(only === undefined ? [] : [only])]),
     ],
+    [
+        'gap numbers',
+        () =>
+            run(process.execPath, [
+                'scripts/gap-numbers.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]

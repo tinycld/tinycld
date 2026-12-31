@@ -32,6 +32,7 @@ export function GroupShareSection<Role extends string>(props: GroupShareSectionP
     const [isPicking, setIsPicking] = useState(false)
     const isEmpty = isReady && !isError && grants.length === 0
     if (!canManage && isEmpty) return null
+    const sharedGroupIds = new Set(grants.map(({ groupId }) => groupId))
     return (
         <View testID="group-share-section" className="mt-4 gap-2">
             <View className="flex-row items-center justify-between">
@@ -50,7 +51,7 @@ export function GroupShareSection<Role extends string>(props: GroupShareSectionP
             <GrantList grants={grants} roles={roles} canManage={canManage} {...listActions} />
             <GroupPicker
                 isVisible={isPicking && !isError}
-                excludeIds={new Set(grants.map(({ groupId }) => groupId))}
+                excludeIds={sharedGroupIds}
                 roles={roles}
                 onPick={onAdd}
                 onClose={() => setIsPicking(false)}

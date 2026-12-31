@@ -45,9 +45,21 @@ const links = fields['sharestub/share_links']
 const DOWNLOAD_LIMITS = { lifetime: 2, perDay: 0 }
 const notFound = () => new Response('Not found', { status: 404 })
 
+const LINK_FIELDS = [
+    'token',
+    'role',
+    'is_active',
+    'expires_at',
+    'document',
+    'owner',
+    'downloads',
+    'day_downloads',
+    'download_day',
+] as const
+
 async function rowOf(db: ReadDb, key: ShareLinkKey) {
     const where = 'token' in key ? eq(links.token, key.token) : eq(links.id, key.id)
-    const [row] = await db.find('sharestub/share_links', { where, limit: 1 })
+    const [row] = await db.find('sharestub/share_links', { where, fields: LINK_FIELDS, limit: 1 })
     return row ?? null
 }
 
@@ -107,7 +119,10 @@ async function addressOf(db: ReadDb, link: CheckedShareLink, use: ShareFileUse) 
     return { url: `/api/${SCOPE}/share/file?fileToken=${fileToken}`, endsAt }
 }
 
-/** Runs `run` for an open session. */
+/**
+ * Runs `run` for an open session. A visitor has no user, so no rule gives the link or its counts: the routes use
+ * `ctx.admin.db`, and the check of the link or the session is the access.
+ */
 const withSession = (
     request: Request,
     ctx: PublicContext,

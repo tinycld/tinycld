@@ -62,8 +62,48 @@ test('server code writes SQL as a tagged template', () => {
     )
 })
 
+test('server code reads rows with a limit and named fields', () => {
+    check(
+        'packages/widgets/server/orders.ts',
+        [
+            "db.find('widgets/orders')",
+            "db.find('widgets/orders', { where })",
+            "tx.find('widgets/orders', { where, limit: 1 })",
+            "ctx.admin.db.find(ORDERS, { fields: ['id'] })",
+            "server.db.as(actor).find('widgets/orders', { where, orderBy })",
+            "db.find('widgets/orders', { where, fields, limitless })",
+            "db.find('widgets/orders', { where }) // No limit: outside the options",
+        ],
+        [
+            "db.find('widgets/orders', { where, fields: ['id'], limit: 1 })",
+            "tx.find('widgets/orders', { where, fields, limit })",
+            'server.db.as(actor).find(collection, query)',
+            'rows.find(isOpen)',
+            'rows.find(row => row.id === id)',
+        ]
+    )
+    const all = (comment, fields) => [
+        "db.find('widgets/links', {",
+        '    where,',
+        `    ${comment}`,
+        `    ${fields}`,
+        '})',
+    ]
+    const files = {
+        'packages/widgets/server/a.ts': all('// No limit: each link must close', "fields: ['id'],"),
+        'packages/widgets/server/b.ts': all('// No limit:', "fields: ['id'],"),
+        'packages/widgets/server/c.ts': all('// No limit: each link must close', ''),
+    }
+    const found = refusedLines(files)
+    assert.deepEqual(
+        Object.values(found).map(lines => lines.length),
+        [0, 1, 1]
+    )
+})
+
 test('a generic rule names nothing of TinyCld', () => {
-    for (const name of ['seed-clock', 'live-query-inner-join', 'role-by-name', 'sql-text']) {
+    const names = ['seed-clock', 'live-query-inner-join', 'role-by-name', 'sql-text', 'find-bounds']
+    for (const name of names) {
         const rule = readFileSync(
             new URL(`../biome-plugins/ferrobase/${name}.grit`, import.meta.url),
             'utf8'

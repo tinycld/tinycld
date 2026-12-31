@@ -77,6 +77,7 @@ const mentionsAfter = (
             id: { _gt: after },
         },
         orderBy: [{ field: 'id', direction: 'asc' }],
+        fields: ['comment_id', 'mentioned_user'],
         limit: PAGE,
     })
 
@@ -101,7 +102,13 @@ async function deleteLost(
     pkg: string
 ): Promise<number> {
     const where = { id: { _in: found.map(({ id }) => id) } }
-    const lost = await lostOf(tx as CommentIds, collection, await tx.find(MENTIONS, { where }))
+    const still = await tx.find(MENTIONS, {
+        where,
+        fields: ['comment_id', 'mentioned_user'],
+        // `found` is one page
+        limit: PAGE,
+    })
+    const lost = await lostOf(tx as CommentIds, collection, still)
     if (lost.length === 0) return 0
     const notices = await Promise.all(
         lost.map(({ comment_id, mentioned_user }) =>

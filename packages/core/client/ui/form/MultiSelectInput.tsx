@@ -60,6 +60,15 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
     const errorId = useId()
     const selected: string[] = Array.isArray(field.value) ? field.value : []
     const onToggle = (value: string) => field.onChange(toggled(options, selected, value))
+    const rows = options.map((option, index) => (
+        <MultiSelectRow
+            key={option.value}
+            ref={index === 0 ? focusRef : undefined}
+            label={option.label}
+            isChecked={selected.includes(option.value)}
+            onPress={() => onToggle(option.value)}
+        />
+    ))
 
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
@@ -68,15 +77,7 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
                 {...groupA11y(label, !!error, describedBy(error ? errorId : undefined, noteId))}
                 className="flex-col gap-1"
             >
-                {options.map((option, index) => (
-                    <MultiSelectRow
-                        key={option.value}
-                        ref={index === 0 ? focusRef : undefined}
-                        label={option.label}
-                        isChecked={selected.includes(option.value)}
-                        onPress={() => onToggle(option.value)}
-                    />
-                ))}
+                {rows}
             </View>
             <HintText isVisible={options.length === 0 && !!emptyText} text={emptyText ?? ''} />
             <HintText isVisible={!!hint && !error} text={hint ?? ''} />

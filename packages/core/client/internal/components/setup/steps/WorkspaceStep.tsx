@@ -22,7 +22,6 @@ type Workspace = z.infer<typeof workspaceSchema>
 
 /** The name, the logo and the color of the organization. It has no `useIsStepDone`: a seed can give a name too. */
 export default function WorkspaceStep({ next }: SetupStepProps) {
-    const branding = useSetupBranding()
     return (
         <View>
             <StepHeading
@@ -30,16 +29,21 @@ export default function WorkspaceStep({ next }: SetupStepProps) {
                 lead="The name and the logo show in the app and on the sign-in page."
                 helpTopic="core:organization-branding"
             />
-            {branding.isReady ? (
-                <WorkspaceForm branding={branding} next={next} />
-            ) : (
-                <LoadingOrFailure
-                    testID="branding-failure"
-                    isError={branding.isError}
-                    onRetry={branding.retry}
-                />
-            )}
+            <LoadedWorkspaceForm next={next} />
         </View>
+    )
+}
+
+/** The form starts with the stored values, so it mounts only when they are here. */
+function LoadedWorkspaceForm({ next }: SetupStepProps) {
+    const branding = useSetupBranding()
+    if (branding.isReady) return <WorkspaceForm branding={branding} next={next} />
+    return (
+        <LoadingOrFailure
+            testID="branding-failure"
+            isError={branding.isError}
+            onRetry={branding.retry}
+        />
     )
 }
 

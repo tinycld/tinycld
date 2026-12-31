@@ -99,16 +99,26 @@ export function PreviewDialog({ editor, context, isOpen, onClose }: PreviewDialo
                     onChange={setViewport}
                     isVisible={!isMobile}
                 />
-                {isOpen && host ? (
-                    <PreviewBody
-                        editor={editor}
-                        host={host}
-                        context={context}
-                        onClose={onClose}
-                        viewport={shownViewport}
-                    />
-                ) : null}
+                <OpenPreview
+                    isVisible={isOpen}
+                    editor={editor}
+                    host={host}
+                    context={context}
+                    onClose={onClose}
+                    viewport={shownViewport}
+                />
             </Dialog.Body>
         </Dialog>
     )
+}
+
+type OpenPreviewProps = Omit<PreviewBodyProps, 'host'> & {
+    isVisible: boolean
+    host: PreviewDialogProps['editor']['host']
+}
+
+/** The preview reads the draft only while the dialog is open. */
+function OpenPreview({ isVisible, host, ...props }: OpenPreviewProps) {
+    if (!isVisible || !host) return null
+    return <PreviewBody host={host} {...props} />
 }

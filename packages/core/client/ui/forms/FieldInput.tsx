@@ -128,17 +128,18 @@ function CheckboxRows({
     isInvalid: boolean
     errorId?: string
 }) {
+    const rows = options.map(o => (
+        <CheckboxRow
+            key={o.value}
+            option={o}
+            isChecked={selected.includes(o.value)}
+            onToggle={onToggle}
+            disabled={disabled}
+        />
+    ))
     return (
         <View testID={testID} {...groupA11y(label, isInvalid, errorId)}>
-            {options.map(o => (
-                <CheckboxRow
-                    key={o.value}
-                    option={o}
-                    isChecked={selected.includes(o.value)}
-                    onToggle={onToggle}
-                    disabled={disabled}
-                />
-            ))}
+            {rows}
         </View>
     )
 }

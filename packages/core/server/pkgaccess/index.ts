@@ -20,6 +20,8 @@ export interface PackageAccessDb {
                 readonly user: { readonly _eq: string }
                 readonly pkg: { readonly _eq: string }
             }
+            readonly fields: readonly ['access']
+            readonly limit: 1
         }
     ): Promise<readonly { readonly access: AccessLevel }[]>
 }
@@ -57,6 +59,8 @@ export async function packageAccessOf(
     if (role !== 'member' && role !== 'guest') return accessOf(role)
     const [row] = await db.find('core/org_pkg_access', {
         where: { user: { _eq: user.id }, pkg: { _eq: pkg } },
+        fields: ['access'],
+        limit: 1,
     })
     return accessOf(role, row?.access)
 }

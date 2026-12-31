@@ -80,13 +80,10 @@ function Row({ item, store, disabled, testID }: ViewProps & { item: ChecklistIte
 }
 
 function Rows({ store, disabled, testID }: ViewProps) {
-    return (
-        <>
-            {store.items.map(item => (
-                <Row key={item.id} item={item} store={store} disabled={disabled} testID={testID} />
-            ))}
-        </>
-    )
+    const rows = store.items.map(item => (
+        <Row key={item.id} item={item} store={store} disabled={disabled} testID={testID} />
+    ))
+    return <>{rows}</>
 }
 
 function Composer({ store, disabled, testID }: ViewProps) {

@@ -77,6 +77,8 @@ const withDelete = (real, remove) => ({
     delete: remove,
 })
 
+// Each probe uses \`ctx.admin.db\`: a test makes and reads rows that no client may write, and only the server of a
+// test has these routes
 // One run over one publication, where each delete fails with the code that its client id starts with
 routes.post('/probe/failing', async (request, ctx) => {
     const { now, publication } = await request.json()

@@ -26,6 +26,9 @@ provideNotificationKinds('notestub', [
 const notifications = bindNotifications({ jobs, log, newId, push }, 'notestub')
 
 const TITLE_MAX = 200
+/** The notes and the reports of one read. */
+const NOTES_PART = 500
+const REPORTS_PART = 500
 
 // A text field of the schema has no maximum
 function refuseTooLong({ title }: { title: string }) {
@@ -99,9 +102,19 @@ hooks.offboard.before(async ({ user, to, self, db }) => {
 hooks.offboard(async ({ to, actor, db }) => {
     if (to?.role !== 'guest') return
     if (actor === null) throw reject('no_manager', 'Give the notes to a member.')
-    const notes = await db.find('notestub/notes', { where: { owner: { _eq: to.id } } })
-    for (const { id } of notes) await db.update('notestub/notes', id, { owner: actor.id })
-    return { notesGivenToYou: notes.length }
+    let notesGivenToYou = 0
+    // Each part moves its notes, so the next read gives the rest
+    for (let isDone = false; !isDone; ) {
+        const notes = await db.find('notestub/notes', {
+            where: { owner: { _eq: to.id } },
+            fields: ['id'],
+            limit: NOTES_PART,
+        })
+        for (const { id } of notes) await db.update('notestub/notes', id, { owner: actor.id })
+        notesGivenToYou += notes.length
+        isDone = notes.length < NOTES_PART
+    }
+    return { notesGivenToYou }
 })
 
 // Core has no screen that makes or shows a report yet. These two act for the caller, with the rules of that user.
@@ -120,6 +133,17 @@ routes.post('/reports', async (request, { user, db }) => {
 /** The titles of the reports that the caller owns. */
 routes.get('/reports', async (_request, { user, db }) => {
     if (user === null) return new Response('Forbidden', { status: 403 })
-    const reports = await db.find('core/reports', { where: { owner: { _eq: user.id } } })
-    return Response.json(reports.map(({ title }) => title))
+    const titles: string[] = []
+    for (let after = ''; ; ) {
+        const reports = await db.find('core/reports', {
+            where: { owner: { _eq: user.id }, id: { _gt: after } },
+            orderBy: [{ field: 'id', direction: 'asc' }],
+            fields: ['title'],
+            limit: REPORTS_PART,
+        })
+        titles.push(...reports.map(({ title }) => title))
+        const last = reports.at(-1)
+        if (last === undefined || reports.length < REPORTS_PART) return Response.json(titles)
+        after = last.id
+    }
 })

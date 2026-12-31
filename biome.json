@@ -370,8 +370,11 @@
             "includes": ["**/*.ts", "**/*.tsx"],
             "plugins": [
                 "./biome-plugins/banned-imports.grit",
+                "./biome-plugins/form-rules.grit",
+                "./biome-plugins/secure-input.grit",
                 "./biome-plugins/users-read.grit",
                 "./biome-plugins/spec-skips.grit",
+                "./biome-plugins/own-mocks.grit",
                 "./biome-plugins/ferrobase/live-query-inner-join.grit"
             ]
         },
@@ -397,6 +400,38 @@
                 "!packages/core/server/internal/reports/engine/server-read.ts"
             ],
             "plugins": ["./biome-plugins/ferrobase/sql-text.grit"]
+        },
+        {
+            "includes": [
+                "packages/*/server/**",
+                "tests/fixtures/packages/*/server/**",
+                "!**/*.test.ts"
+            ],
+            "plugins": ["./biome-plugins/ferrobase/find-bounds.grit"]
+        },
+        {
+            "includes": [
+                "**/*.ts",
+                "**/*.tsx",
+                "!**/*.spec.ts",
+                "!**/*.test.ts",
+                "!**/*.test.tsx",
+                "!tests/e2e/**",
+                "!packages/**/tests/**",
+                "!packages/**/server/**",
+                "!tests/fixtures/packages/*/server/**",
+                "!packages/**/shared/**",
+                "!tests/fixtures/packages/*/shared/**",
+                "!**/seed.ts",
+                "!**/seed/**",
+                "!scripts/**",
+                "!*.config.ts"
+            ],
+            "plugins": [
+                "./biome-plugins/raw-colors.grit",
+                "./biome-plugins/sideways-scroll.grit",
+                "./biome-plugins/jsx-return.grit"
+            ]
         },
         {
             "includes": ["tests/fixtures/packages/*/shared/**"],

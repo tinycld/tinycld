@@ -17,7 +17,11 @@ type OfGroup = 'group_members' | 'core/report_shares'
 
 /** At most `PART` rows of the group, and one more when there are others. */
 const rowsOf = (db: Pick<Db, 'find'>, collection: OfGroup, groupId: string) =>
-    db.find(collection, { where: { group_id: { _eq: groupId } }, limit: PART + 1 })
+    db.find(collection, {
+        where: { group_id: { _eq: groupId } },
+        fields: ['id'],
+        limit: PART + 1,
+    })
 
 /** Deletes `PART` rows of the group, or none when the group has no more than that. It says if it deleted them. */
 async function deletePart(tx: Pick<Db, 'find' | 'batch'>, collection: OfGroup, groupId: string) {
