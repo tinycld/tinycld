@@ -96,6 +96,18 @@ function held(visit: Opened, name?: string) {
 const places = ({ form }: Opened, count: number) =>
     untilPasses(async () => expect(await forms.places(form)).toBe(count))
 
+/**
+ * When the latest place ends. No route gives it: the server keeps it in its own table. The rows of ended places of the
+ * tests before stay there with an older time.
+ */
+function leaseEnd(): number {
+    const [latest] = query(
+        forms.directory,
+        "SELECT max(expires_at) AS at FROM _kv WHERE key LIKE 'forms.uploading%'"
+    )
+    return Number(latest?.at)
+}
+
 describe('the uploads of a form at one time', () => {
     test('are at most 12, and a refused one counts in no limit', async () => {
         const visit = await opened()
@@ -227,9 +239,10 @@ describe('a slow upload', () => {
         const open = held(visit)
         await places(visit, 1)
         for (let step = 0; step < 4; step++) {
+            const before = leaseEnd()
             await server.clock.advance(25_000)
-            // Some parts arrive at the new time. Nothing tells the test that the route read one
-            await new Promise(resolve => setTimeout(resolve, 1_000))
+            // The route renews the places at a part that it reads after the new time
+            await untilPasses(async () => expect(leaseEnd()).toBeGreaterThan(before))
         }
         expect(await forms.places(visit.form)).toBe(1)
         expect(await forms.networkPlaces()).toBe(1)

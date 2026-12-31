@@ -149,7 +149,7 @@ routes.post('/probe/submissions', async (request, ctx) => {
                 }
             }
         })
-        // A busy machine can pass the 100 ms. Nothing is saved then, so write again, as a client does
+        // A busy machine can pass the 100 ms. Nothing is saved then, so the seed of a test writes again. A client does not
         for (let attempt = 1; ; attempt++) {
             try {
                 await write()

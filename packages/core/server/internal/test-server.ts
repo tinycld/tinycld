@@ -94,7 +94,8 @@ export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync
     if (known === undefined) throw new Error('withDatabase needs a server of startWithJobs')
     const database = new DatabaseSync(known.path)
     try {
-        database.exec('PRAGMA busy_timeout = 5000')
+        // A job of the server can hold the writer, and with no wait SQLite fails at once
+        database.exec('PRAGMA busy_timeout = 20000')
         addUserFunctions(database)
         return run(database)
     } finally {

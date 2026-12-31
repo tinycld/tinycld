@@ -26,16 +26,17 @@ let server: TestServer
 let clients: ReturnType<typeof testClients>
 let admin: Awaited<ReturnType<ReturnType<typeof testClients>['signIn']>>
 
-beforeAll(async () => {
-    // Longer than the 1 s of a server, so that a test can hold the writer while two submits start
-    forms = await startFormsServer({ FERROBASE_SERVER_CODE_TRANSACTION_LIMIT_MS: '10000' })
+async function start(env?: Record<string, string>) {
+    forms = await startFormsServer(env)
     server = forms.server
     // At the start of a window of the limits, so that no test crosses into the next one
     const now = await server.clock.advance(0)
     await server.clock.advance(HOUR - (now % HOUR))
     clients = testClients(server)
     admin = await clients.signIn('admin')
-})
+}
+
+beforeAll(() => start())
 
 afterAll(async () => {
     clients?.close()
@@ -400,48 +401,6 @@ describe('a submit', () => {
         expect(stored(visit)).toHaveLength(2)
     })
 
-    /**
-     * Sends two submits that both pass the first look-up before either stores. The writer is held, so neither can store.
-     * The count of the limit, after that look-up, needs the writer too: it cannot be read while the writer is held, so
-     * no hold can wait for it. It says after the round whether both passed the look-up. A submit that came too late for
-     * the hold finds the other one stored and counts nothing: that round shows nothing, and a longer hold follows.
-     */
-    async function together(bodiesOf: (visit: Visit) => Promise<Body[]>) {
-        for (const ms of [2_000, 3_000, 4_000]) {
-            const visit = await opened({ require_pow: true })
-            const bodies = await bodiesOf(visit)
-            const hold = forms.hold(ms)
-            await new Promise(resolve => setTimeout(resolve, 200))
-            const address = '203.0.113.9'
-            const from = { 'X-Forwarded-For': address }
-            const sent = await Promise.all(bodies.map(body => submit(visit, body, from)))
-            await hold
-            // Each request that passed the look-up counted one try of its network
-            const { publication } = visit.form
-            const network = { ...visit.form, publication: `${publication} ${address}/32` }
-            if (!(await forms.fits('network-tries', network, 29))) {
-                return { statuses: sent.map(r => r.status).sort(), rows: stored(visit).length }
-            }
-        }
-        throw new Error('the two submits never passed the first look-up together')
-    }
-
-    test('two at the same time store one', async () => {
-        const found = await together(async visit => {
-            const body = fresh(visit, { proof: await proofOf(visit) })
-            return [body, body]
-        })
-        expect(found).toEqual({ statuses: [200, 200], rows: 1 })
-    })
-
-    test('two at the same time with one proof store one', async () => {
-        const found = await together(async visit => {
-            const proof = await proofOf(visit)
-            return [fresh(visit, { proof }), fresh(visit, { proof })]
-        })
-        expect(found).toEqual({ statuses: [200, 400], rows: 1 })
-    })
-
     test('that fails in its transaction keeps no row, and frees the proof and the tickets', async () => {
         const visit = await opened({ require_pow: true })
         const body = fresh(visit, { proof: await proofOf(visit) })
@@ -587,5 +546,57 @@ describe('a submit', () => {
         expect(await answerOf(edge)).toEqual(OK)
         const huge = await submit(visit, fresh(visit, { answers: answers(1_100_000) }))
         expect(huge.status).toBe(413)
+    })
+})
+
+// A server of its own, after the tests above: its transactions last longer than the 1 s of a server, so that a test can
+// hold the writer while two submits start
+describe('two submits at the same time', () => {
+    beforeAll(async () => {
+        clients.close()
+        await forms.stop()
+        await start({ FERROBASE_SERVER_CODE_TRANSACTION_LIMIT_MS: '10000' })
+    })
+
+    /**
+     * Sends two submits that both pass the first look-up before either stores. The writer is held, so neither can store.
+     * The count of the limit, after that look-up, needs the writer too: it cannot be read while the writer is held, so
+     * no hold can wait for it. It says after the round whether both passed the look-up. A submit that came too late for
+     * the hold finds the other one stored and counts nothing: that round shows nothing, and a longer hold follows.
+     */
+    async function together(bodiesOf: (visit: Visit) => Promise<Body[]>) {
+        for (const ms of [2_000, 3_000, 4_000]) {
+            const visit = await opened({ require_pow: true })
+            const bodies = await bodiesOf(visit)
+            const hold = forms.hold(ms)
+            await new Promise(resolve => setTimeout(resolve, 200))
+            const address = '203.0.113.9'
+            const from = { 'X-Forwarded-For': address }
+            const sent = await Promise.all(bodies.map(body => submit(visit, body, from)))
+            await hold
+            // Each request that passed the look-up counted one try of its network
+            const { publication } = visit.form
+            const network = { ...visit.form, publication: `${publication} ${address}/32` }
+            if (!(await forms.fits('network-tries', network, 29))) {
+                return { statuses: sent.map(r => r.status).sort(), rows: stored(visit).length }
+            }
+        }
+        throw new Error('the two submits never passed the first look-up together')
+    }
+
+    test('store one', async () => {
+        const found = await together(async visit => {
+            const body = fresh(visit, { proof: await proofOf(visit) })
+            return [body, body]
+        })
+        expect(found).toEqual({ statuses: [200, 200], rows: 1 })
+    })
+
+    test('with one proof store one', async () => {
+        const found = await together(async visit => {
+            const proof = await proofOf(visit)
+            return [fresh(visit, { proof }), fresh(visit, { proof })]
+        })
+        expect(found).toEqual({ statuses: [200, 400], rows: 1 })
     })
 })

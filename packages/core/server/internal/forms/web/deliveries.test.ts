@@ -1,6 +1,3 @@
-import { globSync } from 'node:fs'
-import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { newId } from '@ferrobase/client'
 import {
     insert,
@@ -8,7 +5,7 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { settleJobs } from '@tinycld/core/server/internal/test-server'
+import { settleJobs, withDatabase } from '@tinycld/core/server/internal/test-server'
 import {
     type Form,
     type FormsServer,
@@ -68,25 +65,24 @@ interface StoredRun {
 
 /** A run as the engine leaves it. No client can write one, so it goes into the database. */
 function storeRun({ rule, submission, firedAt, ...run }: StoredRun) {
-    const [path] = globSync(join(forms.directory, '*/*/db/data.sqlite'))
-    const database = new DatabaseSync(path ?? '')
-    database
-        .prepare(
-            `INSERT INTO core_rule_runs
-                (id, rule, fired_at, finished_at, matched, error, results, collection, record_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'core/form_submissions', ?)`
-        )
-        .run(
-            newId(),
-            rule,
-            firedAt,
-            run.isOpen ? null : firedAt + 1,
-            run.matched === false ? 0 : 1,
-            run.error ?? null,
-            JSON.stringify(run.results ?? [{ status: 'ok' }]),
-            submission
-        )
-    database.close()
+    withDatabase(forms.server, database => {
+        database
+            .prepare(
+                `INSERT INTO core_rule_runs
+                    (id, rule, fired_at, finished_at, matched, error, results, collection, record_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'core/form_submissions', ?)`
+            )
+            .run(
+                newId(),
+                rule,
+                firedAt,
+                run.isOpen ? null : firedAt + 1,
+                run.matched === false ? 0 : 1,
+                run.error ?? null,
+                JSON.stringify(run.results ?? [{ status: 'ok' }]),
+                submission
+            )
+    })
 }
 
 const read = async ({ connection }: SignedInClient, args: object) =>
