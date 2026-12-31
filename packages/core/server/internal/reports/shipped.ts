@@ -20,6 +20,7 @@ export async function firstManager(db: Pick<Db, 'find'>): Promise<string | null>
         const [first] = await db.find('users', {
             where: { role: { _eq: role }, disabled: { _eq: false }, deleted: { _eq: false } },
             orderBy: [{ field: 'id', direction: 'asc' }],
+            fields: ['id'],
             limit: 1,
         })
         if (first !== undefined) return first.id

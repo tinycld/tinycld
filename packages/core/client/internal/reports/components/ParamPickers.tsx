@@ -19,7 +19,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/param-forms'
 import type { ReactElement } from 'react'
 import { Platform, ScrollView, View } from 'react-native'
-import type { OptionsSource } from '../hooks/useParamOptions'
+import type { OptionsSource } from '../hooks/use-param-options'
 import { ApplyButton, type BodyProps, LIST_STYLE, OptionRow } from './ParamPickerParts'
 import { SourceChoiceBody } from './SourceChoicePicker'
 

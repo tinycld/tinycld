@@ -39,6 +39,7 @@ export function PdfPassword({ isWrong, onPassword, onCancel }: PdfPasswordProps)
                 autoCapitalize="none"
                 // It is not the password of the account
                 autoComplete="off"
+                textContentType="none"
                 onSubmitEditing={() => submit()}
             />
             <View className="flex-row justify-end gap-3">

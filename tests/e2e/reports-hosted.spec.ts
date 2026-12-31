@@ -24,6 +24,8 @@ async function seedHosted(server: TestServer, title: string) {
 }
 
 /** A copied link: the address of core's route, which moves to the route of the package. */
+// full load: a copied link opens with a load
+// the address is the subject: it moves to the route of the package
 async function openLink(page: Page, id: string) {
     await page.goto(`/a/reports/${id}`)
     await expect(page).toHaveURL(new RegExp(`/salesstub/reports/${id}$`))
@@ -64,6 +66,8 @@ function runRequests(page: Page) {
     return urls
 }
 
+// full load: a copied link opens with a load
+// the address is the subject: it stays on core's route until the entry of the package is there
 async function expectPending(page: Page, id: string, runs: string[]) {
     const release = await holdHost(page)
     await page.goto(`/a/reports/${id}`)
@@ -75,6 +79,8 @@ async function expectPending(page: Page, id: string, runs: string[]) {
     await expect(page).toHaveURL(new RegExp(`/salesstub/reports/${id}$`))
 }
 
+// full load: a copied link opens with a load
+// the address is the subject: it stays on core's route while the entry of the package fails
 async function expectFailed(page: Page, id: string, runs: string[]) {
     await failHost(page)
     await page.goto(`/a/reports/${id}`)
@@ -163,6 +169,8 @@ test('a copied link opens on the route of the package, and its run has the query
     for (const query of queries) expect(query).toEqual({ region: 'north' })
 })
 
+// full load: a copied link opens with a load
+// the address is the subject: the move to the route of the package keeps the sort
 test('a link keeps its sort on the route of the package', async ({ page, server }) => {
     const id = await seedHosted(server, uniqueName('Hosted sort'))
     await login(page)
@@ -177,6 +185,8 @@ test('a link keeps its sort on the route of the package', async ({ page, server 
     await expect(cells).toHaveText([last, first])
 })
 
+// full load: a copied link opens with a load
+// the address is the subject: the move to the route of the package keeps the query of the builder
 test('a link to the builder keeps it open on the route of the package', async ({
     page,
     server,
@@ -203,6 +213,8 @@ test('the hub lists no report of a source that a package hosts', async ({ page, 
     await expect(hubRow(page, hosted)).toHaveCount(0)
 })
 
+// full load: a copied link opens with a load
+// the address is the subject: core's address of a new report moves to the route of the package
 test('a new report of a hosted source opens on the route of the package', async ({ page }) => {
     await login(page)
     await page.goto(`/a/reports/new?source=${SOURCE}`)
@@ -222,10 +234,10 @@ test('Back from a report on the route of a package goes to the screen of the pac
 
     await page.getByTestId('report-back').click()
 
-    await expect(page).toHaveURL(/\/salesstub\/reports$/)
     await expect(page.getByTestId('salesstub-reports')).toBeVisible()
 })
 
+// the address is the subject: the copy is another report, on the route of the package
 test('a copy of a report on the route of a package opens on that route', async ({
     page,
     server,

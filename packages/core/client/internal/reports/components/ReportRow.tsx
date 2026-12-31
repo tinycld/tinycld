@@ -10,7 +10,7 @@ import type { ResultColumn, ResultRow, RowKind } from '@tinycld/core/shared/inte
 import { ChevronDown, ChevronRight } from 'lucide-react-native'
 import type { ReactNode } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
-import type { RowLinks } from '../hooks/useRowLinks'
+import type { RowLinks } from '../hooks/use-row-links'
 import { isFigureColumn, labelNeed } from '../lib/column-measure'
 import {
     CARET_SIZE,

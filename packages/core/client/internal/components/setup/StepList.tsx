@@ -116,7 +116,14 @@ function Mark({ phase }: { phase: Phase }) {
             </View>
         )
     }
-    return <View className={MARK_CLASS[phase]}>{phase === 'current' ? <Dot /> : null}</View>
+    return (
+        <View className={MARK_CLASS[phase]}>
+            <Dot isVisible={phase === 'current'} />
+        </View>
+    )
 }
 
-const Dot = () => <View className="h-2 w-2 rounded-full bg-primary" />
+function Dot({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <View className="h-2 w-2 rounded-full bg-primary" />
+}

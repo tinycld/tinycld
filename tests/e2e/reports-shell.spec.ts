@@ -98,6 +98,7 @@ test('the hub has three tabs, and marks a broken report that it offers no copy o
     await expect(page.getByTestId('reports-hub-empty')).toHaveText(
         'No one has shared a report with you.'
     )
+    // the address is the subject: the hub keeps its tab there
     await expect(page).toHaveURL(/\?tab=shared$/)
     // The reports that the fixture package ships. No client can delete one
     await tab(page, 'published').click()
@@ -109,7 +110,7 @@ test('the hub has three tabs, and marks a broken report that it offers no copy o
     await expect(broken).toBeVisible()
 
     await broken.click()
-    await expect(page).toHaveURL(/\/a\/reports\/[^/?]+$/)
+    await expect(page.getByTestId('report-title')).toHaveText('Broken report')
 })
 
 test('the owner renames, duplicates and deletes a report from its menu', async ({
@@ -137,9 +138,9 @@ test('the owner renames, duplicates and deletes a report from its menu', async (
     await rowMenu(page, renamed).click()
     await hubAction(page, 'duplicate').click()
     // The copy opens. Its screen is not a part of this spec
-    await expect(page).toHaveURL(/\/a\/reports\/[^/?]+$/)
-    await page.goBack()
     const copy = `Copy of ${renamed}`
+    await expect(page.getByTestId('report-title')).toHaveText(copy)
+    await page.goBack()
     await expect(hubRow(page, copy)).toBeVisible()
 
     await rowMenu(page, copy).click()
@@ -370,6 +371,7 @@ for (const { loses, ownerGoes } of [
         if (ownerGoes) {
             const owner = await server.signInAs(TEST_USER_EMAIL)
             const account = { id: owner.id, email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }
+            // raw write: only the setup, as the owner of the seed. The subject is the share of a reader after it
             await (await signInOnDevice(server, account)).admin.remove(author.id, {})
         }
         await loginAs(page, reader.email, reader.password, { startAt: `${HUB}?tab=shared` })
@@ -439,7 +441,7 @@ test('a broken report names what is missing, and runs nothing', async ({ page })
     expect(runs).toEqual([])
 
     await page.getByTestId('report-back').click()
-    await expect(page).toHaveURL(/\/a\/reports$/)
+    await expect(page.getByTestId('reports-hub-heading')).toBeVisible()
 })
 
 test('a report that the reader cannot read says so', async ({ page }) => {
@@ -448,7 +450,7 @@ test('a report that the reader cannot read says so', async ({ page }) => {
         'You no longer have access to this report'
     )
     await page.getByTestId('report-back').click()
-    await expect(page).toHaveURL(/\/a\/reports$/)
+    await expect(page.getByTestId('reports-hub-heading')).toBeVisible()
 })
 
 // The answer of the run for the two tests of a refusal: one that the run does not try again
@@ -625,5 +627,5 @@ test('on a phone a report is a card, with a sheet for its menu and for sharing',
     await addPerson(page, TEST_COLLABORATOR_NAME)
     await page.getByTestId('report-share-done').click()
     await expect(shareDialog(page)).toHaveCount(0)
-    await expect(page).toHaveURL(/\/a\/reports$/)
+    await expect(card).toBeVisible()
 })

@@ -79,6 +79,7 @@ async function answerWith(page: Page, org: Record<string, string | null>): Promi
 
 test('a logo with no name is the one of "Organization"', async ({ page }) => {
     await answerWith(page, { name: null, logoUrl: '/api/files/none', logoCrop: null })
+    // full load: the first load of the test, where the sign-in form shows in place of the settings
     await page.goto(SETTINGS_PATH)
     await expect(signInLogo(page)).toHaveAccessibleName('Organization')
     // Not `login`: it loads the page again, and a request that the handler above holds then has no page to answer

@@ -16,10 +16,11 @@ function LabelRow({
     label,
     icon: Icon,
 }: {
-    label: string
+    label: string | undefined
     icon?: ComponentType<{ size: number; color: string }>
 }) {
     const mutedColor = useThemeColor('muted-foreground')
+    if (!label) return null
     if (!Icon) {
         return <Text className="text-sm font-semibold text-foreground">{label}</Text>
     }
@@ -100,7 +101,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
 
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
-            {label ? <LabelRow label={label} icon={LabelIcon} /> : null}
+            <LabelRow label={label} icon={LabelIcon} />
             <RNTextInput
                 // Spread before the owned props for the same reason as TextInput.
                 {...inputProps}

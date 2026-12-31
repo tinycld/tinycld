@@ -1,5 +1,5 @@
 import { Tooltip } from '@tinycld/core/client/components/Tooltip'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import type { LucideIcon } from 'lucide-react-native'

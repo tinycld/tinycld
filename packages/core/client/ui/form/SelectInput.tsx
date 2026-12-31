@@ -100,10 +100,11 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
 
     const menuRows = selectSections(options).map((run, index) => {
         const key = `run-${index}`
-        if (run.label === null) return <Fragment key={key}>{run.options.map(itemOf)}</Fragment>
+        const items = run.options.map(itemOf)
+        if (run.label === null) return <Fragment key={key}>{items}</Fragment>
         return (
             <Menu.Section key={key} label={run.label}>
-                {run.options.map(itemOf)}
+                {items}
             </Menu.Section>
         )
     })

@@ -29,6 +29,7 @@ async function rowOf(db: Pick<Db, 'find'>, payload: ResultPayload) {
             record_id: { _eq: recordId },
             user: { _eq: user },
         },
+        fields: ['created', 'real_created'],
         limit: 1,
     })
     return row

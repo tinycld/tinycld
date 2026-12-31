@@ -50,6 +50,7 @@ async function openView(browser: Browser, server: TestServer, { hasScript = true
             Reflect.get(window, 'tellDevice')(text, window === window.top)
         Object.assign(window, { ReactNativeWebView: { postMessage } })
     })
+    // full load: a page with no app, as the web view of a phone has it
     await view.goto('about:blank')
     /** The pages that took the place of the view or came beside it. */
     const opened: string[] = []

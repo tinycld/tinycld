@@ -53,6 +53,7 @@ async function comeBackUntil(page: Page, isDone: () => Promise<void>): Promise<v
     }).toPass()
 }
 
+// full load: the visitor opens a share link, which is a public page
 test('shows a picture to a person who cannot read the record, and puts no lasting secret in an address', async ({
     page,
 }) => {
@@ -89,6 +90,7 @@ test('shows a picture to a person who cannot read the record, and puts no lastin
     await close()
 })
 
+// full load: the visitor opens a share link, a public page
 test('a download has the name of the file, counts one time, and stops at the limit of the link', async ({
     page,
 }) => {
@@ -116,6 +118,7 @@ test('a download has the name of the file, counts one time, and stops at the lim
     await close()
 })
 
+// full load: the visitor opens a share link, and then visits it again
 for (const [change, title] of [
     ['Close the link', 'Link not available'],
     ['End the link', 'Link not available'],
@@ -147,6 +150,7 @@ for (const [change, title] of [
     })
 }
 
+// full load: a typed address of a public page
 test('a token that nobody made has the page of a link that is gone', async ({ page }) => {
     await login(page)
     for (const token of ['x'.repeat(64), 'short']) {
@@ -155,6 +159,7 @@ test('a token that nobody made has the page of a link that is gone', async ({ pa
     }
 })
 
+// full load: the visitor opens a share link, a public page
 test('a failure of the server is no closed link: "Try again" opens it, and an open file stays', async ({
     page,
 }) => {
@@ -195,10 +200,11 @@ async function recordVideo(page: Page): Promise<SharedFile> {
             recorder.onstop = resolve
         })
         recorder.start()
-        for (let frame = 0; frame < 20; frame++) {
-            context.fillStyle = `hsl(${frame * 18} 100% 50%)`
+        // One picture for each frame of the screen: the recorder takes what is drawn
+        for (let frame = 0; frame < 60; frame++) {
+            context.fillStyle = `hsl(${frame * 6} 100% 50%)`
             context.fillRect(0, 0, 64, 64)
-            await new Promise(resolve => setTimeout(resolve, 50))
+            await new Promise(requestAnimationFrame)
         }
         recorder.stop()
         await ended
@@ -208,6 +214,7 @@ async function recordVideo(page: Page): Promise<SharedFile> {
     return { name: 'clip.webm', mimeType: 'video/webm', buffer: Buffer.from(base64, 'base64') }
 }
 
+// full load: the visitor opens a share link, a public page
 test('plays a video that comes with no ranges', async ({ page }) => {
     const { visitor, path, close } = await openShare(page, await recordVideo(page))
     await visitor.goto(path)
@@ -222,6 +229,7 @@ test('plays a video that comes with no ranges', async ({ page }) => {
     await close()
 })
 
+// full load: the visitor opens a share link, a public page
 test('a video that the browser cannot play has "Download", after one new address', async ({
     page,
 }) => {
@@ -236,6 +244,7 @@ test('a video that the browser cannot play has "Download", after one new address
     await close()
 })
 
+// full load: the visitor opens a share link, a public page
 test('on a phone, a long name leaves place for the download, and nothing goes past the side', async ({
     page,
 }) => {

@@ -5,9 +5,9 @@ import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import { useBuilderShortcut } from '../../hooks/use-builder-shortcut'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { MAX_LAYOUT_ITEMS, nextColumnId } from '../../lib/builder/columns'
 import {
     cellColumnIds,

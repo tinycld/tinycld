@@ -18,7 +18,11 @@ const bodySchema = z.object({ after: z.string().optional() })
 /** The ids of these reports that the user of `db` can read. */
 async function readableIds(db: Pick<Db, 'find'>, ids: string[]): Promise<ReadonlySet<string>> {
     if (ids.length === 0) return new Set()
-    const rows = await db.find('core/reports', { where: { id: { _in: ids } }, fields: ['id'] })
+    const rows = await db.find('core/reports', {
+        where: { id: { _in: ids } },
+        fields: ['id'],
+        limit: ids.length,
+    })
     return new Set(rows.map(({ id }) => id))
 }
 

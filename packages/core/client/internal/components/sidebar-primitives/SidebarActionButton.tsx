@@ -1,3 +1,4 @@
+import { OptionalIcon } from '@tinycld/core/client/internal/components/OptionalIcon'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import type { LucideIcon } from 'lucide-react-native'
 import { forwardRef, useState } from 'react'
@@ -10,7 +11,7 @@ interface SidebarActionButtonProps {
 }
 
 export const SidebarActionButton = forwardRef<PressableInstance, SidebarActionButtonProps>(
-    function SidebarActionButton({ label, icon: Icon, onPress }, ref) {
+    function SidebarActionButton({ label, icon, onPress }, ref) {
         const primaryColor = useThemeColor('primary')
         const accentFgColor = useThemeColor('accent-foreground')
         const [isHovered, setIsHovered] = useState(false)
@@ -34,7 +35,7 @@ export const SidebarActionButton = forwardRef<PressableInstance, SidebarActionBu
                             boxShadow: isHovered ? 'none' : `0 1px 3px ${primaryColor}1A`,
                         }}
                     >
-                        {Icon ? <Icon size={16} color={accentFgColor} /> : null}
+                        <OptionalIcon icon={icon} size={16} color={accentFgColor} />
                         <Text className="text-sm font-semibold text-accent-foreground">
                             {label}
                         </Text>

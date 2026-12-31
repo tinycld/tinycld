@@ -38,9 +38,6 @@ const setup = vi.hoisted(() => ({
     role: { isReady: true, isError: false, isAdmin: true, isOwner: true, retry: () => {} },
 }))
 vi.mock('@tinycld/core/client/lib/open-page', () => ({ openPage: setup.push }))
-vi.mock('@tinycld/core/client/lib/use-url', () => ({
-    useReadCommittedUrl: () => () => null,
-}))
 vi.mock('@tinycld/core/client/components/DocumentTitle', () => ({ DocumentTitle: () => null }))
 vi.mock('@tinycld/core/client/lib/landing-redirect', () => ({
     useLandingRedirect: (_from: string, target: unknown) => {

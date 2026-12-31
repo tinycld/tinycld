@@ -107,9 +107,10 @@ function TestResult({ result, fields }: TestResultProps) {
     }
     const shown = matches.slice(0, MAX_MATCHES).map(({ id, summary }) => {
         const values = recordValues(summary, fields).slice(0, MAX_VALUES)
+        const line = values.map(({ text }) => text).join(' · ') || id
         return (
             <Text key={id} className="text-sm text-muted-foreground" numberOfLines={2}>
-                {values.map(({ text }) => text).join(' · ') || id}
+                {line}
             </Text>
         )
     })

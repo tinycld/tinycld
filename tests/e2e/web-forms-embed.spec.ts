@@ -29,7 +29,7 @@ async function openHostPage(site: Page, address: string, embedCode: string): Pro
     await site.route(address, route =>
         route.fulfill({ contentType: 'text/html', body: `<!doctype html>${embedCode}${listen}` })
     )
-    // The one legitimate goto: the first load of a new context
+    // full load: the first load of a page of another website
     await site.goto(address)
 }
 
@@ -104,7 +104,7 @@ test('with a signed-in session the page asks nothing as that person, and shows t
     const url = await buildAndPublish(page, 'Signed')
     const shownOn = async (visitor: Page) => {
         const requests = watchRequests(visitor)
-        // The one legitimate goto: the first load of a new tab
+        // full load: the first load of a public page in a new tab
         await visitor.goto(url)
         await expect(visitor.getByLabel('Name', { exact: true })).toBeVisible()
         const text = await visitor.getByTestId('web-form').innerText()

@@ -10,10 +10,10 @@ import { Button, ButtonIcon, ServerActionButton } from '@tinycld/core/client/ui/
 import type { ComponentProps, Ref } from 'react'
 import { Platform, type ViewInstance } from 'react-native'
 import { ShortcutFace } from './ShortcutFace'
-import { type ButtonShortcut, useButtonShortcut } from './useButtonShortcut'
-import { usePressFlash } from './usePressFlash'
+import { type ButtonShortcut, useButtonShortcut } from './use-button-shortcut'
+import { usePressFlash } from './use-press-flash'
 
-export type { ButtonShortcut } from './useButtonShortcut'
+export type { ButtonShortcut } from './use-button-shortcut'
 
 type ButtonProps = ComponentProps<typeof Button>
 

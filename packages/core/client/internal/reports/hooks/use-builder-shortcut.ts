@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { isListLayerOnTop } from '@tinycld/core/client/ui/overlay/layer-stack'
 import type { ButtonShortcut } from '@tinycld/core/client/ui/shortcut-button'
 import { panelSurface } from '../lib/panel-surface'

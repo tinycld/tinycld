@@ -53,6 +53,9 @@ export async function requestClassification(
             record_id: { _eq: recordId },
             user: { _in: users },
         },
+        fields: ['user', 'created', 'preview'],
+        // At most one row for each user
+        limit: MOST_USERS,
     })
     const now = Date.now()
     const rows = new Map(waiting.map(row => [row.user, row]))

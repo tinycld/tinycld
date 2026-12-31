@@ -22,7 +22,7 @@ import {
     type ShareRole,
 } from '../lib/access'
 import { showReportError } from '../lib/report-errors'
-import { useReportRecord } from './useReportRecord'
+import { useReportRecord } from './use-report-record'
 
 const CANDIDATE_LIMIT = 20
 

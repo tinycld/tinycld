@@ -27,6 +27,7 @@ test('the source maps lead from a frame of an error to the file and the line', a
             throw error
         }
     })
+    // full load: the first load, with the query that makes the app call `history.replaceState`
     await page.goto('/?from-server=https://cloud.example.com')
     await expect.poll(() => page.evaluate(() => window.__stack)).toBeDefined()
     const stack = await page.evaluate(() => window.__stack ?? '')

@@ -85,6 +85,8 @@ test('a press during the exit of a question goes to the dialog below it', async 
 
 test('a drawer goes away when the end of its exit does not come', async ({ page }) => {
     await loseAnimationEnds(page)
+    // The time limit of an exit is a timer of the page
+    await page.clock.install()
     await login(page)
     await openSettingsItem(page, 'Labels')
     await button(page, 'Open help').click()
@@ -101,7 +103,7 @@ test('a drawer goes away when the end of its exit does not come', async ({ page 
     await button(page, 'Open help').click()
     // The copy of the one before can still be there, with the same name
     await expect.poll(() => openDrawers(page)).toBe(1)
-    await page.waitForTimeout(1_000)
+    await page.clock.fastForward(1_000)
     await expect(help(page)).toHaveCount(1)
     await expect(help(page)).toBeInViewport({ ratio: 1 })
 })

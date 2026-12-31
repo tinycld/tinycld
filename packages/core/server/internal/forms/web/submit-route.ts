@@ -278,6 +278,7 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     const stamp = await checkStamp(body.stamp, publication.id)
     if (stamp === 'too_fast') return tooFast()
     if (stamp === 'invalid') return invalidStamp()
+    // Full authority here and for the count below: a visitor has no session, so no rule gives the answers or the counts
     if (await isStored(ctx.admin.db, publication.id, body.clientId)) return accepted()
     // Before the checks, which cost the most. The limits of the stored submissions are in the write. The network first, so
     // that a refused network takes nothing of the tries of the form

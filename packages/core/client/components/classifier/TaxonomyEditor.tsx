@@ -182,6 +182,7 @@ interface PresetPickerProps {
 function PresetPicker({ presets, onApply, testID }: PresetPickerProps) {
     const { control, setValue } = useForm({ defaultValues: { preset: '' } })
     if (presets.length === 0) return null
+    const options = presets.map(({ id, label }) => ({ value: id, label }))
     return (
         <SelectInput
             control={control}
@@ -189,7 +190,7 @@ function PresetPicker({ presets, onApply, testID }: PresetPickerProps) {
             label="Start from a preset"
             placeholder="Choose a preset"
             hint="It takes the place of all labels below. Nothing changes until you save."
-            options={presets.map(({ id, label }) => ({ value: id, label }))}
+            options={options}
             onValueChange={id => {
                 onApply(id)
                 // Empty again, so that the same preset can be chosen a second time

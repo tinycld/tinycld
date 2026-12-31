@@ -35,7 +35,7 @@ export function PackageGate({ name, children }: PackageGateProps) {
             <View accessibilityLiveRegion="polite" className={isClosed ? 'flex-1' : ''}>
                 <ClosedReason name={name} gate={gate} />
             </View>
-            {name !== null && gate === 'loading' ? <UnknownApp name={name} /> : null}
+            <WaitingApp name={name} gate={gate} />
             {gate === 'open' ? children : null}
         </>
     )
@@ -60,6 +60,11 @@ function ClosedReason({ name, gate }: { name: string | null; gate: PackageGateSt
             <AppsLink />
         </ClosedApp>
     )
+}
+
+function WaitingApp({ name, gate }: { name: string | null; gate: PackageGateState }) {
+    if (name === null || gate !== 'loading') return null
+    return <UnknownApp name={name} />
 }
 
 function AccessDenied({ name }: { name: string }) {

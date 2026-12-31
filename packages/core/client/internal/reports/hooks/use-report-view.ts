@@ -1,7 +1,7 @@
 import {
     breakpointFor,
     useBreakpoint,
-} from '@tinycld/core/client/components/workspace/useBreakpoint'
+} from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -82,10 +82,10 @@ import {
     type ViewOptions,
 } from '../lib/view-url'
 import { type ReportSurface, type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
-import { type OptionsSource, useParamOptionLabels } from './useParamOptions'
-import { type ReportExportModel, useReportExport } from './useReportExport'
-import { useReportHosts } from './useReportHosts'
-import { type ReportRun, useReportRun } from './useReportRun'
+import { type OptionsSource, useParamOptionLabels } from './use-param-options'
+import { type ReportExportModel, useReportExport } from './use-report-export'
+import { useReportHosts } from './use-report-hosts'
+import { type ReportRun, useReportRun } from './use-report-run'
 
 const NO_COLUMNS: ResultColumn[] = []
 const NO_NOTICES: Notice[] = []

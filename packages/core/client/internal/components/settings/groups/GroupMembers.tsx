@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { Avatar } from '@tinycld/core/client/components/Avatar'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     type Group,

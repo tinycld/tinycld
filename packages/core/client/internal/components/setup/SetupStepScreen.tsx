@@ -48,33 +48,19 @@ interface PageProps {
 
 /** The page at `/a/setup/<param>`: a step, `done` for the end, or `next`, which opens the first step that is not done. */
 export function SetupStepScreen({ param }: PageProps) {
-    const { isAdmin, isReady, isError, retry } = useCurrentRole()
     return (
         <>
             <DocumentTitle title="Set up" includeOrg={false} />
-            {isAdmin ? (
-                <SetupPages param={param} />
-            ) : (
-                <NotForUser
-                    param={param}
-                    isKnown={isReady && !isError}
-                    isError={isError}
-                    retry={retry}
-                />
-            )}
+            <PageForRole param={param} />
         </>
     )
 }
 
-interface NotForUserProps extends PageProps {
-    isKnown: boolean
-    isError: boolean
-    retry: () => void
-}
-
 /** The rules let only an owner and an admin save the setup, so another user goes to the app. */
-function NotForUser({ param, isKnown, isError, retry }: NotForUserProps) {
-    if (isKnown) return <SendOn param={param} href={APP} />
+function PageForRole({ param }: PageProps) {
+    const { isAdmin, isReady, isError, retry } = useCurrentRole()
+    if (isAdmin) return <SetupPages param={param} />
+    if (isReady && !isError) return <SendOn param={param} href={APP} />
     return <SetupFailure isError={isError} onRetry={retry} />
 }
 

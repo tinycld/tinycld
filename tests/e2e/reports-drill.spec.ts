@@ -102,7 +102,7 @@ async function expectFreshBack(browser: Browser, targetUrl: string, sourceId: st
     const q = await context.newPage()
     try {
         await loginAsShippedOwner(q)
-        // Opening a pasted link is a full load by nature.
+        // full load: a pasted link
         await q.goto(targetUrl)
         await expect(q.getByTestId('report-back')).toHaveText(DRILLED_TITLE)
         await q.getByTestId('report-back').click()
@@ -138,7 +138,7 @@ async function expectFreshBack(browser: Browser, targetUrl: string, sourceId: st
                 }
             })
         })
-        // Opening a pasted link is a full load by nature.
+        // full load: a pasted link
         await q.goto(targetUrl)
         await expect(q.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
         await expect.poll(() => held.length).toBeGreaterThan(0)
@@ -387,7 +387,8 @@ test.describe('reports: drill', () => {
             page.context().waitForEvent('page'),
             figure.click({ modifiers: ['ControlOrMeta'] }),
         ])
-        await tab.waitForURL(/from=/)
+        // the address is the subject: the full report gets the place it came from
+        await expect(tab).toHaveURL(/from=/)
         await tab.close()
         await expect(panel).toHaveCount(0)
 
@@ -541,12 +542,14 @@ test.describe('reports: drill', () => {
         await max.click()
         await expect(page.getByTestId('stub-sale-customer')).toHaveText('Max')
         await page.getByTestId('stub-sale-back').click()
+        // the address is the subject: Back gives the report at its own address
         await expect(page).toHaveURL(targetUrl)
         await expect(page.getByTestId('report-title')).toBeVisible()
         await expect(page.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
         await (await cellOf(page, 'day', 'Ned')).click()
         await expect(page.getByTestId('stub-sale-customer')).toHaveText('Ned')
         await page.getByTestId('stub-sale-back').click()
+        // the address is the subject: Back gives the report at its own address
         await expect(page).toHaveURL(targetUrl)
         await expect(page.getByTestId('report-title')).toBeVisible()
         await expect(page.getByTestId('report-title')).toHaveText(DRILL_TARGET_TITLE)
@@ -566,6 +569,7 @@ test.describe('reports: drill', () => {
         await rowOf(page, 'Max', panel).click()
         await expect(page.getByTestId('stub-sale-customer')).toHaveText('Max')
         await page.getByTestId('stub-sale-back').click()
+        // the address is the subject: it has the panel
         await expect(page).toHaveURL(panelUrl)
         await expect(panel).toBeVisible()
         await expect(inStatement(page, 'report-title')).toBeVisible()
@@ -614,9 +618,9 @@ test.describe('reports: drill', () => {
         expect(new URL(p.url()).pathname).toBe(path)
 
         // A back link to a report the reader cannot view reads "Reports" and opens the hub.
-        // Opening a pasted link is a full load by nature.
         const pasted = new URL(p.url())
         pasted.searchParams.set('from', targetId)
+        // full load: a pasted link
         await p.goto(pasted.toString())
         await expect(p.getByTestId('report-title')).toHaveText(DRILLED_TITLE)
         await expect(rowOf(p, own)).toBeVisible()

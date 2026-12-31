@@ -56,15 +56,16 @@ export function WizardPageTitle({ pages, index }: WizardStepsProps) {
 
 export function WizardSteps({ pages, index }: WizardStepsProps) {
     if (pages.length < 2) return null
+    const steps = pages.map((p, i) => (
+        <Step key={p.key} page={p} isCurrent={i === index} isDone={i < index} />
+    ))
     return (
         <View
             className="flex-row flex-wrap mb-3"
             accessibilityRole="tablist"
             testID="form-wizard-steps"
         >
-            {pages.map((p, i) => (
-                <Step key={p.key} page={p} isCurrent={i === index} isDone={i < index} />
-            ))}
+            {steps}
         </View>
     )
 }

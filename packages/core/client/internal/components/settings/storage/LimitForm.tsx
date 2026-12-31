@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     type LimitRow,

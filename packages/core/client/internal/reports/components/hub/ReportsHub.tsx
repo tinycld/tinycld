@@ -1,20 +1,20 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { type ScopeOwner, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { useHubActions } from '../../hooks/useHubActions'
+import { useHubActions } from '../../hooks/use-hub-actions'
 import {
     HUB_TABS,
     type HubRow,
     type HubTab,
     type ReportsHubModel,
     useReportsHub,
-} from '../../hooks/useReportsHub'
+} from '../../hooks/use-reports-hub'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { MessageBody } from '../MessageBody'
 import { ReportShareDialog } from '../share/ReportShareDialog'

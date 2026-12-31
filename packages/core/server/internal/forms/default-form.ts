@@ -13,6 +13,7 @@ export async function ensureDefaultForm(db: Tx, host: FormHostDef): Promise<stri
     const ofHost = { _eq: host.key }
     const [current] = await db.find('core/forms', {
         where: { host: ofHost, is_default: { _eq: true } },
+        fields: ['id'],
         limit: 1,
     })
     if (current !== undefined) return current.id
@@ -25,6 +26,7 @@ export async function ensureDefaultForm(db: Tx, host: FormHostDef): Promise<stri
             { field: 'position', direction: 'asc' },
             { field: 'id', direction: 'asc' },
         ],
+        fields: ['id'],
         limit: 1,
     })
     if (first !== undefined) {

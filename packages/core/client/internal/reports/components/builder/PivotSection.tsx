@@ -8,7 +8,7 @@ import {
 import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { View } from 'react-native'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { describePath, MAX_PIVOT_COLUMNS, pathLabel } from '../../lib/builder/columns'
 import type { BuilderDraft } from '../../lib/builder/draft'
 import { type PivotRangeChoice, pivotRangeChoices } from '../../lib/builder/pivot'

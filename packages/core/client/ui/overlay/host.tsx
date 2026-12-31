@@ -274,6 +274,11 @@ export function OverlayHost({ name }: { name: OverlayHostName }) {
     // that nothing of that user stays in memory.
     const [itemsOfOldHost] = useState(() => new WeakSet(items[name]))
     const hostItems = (items[name] ?? []).filter(item => !itemsOfOldHost.has(item))
+    // Siblings, in mount order: a later layer paints over an earlier one, which is the stacking a nested dialog needs
+    // with no z-index in sight
+    const layers = hostItems.map(item => (
+        <HostItemBoundary key={item.id}>{item.node}</HostItemBoundary>
+    ))
 
     return (
         <View
@@ -284,12 +289,7 @@ export function OverlayHost({ name }: { name: OverlayHostName }) {
             // it on the very next commit.
             collapsable={false}
         >
-            {hostItems.map(item => (
-                // Siblings, in mount order: a later layer paints over an
-                // earlier one, which is the stacking a nested dialog needs
-                // with no z-index in sight.
-                <HostItemBoundary key={item.id}>{item.node}</HostItemBoundary>
-            ))}
+            {layers}
         </View>
     )
 }

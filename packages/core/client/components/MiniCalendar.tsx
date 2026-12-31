@@ -51,6 +51,25 @@ export function MiniCalendar({ selectedDate, onDateSelect }: MiniCalendarProps) 
 
     const grid = getMonthGrid(displayMonth)
     const monthLabel = `${MONTHS[displayMonth.getMonth()]} ${displayMonth.getFullYear()}`
+    const dayHeads = DAY_LETTERS.map(day => (
+        <View key={day.key} className="items-center py-px" style={{ width: '14.28%' }}>
+            <Text className="text-muted-foreground" style={{ fontSize: 12, fontWeight: '600' }}>
+                {day.label}
+            </Text>
+        </View>
+    ))
+    const colors = { fgColor, mutedColor, primaryColor, primaryFgColor, activeIndicatorColor }
+    const days = grid.map(cell => (
+        <DayCell
+            key={toDateString(cell.date)}
+            date={cell.date}
+            isCurrentMonth={cell.isCurrentMonth}
+            isToday={cell.isToday}
+            isSelected={isSameDay(cell.date, selectedDate)}
+            onPress={onDateSelect}
+            colors={colors}
+        />
+    ))
 
     return (
         <View className="px-3 py-2">
@@ -82,38 +101,9 @@ export function MiniCalendar({ selectedDate, onDateSelect }: MiniCalendarProps) 
                 </View>
             </View>
 
-            <View className="flex-row">
-                {DAY_LETTERS.map(day => (
-                    <View key={day.key} className="items-center py-px" style={{ width: '14.28%' }}>
-                        <Text
-                            className="text-muted-foreground"
-                            style={{ fontSize: 12, fontWeight: '600' }}
-                        >
-                            {day.label}
-                        </Text>
-                    </View>
-                ))}
-            </View>
+            <View className="flex-row">{dayHeads}</View>
 
-            <View className="flex-row flex-wrap">
-                {grid.map(cell => (
-                    <DayCell
-                        key={toDateString(cell.date)}
-                        date={cell.date}
-                        isCurrentMonth={cell.isCurrentMonth}
-                        isToday={cell.isToday}
-                        isSelected={isSameDay(cell.date, selectedDate)}
-                        onPress={onDateSelect}
-                        colors={{
-                            fgColor,
-                            mutedColor,
-                            primaryColor,
-                            primaryFgColor,
-                            activeIndicatorColor,
-                        }}
-                    />
-                ))}
-            </View>
+            <View className="flex-row flex-wrap">{days}</View>
         </View>
     )
 }
