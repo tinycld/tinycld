@@ -1,15 +1,21 @@
 // The list of the reports, the share dialog, and the states of the report screen that need no run. The run of a report
 // and the builder have their own specs.
 import type { Browser, Page } from '@playwright/test'
+import { newMemberOf, signInOnDevice } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
+    appShell,
     login,
     loginAs,
     PHONE,
     signInAsCollaborator,
+    signInWith,
+    signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
+    TEST_USER_EMAIL,
     TEST_USER_NAME,
+    TEST_USER_PASSWORD,
 } from './helpers'
 import { pressToolbar } from './report-view-helpers'
 import {
@@ -338,6 +344,62 @@ test('an editor changes the other shares, and reads their own role as text', asy
     }
 })
 
+for (const { loses, ownerGoes } of [
+    { loses: 'You lose this report.', ownerGoes: false },
+    { loses: 'Nobody can open this report then. It is deleted.', ownerGoes: true },
+]) {
+    test(`the removal of a share asks first: ${loses}`, async ({ page, server, newMember }) => {
+        const author = await newMember()
+        const reader = await newMember()
+        const group = uniqueName('Readers')
+        const groupId = await seedGroup(server, group, reader.id)
+        const byName = uniqueName('By name')
+        const byGroup = uniqueName('By group')
+        const [first = '', second = ''] = await seedReports(
+            server,
+            [{ title: byName }, { title: byGroup }],
+            author.email
+        )
+        const [direct = ''] = await seedShares(
+            server,
+            [
+                { report: first, user: reader.id, role: 'editor' },
+                { report: second, group_id: groupId, role: 'editor' },
+            ],
+            author.email
+        )
+        if (ownerGoes) {
+            const owner = await server.signInAs(TEST_USER_EMAIL)
+            const account = { id: owner.id, email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }
+            // raw write: only the setup, as the owner of the seed. The subject is the share of a reader after it
+            await (await signInOnDevice(server, account)).admin.remove(author.id, {})
+        }
+        await loginAs(page, reader.email, reader.password, { startAt: `${HUB}?tab=shared` })
+        const question = page.getByTestId('confirm-dialog-body')
+
+        for (const { title, remove } of [
+            { title: byName, remove: page.getByTestId(`report-share-row-remove-${direct}`) },
+            {
+                title: byGroup,
+                remove: page.getByRole('button', { name: `Remove ${group}`, exact: true }),
+            },
+        ]) {
+            await openShare(page, title)
+            await remove.click()
+            await expect(question).toHaveText(loses)
+            await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+            await expect(question).toHaveCount(0)
+            await expect(remove).toBeVisible()
+
+            await remove.click()
+            await page.getByTestId('report-share-remove-confirm').click()
+            await expect(page.getByTestId('report-share-gone')).toBeVisible()
+            await page.getByTestId('report-share-done').click()
+            await expect(hubRow(page, title)).toHaveCount(0)
+        }
+    })
+}
+
 // One `inList` value is one node of a filter, and the server takes 256 nodes
 test('the shared tab lists more reports than a filter can name', async ({
     server,
@@ -517,6 +579,31 @@ test('the hub shows when this device last ran a report, also on a card of a phon
     await page.setViewportSize(PHONE)
     await expect(page.getByTestId('reports-hub-heading-row')).toHaveCount(0)
     await expect(hubRow(page, SHIPPED_TITLE)).toContainText('just now')
+})
+
+test('a sign-out removes what this device knows of the reports that the person ran', async ({
+    page,
+    server,
+}) => {
+    const first = await newMemberOf(server)
+    const second = await newMemberOf(server)
+    const saved = () =>
+        page.evaluate(() => JSON.stringify(Object.entries(localStorage).map(entry => entry.join())))
+
+    await loginAs(page, first.email, first.password)
+    await openReportsHub(page)
+    await tab(page, 'published').click()
+    await hubRow(page, SHIPPED_TITLE).click()
+    await expect(page.getByTestId('report-export-open')).toBeEnabled()
+    const report = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+    await expect.poll(saved).toContain(report)
+
+    await page.getByTestId('report-back').click()
+    await signOut(page)
+    await signInWith(page, second.email, second.password)
+    await expect(appShell(page)).toBeVisible()
+    expect(await saved()).not.toContain(report)
+    expect(await saved()).not.toContain(first.id)
 })
 
 // The phone draws cards in place of rows, and the menu and the dialog are sheets

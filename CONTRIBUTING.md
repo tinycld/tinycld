@@ -43,7 +43,7 @@ Plugins also hold rules of the app. The message of each says what to use.
 | `banned-imports.grit` | An import that core replaces (`Image`, `Modal` and `KeyboardAvoidingView` of `react-native`, `useMutation` of TanStack Query, `zustand`, `useYjsDocument`, `test` and `expect` of Playwright in a spec), and each Expo module |
 | `form-rules.grit` | `rules` on a `Controller` or in `useController`, a `canSubmit` that does not read `isValid`, `z.coerce` and `z.preprocess` in client and shared code (`tsc` finds a `transform` to another type) |
 | `secure-input.grit` | An input with `secureTextEntry` and no `textContentType`: `password`, `newPassword`, or `none` for a secret that is no password of a user |
-| `users-read.grit` | `ferrobaseSchema.users` outside `use-users.ts`: use `useUsers()` |
+| `users-read.grit` | `ferrobaseSchema.users`: use `useUsers()` |
 | `raw-colors.grit` | In UI code, a color value (`#…`, `rgb()`, `hsl()`, or a named color in a prop) and a class of the Tailwind palette, such as `bg-white`: use a token or `useThemeColor` |
 | `sideways-scroll.grit` | `horizontal` on a `ScrollView` or a list, and a class `overflow-x-auto` or `overflow-x-scroll`. A table never scrolls sideways; the list in the plugin has the two places that are no table |
 | `jsx-return.grit` | In the returned JSX: a `.map()`, `cond && <X />`, and a ternary whose arm is a fragment, an element with elements in it, or a component of ours. Make the list above the return, and give the component an `isVisible` prop |

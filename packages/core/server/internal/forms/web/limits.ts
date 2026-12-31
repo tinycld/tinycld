@@ -9,6 +9,10 @@ import { MAX_FILES } from '@tinycld/core/shared/internal/lib/web-forms/submissio
 export const HOUR_MS = 60 * 60 * 1000
 export const NETWORK_SUBMIT_MS = 10 * 60 * 1000
 
+/** A limit counts at most 1,000,000 in a window, so bytes count in units, each started one as a whole. */
+const BYTE_UNIT = 4 * 1024
+export const byteCost = (bytes: number) => Math.ceil(bytes / BYTE_UNIT)
+
 // The stored submissions. A person sends a form a few times at most, and an office behind one address shares the count
 export const NETWORK_SUBMITS: RateRule = {
     name: 'forms.submit-network',
@@ -30,8 +34,15 @@ export const NETWORK_UPLOADS: RateRule = {
 }
 export const NETWORK_UPLOAD_BYTES: RateRule = {
     name: 'forms.upload-bytes-network',
-    limit: 2 * 100 * MB,
+    limit: byteCost(2 * 100 * MB),
     windowMs: HOUR_MS,
+}
+// Each submit, before its body is read, so also one that no other limit counts: a wrong stamp, a filled trap, a send
+// again. Far above the tries, so that a page whose answer was lost can send again
+export const NETWORK_READS: RateRule = {
+    name: 'forms.read-network',
+    limit: 120,
+    windowMs: NETWORK_SUBMIT_MS,
 }
 
 export const SUBMITS: RateRule = { name: 'forms.submit', limit: 200, windowMs: HOUR_MS }
@@ -40,15 +51,16 @@ export const TRIES: RateRule = { name: 'forms.try', limit: 1000, windowMs: HOUR_
 export const UPLOADS: RateRule = { name: 'forms.upload', limit: 400, windowMs: HOUR_MS }
 export const UPLOAD_BYTES: RateRule = {
     name: 'forms.upload-bytes',
-    limit: 2048 * MB,
+    limit: byteCost(2048 * MB),
     windowMs: HOUR_MS,
 }
 
 // The uploads of one form at one time. The server runs at most 16 calls of stream routes at one time, for all forms and
 // all other uploads, so one form must stay below that
 export const UPLOADS_AT_ONCE = 12
-// Of those, the most of one network, which the server does not limit. The page of a form sends at most 2 files at one
-// time, so this is for two persons, or two tabs
+// The uploads of one network at one time, on all forms together: the server does not limit them, and one network with
+// the links of some forms could hold each place. The page of a form sends at most 2 files at one time, so this is for
+// two persons, or two tabs
 export const UPLOADS_AT_ONCE_OF_NETWORK = 4
 // An upload holds its place as a short lease, which it takes again while its body arrives. The server cuts a body that is
 // too slow from outside, so no code of the route runs that could free the place: the lease then ends by itself

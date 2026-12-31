@@ -51,8 +51,6 @@ const PART_ORDER: FormulaPart[] = [
     'count',
 ]
 
-export const FORMULA_PARTS: readonly FormulaPart[] = PART_ORDER
-
 export function isFormulaPart(part: string): part is FormulaPart {
     return (PART_ORDER as readonly string[]).includes(part)
 }

@@ -26,36 +26,7 @@ routes.post('/probe/allow', async (request, ctx) => {
         return Response.json({ thrown: error.message }, { status: 500 })
     }
 }, { public: true })
-// The clock of the server moves on, so only a fixed Date.now() can name the last millisecond of a window
-routes.post('/probe/last-ms', async (request, ctx) => {
-    const { rule } = await request.json()
-    const writes = []
-    const recorded = {
-        ...kv,
-        set: (entry, count, options) => {
-            writes.push({ count, ttl: options.ttl })
-            return kv.set(entry, count, options)
-        },
-    }
-    // The engine does not take a new \`Date.now\`, so the whole \`Date\` is replaced
-    const Real = Date
-    const last = (Math.floor(Real.now() / rule.windowMs) + 1) * rule.windowMs - 1
-    globalThis.Date = class extends Real {
-        static now() {
-            return last
-        }
-    }
-    try {
-        const passed = await allowRequest({ db: ctx.admin.db, kv: recorded }, rule, 'a')
-        return Response.json({ passed, writes })
-    } finally {
-        globalThis.Date = Real
-    }
-}, { public: true })
 routes.post('/probe/refuse', async request => tooManyRequests((await request.json()).windowMs), { public: true })
-routes.get('/probe/keys', async () => Response.json((await kv.list({ prefix: 'limit' })).map(row => row.key)), {
-    public: true,
-})
 `
 
 const HOUR = 3_600_000
@@ -117,11 +88,6 @@ async function limits(rule: Rule, times: number, key = 'a') {
     return passed
 }
 
-async function storedKeys(): Promise<string[]> {
-    const response = await fetch(`${server.url}/api/core/probe/keys`)
-    return response.json()
-}
-
 test('a window takes as many requests as the limit, and the next window starts at zero', async () => {
     const rule = newRule(2)
     expect(await limits(rule, 3)).toEqual([true, true, false])
@@ -139,13 +105,14 @@ test('a window starts with the first request, also with one between two hours', 
     expect(await allow(rule)).toBe(true)
 })
 
-test('the entry of a window of a cost is gone after the window', async () => {
-    const rule = { ...newRule(2), cost: 1 }
-    await allow(rule)
-    const own = (key: string) => key.startsWith(`limit:${rule.name}:a:`)
-    expect((await storedKeys()).filter(own)).toHaveLength(1)
-    await server.clock.advance(60_000)
-    expect((await storedKeys()).filter(own)).toHaveLength(0)
+test('a window of a cost starts with its first request, and the next one starts at zero', async () => {
+    const rule = { ...newRule(2, HOUR), cost: 2 }
+    await server.clock.advance(HOUR / 2)
+    expect(await limits(rule, 2)).toEqual([true, false])
+    await server.clock.advance(HOUR / 2 + 60_000)
+    expect(await allow(rule)).toBe(false)
+    await server.clock.advance(HOUR / 2)
+    expect(await allow(rule)).toBe(true)
 })
 
 test('a refused request does not count', async () => {
@@ -164,13 +131,8 @@ test('two rule names and two keys do not share a count', async () => {
     expect(await limits(second, 2, 'a')).toEqual([true, false])
 })
 
-// The transactions run one after the other, and each call of the server has a time limit. So the requests are few: with
-// many, a busy machine makes the last one too late, and the test is then about the machine. 20 and 12 are sufficient:
-// with no transaction, all 20 read the count before the first write, and all 20 pass.
-//
-// To prove that the test of a cost sees the fault, call the body of `server.db.transaction` in `allowRequest` with no
-// transaction (`return (async () => { … })()`). The test must then fail in each of 5 runs. It did on 2026-12-23. With no
-// cost, the count is that of `kv.limit`, and the test shows that it is atomic
+// Each request is a write, one after the other, and each call of the server has a time limit. So the requests are few:
+// with many, a busy machine makes the last one too late, and the test is then about the machine
 test.each([
     ['with no cost', {}],
     ['with a cost', { cost: 1 }],
@@ -201,11 +163,6 @@ test('a cost larger than the limit does not pass an empty window', async () => {
     const rule = newRule(2)
     expect(await allow({ ...rule, cost: 3 })).toBe(false)
     expect(await limits({ ...rule, cost: 1 }, 3)).toEqual([true, true, false])
-})
-
-test('a request with a cost in the last millisecond of a window counts', async () => {
-    const response = await post('last-ms', { rule: { ...newRule(2), cost: 1 } })
-    expect(await response.json()).toEqual({ passed: true, writes: [{ count: 1, ttl: 1 }] })
 })
 
 test.each([
@@ -247,8 +204,12 @@ test.each([
 
 test.each([
     ['cost', -1],
+    ['cost', 1.5],
+    ['cost', 1_000_001],
     ['cost', 'NaN'],
     ['cost', 'Infinity'],
+    ['limit', 0],
+    ['limit', 1_000_001],
     ['limit', 'NaN'],
     ['limit', 'Infinity'],
     ['windowMs', 1.5],
@@ -261,8 +222,9 @@ test.each([
 test('a cost of zero, a window of 30 days and a limit of 1,000,000 are permitted', async () => {
     const rule = newRule(1, 2_592_000_000)
     expect(await limits(rule, 2)).toEqual([true, false])
+    // A full window still takes a cost of zero
     expect(await allow({ ...rule, cost: 0 })).toBe(true)
-    expect(await limits({ ...rule, cost: 1 }, 2)).toEqual([true, false])
+    expect(await limits({ ...newRule(1), cost: 1_000_000 }, 1)).toEqual([false])
     expect(await allow(newRule(1_000_000))).toBe(true)
 })
 

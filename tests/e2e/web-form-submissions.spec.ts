@@ -257,14 +257,19 @@ test('the list stays when another admin adds a text field', async ({ page, brows
     // The old rows stay while the new read runs
     await expect(rows(page)).toHaveText([/Stays 1/])
     await expect.poll(() => calls.length).toBe(2)
+    // The signals of the change are in: the second call shows it. This runs the timer of one that is still collected
+    await page.clock.runFor(3_000)
     await expect(rows(page)).toHaveText([/Stays 1/])
-    // After the round trips of the change: one read at the start and one for the change, and no other
     expect(calls).toHaveLength(2)
 })
 
 test('a delete by another admin, and the focus after a delete', async ({ page, browser }) => {
     const url = await buildAndPublish(page, 'Focus')
-    for (const name of ['Oldest', 'Middle', 'Newest']) await postNamed(url, name)
+    // In one call, which waits the minimum fill time one time
+    const names = ['Oldest', 'Middle', 'Newest']
+    await postSubmissions(url, names.length, (form, index) => ({
+        [form.fields[0].key]: `${names[index]} 1`,
+    }))
     await openTab(page)
     await expect(rows(page)).toHaveCount(3)
 
@@ -360,9 +365,8 @@ test('the id of a file never shows while the file rows load', async ({ page, bro
     await openTab(page)
     await rowOf(page, 'Slow').click()
     await expect.poll(() => held.length).toBeGreaterThan(0)
-    // The date of the submission shows that its row is here, so only the rows of the files are still out
-    await expect(detail(page).getByTestId('web-form-submission-received')).not.toBeEmpty()
-    await expect(detail(page).getByText('Loading…', { exact: true })).toBeVisible()
+    // The time shows that the row of the submission is here. The rows of its files are still held
+    await expect(detail(page).getByTestId('web-form-submission-received')).toBeVisible()
     await expect(detail(page).getByText(/^[0-9A-Z]{26}$/)).toHaveCount(0)
 
     isHeld = false

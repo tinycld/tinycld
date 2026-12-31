@@ -1,4 +1,4 @@
-// How the PDF lays its table out (GO export_pdf_layout.go): the orientation of the page, the type size, and the sets
+// How the PDF lays its table out: the orientation of the page, the type size, and the sets
 // of columns, each printed as its own table beside the label column.
 
 const PORTRAIT_WIDTH = 540

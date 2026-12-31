@@ -2,9 +2,18 @@
 // without that package: `test.skip(!isPackageLinked(…), …)`. `noSkippedTests` of Biome cannot permit that form.
 language js
 
-JsCallExpression(callee = $callee) as $call where {
-    $callee <: r"(?:test|it|describe|base|testInfo)(?:\.(?:describe|serial|parallel))?\.(?:skip|skipIf|fixme)",
-    $call <: not r"(?s)test\.skip\(\s*!isPackageLinked\(.*",
+or {
+    JsCallExpression(callee = $callee) where {
+        $callee <: r"(?s)(?:test|it|describe|base|testInfo)(?:\.(?:describe|serial|parallel|concurrent))*\.(?:skip|skipIf|fixme|todo)(?:\.each)?",
+        $callee <: not r"test\.skip"
+    },
+    // The one permitted form has `!isPackageLinked(…)` as its whole condition
+    JsCallExpression(callee = `test.skip`) as $skip where {
+        $skip <: not `test.skip(!isPackageLinked($_), $_)`
+    },
+    // The option of Vitest and of the test runner of Node
+    `$_($_, { skip: $_ }, $_)`
+} as $call where {
     register_diagnostic(
         span = $call,
         message = "Do not skip a test: correct what stops it. The one skip is for an optional peer: test.skip(!isPackageLinked(…), …).",

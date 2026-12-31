@@ -1,11 +1,19 @@
-// Without this check, a value that is not a number would mean "no limit", with no message.
-import { hooks, reject } from 'ferrobase:server'
+// The storage of core, and the check of the limit of the organization. Without it, a value that is not a number would mean
+// "no limit", with no message.
+import { cron, hooks, jobs, log, reject } from 'ferrobase:server'
+import { registerStorageSources } from '@tinycld/core/server/quota/storage-source'
 import {
     isStorageLimit,
     STORAGE_LIMIT,
 } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import './check-usage'
 import './seats'
+
+// All the files of core that count, in one call. A file of a visitor has no owner: only the limit of the organization
+// counts it
+registerStorageSources({ cron, hooks, jobs, log, reject }, [
+    { package: 'core', collection: 'core/form_submission_files', sizeField: 'size' },
+])
 
 interface SettingRow {
     app: string

@@ -72,8 +72,10 @@ export function memberActions(
     const isLastOwner = role === 'owner' && state === 'active' && ownerCount <= 1
     const given = me.isSuperuser ? ROLE_ORDER : rolesBelow(me.role)
     const isActive = state === 'active' || state === 'package'
+    // A person who manages the server is never a guest
+    const takes = (other: Role) => other !== role && !(member.isSuperuser && other === 'guest')
     return {
-        roles: isLastOwner ? [] : given.filter(other => other !== role),
+        roles: isLastOwner ? [] : given.filter(takes),
         canDisable: state !== 'disabled' && !isLastOwner,
         canEnable: state === 'disabled',
         canInviteAgain: state === 'invited',

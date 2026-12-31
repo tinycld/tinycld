@@ -1,6 +1,7 @@
 // One request for each file of a visitor: server code has no `FormData`.
 import { files, kv, type RouteContext, routes } from 'ferrobase:server'
 import {
+    byteCost,
     HOUR_MS,
     NETWORK_UPLOAD_BYTES,
     NETWORK_UPLOADS,
@@ -13,6 +14,7 @@ import {
     allowNetwork,
     busy,
     foreignOrigin,
+    formChanged,
     invalidProof,
     invalidStamp,
     isSameOrigin,
@@ -117,9 +119,10 @@ async function store(request: Request, sent: Sent, arrived: () => Promise<void>)
  * form count only what its limits let through. A visitor has no record to count on, so `kv` counts.
  */
 async function overRate(ctx: RouteContext<true>, publication: string, bytes: number) {
+    const cost = byteCost(bytes)
     // In each pair the bytes first: with the same window, a refusal of the bytes then uses up no upload
     const isNetworkAllowed =
-        (await allowNetwork(ctx, { ...NETWORK_UPLOAD_BYTES, cost: bytes }, publication)) &&
+        (await allowNetwork(ctx, { ...NETWORK_UPLOAD_BYTES, cost }, publication)) &&
         (await allowNetwork(ctx, NETWORK_UPLOADS, publication))
     if (!isNetworkAllowed) {
         return tooMany(HOUR_MS, 'Too many files from your network. Try again in an hour.')
@@ -127,7 +130,7 @@ async function overRate(ctx: RouteContext<true>, publication: string, bytes: num
     // Full authority: the counts of a limit are of no user, and a visitor has no session
     const server = { db: ctx.admin.db, kv }
     const isAllowed =
-        (await allowRequest(server, { ...UPLOAD_BYTES, cost: bytes }, publication)) &&
+        (await allowRequest(server, { ...UPLOAD_BYTES, cost }, publication)) &&
         (await allowRequest(server, UPLOADS, publication))
     if (isAllowed) return null
     return tooMany(HOUR_MS, 'This form has received too many files. Try again in an hour.')
@@ -203,7 +206,8 @@ routes.post(
         if (live === null) return unavailable()
         if (!isSameOrigin(request)) return foreignOrigin()
         const field = live.definition.fields.find(f => f.key === ctx.params.field)
-        if (field?.kind !== 'file') return refusal(404, 'unknown_field', 'Not a file field')
+        if (field === undefined) return formChanged()
+        if (field.kind !== 'file') return refusal(404, 'unknown_field', 'Not a file field')
         return upload(request, ctx, live, field)
     },
     { public: true, stream: true }

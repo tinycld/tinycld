@@ -2,6 +2,7 @@
 
 import { hooks, jsonBytes, type Rec, reject } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
+import { specOf } from '@tinycld/core/server/internal/reports/stored'
 import {
     hasTooManyParts,
     MOST_DEFINITION_BYTES,
@@ -9,6 +10,7 @@ import {
     MOST_DESCRIPTION,
     MOST_TITLE,
 } from '@tinycld/core/shared/internal/reports/limits'
+import { contentVersion } from '@tinycld/core/shared/internal/reports/version'
 
 /** The field `source` has an index. */
 const MOST_SOURCE = 200
@@ -121,9 +123,27 @@ hooks.before('core/reports', 'delete', ({ record, authority }) => {
     throw reject('shipped', message, { field: 'shipped_key' })
 })
 
+/**
+ * A save of the builder sends the version that it knows (`version.ts`). The hook is in the transaction of the write, so no
+ * other save can come between this check and the write.
+ */
+function checkKnownVersion(record: Report, old: Report) {
+    const sent = record.updated ?? 0
+    if (sent >= 0) return
+    const { title, description } = old
+    const version = contentVersion({ title, description, spec: specOf(old) })
+    if (-sent !== version) {
+        // A refusal has no other place for a value than `field`. The builder sends it with "Overwrite"
+        throw reject('changed_elsewhere', 'This report changed after you opened it.', {
+            field: String(version),
+        })
+    }
+}
+
 // Server code gives its own `updated`, `published_by` and `broken`, and can change `owner`: the delete of a user does
 hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     const isOfPerson = authority === 'user'
+    if (isOfPerson) checkKnownVersion(record, old)
     const isNew = isNewSpec(record, old, !isOfPerson && record.owner !== old.owner)
     if (isNew) takeSpec(record, isOfPerson)
     checkTexts(record, old, isOfPerson)

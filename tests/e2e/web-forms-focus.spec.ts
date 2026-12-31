@@ -101,7 +101,9 @@ test('a Send to a form that was turned off moves the focus to that news', async 
     await savePublication(page)
 
     await tabTo(visitor, visitor.getByTestId('form-wizard-next'))
+    const answer = answerOfSubmit(visitor)
     await visitor.keyboard.press('Enter')
+    await answer
     await expect(heading(visitor, 'This form is not available.')).toBeFocused()
 })
 

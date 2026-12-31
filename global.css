@@ -35,7 +35,7 @@
     :root {
         @variant light {
             /* GlueStack semantic tokens (RGB triplets for opacity modifier support) */
-            --primary: 13 148 136;
+            --primary: 12 131 120;
             --primary-foreground: 255 255 255;
             --card: 255 255 255;
             --secondary: 248 250 252;
@@ -46,14 +46,15 @@
             --muted: 100 116 139;
             /* Text needs a contrast of 4.5 on each surface of its mode. This
                is also so for a placeholder and for the text of the rail
-               (theme-colors.test.ts). --primary is a fill and has less: for
-               text in the color of the brand, use --color-link. */
+               (theme-colors.test.ts). --primary is a fill: only
+               --primary-foreground must have 4.5 on it. For text in the color
+               of the brand, use --color-link. */
             --muted-foreground: 71 85 105;
             --destructive: 225 29 72;
             --foreground: 15 23 42;
             --border: 226 232 240;
             --input: 226 232 240;
-            --ring: 13 148 136;
+            --ring: 12 131 120;
             --accent: 240 253 250;
             --accent-foreground: 15 118 110;
 
@@ -96,8 +97,8 @@
             --color-rail-active-text: #ffffff;
             --sidebar-background: #f8fafc;
             --color-sidebar-background: #f8fafc;
-            --active-indicator: #0d9488;
-            --color-active-indicator: #0d9488;
+            --active-indicator: #0c8378;
+            --color-active-indicator: #0c8378;
             --hover-background: rgba(15, 23, 42, 0.05);
             --color-hover-background: rgba(15, 23, 42, 0.05);
             /* Below a popover or a menu */
@@ -106,7 +107,7 @@
 
         @variant dark {
             /* GlueStack semantic tokens */
-            --primary: 13 148 136;
+            --primary: 12 131 120;
             --primary-foreground: 255 255 255;
             --card: 18 24 40;
             --secondary: 30 41 59;
@@ -176,17 +177,17 @@
 
         &.theme-coral-sunset {
             @variant light {
-                --primary: 244 63 94;
+                --primary: 232 13 51;
                 --primary-foreground: 255 255 255;
-                --ring: 244 63 94;
+                --ring: 232 13 51;
                 --accent: 255 241 242;
                 --accent-foreground: 190 18 60;
-                --active-indicator: #f43f5e;
-                --color-active-indicator: #f43f5e;
+                --active-indicator: #e80d33;
+                --color-active-indicator: #e80d33;
             }
             @variant dark {
                 --primary: 251 113 133;
-                --primary-foreground: 255 255 255;
+                --primary-foreground: 15 23 42;
                 --ring: 251 113 133;
                 --accent: 30 41 59;
                 --accent-foreground: 253 164 175;
@@ -197,13 +198,13 @@
 
         &.theme-arctic-blue {
             @variant light {
-                --primary: 14 165 233;
+                --primary: 11 124 175;
                 --primary-foreground: 255 255 255;
-                --ring: 14 165 233;
+                --ring: 11 124 175;
                 --accent: 240 249 255;
                 --accent-foreground: 3 105 161;
-                --active-indicator: #0ea5e9;
-                --color-active-indicator: #0ea5e9;
+                --active-indicator: #0b7caf;
+                --color-active-indicator: #0b7caf;
             }
             @variant dark {
                 --primary: 56 189 248;
@@ -218,13 +219,13 @@
 
         &.theme-golden-hour {
             @variant light {
-                --primary: 217 119 6;
+                --primary: 176 97 5;
                 --primary-foreground: 255 255 255;
-                --ring: 217 119 6;
+                --ring: 176 97 5;
                 --accent: 255 251 235;
                 --accent-foreground: 165 76 9;
-                --active-indicator: #d97706;
-                --color-active-indicator: #d97706;
+                --active-indicator: #b06105;
+                --color-active-indicator: #b06105;
             }
             @variant dark {
                 --primary: 251 191 36;
@@ -239,13 +240,13 @@
 
         &.theme-forest {
             @variant light {
-                --primary: 22 163 74;
+                --primary: 18 135 61;
                 --primary-foreground: 255 255 255;
-                --ring: 22 163 74;
+                --ring: 18 135 61;
                 --accent: 240 253 244;
                 --accent-foreground: 20 115 55;
-                --active-indicator: #16a34a;
-                --color-active-indicator: #16a34a;
+                --active-indicator: #12873d;
+                --color-active-indicator: #12873d;
             }
             @variant dark {
                 --primary: 74 222 128;
@@ -270,7 +271,7 @@
             }
             @variant dark {
                 --primary: 167 139 250;
-                --primary-foreground: 255 255 255;
+                --primary-foreground: 15 23 42;
                 --ring: 167 139 250;
                 --accent: 30 41 59;
                 --accent-foreground: 196 181 253;
@@ -288,6 +289,8 @@
    field-background, success-foreground). `static` forces inclusion. */
 @theme static {
     --color-primary: rgb(var(--primary));
+    /* A primary button under a pointer, and while it is pressed */
+    --color-primary-hover: color-mix(in oklab, rgb(var(--primary)) 90%, black);
     --color-primary-foreground: rgb(var(--primary-foreground));
     --color-card: rgb(var(--card));
     --color-secondary: rgb(var(--secondary));
@@ -408,6 +411,7 @@
 .light,
 .dark {
     --color-primary: rgb(var(--primary));
+    --color-primary-hover: color-mix(in oklab, rgb(var(--primary)) 90%, black);
     --color-primary-foreground: rgb(var(--primary-foreground));
     --color-card: rgb(var(--card));
     --color-secondary: rgb(var(--secondary));

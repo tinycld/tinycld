@@ -50,11 +50,12 @@ describe('a stored definition saves again', () => {
         expect(save(stored)).toEqual(stored)
     })
 
-    it('keeps a choice condition with no choice', () => {
+    // The server takes an empty list, which matches no row, but a person does not mean that
+    it('asks for a choice before it saves a choice condition with none', () => {
         const stored = spec({
             filter: { op: 'in', args: [{ path: [{ field: 'status' }] }, { value: [] }] },
         })
-        expect(save(stored)).toEqual(stored)
+        expect(save(stored)).toMatch(/choose at least one$/)
     })
 
     it('counts the characters of a title, as the server does', () => {

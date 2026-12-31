@@ -2,7 +2,7 @@
 //   node scripts/app-text.mjs              core and each feature in packages/
 //   node scripts/app-text.mjs <feature>…
 import { execFileSync } from 'node:child_process'
-import { existsSync, globSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { OUTSIDE_WORDS } from './outside-words.mjs'
@@ -12,7 +12,9 @@ const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CHECKED = /\.(ts|tsx|md|json|sql|html|css|mjs)$/
 // `legacy/` is the old code, which no build takes. The two files of `scripts/` have the list of the words and its test
 const NOT_CHECKED =
-    /(^|\/)(legacy|node_modules|test-results|playwright-report)\/|^scripts\/(outside-words|app-text\.test)\.mjs$|-lock\./
+    /(^|\/)(legacy|node_modules|test-results|playwright-report)\/|^scripts\/(outside-words|app-text\.test)\.mjs$|(^|\/)(pnpm-lock[^/]*|package-lock\.json)$/
+/** What a feature with no git has of a build. Git ignores them elsewhere. */
+const BUILT = ['node_modules', 'build', 'dist', 'tmp']
 /** A test can hold a link to a topic that is not there. */
 const TEST = /(^|\/)(tests|testdata)\/|\.(test|spec)\./
 
@@ -24,7 +26,7 @@ const IN_CODE = /router/i
 
 /** A link of a topic, `openHelp(…)`, and the props and fields that give a topic id. */
 const TOPIC_LINK =
-    /(?:openHelp\(\s*|\b(?:help|topic|helpTopic)(?:=\s*\{?|:)\s*|help:\/\/)(['"`]?)([a-z][a-z0-9-]*):([a-z0-9-]+)\1/g
+    /(?:openHelp\(\s*|\b(?:help|topic|helpTopic)=\s*\{?\s*|\bhelpTopic:\s*|help:\/\/)(['"`]?)([a-z][a-z0-9-]*):([a-z0-9-]+)\1/g
 const EXAMPLE_HOST = /\b(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|tinycld\.org)\b/i
 /** The words of a line that gives the address of our server, and not of a website of the reader. */
 const SERVER =
@@ -89,7 +91,7 @@ export function filesOf(name) {
     const root = `packages/${name}`
     if (existsSync(join(APP_DIR, root, '.git')))
         return gitFiles(join(APP_DIR, root)).map(file => `${root}/${file}`)
-    const exclude = path => path.split('/').includes('node_modules')
+    const exclude = path => path.split('/').some(part => BUILT.includes(part))
     return globSync(`${root}/**/*`, { cwd: APP_DIR, exclude })
 }
 
@@ -102,7 +104,7 @@ function problemsOf(name) {
     const topics = Object.fromEntries(here.map(peer => [peer, topicsIn(dirOf(peer))]))
     return filesOf(name)
         .filter(file => CHECKED.test(file) && !NOT_CHECKED.test(file))
-        .filter(file => existsSync(join(APP_DIR, file)))
+        .filter(file => statSync(join(APP_DIR, file), { throwIfNoEntry: false })?.isFile())
         .flatMap(file =>
             textProblems(file, readFileSync(join(APP_DIR, file), 'utf8'), { topics, permitted })
         )

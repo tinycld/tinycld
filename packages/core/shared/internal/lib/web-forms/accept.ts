@@ -42,7 +42,7 @@ interface Upload {
 
 const SVG = 'image/svg+xml'
 
-/** The document formats whose file is a zip. The server does not tell each of them from a plain zip. */
+/** The document formats whose file is a zip. The server does not tell each of them from a plain zip (G180). */
 const isZipDocument = (mime: string) =>
     mime.startsWith('application/vnd.openxmlformats-officedocument.') ||
     mime.startsWith('application/vnd.oasis.opendocument.') ||

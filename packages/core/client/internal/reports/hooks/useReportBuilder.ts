@@ -1,17 +1,19 @@
-import { newId } from '@ferrobase/client'
+import { FerrobaseError, newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
-import { saved } from '@tinycld/core/client/internal/lib/refusals'
+import { isGone, saved } from '@tinycld/core/client/internal/lib/refusals'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '@tinycld/core/schema'
 import type { ParamDef, ReportSpec } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
+import { contentVersion } from '@tinycld/core/shared/internal/reports/version'
 import { useEffect, useMemo, useState } from 'react'
 import type { Catalog } from '../lib/builder/columns'
 import {
@@ -32,6 +34,13 @@ import { useBackToReports } from './useBackToReports'
 import type { SavedReport } from './useReportRecord'
 
 const PREVIEW_DELAY_MS = 400
+const GONE = 'This report was deleted, or you can no longer open it. Use Save as…'
+
+/** The version on the server, from the refusal of a save that did not know it. Null for another error. */
+const refusedVersion = (error: unknown) =>
+    error instanceof FerrobaseError && error.reason === 'changed_elsewhere'
+        ? Number(error.field)
+        : null
 
 export interface BuilderInput {
     mode: 'new' | 'edit'
@@ -44,11 +53,11 @@ export interface BuilderInput {
     current?: SavedReport
 }
 
-/** What a report holds, of the parts that the builder writes. */
+/** What a report holds, of the parts that the builder writes. `spec` is as it is stored, for its version. */
 interface Content {
     title: string
     description: string
-    spec: ReportSpec | null
+    spec: unknown
 }
 
 /** The report that Save writes. */
@@ -63,23 +72,33 @@ interface Target {
 /** A refused submit: the builder opens the section and shows the error. `nonce` marks each refusal. */
 export type Reveal = Refused & { nonce: number }
 
-type SaveInput = { draft: BuilderDraft; asCopy: boolean; title: string; typed: string }
+/** The change of another person that the question is about. */
+interface Asked {
+    /** The report as the builder sees it at the question. */
+    content: Content
+    /** The version on the server, which "Overwrite" replaces. */
+    version: number
+}
+
+type SaveInput = {
+    draft: BuilderDraft
+    asCopy: boolean
+    title: string
+    typed: string
+    /** After "Overwrite". */
+    over?: Asked
+}
 
 function contentOf(record: SavedReport): Content {
     return {
         title: record.title ?? '',
         description: record.description ?? '',
-        spec: readStoredDefinition(record.spec),
+        spec: record.spec,
     }
 }
 
-const isSameContent = (a: Content, b: Content) =>
-    a.title === b.title &&
-    a.description === b.description &&
-    definitionText(a.spec) === definitionText(b.spec)
-
 function changedParts(draft: BuilderDraft, spec: ReportSpec, began: Target['began']) {
-    const changes: Partial<Content & { spec: ReportSpec }> = {}
+    const changes: Partial<{ title: string; description: string; spec: ReportSpec }> = {}
     if (draft.title !== began.title) changes.title = draft.title
     if (draft.description !== began.description) changes.description = draft.description
     if (definitionText(spec) !== began.specText) changes.spec = spec
@@ -148,12 +167,12 @@ export function useReportBuilder(input: BuilderInput) {
     const [target, setTarget] = useState<Target | null>(() => {
         if (!record || !spec) return null
         const known = contentOf(record)
-        const began = { ...known, specText: specTextOf(spec) }
-        return { id: record.id, known, began }
+        const began = { title: known.title, description: known.description }
+        return { id: record.id, known, began: { ...began, specText: specTextOf(spec) } }
     })
     const [reveal, setReveal] = useState<Reveal | null>(null)
     // The question about a change by another person: local UI state
-    const [isAskingChanged, setAskingChanged] = useState(false)
+    const [asked, setAsked] = useState<Asked | null>(null)
     // The move after a save goes after the render that turned the leave guard off, or the guard would hold it
     const [leave, setLeave] = useState<{ go: () => void } | null>(null)
     useEffect(() => leave?.go(), [leave])
@@ -192,23 +211,36 @@ export function useReportBuilder(input: BuilderInput) {
         else openPage(reportHref(`${reportBase}/${id}`), { action: 'replace' })
     }
 
+    const showError = handleMutationErrorsWithForm({
+        setError: form.setError,
+        getValues: form.getValues,
+        operation: 'reports.save',
+    })
+
     // A refusal keeps the draft: the form is reset only by a success
     const save = useMutation({
-        mutationFn: async ({ draft, asCopy, title }: SaveInput) => {
+        mutationFn: async ({ draft, asCopy, title, over }: SaveInput) => {
             const nextSpec = specFromDraft(draft, catalog)
             refuseTooLarge(nextSpec)
             if (target && !asCopy) {
                 const changes = changedParts(draft, nextSpec, target.began)
+                const from = over?.content ?? target.known
+                const version = over?.version ?? contentVersion(from)
                 if (Object.keys(changes).length > 0) {
+                    // A row that left the store has no update
+                    if (!current) throw new UserError(GONE)
                     await saved(
                         reports.update(target.id, row => {
                             Object.assign(row, changes)
+                            // The server refuses when the report has another version (`version.ts`)
+                            row.updated = -version
                         }),
                         () => false
-                    )
+                    ).catch(error => {
+                        throw isGone(error) ? new UserError(GONE) : error
+                    })
                 }
-                const present = current?.id === target.id ? contentOf(current) : target.known
-                return { id: target.id, title, spec: nextSpec, known: { ...present, ...changes } }
+                return { id: target.id, title, spec: nextSpec, known: { ...from, ...changes } }
             }
             const id = newId()
             const known = { title, description: draft.description, spec: nextSpec }
@@ -242,6 +274,12 @@ export function useReportBuilder(input: BuilderInput) {
             form.reset(next, { keepDefaultValues: true })
         },
         onError: (error, { asCopy }) => {
+            // The row here can be late, so the refusal carries the version that the question is about
+            const version = refusedVersion(error)
+            if (target && version !== null) {
+                setAsked({ content: current ? contentOf(current) : target.known, version })
+                return
+            }
             const problems = problemsFromError(error)
             for (const problem of problems) {
                 // The title of a copy is not the one in the form: its prompt shows the refusal
@@ -255,27 +293,23 @@ export function useReportBuilder(input: BuilderInput) {
                 }
             }
             // Spec problems show in their sections (saveProblems); anything else is a message.
-            if (problems.length === 0) {
-                handleMutationErrorsWithForm({
-                    setError: form.setError,
-                    getValues: form.getValues,
-                    operation: 'reports.save',
-                })(error)
-            }
+            if (problems.length === 0) showError(error)
         },
     })
 
-    const send = (draft: BuilderDraft, asCopy: boolean, title: string) =>
-        save.mutate({ draft, asCopy, title, typed: JSON.stringify(form.getValues()) })
+    const send = (draft: BuilderDraft, asCopy: boolean, title: string, over?: Asked) =>
+        save.mutate({ draft, asCopy, title, over, typed: JSON.stringify(form.getValues()) })
     const submit = (onValid: (draft: BuilderDraft) => void) =>
         void form.handleSubmit(onValid, errors => {
             const refused = firstRefused(errors)
             if (refused) setReveal(last => ({ ...refused, nonce: (last?.nonce ?? 0) + 1 }))
         })()
-    const isChangedElsewhere = () =>
-        current !== undefined &&
-        current.id === target?.id &&
-        !isSameContent(contentOf(current), target.known)
+    /** The content of the report now, when another person changed it since the builder last saw it. */
+    const changedElsewhere = () => {
+        if (!target || current?.id !== target.id) return null
+        const now = contentOf(current)
+        return contentVersion(now) === contentVersion(target.known) ? null : now
+    }
     const problems = save.error ? problemsFromError(save.error) : []
     const isCopyRefused = save.variables?.asCopy === true
 
@@ -299,16 +333,17 @@ export function useReportBuilder(input: BuilderInput) {
         reveal,
         onSave: () => {
             submit(draft => {
-                if (isChangedElsewhere()) setAskingChanged(true)
+                const changed = changedElsewhere()
+                if (changed) setAsked({ content: changed, version: contentVersion(changed) })
                 else send(draft, false, draft.title)
             })
         },
         onSaveAs: (title: string) => submit(draft => send(draft, true, title)),
-        isAskingChanged,
-        onKeepChanged: () => setAskingChanged(false),
+        isAskingChanged: asked !== null,
+        onKeepChanged: () => setAsked(null),
         onOverwrite: () => {
-            setAskingChanged(false)
-            submit(draft => send(draft, false, draft.title))
+            setAsked(null)
+            submit(draft => send(draft, false, draft.title, asked ?? undefined))
         },
         // An edit closes by a param change, which no leave guard sees, so it asks here.
         // A new report closes by leaving its route, where the panel's leave guard asks.

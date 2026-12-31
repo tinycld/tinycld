@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The limits of one network on one form. A trusted proxy gives the address of each visitor.
 const MB = 1024 * 1024
+const UNIT = 4 * 1024
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const ONE = '203.0.113.1'
@@ -140,6 +141,22 @@ describe('the limits of one network on one form', () => {
         expect(await statuses(visit, OTHER, 1)).toEqual([200])
     })
 
+    // Also each one that no other limit counts, such as one with a wrong stamp: each costs the read of its body
+    test('read 120 bodies in 10 minutes, and another network still sends', async () => {
+        const visit = await opened()
+        const wrong = () => submit(visit, ONE, { ...bodyOf(visit), stamp: 'no stamp' })
+        for (let i = 0; i < 120; i++) expect((await wrong()).status).toBe(400)
+        expect(await refusalOf(await wrong())).toEqual({
+            status: 429,
+            retryAfter: '600',
+            code: 'too_many_requests',
+            message: 'Too many submissions from your network. Try again in 10 minutes.',
+        })
+        expect(await statuses(visit, OTHER, 1)).toEqual([200])
+        await server.clock.advance(10 * MINUTE)
+        expect(await statuses(visit, ONE, 1)).toEqual([200])
+    })
+
     test('a form takes 1,000 tries in an hour, of all networks together', async () => {
         const visit = await opened()
         const invalid = (address: string) =>
@@ -202,11 +219,13 @@ describe('the limits of one network on one form', () => {
         expect(await forms.fits('uploads', visit.form, 400)).toBe(true)
     })
 
+    // Bytes count in units of 4 KiB, each started one as a whole
     test('take 200 MB in an hour', async () => {
         const visit = await opened()
-        await forms.fill('network-bytes', networkOf(visit.form, ONE), 200 * MB - 10)
-        expect((await upload(visit, ONE, 11)).status).toBe(429)
-        expect((await upload(visit, ONE, 10)).status).toBe(200)
-        expect((await upload(visit, OTHER, 11)).status).toBe(200)
+        await forms.fill('network-bytes', networkOf(visit.form, ONE), 200 * MB - UNIT)
+        expect((await upload(visit, ONE, UNIT + 1)).status).toBe(429)
+        expect((await upload(visit, ONE, UNIT)).status).toBe(200)
+        expect((await upload(visit, ONE, 1)).status).toBe(429)
+        expect((await upload(visit, OTHER, UNIT + 1)).status).toBe(200)
     })
 })

@@ -224,7 +224,7 @@ describe('asking when run', () => {
     })
 })
 
-// E1: a grouped list's groups come in a chosen order (spec.go OptionsFrom.GroupOrder):
+// E1: a grouped list's groups come in a chosen order:
 // by name, in the group field's own order (a select's declared options), or by a field.
 describe('the order of a listed param’s groups', () => {
     const teamsFrom = (extra: Partial<OptionsFrom>): OptionsFrom => ({
@@ -297,12 +297,12 @@ describe('the order of a listed param’s groups', () => {
             'groupLabel',
             'where',
         ])
-        // groupOrder needs a group (params.go): it leaves with the groups it orders.
+        // groupOrder needs a group: it leaves with the groups it orders.
         expect(withOptionsGroup(ordered, null, CATALOG).optionsFrom).toEqual(teamsFrom({ where }))
     })
 
     // A label formula in place of the label path, and an order path, keep their place
-    // in the spec's key order (spec.go OptionsFrom) through a save.
+    // in the spec's key order through a save.
     it('keeps a label formula and an order path, in the spec’s key order', () => {
         const labelFormula: SpecNode = { op: 'concat', args: [{ path: [{ field: 'name' }] }] }
         const { label: _label, ...unlabelled } = teamsFrom({ group: [{ field: 'region' }] })
@@ -727,7 +727,7 @@ describe('a value that is the key of the group above', () => {
     })
 })
 
-// spec.go OptionsFrom.Natural: the options in natural order. A save writes it last,
+// The options in natural order. A save writes it last,
 // after where (the spec's key order), and leaves out a false one, which the engine
 // reads back as absent (omitempty).
 describe('a listed param in natural order', () => {

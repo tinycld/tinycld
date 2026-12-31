@@ -9,7 +9,6 @@ or {
         $declarator <: r"(?s)\{(?:[^}]*[\s,])?users\b[^}]*\}\s*=\s*ferrobaseSchema"
     } as $declarator
 } as $read where {
-    $filename <: not r".*/packages/core/client/lib/use-users\.ts",
     register_diagnostic(
         span = $read,
         message = "Read the users with `useUsers()` of core.",

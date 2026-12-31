@@ -1,8 +1,10 @@
-import type { ElementHandle, Locator, Page } from '@playwright/test'
+import type { Browser, ElementHandle, Locator, Page } from '@playwright/test'
+import { loginAs } from './helpers'
 import { expect, sharedMemberTest } from './report-fixtures'
 import { pressToolbar, rowOf } from './report-view-helpers'
 import {
     addColumn,
+    addSale,
     chooseOption,
     holdRuns,
     listScroller,
@@ -21,8 +23,8 @@ import {
  * report grouped by the booked day, one group per day, all closed.
  *
  * - Desktop, the list standing still with a group in the middle first in view:
- *   Expand all opens every group above it; on every frame that row keeps its place
- *   (the run's "Updating…" note once took a line above the table while the run
+ *   Expand all opens every group above it, and a sale added in another browser
+ *   makes a new day above it; on every frame that row keeps its place (the run's "Updating…" note once took a line above the table while the run
  *   loaded).
  * - Phone, the list scrolled at wheel speed until the next row is first in view,
  *   and Expand all landing right after: the rows wrap there, so the opened rows
@@ -350,6 +352,26 @@ function jumps(frames: Frame[]): Jumps {
     return result
 }
 
+async function contentHeight(row: Locator): Promise<number> {
+    return (await listScroller(row)).evaluate(scroller => scroller.scrollHeight)
+}
+
+async function addSaleElsewhere(
+    browser: Browser,
+    user: { email: string; password: string },
+    team: string
+) {
+    const other = await browser.newContext()
+    try {
+        const q = await other.newPage()
+        await loginAs(q, user.email, user.password)
+        await openReportStub(q)
+        await addSale(q, { team, customer: 'Earlier', amount: 100, cost: 0, day: '2025-12-31' })
+    } finally {
+        await other.close()
+    }
+}
+
 test.describe('scroll position on web', () => {
     test('a row keeps the focus when the list leaves the top', async ({ p }) => {
         await groupedByDay(p)
@@ -399,11 +421,12 @@ test.describe('scroll position on web', () => {
         expect(offsets).toEqual(offsets.map(() => 30))
     })
 
-    test('rows opening above a still list keep the row in view in place', async ({
+    test('rows opening or arriving above a still list keep the row in view in place', async ({
         freshMember,
+        browser,
     }) => {
-        const p = freshMember.page
-        await seedAnchorSales(p)
+        const { page: p, user } = freshMember
+        const team = await seedAnchorSales(p)
         await groupedByDay(p)
         const target = rowOf(p, dayOf(25))
         await expect(target).toHaveAttribute('aria-expanded', 'false')
@@ -416,6 +439,17 @@ test.describe('scroll position on web', () => {
                 await expect(target).toHaveAttribute('aria-expanded', 'true')
                 await expect(rowOf(p, 'Anchor 25')).toBeInViewport()
             }
+        )
+
+        // A sale added in another browser makes a new day at the top; the report
+        // re-runs live, and the new day's rows make the list taller.
+        await toTop(target)
+        const height = await contentHeight(target)
+        await expectHeldWhile(
+            p,
+            target,
+            () => addSaleElsewhere(browser, user, team),
+            () => expect.poll(() => contentHeight(target)).toBeGreaterThan(height)
         )
     })
 

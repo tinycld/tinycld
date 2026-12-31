@@ -153,5 +153,3 @@ export function useFormState(
     )
     return { state, schema, computed }
 }
-
-export type UseFormStateResult = ReturnType<typeof useFormState>

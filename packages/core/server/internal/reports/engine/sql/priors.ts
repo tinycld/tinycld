@@ -15,6 +15,9 @@ type Table = Extract<Shape, { type: 'table' }>
 /** The different values of one column. */
 type Values = ReadonlySet<Value>
 
+// A filter takes values and no column of the statement (G151 of FERROBASE-GAPS.md), so the ids of a joined collection are
+// read first, in a statement of their own.
+
 /** The filters of each read of a table. None: one read with no filter. */
 export type FiltersOf = (table: Table) => FieldFilter[][]
 

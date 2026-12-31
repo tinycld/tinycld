@@ -10,9 +10,17 @@ import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
 import { usePersons } from '@tinycld/core/client/lib/use-persons'
+import { useRecord } from '@tinycld/core/client/lib/use-record'
+import { useUsers } from '@tinycld/core/client/lib/use-users'
 import schema from '@tinycld/core/schema'
 import { useState } from 'react'
-import { canChangeShare, SHARE_ROLES, type ShareRole } from '../lib/access'
+import {
+    canChangeShare,
+    type RemoveLoss,
+    removeLoss,
+    SHARE_ROLES,
+    type ShareRole,
+} from '../lib/access'
 import { showReportError } from '../lib/report-errors'
 import { useReportRecord } from './useReportRecord'
 
@@ -120,6 +128,21 @@ export function useReportShares(reportId: string) {
             shares: record.shares,
             groupIds,
         })
+    const { record: ownerRow } = useRecord(useUsers(), owner)
+    // A removal that takes the report away waits for the answer of the dialog
+    const [asking, setAsking] = useState<{ loss: RemoveLoss; run: () => void } | null>(null)
+    const askOrRun = (shareId: string, run: () => void) => {
+        const loss = removeLoss(shareId, {
+            isOwner: record.access.isOwner,
+            userId: user.id,
+            published: record.record?.published === true,
+            ownerRemoved: ownerRow?.deleted === true,
+            shares: record.shares,
+            groupIds,
+        })
+        if (loss) setAsking({ loss, run })
+        else run()
+    }
     const publish = useMutation({
         mutationFn: function* (published: boolean) {
             yield reports.update(reportId, draft => {
@@ -139,7 +162,10 @@ export function useReportShares(reportId: string) {
         // A guest reads no group, so there is none to pick
         canAddGroup: record.access.canShare && !isGuest,
         direct,
-        groups,
+        groups: {
+            ...groups,
+            onRemove: (grantId: string) => askOrRun(grantId, () => groups.onRemove(grantId)),
+        },
         people,
         search,
         setSearch,
@@ -147,7 +173,13 @@ export function useReportShares(reportId: string) {
         setRole,
         add: (userId: string) => add.mutate(userId),
         changeRole: (shareId: string, next: ShareRole) => changeRole.mutate({ shareId, next }),
-        remove: (shareId: string) => remove.mutate(shareId),
+        remove: (shareId: string) => askOrRun(shareId, () => remove.mutate(shareId)),
+        removeLoss: asking?.loss ?? null,
+        cancelRemove: () => setAsking(null),
+        confirmRemove: () => {
+            setAsking(null)
+            asking?.run()
+        },
         setPublished: (published: boolean) => publish.mutate(published),
     }
 }

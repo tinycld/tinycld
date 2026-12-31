@@ -4,6 +4,7 @@
 import { type NavigationAction, useNavigation, usePreventRemove } from '@react-navigation/native'
 import { forgetBack } from '@tinycld/core/client/internal/lib/page-focus'
 import { guardBack } from '@tinycld/core/client/internal/lib/page-moves'
+import { guardUnload } from '@tinycld/core/client/internal/lib/unload-guard'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { type Href, useBlocker, useFocusEffect } from 'one'
 import { useCallback, useEffect, useState } from 'react'
@@ -151,8 +152,7 @@ function useBrowserGuard(
             restoring = delta
             restore()
         }
-        const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
-
+        const unguardUnload = guardUnload(() => true)
         const unguardBack = guardBack(() => {
             if (!navigation.isFocused()) return false
             hold({ kind: 'browser', delta: -1 })
@@ -160,11 +160,10 @@ function useBrowserGuard(
         })
 
         window.addEventListener('popstate', onPopState, { capture: true })
-        window.addEventListener('beforeunload', onUnload)
         return () => {
+            unguardUnload()
             unguardBack()
             window.removeEventListener('popstate', onPopState, { capture: true })
-            window.removeEventListener('beforeunload', onUnload)
         }
     }, [isArmed, navigation, hold])
 }
