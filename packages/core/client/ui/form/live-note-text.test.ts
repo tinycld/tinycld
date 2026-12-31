@@ -27,6 +27,23 @@ describe('the text beside a value that another person changed', () => {
         expect(cellNoteText(text, 'a', '')).toBe('Another person cleared this.')
     })
 
+    it('names a person and never gives an id', () => {
+        const who: TableColumn = {
+            key: 'who',
+            kind: 'user',
+            label: 'Who',
+            required: false,
+            hidden: false,
+        }
+        const names = [{ value: 'u2', label: 'Ada' }]
+        expect(cellNoteText(who, 'u1', 'u2', names)).toBe('Another person changed this to Ada')
+        expect(
+            fieldNoteText('user', { ...notes, theirs: { value: ['u2', 'u3'] } }, [], names)
+        ).toBe('Another person changed this to Ada, Unknown person')
+        // With no names, such as before a component gives them
+        expect(cellNoteText(who, 'u1', 'u2')).toBe('Another person changed this.')
+    })
+
     it('has the whole value, and a short form of a long one', () => {
         const noteOf = (value: string) => cellNoteText(text, 'a', value) ?? ''
         const long = noteOf('x'.repeat(200))

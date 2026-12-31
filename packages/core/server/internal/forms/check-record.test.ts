@@ -642,6 +642,60 @@ describe('the persons of a write', () => {
     })
 })
 
+describe('the persons of the cells of a table', () => {
+    const crew = field('crew', 'Crew', 'table', {
+        columns: [column('who', 'Who', 'user'), column('note', 'Note', 'text')],
+    })
+    const form = formOf({ fields: [field('lead', 'Lead', 'user'), crew] })
+    const run = (fields: Row, old: Row | null = null) =>
+        check({ definition: form, old, record: { fields } })
+
+    test('are those of the new and the changed cells', async () => {
+        const rows = [
+            { id: '1', who: 'a' },
+            { id: '2', who: 'gone' },
+            { id: '3', who: null },
+            { id: '4', who: 'a' },
+        ]
+        expect((await run({ crew: rows })).people).toEqual([
+            { key: 'fields.crew', label: 'Crew', ids: ['a', 'gone'] },
+        ])
+        // A person who left does not block a save of the rows that they are in
+        const next = [
+            { id: '1', who: 'b' },
+            { id: '2', who: 'gone', note: 'x' },
+            { id: '5', who: 'c' },
+        ]
+        expect((await run({ crew: next }, { fields: { crew: rows } })).people).toEqual([
+            { key: 'fields.crew', label: 'Crew', ids: ['b', 'c'] },
+        ])
+    })
+
+    test('count with those of the fields, at most 100', async () => {
+        const rows = Array.from({ length: 100 }, (_, i) => ({ id: `${i}`, who: `u${i}` }))
+        expect((await run({ crew: rows })).errors).toEqual({})
+        expect((await run({ lead: 'x', crew: rows })).errors).toEqual({
+            'fields.crew': 'Crew: one save can add at most 100 persons',
+        })
+    })
+
+    test('a cell is one id', async () => {
+        expect((await run({ crew: [{ id: '1', who: ['a'] }] })).errors).toEqual({
+            'fields.crew': 'Crew: Who must be an id',
+        })
+    })
+
+    test('a list of persons has each one time', async () => {
+        const many = formOf({
+            fields: [field('helpers', 'Helpers', 'user', { multiple: true })],
+        })
+        const record = { fields: { helpers: ['a', 'a'] } }
+        expect(await errorsOf({ definition: many, record })).toEqual({
+            'fields.helpers': 'Helpers names a person two times',
+        })
+    })
+})
+
 describe('what a client cannot set', () => {
     // `twice` is computed over the rows of the host, so no write of a client can compute it
     const served = formOf({

@@ -1195,6 +1195,8 @@ const { persons, isReady, isError, retry } = usePersons()
 - The answer can have 1 MiB, which is about 8,000 to 9,000 persons. Above it, `isError` is true.
 - To show the name of one person (an author, an assignee), read `users` with `useRecord` or `materialize()`. A person who left is not in `persons`.
 
+**A Person field of a form.** For a person on your record, declare the built-in `{ kind: 'user', storage: 'column' }` with the column `relation('users', { onDelete: 'setNull' })`. A `user` column of a table with rows in your collection needs the same relation, and your rules decide who writes it. A form for a visitor cannot have a person. See "Persons" in `docs/v1/forms.md`.
+
 ## Avatar
 
 ```tsx
@@ -5449,7 +5451,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
-| Forms have no Person, Rich text and Markdown field (Task 15 of lane 1b). No custom field has these kinds, and a built-in of these kinds shows "This field is not available yet.". So a package cannot put these fields in a form | Lane 1b builds the Person field before the switch (owner decision, 2026-12-31). Rich text and Markdown wait for G22 |
+| Forms have no Rich text and Markdown field (Task 15 of lane 1b). No custom field has these kinds, and a built-in of these kinds shows "This field is not available yet.". So a package cannot put these fields in a form | Rich text and Markdown wait for G22 |
 | Two answers of `files.put` of the upload route of a web form have no test: `too_large` for the limit of the server, and `limit_exceeded` (`upload-route.ts`) | Lane 1b, when a test server applies `files.maxUploadMb` to `files.put` |
 | The builder of a form: when another admin deletes the form, the draft goes, with no text about the changes that are lost | Lane 1b |
 | The builder of a form: after the notice that the form changed elsewhere, "Save" writes the whole definition over the changes of the other admin | Lane 1b |

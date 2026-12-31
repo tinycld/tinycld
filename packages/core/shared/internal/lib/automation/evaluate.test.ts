@@ -2,6 +2,7 @@ import {
     type ConditionsAst,
     type ExposedFields,
     evaluateConditions,
+    type FoldedTexts,
     TooSlowError,
 } from '@tinycld/core/shared/internal/lib/automation/evaluate'
 import { OPERATORS_BY_TYPE } from '@tinycld/core/shared/internal/lib/automation/helpers'
@@ -230,6 +231,21 @@ describe('groups', () => {
         expect(evaluateConditions(ast, long, now)).toBe(false)
         expect(read).toHaveBeenCalledTimes(1)
         expect(evaluateConditions(one('body', 'contains', 'LONG'), long, now)).toBe(true)
+    })
+
+    it('makes the lower case of a text one time for all the rules that share it', () => {
+        const read = vi.fn(() => 'A Long Text')
+        const value = { toString: read }
+        const made: FoldedTexts = new Map()
+        const matches = (fields: ExposedFields, want: string) =>
+            evaluateConditions(one('body', 'contains', want), fields, now, undefined, made)
+        expect(matches(record({ body: ['text', value] }), 'LONG')).toBe(true)
+        expect(matches(record({ body: ['text', value] }), 'none')).toBe(false)
+        expect(read).toHaveBeenCalledTimes(1)
+        // The same key, with what another person sees
+        expect(matches(record({ body: ['text', 'Other'] }), 'long')).toBe(false)
+        expect(matches(record({ body: ['text', 'Other'] }), 'other')).toBe(true)
+        expect(matches(record({}), 'other')).toBe(false)
     })
 
     it('stops when it is late, before each condition', () => {

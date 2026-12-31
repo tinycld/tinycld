@@ -115,7 +115,7 @@ describe('validateDefinitionForHost', () => {
         expect(hostAllowsKind(widgetHost, 'file')).toBe(true)
     })
     it('refuses a kind of field that the app cannot show yet', () => {
-        for (const kind of ['user', 'richtext', 'markdown'] as const) {
+        for (const kind of ['richtext', 'markdown'] as const) {
             const base = { key: 'later', page: 'main', label: 'Later', hidden: false }
             const later = { ...base, kind, width: 'full' as const, required: false }
             const def = { ...ok, fields: [...ok.fields, { ...later, multiple: false }] }
@@ -127,6 +127,28 @@ describe('validateDefinitionForHost', () => {
             ])
             expect(hostAllowsKind(widgetHost, kind)).toBe(false)
         }
+    })
+    it('permits a Person field and column only where the host permits persons', () => {
+        const base = { page: 'main', width: 'full' as const, required: false, hidden: false }
+        const who = { ...base, key: 'who', kind: 'user' as const, label: 'Who', multiple: false }
+        const column = { key: 'by', kind: 'user', label: 'By', required: false, hidden: false }
+        const crew = { ...base, key: 'crew', kind: 'table', label: 'Crew', columns: [column] }
+        const def = { ...ok, fields: [...ok.fields, who, crew] } as typeof ok
+        expect(validateDefinitionForHost(def, widgetHost)).toEqual([])
+        const noPersons = { ...widgetHost, kinds: ['text' as const, 'table' as const] }
+        const at = ok.fields.length
+        expect(validateDefinitionForHost(def, noPersons)).toEqual(
+            expect.arrayContaining([
+                {
+                    path: ['fields', at, 'kind'],
+                    message: `Person fields are not allowed in ${widgetHost.label}`,
+                },
+                {
+                    path: ['fields', at + 1, 'columns', 0, 'kind'],
+                    message: `Person columns are not allowed in ${widgetHost.label}`,
+                },
+            ])
+        )
     })
     it('reports a missing builtin', () => {
         const def = { ...ok, fields: ok.fields.filter(f => f.key !== 'due') }
