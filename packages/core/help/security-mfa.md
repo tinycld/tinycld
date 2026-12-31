@@ -52,7 +52,7 @@ These apps cannot ask for a code. When two-step verification is on, your account
 
 ## To require it for each person
 
-The person who manages the server can do this in **Settings → Sign-in security**, with **Require two-step verification**. Other people do not see this page.
+An owner can do this in **Settings → Sign-in security**, with **Require two-step verification**. Other people do not see this page.
 
 - A person with no authenticator app sets one up at the next sign-in. People who are signed in now stay signed in.
 - Account passwords stop at once in mail, calendar and contacts apps, for each person. App passwords continue to work.

@@ -6,7 +6,7 @@ import {
 } from '@tinycld/core/client/internal/lib/operator/setting-state'
 
 /** Refusals that the state of the setting tells: the screen shows the same text, and reads the settings again. */
-const STATE_TEXTS: Partial<Record<string, string>> = {
+const STATE_TEXTS: Readonly<Record<string, string>> = {
     set_by_deployment: DEPLOYMENT_TEXT,
     settings_supervised: FIXED_TEXT,
     setting_not_writable: FIXED_TEXT,
@@ -14,7 +14,7 @@ const STATE_TEXTS: Partial<Record<string, string>> = {
 }
 
 /** A text for each code of `SETTING_ERRORS`, and for a user who lost the right. */
-export const SETTING_TEXTS: Partial<Record<string, string>> = {
+export const SETTING_TEXTS: Readonly<Record<string, string>> = {
     ...STATE_TEXTS,
     unknown_setting: 'This server does not have this setting.',
     package_ops_supervised: 'Apps cannot be changed in the app.',
@@ -25,7 +25,13 @@ export const SETTING_TEXTS: Partial<Record<string, string>> = {
 export const isStateRefusal = (code: string): boolean => Object.hasOwn(STATE_TEXTS, code)
 
 /** Undefined for another error, which the caller shows as each other one. */
-export function settingErrorText({ code, message }: { code: string; message: string }) {
+export function settingErrorText({
+    code,
+    message,
+}: {
+    code: string
+    message: string
+}): string | undefined {
     // The server has no field for this reason: it is the last word of its message
     if (code === 'invalid_value' && message.endsWith(' needs_other_key')) {
         return 'This value needs another setting first. Set that one, then save again.'
