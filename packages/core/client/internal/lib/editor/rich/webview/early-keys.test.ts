@@ -27,6 +27,7 @@ beforeEach(() => {
 })
 afterEach(() => {
     page.destroy()
+    vi.restoreAllMocks()
     vi.useRealTimers()
 })
 
@@ -95,11 +96,14 @@ test('three times Enter at the end of code leaves the code, as on a keyboard', (
     const editor = start('```\na\n```')
     send('focus', 'end')
     send('typed', '\n\n\nb')
+    press(editor, 'c')
+    send('typed', 'd')
     const { doc } = editor.state
     expect(doc.child(0).type.name).toBe('codeBlock')
     expect(doc.child(0).textContent).toBe('a')
     expect(doc.child(1).type.name).toBe('paragraph')
-    expect(doc.child(1).textContent).toBe('b')
+    // The caret goes with the text: the next key is there too, and the rest of the early keys before it
+    expect(doc.child(1).textContent).toBe('bdc')
 })
 
 test('an Enter with a selected line across the page keeps that line', () => {
@@ -107,8 +111,12 @@ test('an Enter with a selected line across the page keeps that line', () => {
     editor.commands.setNodeSelection(5)
     expect(editor.isActive('horizontalRule')).toBe(true)
     send('focus', 'keep')
+    const warned = vi.spyOn(console, 'warn')
     send('typed', '\nabc')
-    expect(editor.getHTML()).toBe('<p>one</p><hr><p>abc</p><p>two</p>')
+    // ProseMirror warns of a caret at a place with no text
+    expect(warned).not.toHaveBeenCalled()
+    press(editor, 'd')
+    expect(editor.getHTML()).toBe('<p>one</p><hr><p>abcd</p><p>two</p>')
 })
 
 test('bold goes on after an Enter', () => {

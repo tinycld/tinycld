@@ -43,16 +43,17 @@ export function createEarlyKeys(editor: Editor) {
             caret = transaction.mapping.map(caret)
         }
         editor.on('transaction', follow)
-        if (selection.from !== from || selection.to !== to) {
-            editor.commands.setTextSelection({ from, to })
-        }
+        // The page got keys itself, and the caret is behind them
+        const isBehind = selection.from !== from || selection.to !== to
+        if (isBehind) editor.commands.setTextSelection({ from, to })
         for (const [i, line] of lines.entries()) {
             if (i > 0) pressEnter(editor)
             if (line) editor.view.dispatch(editor.state.tr.insertText(line))
         }
         editor.off('transaction', follow)
         const end = editor.state.selection.to
-        if (caret !== end) editor.commands.setTextSelection(caret)
+        // Else the caret is where the last Enter or letter left it, which can be in the block after a code
+        if (isBehind) editor.commands.setTextSelection(caret)
         editor.commands.scrollIntoView()
         return end
     }
