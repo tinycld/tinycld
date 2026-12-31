@@ -423,7 +423,7 @@ function refusingStore() {
     }
 }
 
-// The server permits one second use of a token in 30 s, and then ends the session
+// The server permits only some more uses of a token, and then ends the session
 test('a start whose new token the key store refuses three times stays signed in', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
@@ -560,8 +560,8 @@ test('a key store that names the token in its error does not put it in the log',
     }
 })
 
-// The second renewal of native would take the cookie of that moment, which can be the one of another session
-test('a slow renewal of a browser has no second one beside it', async () => {
+// In a browser, one beside it would take the cookie of that moment, which can be the one of another session
+test('a slow renewal goes out again only after the client stopped it', async () => {
     const storage = memoryStorage()
     await open(first.url, storage).signIn(EMAIL, PASSWORD)
     const { fetch } = globalThis

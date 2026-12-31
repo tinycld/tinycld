@@ -68,6 +68,10 @@ const answerLost: Fate = async (send, signal) => {
     await send()
     return untilStopped(signal)
 }
+const answerCut: Fate = async send => {
+    await send()
+    throw new TypeError('the connection was cut')
+}
 const neverSent: Fate = (_send, signal) => untilStopped(signal)
 
 /**
@@ -174,6 +178,17 @@ test('two lost answers keep the user', async () => {
     await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
     expect(seen.statuses).toEqual([200, 200, 200])
     expect(await session.auth.listSessions()).not.toEqual([])
+})
+
+test('two answers that are cut at once keep the user, and the next request goes out after a wait', async () => {
+    const { seen, session } = await startWith(answerCut, answerCut)
+    await untilDone(seen, 2)
+    await advance(3_000)
+    expect(seen.sent).toBe(2)
+    expect(session.auth.state).toBe('unknown')
+    await advance(NEXT_START_MS - 3_000)
+    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    expect(seen.statuses).toEqual([200, 200, 200])
 })
 
 test('the user stays signed in when no request reached the server, and the network comes back', async () => {
