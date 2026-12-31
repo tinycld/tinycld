@@ -276,6 +276,33 @@ describe('resolvePopoverPosition', () => {
 
     it.each(PLACES)('$name, keyboard $hasKeyboard: in view beside a caret $place', expectInView)
 
+    it('leaves the status bar free above a caret in the middle', () => {
+        const height = 844
+        const { bottom = 0, maxHeight } = resolvePopoverPosition({
+            ...base,
+            rect: { ...RECT, top: 0 },
+            webViewOriginY: 300,
+            viewportHeight: height,
+            popoverHeightEstimate: 320,
+            keyboardCover: height - 508,
+            topInset: 59,
+        })
+        expect(height - bottom - maxHeight).toBe(59)
+        expect(height - bottom).toBe(296)
+    })
+
+    it('counts the status bar when it compares the two sides', () => {
+        // 188 px above the caret without the status bar, and 170 px below it
+        const { top, bottom } = resolvePopoverPosition({
+            ...base,
+            rect: { ...RECT, top: 0 },
+            viewportHeight: 400,
+            topInset: 59,
+        })
+        expect(top).toBe(200 + 18 + 4)
+        expect(bottom).toBeUndefined()
+    })
+
     it('clamps to the left edge instead of going negative', () => {
         const { left } = resolvePopoverPosition({
             ...base,

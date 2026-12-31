@@ -93,6 +93,8 @@ export interface ResolvePositionInput {
     gap: number
     /** The height at the bottom of the screen that the keyboard covers: see `keyboardCover`. */
     keyboardCover?: number
+    /** The height at the top of the screen that the status bar or the camera covers. */
+    topInset?: number
 }
 
 /**
@@ -132,6 +134,7 @@ export function resolvePopoverPosition({
     popoverHeightEstimate,
     gap,
     keyboardCover = 0,
+    topInset = 0,
 }: ResolvePositionInput): PopoverPosition {
     const caretTop = webViewOriginY + rect.top
     const caretBottom = caretTop + rect.height
@@ -139,7 +142,7 @@ export function resolvePopoverPosition({
     const left = Math.min(Math.max(SCREEN_MARGIN_PX, webViewOriginX + rect.left), lastLeft)
 
     const roomBelow = viewportHeight - keyboardCover - caretBottom - gap - SCREEN_MARGIN_PX
-    const roomAbove = caretTop - gap - SCREEN_MARGIN_PX
+    const roomAbove = caretTop - gap - Math.max(topInset, SCREEN_MARGIN_PX)
     const maxHeightIn = (room: number) => Math.max(0, Math.min(popoverHeightEstimate, room))
     if (roomBelow >= popoverHeightEstimate || roomBelow >= roomAbove) {
         return { top: caretBottom + gap, left, maxHeight: maxHeightIn(roomBelow) }

@@ -1,5 +1,6 @@
 import { UI_POPOVER_RESULT } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
+import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import {
     Dimensions,
@@ -130,6 +131,7 @@ export function AnchoredOverlayController({
 }: AnchoredOverlayControllerProps): React.ReactElement | null {
     const [{ open }, dispatch] = useReducer(anchoredOverlayReducer, initialAnchoredOverlayState)
     const [place, setPlace] = useState<{ requestId: string; at: PopoverPosition } | null>(null)
+    const { top: topInset } = useDeviceInsets()
 
     useEffect(
         () =>
@@ -166,13 +168,14 @@ export function AnchoredOverlayController({
                 popoverHeightEstimate: POPOVER_HEIGHT_ESTIMATE_PX,
                 gap: POPOVER_GAP_PX,
                 keyboardCover: keyboardCover(viewportHeight, Keyboard.metrics()),
+                topInset,
             })
             setPlace({ requestId, at })
         })
         return () => {
             isCancelled = true
         }
-    }, [requestId, rect, measured, webViewRef])
+    }, [requestId, rect, measured, webViewRef, topInset])
 
     if (Platform.OS === 'web' || !open || place?.requestId !== open.requestId) return null
     const Body = registry[open.kind]
