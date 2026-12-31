@@ -18,7 +18,7 @@ import {
     Text,
     View,
 } from 'react-native'
-import { type OptionsSource, useParamOptions } from '../hooks/useParamOptions'
+import { type OptionsSource, useParamOptions } from '../hooks/use-param-options'
 import { isNearEnd } from '../lib/near-end'
 import {
     hasOptionGroups,

@@ -1,5 +1,5 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { HelpDrawer } from '@tinycld/core/client/internal/components/help/HelpDrawer'
 import { HelpSearchPalette } from '@tinycld/core/client/internal/components/help/HelpSearchPalette'
 import { NotificationDrawer } from '@tinycld/core/client/internal/components/notifications/NotificationDrawer'

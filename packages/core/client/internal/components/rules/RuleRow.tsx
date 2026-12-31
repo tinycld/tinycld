@@ -1,5 +1,5 @@
 import { SortableDragHandle } from '@tinycld/core/client/components/SortableList'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import type { Rule } from '@tinycld/core/client/internal/lib/automation/draft'
 import {
     needsPackage,

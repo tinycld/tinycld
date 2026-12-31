@@ -1,5 +1,5 @@
 import { railWidth } from '@tinycld/core/client/components/workspace/rail-width'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import {
     TOAST_ACTION_COLOR,
     TOAST_ICON_COLORS,

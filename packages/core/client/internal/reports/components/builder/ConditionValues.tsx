@@ -30,9 +30,9 @@ import {
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { X } from 'lucide-react-native'
 import { Platform, Pressable, Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import { useParamOptionLabels } from '../../hooks/useParamOptions'
-import { useReportHosts } from '../../hooks/useReportHosts'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import { useParamOptionLabels } from '../../hooks/use-param-options'
+import { useReportHosts } from '../../hooks/use-report-hosts'
 import {
     avgScaleFor,
     columnHint,

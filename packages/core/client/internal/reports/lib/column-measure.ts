@@ -257,7 +257,7 @@ function headingWidths(column: ResultColumn, format: NumberFormat): Widths {
 // value; 0 when every cell is blank (D3: it is then as wide as its heading). A
 // column that is blank above a group level (blankAbove) always keeps its blank
 // worst case, value or not: the rows that show it can be closed when the measure
-// is taken, and a fold never measures again (useTableLayout.ts measures again only
+// is taken, and a fold never measures again (use-table-layout.ts measures again only
 // for the first detail rows, which must not make the column narrower).
 function widestCell(column: ResultColumn, rows: readonly VisibleRow[], format: NumberFormat) {
     let widest = 0

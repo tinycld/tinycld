@@ -1,7 +1,7 @@
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import type { SpecHop } from '@tinycld/core/shared/internal/reports/definition/schema'
 import type { Aggregate } from '@tinycld/core/shared/internal/reports/types'
-import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
+import { useBuilderShortcut } from '../../hooks/use-builder-shortcut'
 import { AGGREGATE_LABELS, aggregatesFor, describePath } from '../../lib/builder/columns'
 import {
     addFilterItem,

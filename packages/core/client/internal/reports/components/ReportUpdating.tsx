@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native'
-import { useIOSAnnouncement } from '../hooks/useIOSAnnouncement'
+import { useIOSAnnouncement } from '../hooks/use-ios-announcement'
 
 const UPDATING = 'Updating…'
 

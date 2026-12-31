@@ -4977,6 +4977,15 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - To prove import texts, write them in a file, one on each line, and run `node scripts/prove-imports.mjs <file>`. It builds a route of the shell and, for the texts of `server/` and `shared/`, the server code of core. The shell may import more than a feature: `packages/core/server/internal/package-imports.test.ts` shows what the build refuses to a feature.
 - `pnpm run check` proves the texts of `packages/core/exports/` with the type check, the web build and the server build. In the CI, the job `import-proof` does this, and it also makes the iOS and Android bundles. The texts that only Node loads are in `scripts/import-texts-testing.txt`, and the job `import-proof-testing` proves them.
 - **The proof checks the paths, not the names.** A path can be there without a name that your code imports. `tsc` shows it when the feature is in `packages/`.
+- **A hook file is `use-thing.ts`,** also in a feature: Biome refuses `useThing.ts`. A component file is `ThingList.tsx`, and each other file is in kebab-case. The names of the functions stay. The files of core with a public path have new names:
+
+| Old path, after `@tinycld/core/client/` | New path |
+|---|---|
+| `components/workspace/useBreakpoint` | `components/workspace/use-breakpoint` |
+| `reports/hooks/usePanelTitle` | `reports/hooks/use-panel-title` |
+| `reports/hooks/useReportCatalog` | `reports/hooks/use-report-catalog` |
+| `ui/shortcut-button/useButtonShortcut` | `ui/shortcut-button/use-button-shortcut` |
+| `ui/shortcut-button/usePressFlash` | `ui/shortcut-button/use-press-flash` |
 
 ## UI kit
 

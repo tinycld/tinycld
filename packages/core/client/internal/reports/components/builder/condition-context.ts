@@ -5,7 +5,7 @@ import type {
     CatalogSource,
     FieldType,
 } from '@tinycld/core/shared/internal/reports/types'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import {
     AGGREGATE_LABELS,
     aggregatesFor,

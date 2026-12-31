@@ -111,6 +111,12 @@
             "preset": "recommended",
             "style": {
                 "useConst": "error",
+                "useFilenamingConvention": {
+                    "level": "error",
+                    "options": {
+                        "filenameCases": ["kebab-case", "PascalCase"]
+                    }
+                },
                 "useTemplate": "error",
                 "useShorthandFunctionType": "error",
                 "useConsistentArrayType": {
@@ -307,6 +313,12 @@
                         "noRestrictedGlobals": "off"
                     }
                 }
+            }
+        },
+        {
+            "includes": ["**/core/client/components/FAB.tsx"],
+            "linter": {
+                "rules": { "style": { "useFilenamingConvention": "off" } }
             }
         },
         {

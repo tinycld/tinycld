@@ -1,7 +1,7 @@
 import type { SlotEntry } from 'ferrobase:packages'
 import type { ReportPanelContribution } from '@tinycld/core/client/reports/lib/report-panels'
 import { describe, expect, it, vi } from 'vitest'
-import { loadPanels } from './useReportPanels'
+import { loadPanels } from './use-report-panels'
 
 vi.mock('ferrobase:packages', () => ({ slot: () => [], packages: [] }))
 

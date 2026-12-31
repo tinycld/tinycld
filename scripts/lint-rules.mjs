@@ -14,6 +14,21 @@ const BIOME = join(APP_DIR, 'node_modules', '.bin', 'biome')
  * the message of the rule.
  */
 export function refusedLines(files) {
+    const output = lintOutput(files)
+    return Object.fromEntries(
+        Object.entries(files).map(([path, lines]) => [path, linesOf(output, path, lines)])
+    )
+}
+
+/** The paths, of `paths`, whose file name the rule of Biome refuses. */
+export function refusedNames(paths) {
+    const output = lintOutput(Object.fromEntries(paths.map(path => [path, ['export {}']])))
+    const found = output.matchAll(/title=lint\/style\/useFilenamingConvention,file=([^,]+),/g)
+    return [...found].map(([, file]) => file.replace(/^\.\//, ''))
+}
+
+/** The report of Biome on a copy of the configuration with only `files`. */
+function lintOutput(files) {
     const dir = mkdtempSync(join(tmpdir(), 'lint-rules-'))
     try {
         cpSync(join(APP_DIR, 'biome.json'), join(dir, 'biome.json'))
@@ -22,10 +37,7 @@ export function refusedLines(files) {
             mkdirSync(dirname(join(dir, path)), { recursive: true })
             writeFileSync(join(dir, path), `${lines.join('\n')}\n`)
         }
-        const output = biomeOutput(dir)
-        return Object.fromEntries(
-            Object.entries(files).map(([path, lines]) => [path, linesOf(output, path, lines)])
-        )
+        return biomeOutput(dir)
     } finally {
         rmSync(dir, { recursive: true, force: true })
     }

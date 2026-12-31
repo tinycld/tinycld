@@ -8,7 +8,7 @@ import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fakeReportsServer, quietContext, refusedAnswer } from '../lib/fake-reports-server'
 import type { RunBody } from '../lib/run-client'
-import { useReportRun } from './useReportRun'
+import { useReportRun } from './use-report-run'
 
 // In react-query a refetch and a next page cancel each other. A live rerun that
 // lands while the list loads its next page must not drop that page: the list asks

@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { Dialog } from '@tinycld/core/client/ui/dialog'

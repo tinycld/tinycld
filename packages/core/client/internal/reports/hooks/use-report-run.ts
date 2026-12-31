@@ -26,7 +26,7 @@ import {
 } from '../lib/run-client'
 import { type RunView, runView } from '../lib/run-state'
 import { useReportRecentStore } from '../stores/report-recent-store'
-import { useLiveTopics } from './useLiveTopics'
+import { useLiveTopics } from './use-live-topics'
 
 export interface ReportRun extends Omit<RunView, 'topics' | 'heldRows'> {
     /** Optional, because a hand-built ReportRun (a mockup) holds nothing back. */

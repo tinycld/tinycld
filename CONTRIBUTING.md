@@ -51,6 +51,8 @@ Plugins also hold rules of the app. The message of each says what to use.
 | `spec-skips.grit` | A skipped test. Only `test.skip(!isPackageLinked(…), …)`, for an optional peer, is permitted |
 | `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template, a `find` of server code with no `limit` or no `fields` (a read that must give every row and fail above the limit of Ferrobase has `// No limit: <reason>` in its options); in an e2e spec, a sleep, `networkidle`, `waitForURL`, a longer limit, a retry, a serial run, a worker fixture or a server of the spec |
 
+**File names:** components `CustomerList.tsx`, hook files `use-thing.ts`, other modules in kebab-case. The rule `useFilenamingConvention` of Biome refuses another form.
+
 `scripts/gap-numbers.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a comment with "interim" and no gap number, and a gap number with no row in `FERROBASE-GAPS.md`.
 
 `scripts/spec-rules.mjs` (a step of `pnpm run check`, also with `--package`) refuses in a spec and its helpers what needs a reason in a comment, which a plugin cannot read. Write the comment above the statement, or above a statement that holds it:

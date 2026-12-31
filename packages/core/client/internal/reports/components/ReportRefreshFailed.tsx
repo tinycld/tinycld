@@ -1,6 +1,6 @@
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
-import type { ReportRun } from '../hooks/useReportRun'
+import type { ReportRun } from '../hooks/use-report-run'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
 
 // A run again that fails (Refresh, or a change of the data) keeps the figures shown, so this line says that they are old.

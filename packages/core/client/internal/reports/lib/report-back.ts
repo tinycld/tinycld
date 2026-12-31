@@ -1,4 +1,4 @@
-import type { RecordState } from '../hooks/useReportRecord'
+import type { RecordState } from '../hooks/use-report-record'
 
 /** The back link of a report opened from the hub. */
 export const HUB_BACK_LABEL = 'Reports'

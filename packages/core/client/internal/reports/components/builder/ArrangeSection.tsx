@@ -11,7 +11,7 @@ import type {
 import type { Problem, ResultColumn } from '@tinycld/core/shared/internal/reports/types'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { type ColumnDraft, displayIssues, layoutWithMinWidth } from '../../lib/builder/draft'
 import {
     defaultJustify,
