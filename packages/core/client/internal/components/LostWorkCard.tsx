@@ -15,6 +15,12 @@ const SENTENCES: Record<LostWorkProblem, string> = {
     read_only:
         'You cannot change this document now. Your changes are sent when you can change it again.',
     closed: 'This document was deleted, or you can no longer open it.',
+    ended: 'The document was closed before your changes were sent.',
+}
+
+/** What a screen reader says of a notice. */
+export function lostWorkSentence(work: LostWorkRecord, heading: string): string {
+    return `${heading}. ${sentenceOf(work)}`
 }
 
 interface LostWorkCardProps {
@@ -26,11 +32,15 @@ interface LostWorkCardProps {
     canDismiss: boolean
 }
 
-/** One document whose changes the server does not take: what happened, and what the user can do. */
+/**
+ * One document whose changes the server does not take: what happened, and what the user can do. The place that shows it
+ * says it to a screen reader, because that region must be there before the notice.
+ */
 export function LostWorkCard({ work, heading, from, onOpenAgain, canDismiss }: LostWorkCardProps) {
     const card = useLostWorkCard(work, from, onOpenAgain)
     const sentence = sentenceOf(work)
-    const announcement = useSaid(`${heading}. ${sentence}`)
+    const result = resultOf(card.save.isError, work.isCopied)
+    const resultSaid = useSaid(result)
     return (
         <View
             testID="lost-work"
@@ -40,7 +50,7 @@ export function LostWorkCard({ work, heading, from, onOpenAgain, canDismiss }: L
         >
             <Text className="text-sm font-semibold text-foreground">{heading}</Text>
             <Text className="text-sm text-foreground">{sentence}</Text>
-            <SaveResult hasFailed={card.save.isError} isCopied={work.isCopied} />
+            <SaveResult text={result} hasFailed={card.save.isError} />
             <View className="flex-row flex-wrap gap-2">
                 <SaveButton
                     isVisible={work.getCopy !== null}
@@ -73,7 +83,7 @@ export function LostWorkCard({ work, heading, from, onOpenAgain, canDismiss }: L
                 requiresServer={false}
                 confirmTestID="lost-work-confirm"
             />
-            <Announcement {...announcement} />
+            <Announcement {...resultSaid} />
         </View>
     )
 }
@@ -121,16 +131,15 @@ function sentenceOf({ problem, getCopy }: LostWorkRecord): string {
     return `${SENTENCES[problem]}${lost}`
 }
 
-function SaveResult({ hasFailed, isCopied }: { hasFailed: boolean; isCopied: boolean }) {
-    if (hasFailed) {
-        return (
-            <Text accessibilityLiveRegion="polite" className="text-sm text-danger">
-                The copy could not be saved. Try again.
-            </Text>
-        )
-    }
-    if (!isCopied) return null
-    return <Text className="text-sm text-muted-foreground">A copy is saved.</Text>
+function resultOf(hasFailed: boolean, isCopied: boolean): string {
+    if (hasFailed) return 'The copy could not be saved. Try again.'
+    return isCopied ? 'A copy is saved.' : ''
+}
+
+function SaveResult({ text, hasFailed }: { text: string; hasFailed: boolean }) {
+    if (text === '') return null
+    const tone = hasFailed ? 'text-danger' : 'text-muted-foreground'
+    return <Text className={`text-sm ${tone}`}>{text}</Text>
 }
 
 interface SaveButtonProps {

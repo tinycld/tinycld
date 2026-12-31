@@ -239,6 +239,7 @@ import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
+import { PageLoading } from '@tinycld/core/client/components/PageLoading'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ScrollView, Text, View } from 'react-native'
@@ -270,7 +271,7 @@ type Order = ReturnType<typeof useOpenOrders>['rows'][number]
 export default function OrdersScreen() {
     const { rows, isLoading, isError, close } = useOpenOrders()
     if (isError) return <EmptyState message="The orders did not load." />
-    if (isLoading) return null
+    if (isLoading) return <PageLoading />
     if (rows.length === 0) return <EmptyState message="No open orders" />
     const items = rows.map(order => (
         <OrderRow key={order.id} order={order} onClose={() => close.mutate(order.id)} />
@@ -5199,6 +5200,7 @@ A document that people edit at the same time is a `yjs` field. `tests/fixtures/p
 | Editor | `useRichEditor({ collab: { document: room.doc, field: 'prosemirror', awareness: room.awareness, user: room.user }, editable: room.canEdit, … })`. Make the component with the editor only when `room.doc` and `room.user` are there |
 | Presence | `<PresenceAvatars awareness={room.awareness} />`. It does not show the own user |
 | State | `<DocumentStatus room={room} />` of `@tinycld/core/client/components/DocumentStatus` |
+| Changes not taken | `<DocumentLostWork room={room} />` of `@tinycld/core/client/components/DocumentLostWork`. Each page with a live document must have it beside `DocumentStatus`, which says nothing while this one speaks |
 
 - **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, and a change of the user or of the server. A new connection for the same user keeps it.
 - `room.isUnsaved` is true when edits are late, and normal typing does not set it: it is for what the screen shows. `room.hasPendingEdits()` is exact at the call: use it in a leave guard.
@@ -5268,13 +5270,12 @@ await yjs.apply(target, update, { expectSeq: seq, version: 'Before upload' })
 ```
 
 - It appends one Yjs v1 update, and it can change protected keys. `version` keeps the state before it.
-- An update over 262,144 bytes goes in slices. **It is then not atomic:** others see a part of it, and only the first slice checks `expectSeq`. A failure after the first slice is `partial_apply`: call `apply` again with the same update and no `expectSeq`, or restore the version. Do this only for the causes that the Ferrobase README names as transient. In `db.transaction`, such an update is `update_too_large`.
+- An update over 262,144 bytes goes in slices. **It is then not atomic:** others see a part of it, and only the first slice checks `expectSeq`. A failure after the first slice is `partial_apply`: call `apply` again with the same update and no `expectSeq`, or restore the version. Do this only for the causes that the Ferrobase README names as transient. When the call limit of the caller ends during the slices, the error is `timeout`, not `partial_apply`, and the written slices stay. In `db.transaction`, such an update is `update_too_large`.
 
 ### Limits
 
 | Limit (default) | Over it |
 |---|---|
-| One update of a client: 262,144 bytes (`yjs.maxUpdateBytes`) | `update_too_large` |
 | One transfer: 64 MiB (`yjs.maxTransferBytes`) | `too_large` in the app |
 | One document: 128 MiB (`yjs.maxStateBytes`), 1,000,000 structs | The change is refused |
 | Open documents of one connection: 32 | `closed`, `too_many_documents` |

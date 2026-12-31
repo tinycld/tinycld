@@ -40,6 +40,12 @@ const OWN_ENDS: ReadonlySet<string> = new Set([
 /** The ends that are a normal part of the use: nobody must look into them. */
 const EXPECTED_ENDS: ReadonlySet<string> = new Set([...OWN_ENDS, 'not_allowed', 'unknown_document'])
 
+/** The ends that say that the document is gone for this user. */
+const GONE_ENDS: ReadonlySet<string> = new Set(['not_allowed', 'unknown_document'])
+
+/** The server did not get the `ack`s of its chunks in time. The document opens again with the same doc. */
+const isSlowClient = (error: FerrobaseError) => error.code === 'slow_client'
+
 /** The server refused the version of the app. The connection stops, and the app can make a new one. */
 const isRefusedVersion = (error: FerrobaseError) => error.code === 'generation_changed'
 
@@ -79,7 +85,7 @@ export interface Seat {
 
 type Presence = Record<string, unknown>
 
-interface Sitter {
+interface Sitter extends DocumentRoomOptions {
     user: RoomUser | null
     isInFront: boolean
 }
@@ -91,6 +97,13 @@ function roomsOf(connection: Connection): Set<DocumentRoomLink> {
     const found = rooms.get(connection) ?? new Set<DocumentRoomLink>()
     rooms.set(connection, found)
     return found
+}
+
+function forgetRoom(room: DocumentRoomLink): void {
+    const found = rooms.get(room.connection)
+    found?.delete(room)
+    // A key of a connection that is over would hold it in memory
+    if (found?.size === 0) rooms.delete(room.connection)
 }
 
 let made = 0
@@ -129,6 +142,9 @@ export class DocumentRoomLink {
     private problem: LostWorkProblem | null = null
     private isCopied = false
     private isHidden = false
+    // The edits of this client, and their number at the start of the last copy
+    private edits = 0
+    private copiedEdits = 0
 
     constructor(
         public connection: Connection,
@@ -147,9 +163,9 @@ export class DocumentRoomLink {
         return this.isEnded
     }
 
-    /** True while the server does not have all changes, so the room must go over to a new connection. */
-    get hasWork(): boolean {
-        return this.hasEdits
+    /** True for a room that a new connection of the same user must take over. */
+    get goesOver(): boolean {
+        return this.hasEdits || (!this.isEnded && this.users.size > 0)
     }
 
     readonly getState = (): RoomState => this.state
@@ -176,18 +192,21 @@ export class DocumentRoomLink {
         const seat: Seat = {
             show: (user, isInFront) => {
                 if (isLeft) return
-                this.users.set(seat, { user, isInFront })
+                this.users.set(seat, { ...this.users.get(seat), user, isInFront })
                 this.showSoon()
             },
             describe: ({ title, getCopy }) => {
-                if (isLeft) return
-                this.title = title ?? this.title
-                this.makeCopy = getCopy ?? this.makeCopy
+                const sitter = this.users.get(seat)
+                if (isLeft || sitter === undefined) return
+                sitter.title = title ?? sitter.title
+                sitter.getCopy = getCopy ?? sitter.getCopy
+                this.readDescription()
                 this.tellLostWork()
             },
             leave: () => {
                 isLeft = true
                 this.users.delete(seat)
+                this.readDescription()
                 if (this.isEnded && this.users.size === 0) this.doc.off('update', this.noteUpdate)
                 this.showSoon()
                 this.leaveWhenUnused()
@@ -199,6 +218,15 @@ export class DocumentRoomLink {
         }
         this.users.set(seat, { user: null, isInFront: false })
         return seat
+    }
+
+    // The title and the copy of the first part that gives one, so that two parts that differ do not take turns. With no
+    // such part, those of before stay
+    private readDescription(): void {
+        const sitters = [...this.users.values()]
+        this.title = sitters.find(sitter => sitter.title !== undefined)?.title ?? this.title
+        this.makeCopy =
+            sitters.find(sitter => sitter.getCopy !== undefined)?.getCopy ?? this.makeCopy
     }
 
     /**
@@ -242,7 +270,9 @@ export class DocumentRoomLink {
             this.forgetWhenUnused()
             return
         }
-        this.hasEarlierEdits = true
+        this.hasEarlierEdits = this.hasEdits
+        clearTimeout(this.reopenTimer)
+        this.closeProvider()
         const mine = this.awareness.getLocalState()
         if (mine !== null) this.setPresence(mine)
         this.open()
@@ -306,6 +336,14 @@ export class DocumentRoomLink {
 
     /** The server or the connection ended the provider, or did not open one. */
     private lose(error: FerrobaseError): void {
+        if (isSlowClient(error)) {
+            // The provider dropped its batch, but the doc has each edit, and the sync of a new one sends them
+            this.hasEarlierEdits = this.hasEdits
+            this.closeProvider()
+            this.publish({ status: 'loading', reason: null })
+            this.scheduleReopen()
+            return
+        }
         if (!isRefusedVersion(error)) {
             this.end(error)
             return
@@ -336,7 +374,11 @@ export class DocumentRoomLink {
     // right comes back, so the document opens again. The doc keeps the edit, and the new sync sends it.
     private planReopen(reason: ReadOnlyReason): void {
         clearTimeout(this.reopenTimer)
-        if (reason !== 'reopen') return
+        if (reason === 'reopen') this.scheduleReopen()
+    }
+
+    private scheduleReopen(): void {
+        clearTimeout(this.reopenTimer)
         const wait = this.hasReopened ? this.reopenPause.take() : 0
         this.reopenTimer = setTimeout(() => this.reopen(), wait)
     }
@@ -366,6 +408,7 @@ export class DocumentRoomLink {
         // The provider may not have counted the edit yet, so this publish must not read `pending`
         this.hasEdits = true
         // A copy of before does not have this edit
+        this.edits++
         this.isCopied = false
         this.isHidden = false
         this.publish({}, false)
@@ -424,7 +467,8 @@ export class DocumentRoomLink {
         const { status, reason, error, isUnsaved } = this.state
         if (status === 'closed') {
             const isLost = this.hasOpened && error !== null && !OWN_ENDS.has(error.code)
-            return isLost ? 'closed' : null
+            if (!isLost) return null
+            return GONE_ENDS.has(error.code) ? 'closed' : 'ended'
         }
         if (status === 'refused') return 'refused'
         if (status === 'synced') return null
@@ -464,13 +508,17 @@ export class DocumentRoomLink {
 
     private readonly copy = async (): Promise<DocumentCopy> => {
         if (this.makeCopy === undefined) throw new Error('the room has no getCopy')
+        this.copiedEdits = this.edits
         return this.makeCopy(this.doc)
     }
 
     private readonly noteCopied = (from: 'page' | 'shell'): void => {
+        // An edit came while the copy was made or saved, so the file can be without it
+        if (this.edits !== this.copiedEdits) return
         this.isCopied = true
         this.isHidden ||= from === 'page'
         this.tellLostWork()
+        this.forgetWhenUnused()
     }
 
     private readonly dismiss = (): void => {
@@ -535,8 +583,13 @@ export class DocumentRoomLink {
     }
 
     private forgetWhenUnused(): void {
-        if (!this.isEnded || this.users.size > 0 || this.problem !== null) return
-        rooms.get(this.connection)?.delete(this)
+        if (!this.isEnded || this.users.size > 0) return
+        // With a copy saved and no part, nothing is left to tell of
+        if (this.isCopied) {
+            this.hasEdits = false
+            this.tellLostWork()
+        }
+        if (this.problem === null) forgetRoom(this)
     }
 
     // After the other changes of this turn, so that a new mount does not take the user away and put them back
@@ -578,13 +631,14 @@ export class DocumentRoomLink {
 const isSameUser = (a: Partial<RoomUser> | undefined, b: RoomUser) =>
     a?.id === b.id && a.name === b.name && a.color === b.color
 
-// A new connection of the same user takes the rooms with changes that the server does not have. In each other case, the
-// rooms of the old one go, with their changes: no work of a user ever shows for another one.
+// A new connection of the same user takes each open room with a part, and each room with changes that the server does
+// not have. In each other case, the rooms of the old one go, with their changes: no work of a user ever shows for
+// another one.
 onDbReplaced((from, to) => {
     const old = [...(rooms.get(from) ?? [])]
     rooms.delete(from)
     for (const room of old) {
-        if (to !== null && room.hasWork) room.moveTo(to)
+        if (to !== null && room.goesOver) room.moveTo(to)
         else room.drop()
     }
 })

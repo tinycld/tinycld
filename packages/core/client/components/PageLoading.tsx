@@ -27,7 +27,7 @@ function Offline() {
                 accessibilityLiveRegion="polite"
                 className="text-center text-sm text-muted-foreground"
             >
-                You are offline. This page opens when the connection is back.
+                No connection to the server. This page opens when the connection is back.
             </Text>
         </View>
     )

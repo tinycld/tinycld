@@ -1,4 +1,7 @@
-import { LostWorkNotices } from '@tinycld/core/client/internal/components/LostWorkNotices'
+import {
+    LostWorkAnnouncer,
+    LostWorkNotices,
+} from '@tinycld/core/client/internal/components/LostWorkNotices'
 import { UpdatePill } from '@tinycld/core/client/internal/components/UpdatePill'
 import {
     type ConnectionIndicatorState,
@@ -42,12 +45,17 @@ export function ConnectionIndicator() {
     return (
         <>
             <Notices />
+            <LostWorkSpeech />
             <ConnectionOptionsDialog />
         </>
     )
 }
 
 const selectLeft = leftEntries()
+
+function LostWorkSpeech() {
+    return <LostWorkAnnouncer entries={useLostWorkStore(selectLeft)} />
+}
 
 function useNotices() {
     const lost = useLostWorkStore(selectLeft)

@@ -252,7 +252,7 @@ test('a page whose record is not loaded says that it is offline, and opens by it
     outage.begin()
     await page.goBack()
     await expect(page.getByTestId('page-offline')).toHaveText(
-        'You are offline. This page opens when the connection is back.'
+        'No connection to the server. This page opens when the connection is back.'
     )
     await expect(page.getByTestId('live-page')).toHaveCount(0)
 
@@ -345,10 +345,40 @@ test('a person who left the page is told that changes were not saved', async ({
     await button(other.page, 'Dismiss').click()
     await expect(other.page.getByText('Without a copy, you can lose these changes.')).toBeVisible()
     await button(other.page, 'Cancel').click()
+    // With a copy saved, nothing is left to tell of
     expect((await saveCopy(other.page)).text).toBe('Left behind.')
-    await button(other.page, 'Dismiss').click()
     await expect(lostWork(other.page)).toHaveCount(0)
     await other.context.close()
+})
+
+test('many notices of the shell scroll on a phone', async ({ page, newMember }) => {
+    const ann = await newMember()
+    await loginAs(page, ann.email, ann.password, { startAt: LIST })
+    const field = page.getByRole('textbox', { name: 'New page', exact: true })
+    const titles = [1, 2, 3, 4, 5].map(number => `Page ${number} of ${ann.id}`)
+    for (const title of titles) {
+        await field.fill(title)
+        await field.press('Enter')
+        await expect(field).toHaveValue('')
+    }
+
+    // By the keyboard, because the notices of the pages before cover the top of the app
+    for (const [index, title] of titles.entries()) {
+        await page.getByRole('link', { name: `Open ${title}`, exact: true }).press('Enter')
+        await canType(page)
+        await button(page, 'Write the locked part').press('Enter')
+        await expect(lostWork(page)).toHaveCount(index + 1)
+        await page.goBack()
+        await expect(body(page)).toHaveCount(0)
+    }
+    await page.setViewportSize(PHONE)
+
+    await expect(lostWork(page)).toHaveCount(titles.length)
+    const notices = await layoutSizeOf(page.getByTestId('lost-work-notices'))
+    expect(notices.height).toBeLessThanOrEqual(PHONE.height * 0.6)
+    await expect(lostWork(page).last()).not.toBeInViewport({ ratio: 1 })
+    await lostWork(page).last().scrollIntoViewIfNeeded()
+    await expect(lostWork(page).last()).toBeInViewport({ ratio: 1 })
 })
 
 test('a refused change can be saved, and the document opens again, on a phone', async ({

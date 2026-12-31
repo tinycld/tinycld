@@ -28,9 +28,10 @@ export interface DocumentRoomOptions {
 /**
  * Why the server does not take the changes. `refused`: it will never take them. `too_large`: they are too large to
  * send. `read_only`: the user cannot change the document now, and the changes go out when they can again. `closed`: the
- * document was deleted, or the user cannot open it any more.
+ * document was deleted, or the user cannot open it any more. `ended`: the server or the connection closed it for
+ * another reason.
  */
-export type LostWorkProblem = 'refused' | 'too_large' | 'read_only' | 'closed'
+export type LostWorkProblem = 'refused' | 'too_large' | 'read_only' | 'closed' | 'ended'
 
 /** Changes of one document that the server does not have and does not take now. */
 export interface LostWorkRecord {
@@ -43,12 +44,13 @@ export interface LostWorkRecord {
     /** Null when the room got no `getCopy`. */
     getCopy: (() => Promise<DocumentCopy>) | null
     /**
-     * Call it only when the app knows that the file is saved, which a device does not know after its share sheet. The
-     * notice of the shell does not come for a copy that the page saved.
+     * Call it only when the app knows that the file is saved, which a device does not know after its share sheet. It
+     * counts for the last `getCopy`, and does nothing when an edit came since. The notice of the shell does not come for
+     * a copy that the page saved.
      */
     noteCopied: (from: 'page' | 'shell') => void
     /**
-     * Ends the notice of the shell. For `closed`, and with no part of the app on the document also for `refused` and
+     * Ends the notice of the shell. For `closed` and `ended`, and with no part of the app on the document also for `refused` and
      * `too_large`, the changes go.
      */
     dismiss: () => void

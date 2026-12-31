@@ -96,6 +96,7 @@ const UPDATE = 1
 const STATE_REQUEST = 2
 const ACK = 6
 const ERROR = 8
+const CLOSED = 9
 let RealSocket: typeof WebSocket
 
 function cuttableSocket() {
@@ -161,13 +162,20 @@ function cuttableSocket() {
  * of 0 in 8 bytes, then the error as JSON.
  */
 function refuseUpdate(documentId: string, code = 'refused_read_only', seq = 0): void {
+    serverFrame(ERROR, documentId, code, seq)
+}
+
+/** The server removes the client from the document: the `closed` frame, for the codes that a test cannot cause. */
+const closeByServer = (documentId: string, code: string) => serverFrame(CLOSED, documentId, code, 0)
+
+function serverFrame(kind: number, documentId: string, code: string, seq: number): void {
     const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
     let id = 0n
     for (const character of documentId) id = (id << 5n) | BigInt(alphabet.indexOf(character))
     const error = JSON.stringify({ code, message: 'refused' })
     const payload = new TextEncoder().encode(error)
     const frame = new Uint8Array(25 + payload.length)
-    frame[0] = ERROR
+    frame[0] = kind
     new DataView(frame.buffer).setBigUint64(1, id >> 64n)
     new DataView(frame.buffer).setBigUint64(9, id & 0xffff_ffff_ffff_ffffn)
     new DataView(frame.buffer).setBigUint64(17, BigInt(seq))
@@ -880,10 +888,178 @@ test('a saved copy ends the notice of the shell, until the next change', async (
     network.isCut = false
     await until(() => expect(part.room().lostWork?.problem).toBe('closed'))
 
-    act(() => part.room().lostWork?.noteCopied('page'))
+    await copyFromPage(part)
     expect(part.room().lostWork).toMatchObject({ isCopied: true, isHidden: true })
     act(() => write(part.room().doc, ' more'))
     expect(part.room().lostWork).toMatchObject({ isCopied: false, isHidden: false })
+
+    await copyFromPage(part)
+    part.unmount()
+    // The shell says nothing after the page went: the copy has all of it
+    await until(() => expect(lostEntries()).toEqual([]))
+})
+
+/** As "Save a copy" of the page on web. */
+async function copyFromPage(part: ReturnType<typeof mount>): Promise<void> {
+    const work = part.room().lostWork
+    await outside(async () => {
+        await work?.getCopy?.()
+    })
+    act(() => work?.noteCopied('page'))
+}
+
+test('a copy does not count when an edit came while it was saved', async () => {
+    const { id, body } = await newPage()
+    const part = await mountSynced(body, { options: copyOf })
+    await writeOffline(part, 'first')
+    await change(id, { access: 'none' })
+    network.isCut = false
+    await until(() => expect(part.room().lostWork?.problem).toBe('closed'))
+
+    const work = part.room().lostWork
+    expect(await copiedText(work)).toBe('first')
+    act(() => write(part.room().doc, ' second'))
+    act(() => work?.noteCopied('page'))
+
+    expect(part.room().lostWork).toMatchObject({ isCopied: false, isHidden: false })
+})
+
+test('two parts with other titles take no turns', async () => {
+    const { body } = await newPage()
+    const first = await mountSynced(body, { options: { title: 'One' } })
+    const second = await mountSynced(body, { options: { ...copyOf, title: 'Two' } })
+
+    act(() => {
+        writeRefused(first.room().doc)
+    })
+
+    await until(() => expect(second.room().lostWork?.problem).toBe('refused'))
+    expect(first.room().lostWork?.title).toBe('One')
+    expect(second.room().lostWork?.title).toBe('One')
+    // Only the second part gives a copy
+    expect(first.room().lostWork?.getCopy).not.toBeNull()
+
+    first.unmount()
+    await until(() => expect(second.room().lostWork?.title).toBe('Two'))
+    second.unmount()
+    await until(() => expect(lostEntries()[0]?.isInFront).toBe(false))
+    expect(lostEntries()[0]).toMatchObject({ title: 'Two' })
+})
+
+test('an end that says nothing of the document says only that it closed', async () => {
+    const { body } = await newPage()
+    const part = await mountSynced(body, { options: copyOf })
+    await writeLostUpdate(part, 'unsent')
+
+    act(() => closeByServer(body, 'too_many_documents'))
+
+    await until(() => expect(part.room().lostWork?.problem).toBe('ended'))
+    expect(part.room().error?.code).toBe('too_many_documents')
+    expect(await copiedText(part.room().lostWork)).toBe('unsent')
+})
+
+test('a client that was too slow opens the document again and sends its edits', async () => {
+    const { body } = await newPage()
+    const other = await otherClient(body)
+    const part = await mountSynced(body, { options: copyOf })
+    const { doc } = part.room()
+    await writeLostUpdate(part, 'slow')
+
+    act(() => closeByServer(body, 'slow_client'))
+
+    expect(part.room()).toMatchObject({ isUnsaved: true, lostWork: null })
+    expect(part.room().hasPendingEdits()).toBe(true)
+    await until(() => expect(textOf(other.doc)).toBe('slow'))
+    await until(() => expect(part.room()).toMatchObject({ status: 'synced', isUnsaved: false }))
+    expect(part.room().doc).toBe(doc)
+    expect(lostEntries()).toEqual([])
+})
+
+test('a second refusal after "Open again" is told too', async () => {
+    const { body } = await newPage()
+    const part = await mountSynced(body, { options: copyOf })
+    for (const round of [1, 2]) {
+        const { doc } = part.room()
+        act(() => {
+            writeRefused(doc)
+        })
+        await until(() => expect(part.room().lostWork?.problem, `round ${round}`).toBe('refused'))
+        act(() => part.room().openAgain())
+        await until(() => expect(part.room().status).toBe('synced'))
+        expect(part.room().lostWork).toBeNull()
+        expect(part.room().doc).not.toBe(doc)
+    }
+})
+
+test('"Open again" without a connection gives a new document, which syncs later', async () => {
+    const { body } = await newPage()
+    const other = await otherClient(body)
+    write(other.doc, 'of the server')
+    const part = await mountSynced(body, { options: copyOf })
+    const old = part.room().doc
+    act(() => {
+        writeRefused(old)
+    })
+    await until(() => expect(part.room().lostWork?.problem).toBe('refused'))
+    cutNetwork()
+    await until(() => expect(db.connection.status()).not.toBe('open'))
+
+    act(() => part.room().openAgain())
+
+    expect(part.room().doc).not.toBe(old)
+    expect(part.room().lostWork).toBeNull()
+    expect(textOf(part.room().doc)).toBe('')
+    network.isCut = false
+    await until(() => expect(part.room().status).toBe('synced'))
+    await until(() => expect(textOf(part.room().doc)).toBe('of the server'))
+    expect(part.room().doc?.getMap('locked').size).toBe(0)
+})
+
+test('a refused room goes to the new connection as refused', async () => {
+    const first = await appDb()
+    const shown = await sharedPage()
+    const part = mountInApp(shown.body)
+    await until(() => expect(part.room().status).toBe('synced'))
+    const { doc } = part.room()
+    act(() => {
+        writeRefused(doc)
+    })
+    await until(() => expect(part.room().status).toBe('refused'))
+
+    act(() => refuseVersion())
+    await until(() => expect(first.connection.status()).toBe('stale'))
+    expect(part.room()).toMatchObject({ status: 'refused', canEdit: false })
+    const { stateRequests, updates } = sent
+    act(() => reopenStaleDb())
+    await until(() => expect(currentDb()).not.toBe(first))
+    await until(() => expect(part.room().lostWork?.problem).toBe('refused'))
+    expect(part.room()).toMatchObject({ status: 'refused', doc })
+
+    act(() => part.room().openAgain())
+    await until(() => expect(part.room().status).toBe('synced'))
+    expect(part.room().lostWork).toBeNull()
+    // The new connection never got the document that the server refused: the one request is that of the new document
+    expect(sent.stateRequests).toBe(stateRequests + 1)
+    expect(sent.updates).toBe(updates)
+})
+
+test('a room with a part and no edits goes over to the new connection with its document', async () => {
+    const first = await appDb()
+    const shown = await sharedPage()
+    const part = mountInApp(shown.body)
+    await until(() => expect(part.room().status).toBe('synced'))
+    const { doc } = part.room()
+
+    act(() => refuseVersion())
+    await until(() => expect(first.connection.status()).toBe('stale'))
+    act(() => reopenStaleDb())
+    await until(() => expect(currentDb()).not.toBe(first))
+
+    await until(() => expect(part.room().status).toBe('synced'))
+    expect(part.room().doc).toBe(doc)
+    expect(part.room().hasPendingEdits()).toBe(false)
+    write(shown.other.doc, 'on the new one')
+    await until(() => expect(textOf(part.room().doc)).toBe('on the new one'))
 })
 
 // The `Db` of the app, which follows the session, as `DataProvider` gives it
