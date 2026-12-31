@@ -180,6 +180,48 @@ test('a save that fails in the middle says what is stored', async ({ page, start
     expect(writes).toEqual(['mail.transport'])
 })
 
+test('after a save that fails in the middle, the value from before it can be saved again', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await open(page, server.url)
+    await page.route(`**${SETTINGS_ROUTE}/mail.smtp.port`, route =>
+        isDryRun(route.request())
+            ? route.continue()
+            : route.fulfill({
+                  status: 403,
+                  json: { error: { code: 'not_allowed', message: 'no' } },
+              })
+    )
+    // The save ends after each read of the page, so the new values are there before its error
+    let release = () => {}
+    const isShown = new Promise<void>(resolve => {
+        release = resolve
+    })
+    await page.route('**/api/ferrobase/v1/operator/me', async route => {
+        await isShown
+        await route.continue()
+    })
+    await input(page, 'host').fill('smtp.example.org')
+    await input(page, 'port').fill('2525')
+    await save(page).click()
+    await expect(page.getByText(PENDING)).toBeVisible()
+    await expect(save(page)).toHaveText('Saving…')
+    release()
+    await expect(page.getByText('Stored: Mail server. Not stored: Port.')).toBeVisible()
+    await expect(save(page)).toHaveText('Save')
+
+    await input(page, 'host').fill('')
+    await input(page, 'port').fill('')
+    await save(page).click()
+    await saved(page)
+    await page.reload()
+    await expect(sending(page)).toBeVisible()
+    await expect(input(page, 'host')).toHaveValue('')
+    await expect(page.getByText(PENDING)).toHaveCount(0)
+})
+
 test('a cancelled password in the middle of the writes says what is stored', async ({
     page,
     startSecondServer,

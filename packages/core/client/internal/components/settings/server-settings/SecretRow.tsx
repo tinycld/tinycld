@@ -9,6 +9,7 @@ import type {
     FormValues,
     ServerField,
 } from '@tinycld/core/client/internal/lib/operator/server-form'
+import { inSentence } from '@tinycld/core/client/internal/lib/operator/setting-state'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { type Control, TextInput } from '@tinycld/core/client/ui/form'
@@ -33,8 +34,10 @@ function SecretInput({ isVisible, label, name, control, testID, onSubmit }: Secr
             hint="Leave it empty to make no change."
             testID={testID}
             secureTextEntry
-            // Not a password of this account: the browser must not fill one in
+            // Not a password of this account: the browser must not fill one in, and iOS must not offer
+            // a new one, which takes the typed letters
             autoComplete="new-password"
+            textContentType="none"
             autoCapitalize="none"
             autoCorrect={false}
             onSubmitEditing={onSubmit}
@@ -92,7 +95,7 @@ export function SecretRow({
             />
             <SecretInput
                 isVisible={entry.writable}
-                label={`New ${field.label.toLowerCase()}`}
+                label={`New ${inSentence(field.label)}`}
                 name={field.name}
                 control={control}
                 testID={testID}
@@ -110,7 +113,7 @@ export function SecretRow({
                 isOpen={removal.isAsked}
                 onClose={removal.cancel}
                 onConfirm={removal.remove}
-                title={`Remove the ${field.label.toLowerCase()}?`}
+                title={`Remove the ${inSentence(field.label)}?`}
                 message={
                     entry.appliesAt === 'now'
                         ? 'The server deletes the stored value, and the removal applies at once.'

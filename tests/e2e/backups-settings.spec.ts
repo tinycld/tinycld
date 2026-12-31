@@ -215,7 +215,7 @@ for (const [code, status, text] of [
     [
         'backup_not_ready',
         409,
-        'This list needs the backup key and a correct S3 secret, and a restart.',
+        'The server makes no scheduled backup now. It needs the backup key and a correct S3 secret, and then a restart.',
     ],
     ['unavailable_here', 503, 'This server cannot show this list in the app.'],
 ] as const) {

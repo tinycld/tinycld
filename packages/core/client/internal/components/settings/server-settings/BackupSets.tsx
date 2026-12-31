@@ -19,7 +19,9 @@ const KINDS: Readonly<Record<string, string>> = {
 
 /** The refusals of a list that another try does not change. */
 const REFUSALS: Readonly<Record<string, string>> = {
-    backup_not_ready: 'This list needs the backup key and a correct S3 secret, and a restart.',
+    // The only sign of a stored secret that failed at the start, when the owner has saved a new one since
+    backup_not_ready:
+        'The server makes no scheduled backup now. It needs the backup key and a correct S3 secret, and then a restart.',
     unavailable_here: 'This server cannot show this list in the app.',
 }
 
@@ -43,7 +45,8 @@ function useBackupSets() {
     }, [refresh])
     return {
         sets,
-        isWhole: reads.every(read => read.data !== undefined),
+        // A read that fails after a good one keeps its old list
+        isWhole: reads.every(read => read.data !== undefined && !read.isError),
         isPending: reads.some(read => read.isPending),
         refusals: [...new Set(reads.map(read => refusalOf(read.error)))].filter(
             text => text !== undefined

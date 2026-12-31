@@ -23,6 +23,7 @@ import {
     useRefreshOperator,
 } from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { SignInError } from '@tinycld/core/client/lib/auth'
+import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { UserError } from '@tinycld/core/client/lib/user-error'
@@ -52,6 +53,9 @@ function shownError(error: unknown, fields: readonly ServerField[], written: str
         ? new UserError(`${field.label}: ${text}`)
         : new FerrobaseError(error.code, text, undefined, { field: field.name })
 }
+
+/** The errors of saves that failed after the server took a value, or can have taken one. */
+const partErrors = new WeakSet<object>()
 
 const UNKNOWN_TEXT = 'The server does not answer. Some of these values can be stored. Save again.'
 
@@ -187,7 +191,9 @@ export function useServerSettingsForm({
                     if (field.kind !== 'secret' || found === null || found === 'unknown') continue
                     if (found.stored.includes(field.label)) secrets.resetField(field.name)
                 }
-                throw shownError(error, fields, one.lastKey())
+                const refusal = shownError(error, fields, one.lastKey())
+                if (found !== null && isRecord(refusal)) partErrors.add(refusal)
+                throw refusal
             } finally {
                 // Also after a failure: the writes before it are there, and a refusal can say that a value is fixed now
                 await refresh()
@@ -201,7 +207,10 @@ export function useServerSettingsForm({
             // A step that goes on would take the text about a value that is not saved with it
             if (done.skipped.length === 0) onSaved?.()
         },
-        onError: live.onError,
+        onError: (error, changes) => {
+            if (partErrors.has(error)) live.onPartError(error, changes)
+            else live.onError(error, changes)
+        },
     })
     const canSave = (live.isDirty || hasSecret) && !save.isPending && !live.isReading
     const saveChanges = async () => {
