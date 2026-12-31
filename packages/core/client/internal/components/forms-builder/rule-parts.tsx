@@ -74,7 +74,7 @@ export function ChoiceChips({
                 onPress={() => onToggle(choice.id)}
                 onKeyDown={pressOnSpace}
                 {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
-                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
+                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-accent' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
             >
                 <Text className="text-foreground text-sm">{choice.label}</Text>

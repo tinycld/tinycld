@@ -155,7 +155,7 @@ export function UploadStatus({ isVisible, part, label, onCancel, testID }: Uploa
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={percent}
-                className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden"
+                className="flex-1 h-1.5 rounded-full bg-border overflow-hidden"
             >
                 <View className="h-full bg-primary" style={{ width: `${percent}%` }} />
             </View>

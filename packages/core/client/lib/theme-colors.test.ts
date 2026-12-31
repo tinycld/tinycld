@@ -109,8 +109,9 @@ const SURFACES = [
     'unread-background',
     'sidebar-background',
 ]
-// `muted` is no surface: it is a middle gray in both modes, and no color of a brand can be read on it
+// `muted` is no surface: it is a middle gray in both modes, and no text of core can be read on it
 const TEXT_ON: [text: string, surfaces: string[]][] = [
+    ['foreground', SURFACES],
     ['muted-foreground', SURFACES],
     // The color of `link`, which each color theme changes
     ['accent-foreground', SURFACES],
@@ -188,6 +189,15 @@ const TOAST_PARTS = ['light', 'dark'].flatMap(mode => [
         least: 3,
     })),
 ])
+
+/** The files of the client of core, without its tests, that have the pattern. */
+function filesWith(pattern: RegExp): string[] {
+    const client = join(import.meta.dirname, '..')
+    return readdirSync(client, { recursive: true, encoding: 'utf8' })
+        .filter(file => /(?<!\.test)\.tsx?$/.test(file))
+        .filter(file => pattern.test(readFileSync(join(client, file), 'utf8')))
+        .sort()
+}
 
 describe('theme colors', () => {
     it('defines every color name the type offers, except the listed ones', () => {
@@ -296,13 +306,25 @@ describe('theme colors', () => {
 
     // --primary is a fill. On a dark surface a text in it is below 4.5, so a text takes `text-link`
     it('gives no text of core the primary color', () => {
-        const client = join(import.meta.dirname, '..')
-        const found = readdirSync(client, { recursive: true, encoding: 'utf8' })
-            .filter(file => /(?<!\.test)\.tsx?$/.test(file))
-            .filter(file =>
-                /\btext-primary(?!-foreground)/.test(readFileSync(join(client, file), 'utf8'))
-            )
-        expect(found.sort()).toEqual([])
+        expect(filesWith(/\btext-primary(?!-foreground)/)).toEqual([])
+    })
+
+    // A text on it has a contrast of 3.8. The track of a switch holds no text
+    it('fills only the track of a switch with muted', () => {
+        expect(filesWith(/\bbg-muted(?!-)/)).toEqual(['ui/switch/index.tsx'])
+    })
+
+    // WCAG AA for a graphic: the part of an upload that is done, beside the rest of its bar
+    it.each(['light', 'dark'])('shows the progress of an upload in %s mode', mode => {
+        const bar = readFileSync(
+            join(import.meta.dirname, '../ui/forms/fields/file-parts.tsx'),
+            'utf8'
+        )
+        const [, color = ''] = bar.match(/h-1\.5 rounded-full bg-([a-z-]+) /) ?? []
+        const [rest] = drawnValuesOf(mode, color)
+        for (const done of valuesOf(mode, 'primary')) {
+            expect(contrast(done, rest), `${done} on ${rest}`).toBeGreaterThanOrEqual(3)
+        }
     })
 
     // Native takes the themes from color-themes.ts, and the web from global.css
