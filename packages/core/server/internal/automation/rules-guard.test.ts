@@ -678,11 +678,14 @@ describe('the checks', () => {
 })
 
 describe('secrets', () => {
-    test('a member reads an organization rule, and not the secret', async () => {
+    test('nobody reads the secret of an organization rule, and a member not its actions', async () => {
         const id = await make(adminA, { actions: [hook('s3cret-one')] })
-        const seen = await read(id, member)
-        expect(JSON.stringify(seen)).not.toContain('s3cret')
-        expect(seen.actions[0]?.params.secret).toBe('__saved__')
+        for (const admin of [adminA, adminB]) {
+            const seen = await read(id, admin)
+            expect(JSON.stringify(seen)).not.toContain('s3cret')
+            expect(seen.actions[0]?.params.secret).toBe('__saved__')
+        }
+        expect(await read(id, member)).not.toHaveProperty('actions')
         expect(await secretsOf(id)).toEqual([['a', 's3cret-one']])
         expect(await probe({ op: 'secret', id, uid: 'a' })).toBe('s3cret-one')
         expect(await probe({ op: 'secret', id, uid: 'b' })).toBeNull()

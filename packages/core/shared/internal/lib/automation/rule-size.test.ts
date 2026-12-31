@@ -77,6 +77,26 @@ test.each([
     expect(problemOfSize(tooLarge)).toBe(text)
 })
 
+test('a rough check never refuses a rule that is under the limits', () => {
+    const isRefused = (rule: ReturnType<typeof ruleOf>) =>
+        'problem' in checkedSize(rule, { isRough: true })
+    const large = [
+        ruleOf(many(MOST_ACTIONS)),
+        ruleOf([note(paramsOf(FREE_VALUES))]),
+        withText(FREE),
+        // Over the limit by the marks of the JSON only
+        withText(FREE + 1),
+    ]
+    expect(large.map(isRefused)).toEqual([false, false, false, false])
+    const tooLarge = [
+        ruleOf(many(MOST_ACTIONS + 1)),
+        ruleOf([note(paramsOf(FREE_VALUES + 1))]),
+        withText(RULE_LIMITS.characters),
+    ]
+    expect(tooLarge.map(isRefused)).toEqual([true, true, true])
+    for (const rule of tooLarge) expect(problemOfSize(rule)).not.toBeNull()
+})
+
 test('the text of a very long rule says how much must go', () => {
     expect(problemOfSize(withText(1_000_000))).toMatch(
         /^This rule has 1,000,0\d\d characters .* at least 934,\d{3} characters shorter\.$/

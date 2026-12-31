@@ -149,22 +149,18 @@ test('marks that stay do not make an error of a write that is there', async () =
     expect(log.warn).toHaveBeenCalledTimes(1)
 })
 
-test('the log has no secret, also not as JSON or as a part of a URL', async () => {
+// The text of an error can have the secret, or a value of the record
+test('the log has no text of the error of an action', async () => {
     const { run, log } = await prepare(async ({ params }) => {
-        const { token = '' } = params
-        const forms = [
-            token,
-            JSON.stringify({ token }),
-            `https://x.test/?t=${encodeURIComponent(token)}`,
-        ]
-        throw new TypeError(forms.join(' '))
+        throw new TypeError(`${params.token} of the card "Payroll of May"`)
     })
     expect(await run()).toMatchObject({ status: 'error', message: 'The action failed.' })
     expect(log.error).toHaveBeenCalledExactlyOnceWith('automation.action', expect.any(String), {
         ruleId: 'r',
         action: 'stub:act',
-        error: 'TypeError: [secret] {"token":"[secret]"} https://x.test/?t=[secret]',
+        error: 'TypeError',
     })
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain('Payroll')
 })
 
 test('an action that throws `null` is in the log', async () => {

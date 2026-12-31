@@ -343,6 +343,72 @@ test.describe('the labels of the classifier', () => {
         await expectNames(page, ['Tiny', 'Huge', 'Broken'])
     })
 
+    test('asks before it lets go of typed labels', async ({ page, newMember }) => {
+        await openLabels(page, await newMember())
+        await addLabel(page).click()
+        await fillRow(page, 0, 'Heavy')
+        const question = page.getByRole('dialog').filter({ hasText: 'Discard changes?' })
+        const keep = async () => {
+            await button(page, 'Keep editing').click()
+            await expect(question).toHaveCount(0)
+            await expect(whenOf(page, 0)).toHaveValue('It is Heavy.')
+        }
+
+        await page.getByTestId('settings-back').click()
+        await expect(question).toBeVisible()
+        await keep()
+
+        // The Back of the browser
+        await page.evaluate(() => window.history.back())
+        await expect(question).toBeVisible()
+        await keep()
+
+        await page.getByTestId('settings-back').click()
+        await button(page, 'Discard').click()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+
+        // Nothing of it was saved, and after a save there is no question
+        await settingsLink(page, ...LABELS).click()
+        await expectNames(page, [])
+        await chooseSizes(page)
+        await saveAll(page)
+        await page.getByTestId('settings-back').click()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await expect(question).toHaveCount(0)
+    })
+
+    test('a move during a save goes on when the save ends well, and asks when it does not', async ({
+        page,
+        newMember,
+    }) => {
+        const writes = await holdWrites(page)
+        await openLabels(page, await newMember())
+        await chooseSizes(page)
+        const questions = page.getByRole('dialog')
+        const saving = questions.filter({ hasText: 'Leave during the save?' })
+        const saveAndLeave = async () => {
+            await save(page).click()
+            await writes.arrived()
+            await page.getByTestId('settings-back').click()
+            await expect(saving).toBeVisible()
+        }
+
+        writes.start()
+        await saveAndLeave()
+        await writes.refuse('conflict')
+        await expect(questions.filter({ hasText: 'Discard changes?' })).toBeVisible()
+        await button(page, 'Keep editing').click()
+        await expectNames(page, ['Small', 'Large', 'Broken'])
+
+        await saveAndLeave()
+        writes.stop()
+        await writes.accept()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await expect(questions).toHaveCount(0)
+        await settingsLink(page, ...LABELS).click()
+        await expectNames(page, ['Small', 'Large', 'Broken'])
+    })
+
     test('a row that is removed here while another device changes it goes away', async ({
         page,
         newMember,

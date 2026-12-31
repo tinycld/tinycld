@@ -8,7 +8,7 @@ import { type SignedInClient, testClients } from '@tinycld/core/server/internal/
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
-    isLimitOfTime,
+    isLoggedLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -90,7 +90,7 @@ async function pruneAll(start = pruneOnce) {
     await start()
     for (const wait of ROUND_WAITS) {
         const added = failures().slice(known)
-        expect(added.filter(line => !isLimitOfTime(line))).toEqual([])
+        expect(added.filter(line => !isLoggedLimitOfTime(line))).toEqual([])
         if (added.length === 0) return
         known += added.length
         await server.clock.advance(wait)
@@ -293,7 +293,7 @@ describe('an error in the prune', () => {
         expect(pruned).toEqual(['r1', 'r3'])
         expect(server.log.error).toHaveBeenCalledWith('automation.prune', expect.any(String), {
             ruleId: 'r2',
-            error: 'Error: no runs',
+            error: 'Error',
         })
         vi.restoreAllMocks()
     })
@@ -305,7 +305,7 @@ describe('an error in the prune', () => {
         expect(server.log.error).toHaveBeenCalledExactlyOnceWith(
             'automation.prune',
             expect.any(String),
-            { ruleId: 'r1', error: 'Error: this row stays' }
+            { ruleId: 'r1', error: 'Error' }
         )
         vi.restoreAllMocks()
     })
@@ -316,7 +316,7 @@ describe('an error in the prune', () => {
         expect(server.log.error).toHaveBeenCalledExactlyOnceWith(
             'automation.prune',
             expect.any(String),
-            { afterRule: null, error: 'Error: no counts' }
+            { afterRule: null, error: 'Error' }
         )
         vi.restoreAllMocks()
     })
@@ -340,7 +340,7 @@ describe('an error in the prune', () => {
         await run()
         expect(pruned).toEqual(['r1'])
         expect(server.log.error).toHaveBeenCalledWith('automation.prune', expect.any(String), {
-            error: 'Error: no deliveries',
+            error: 'Error',
         })
         vi.restoreAllMocks()
     })

@@ -50,6 +50,8 @@ export async function saveClassifications(
             applied_action: null,
             error: result.error,
             created,
+            // A preview does not name it, so the row keeps the time of its last real result
+            ...(!preview && { real_created: created }),
         }
         const id = rows.get(user)
         if (id !== undefined) return { update: 'core/classifications', id, set: values }

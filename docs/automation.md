@@ -201,14 +201,17 @@ the load of the server code, so you see it at the first start.
   answer. So the answer must be JSON.
 - **Other work in `run` can happen again,** such as a `fetch`. Make it safe to
   repeat.
-- **Give each `db.transaction` of your own a key** in an action, in `onRun`, in
-  `handle` of a webhook source and in `onResult` of a classifier source. They run
-  in a job. With no key, the server knows a transaction by its place among such
-  calls. When the job runs again, it gives the stored answer for that place and
-  does not run the callback. So a loop "find what is left, one transaction for
-  each" loses records with no error. The key must name exactly the ids that the
-  transaction writes: `{ key: 'close-order-' + order.id }`. It has 16 to 64
-  characters of `A-Z a-z 0-9 _ -`.
+- **A `db.transaction` of your own** in an action, in `onRun`, in `handle` of a
+  webhook source and in `onResult` of a classifier source runs in a job. When the
+  job runs again, the callback of a transaction with no key runs again, and the
+  server compares its writes with those of the first run. When they are the same,
+  nothing is written again. When they differ, they are new writes (the log has
+  `job_replay_diverged`), so nothing is lost. But a callback that reads before it
+  writes can then make a change a second time, such as a count that goes up again.
+  Give such a transaction a key: it is not done again, and its callback does not
+  run. The key must name exactly the ids that the transaction writes,
+  `{ key: 'close-order-' + order.id }`: with a key that names less, other work is
+  skipped with no error. It has 16 to 64 characters of `A-Z a-z 0-9 _ -`.
 - **`onRun` runs at least one time.** A job makes the call, and it runs again
   after a stop of the server, an error of the function, or a call of more than
   2 s. So give each notification a key of its own, such as one with `runId`. A
@@ -402,6 +405,14 @@ off is not counted, and a rule of the organization has no such limit. The reason
 is that one transaction writes the runs of all the rules of a person for an
 event. It has 1 s for this. Only after a failure does the server write them in
 smaller parts.
+
+**A slow server can refuse a large rule that is inside the limits.** The app then
+says that the server took too long, and the log has `hook_timeout`. The checks of
+one save have 100 ms of CPU time. On a Mac, the largest rule needs 12 to 17 ms. On
+such a server, the operator raises the setting `serverCode.hookLimitMs`: the flag
+`--hook-limit-ms` of `serve`, or `FERROBASE_SERVER_CODE_HOOK_LIMIT_MS` in its
+environment. A new order of very many rules has another limit,
+`serverCode.beforeCommitLimitMs`.
 
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
