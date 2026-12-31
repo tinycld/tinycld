@@ -1393,8 +1393,7 @@ with an example and the rules of a source, is "A source of reports" in
 collection" there. `tests/fixtures/packages/salesstub` is a working example.
 
 Two things do not work yet: an open report does not run again at a change of
-data (G64 in `FERROBASE-GAPS.md`), and the app offers no PDF and no email of a
-report.
+data (G64 in `FERROBASE-GAPS.md`), and the app offers no email of a report.
 
 **A union source** joins the rows of two or more collections:
 `reads: { parts }`. Each part reads with the read rule of its own collection.

@@ -49,7 +49,7 @@ describe('exportFormatEntry', () => {
 })
 
 describe('EXPORT_FORMATS', () => {
-    it('has no PDF until the server makes the pages of one', () => {
-        expect(EXPORT_FORMATS.map(({ format }) => format)).toEqual(['xlsx', 'csv'])
+    it('has the order of the menu', () => {
+        expect(EXPORT_FORMATS.map(({ format }) => format)).toEqual(['pdf', 'xlsx', 'csv'])
     })
 })

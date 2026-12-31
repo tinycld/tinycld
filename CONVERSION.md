@@ -1903,6 +1903,42 @@ The result is not always that of Go:
 - **Text:** a word that is half bold is one word, a text with no element gets its mark, an empty block shows no markup as text, `pre` has no word marks, a no-break space is a part of its word, and `data-diff` and `data-changed` of a document are removed. An `ins` or `del` element of a document stays, and looks like a word mark.
 - **`plainText`:** a block that begins after a text is a new word, `wbr` does not end one, and `iframe`, `noembed` and `noframes` give no text.
 
+## A PDF of more than one page
+
+Valid from the pin `661dfb358`. Before it, a PDF of an HTML was one page. This is for an invoice, a statement or a letter that the server makes.
+
+| Old (Go) | New |
+|---|---|
+| `pdfrender` of `tinycld.org/core` | `convert.file(html, { from: 'html', to: 'pdf' })` of `ferrobase:server`. `html` is the document as bytes: `new TextEncoder().encode(text)` |
+
+```ts
+const STYLE = `
+@page {
+    size: 612px 792px;
+    margin: 36px;
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: sans-serif; font-size: 7px; }
+}
+body { margin: 0; font-family: sans-serif; font-size: 9px; line-height: 1.25; }
+.logo { max-width: 180px; max-height: 48px; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+thead { display: table-header-group; }
+tr, .totals { break-inside: avoid; }
+th { border-bottom: 1px solid #0d9488; text-align: left; }
+`
+```
+
+- **Write each length in `px`, and read it as a point.** The converter writes a CSS pixel as a point ([omnidoc issue 218](https://github.com/nathanstitt/omnidoc/issues/218)). With `pt`, or with `size: letter`, a page is 816 x 1056 pt, which is 4/3 too large. 612 x 792 is US Letter, 595 x 842 is A4, and with the two numbers in the other order the page is on its side. When the converter is corrected, these pages are too small: change `px` to `pt`. A test of the page size, such as that of `packages/core/server/internal/reports/export/size.test.ts`, tells you.
+- **Give `@page` a margin.** The default one is 0, and the texts of the margin boxes (`@bottom-left`, `@top-center`) have their place in it.
+- **The head of a table is on each page** when the rows are in `tbody` and the head is in `thead`. Use separate borders: with `border-collapse: collapse`, the line under the head is on the first page only.
+- **`break-inside: avoid`** keeps a row, or the table with the totals, on one page. `page-break-before: always` starts a new page. "Keep this row with the next one" (`break-after: avoid`) has no effect, so do not make a design that needs it.
+- **Put the logo in as a `data:` address** of a PNG, a JPEG or a WebP. The converter opens no other address.
+- **Escape each text** that a person wrote (`&`, `<`, `>`, `"` and `'`): it goes into HTML.
+- **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
+- **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
+- **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
+
+The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
@@ -2541,8 +2577,9 @@ provideAutomation('widgets', definitions, {
     - For a full text the step holds the full row, so the fields that the action does not use count too. `rowSize` of the plan has the size of the row, so the step knows it before the read.
     - With no room for the full text, the action gets its start with `…`, and with no room for this, the first 500 characters. These short texts have their own room of 50,000 bytes beside the bound, `ROOM_OF_SHORT`, so a long text in one param does not remove a name from the next one. With no room there too, such as for 1,000 copies, the value is only `…`.
     - `cutFields` names only the fields whose text is cut in `record`. A web address always gets the start. The bound is from a measurement at the pin `c3f57962b`, on a Mac: a step with this much text runs with 13 MiB for its call, and not with 12. A job has 16.
-    - The texts of one row must fit in the memory of a job: `MAX_ROW_READ` in `memory-cost.ts`. With the plans of the longest rules beside them, the texts at this bound fit in 14 of the 16 MiB (Mac). It permits about 3.49 million characters of ASCII, 1.49 million when one of them is no ASCII, or 1.16 million Chinese ones. This is at most 3.5 MB of UTF-8, below the 4 MiB of one read. A client sends at most 1 MiB in one write, so mostly the server code of a package makes a longer row. Above that, each rule gets an error in the history, "The texts of this item are too long", which does not count, and no action runs. The hook of the write finds this, so no job reads the row. `accepts`, `owners`, `wantsRule` and `onRun` then get only the first 8 KiB of each text, and a JSON value or files only in a field that the trigger or `ownerFields` names. The rules on a delete still run, with these starts.
-    - This limit counts JSON values only beside long texts, from about 580,000 characters: the row can then have the 4 MiB of one read. It does not see a row that another write makes larger before the step, and is not for a dry run or "Run again". There, a job or a call with too little memory still fails.
+    - The texts of one row must fit in the memory of a job: `MAX_ROW_READ` in `memory-cost.ts`. With the plans of the longest rules beside them, the texts at this bound fit in 14 of the 16 MiB (Mac). It permits about 3.49 million characters of ASCII, 1.49 million when one of them is no ASCII, or 1.16 million Chinese ones. This is at most 3.5 MB of UTF-8, below the 4 MiB of one read. A client sends at most 1 MiB in one write, so mostly the server code of a package makes a longer row. Above that, each rule gets an error in the history, "This item is too large", which does not count, and no action runs. The hook of the write finds this, so no job reads the row. A row that has more than the 4 MiB of one read for another reason, such as a JSON value, gets the same error: the job that starts the rules finds it. `accepts`, `owners`, `wantsRule` and `onRun` then get only the first 8 KiB of each text, and a JSON value or files only in a field that the trigger or `ownerFields` names. The rules on a delete still run, with these starts.
+    - An event of such a row has at most 150 KiB of JSON values and files together. The largest ones are null then, so a small list, such as one that `owners` reads, stays. The texts share the rest of 200 KiB, so many long ones have less than 8 KiB each.
+    - This limit does not see the memory of a JSON value with very many small values, does not see a row that another write makes larger before the step, and is not for a dry run or "Run again". There, a job or a call with too little memory still fails.
     - One limit stays. When the actions and the values of the `fields` function, such as the answers of a form, are too large together, no row has them. The run ends with an error in the history, and no action runs. This does not count as a failure of the rule: another person chooses the size of the answers, and must not turn off the rule. The actions of a saved rule are never too large alone. Only a rule that was written past the server can have such actions, and then the run counts as a failure.
 - **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, tells `onRun` with only the `id` of the record (`cutFields` names the other fields), and starts the next run of the event. It counts as a failure of the rule when attempt 5 left the mark of its start and no error, as when the memory is full. After an error of the server, such as a full disk, it does not count.
 - **A job of each day that does not come to its end tells the administrators.** The prune of old runs and deliveries, and the job that ends runs with no end, count the days in `daily-work.ts`. After three days with no end, or with rows that they could not write, the owner and the admins get one notification, `core.repeated_work.no_end`, which nobody can switch off. One bad day gives none.
@@ -2949,7 +2986,7 @@ export default {
 The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
-- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 5,000. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
+- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, with at most 50,000 cells. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
 - **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
 - **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
 - **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
@@ -5216,7 +5253,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
-| **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
+| **Two admins can lose a change in the builder of the automation rules.** The same is true for one user on two devices. The builder takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). So a save puts back the old value of each field that another person changed since then, with no word. `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |

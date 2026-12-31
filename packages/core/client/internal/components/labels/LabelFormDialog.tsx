@@ -3,7 +3,7 @@ import {
     labelSchema,
 } from '@tinycld/core/client/internal/components/labels/label-schema'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
-import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
+import { useSaveLabel } from '@tinycld/core/client/internal/lib/labels/label-writes'
 import type { Label } from '@tinycld/core/client/lib/labels/use-labels'
 import { useNewRecordId } from '@tinycld/core/client/lib/new-record'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -16,12 +16,13 @@ import {
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import {
     type Control,
+    FieldNote,
     TextInput,
     Toggle,
     useController,
-    useForm,
-    zodResolver,
 } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { useId } from 'react'
 import { Text, View } from 'react-native'
 
 interface LabelFormDialogProps {
@@ -29,7 +30,9 @@ interface LabelFormDialogProps {
     isOpen: boolean
     onClose: () => void
     /** The label to change. Without it, the dialog makes a new one. */
-    label?: Label
+    labelId?: string
+    /** The row of `labelId` as it is now, and not a copy from the opening. Undefined when it is gone. */
+    stored?: Label
     /** Gets the id of a new label after the save, before `onClose`. */
     onCreated?: (id: string) => void
     /** See `onRestoreFocus` of `Dialog`. */
@@ -38,7 +41,7 @@ interface LabelFormDialogProps {
 
 /** Give it a new `key` for each open: the form then starts from the saved label. */
 export function LabelFormDialog(props: LabelFormDialogProps) {
-    const { title, isOpen, onClose, label, onRestoreFocus } = props
+    const { title, isOpen, onClose, labelId, onRestoreFocus } = props
     const { isAdmin } = useCurrentRole()
     const { control, refusal, isSaving, isMaybeSaved, save } = useLabelForm(props)
     // A refusal shows in the form, so the form stays until the answer
@@ -60,7 +63,7 @@ export function LabelFormDialog(props: LabelFormDialogProps) {
                 <ColorField control={control} />
                 <SharedToggle
                     control={control}
-                    isVisible={isAdmin && label === undefined}
+                    isVisible={isAdmin && labelId === undefined}
                     isFixed={isMaybeSaved}
                 />
             </Dialog.Body>
@@ -77,48 +80,62 @@ export function LabelFormDialog(props: LabelFormDialogProps) {
     )
 }
 
-function useLabelForm({ onClose, label, onCreated }: LabelFormDialogProps) {
-    const { control, handleSubmit, setError, getValues, formState } = useForm<LabelValues>({
-        resolver: zodResolver(labelSchema),
-        defaultValues: {
-            name: label?.name ?? '',
-            color: label?.color ?? DEFAULT_LABEL_COLOR,
-            isShared: false,
-        },
-    })
-    const record = useNewRecordId()
-    const { createLabel, updateLabel } = useLabelMutations({
-        setError,
-        getValues,
+const NEW_LABEL: LabelValues = { name: '', color: DEFAULT_LABEL_COLOR, isShared: false }
+
+/** The values of the row. The switch is only for a new label. */
+const valuesOf = ({ name, color }: Label): LabelValues => ({ name, color, isShared: false })
+
+function useLabelForm({ onClose, labelId, stored, onCreated }: LabelFormDialogProps) {
+    const isNew = labelId === undefined
+    const live = useLiveForm<LabelValues>({
+        schema: labelSchema,
+        name: labelId ?? 'new',
+        values: isNew ? NEW_LABEL : stored && valuesOf(stored),
+        operation: isNew ? 'labels.create' : 'labels.update',
+        collection: 'core/labels',
         rootMessage: true,
     })
-    const isSaving = createLabel.isPending || updateLabel.isPending
+    const record = useNewRecordId()
+    const saveLabel = useSaveLabel({
+        labelId,
+        record,
+        defaults: NEW_LABEL,
+        onSuccess: (id, changes) => {
+            const { isClean } = live.markSaved(changes)
+            // The user can have typed more during the save. For a new label, a second save would make another one
+            if (!isClean && !isNew) return
+            if (isNew) onCreated?.(id)
+            onClose()
+        },
+        onError: live.onError,
+    })
+    const isSaving = saveLabel.isPending || live.isReading
     // The button disables itself; this also stops the Enter key
     const canSave = useWritesAvailable().available && !isSaving
-    const endCreate = () => {
-        onCreated?.(record.id)
-        onClose()
+    const saveChanges = async () => {
+        const changes = await live.changes()
+        if (changes) saveLabel.mutate(changes)
     }
-    const save = handleSubmit(({ isShared, ...values }) => {
-        if (!canSave) return
-        if (label) updateLabel.mutate({ id: label.id, ...values }, { onSuccess: onClose })
-        else createLabel.mutate({ record, ...values, isShared }, { onSuccess: endCreate })
-    })
     return {
-        control,
-        refusal: formState.errors.root?.message,
+        control: live.form.control,
+        refusal: live.form.formState.errors.root?.message,
         isSaving,
         isMaybeSaved: record.isMaybeSaved,
-        save: () => void save(),
+        save: () => {
+            if (canSave) void saveChanges()
+        },
     }
 }
+
+const COLOR_NAMES = COLOR_PALETTE.map(({ hex, label }) => ({ value: hex, label }))
 
 function ColorField({ control }: { control: Control<LabelValues> }) {
     const { field } = useController({ control, name: 'color' })
     // The ring of the swatch alone is hard to see, and a screen reader does not say it
     const name = COLOR_PALETTE.find(({ hex }) => hex === field.value)?.label ?? 'Other'
+    const noteId = useId()
     return (
-        <View className="gap-1.5">
+        <View role="group" aria-label="Color" aria-describedby={noteId} className="gap-1.5">
             <View className="flex-row items-center gap-2">
                 <Text className="text-sm font-semibold text-foreground">Color</Text>
                 <LabelDot color={field.value} />
@@ -129,6 +146,13 @@ function ColorField({ control }: { control: Control<LabelValues> }) {
             <View className="-mx-2">
                 <ColorPickerGrid selected={field.value} onSelect={field.onChange} />
             </View>
+            <FieldNote
+                control={control}
+                name="color"
+                id={noteId}
+                kind="select"
+                options={COLOR_NAMES}
+            />
         </View>
     )
 }

@@ -88,12 +88,12 @@ describe('ExportRefusal', () => {
     it("takes the server's message", () => {
         const refusal = new ExportRefusal(
             422,
-            'This report has more than 5,000 rows. Narrow the period or download CSV.'
+            'This report has more than 10,000 rows. Narrow the period or download CSV.'
         )
         expect(refusal).toBeInstanceOf(Error)
         expect(refusal.status).toBe(422)
         expect(refusal.message).toBe(
-            'This report has more than 5,000 rows. Narrow the period or download CSV.'
+            'This report has more than 10,000 rows. Narrow the period or download CSV.'
         )
     })
 
@@ -201,12 +201,15 @@ describe('fetchExport', () => {
         })
     })
 
-    it('says that the report is too large when the call used all its memory', async () => {
+    it.each([
+        ['csv', 'This report is too large for a file. Choose a shorter period.'],
+        ['pdf', 'This report is too large for a PDF. Choose a shorter period or download CSV.'],
+    ] as const)('says that the %s is too large when the call used all its memory', async (format, message) => {
         const error = { code: 'out_of_memory', message: 'The server could not answer.' }
         const server = fakeReportsServer(() => refusedAnswer(500, { error }))
-        await expect(fetchExport(server.fetch, REQUEST, 'csv')).rejects.toMatchObject({
+        await expect(fetchExport(server.fetch, REQUEST, format)).rejects.toMatchObject({
             name: 'ExportRefusal',
-            message: 'This report is too large for a file. Choose a shorter period.',
+            message,
         })
     })
 
