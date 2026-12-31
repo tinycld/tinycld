@@ -1392,8 +1392,9 @@ with an example and the rules of a source, is "A source of reports" in
 "Registry registration" of `CONVERSION.md`. A source reads no view: see "View
 collection" there. `tests/fixtures/packages/salesstub` is a working example.
 
-Two things do not work yet: an open report does not run again at a change of
-data (G64 in `FERROBASE-GAPS.md`), and the app offers no email of a report.
+An open report runs again when a commit changes a collection that its run read.
+The client watches those collections (`connection.watch`). The app offers no
+email of a report yet.
 
 **A union source** joins the rows of two or more collections:
 `reads: { parts }`. Each part reads with the read rule of its own collection.

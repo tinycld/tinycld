@@ -264,6 +264,30 @@ test.describe('the report view', () => {
         await expect(table.getByText('Delta', { exact: true })).toBeVisible()
     })
 
+    test('a sale added in another browser shows in the open report', async ({
+        freshMember,
+        browser,
+    }) => {
+        const { page: p, user } = freshMember
+        await seedSales(p)
+        await makeReport(p, false)
+        const other = await browser.newContext()
+        try {
+            const q = await other.newPage()
+            await loginAs(q, user.email, user.password)
+            const team = uniqueName('Live team')
+            await seedStub(q, {
+                teams: [{ name: team }],
+                sales: [{ team, customer: 'Live Co', amount: 999, cost: 0, day: `${YEAR}-04-01` }],
+            })
+            await expect(
+                p.getByTestId('report-table').getByText('Live Co', { exact: true })
+            ).toBeVisible()
+        } finally {
+            await other.close()
+        }
+    })
+
     test('Customize changes the number format and hides a column', async ({ p }) => {
         await makeReport(p, false)
         await expect(await cellOf(p, 'amount', 'Alpha')).toHaveText('1,500.00')

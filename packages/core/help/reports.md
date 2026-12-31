@@ -160,7 +160,7 @@ On a phone, the title, the chips and the notes scroll away with the rows. Scroll
 
 ## See new changes
 
-An open report does not change by itself yet. It runs again when you return to the app or to the browser tab, and when you change a chip.
+An open report shows new changes by itself. It also runs again when you return to the app or to the browser tab.
 
 Some reports show **This report does not update by itself. Press Refresh to see new changes.** Select **Refresh**, or press R.
 

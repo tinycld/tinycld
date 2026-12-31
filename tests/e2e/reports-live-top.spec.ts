@@ -1,6 +1,7 @@
 import type { Browser, ElementHandle, Page } from '@playwright/test'
-import { loginAs, skipWithoutReportsStub } from './helpers'
-import { expect, test } from './member-fixtures'
+import { loginAs, PHONE } from './helpers'
+import { expect, test } from './report-fixtures'
+import { rowOf } from './report-view-helpers'
 import {
     addColumn,
     addSales,
@@ -8,7 +9,6 @@ import {
     listScroller,
     openReportStub,
     openReportsHub,
-    rowOf,
     SALES_SOURCE,
     saveNewReport,
     seedStub,
@@ -73,16 +73,14 @@ async function newestFirst(p: Page): Promise<LiveReport> {
     return { team, stem }
 }
 
+type Member = { email: string; password: string }
+
 /** Adds NEW_SALES sales, all booked after the old ones, from another browser. */
-async function addNewerElsewhere(
-    browser: Browser,
-    user: { username: string; password: string },
-    report: LiveReport
-) {
+async function addNewerElsewhere(browser: Browser, user: Member, report: LiveReport) {
     const other = await browser.newContext()
     try {
         const q = await other.newPage()
-        await loginAs(q, user.username, user.password)
+        await loginAs(q, user.email, user.password)
         await openReportStub(q)
         await addSales(q, {
             team: report.team,
@@ -143,7 +141,7 @@ async function wheelTo(scroller: ElementHandle<HTMLElement>, to: number) {
 async function expectNewRowsShownAtTop(
     p: Page,
     browser: Browser,
-    user: { username: string; password: string },
+    user: Member,
     report: LiveReport
 ) {
     const oldTop = rowOf(p, `${report.stem} Old ${OLD_SALES - 1}`)
@@ -179,9 +177,7 @@ async function expectNewRowsShownAtTop(
     await expect(rowOf(p, `${report.stem} New ${NEW_SALES - 3}`)).toBeInViewport()
 }
 
-test.describe('report-exports: live rows at the top', () => {
-    test.skip(() => skipWithoutReportsStub(), 'needs the salesstub package')
-
+test.describe('live rows at the top', () => {
     test('a reader at the top of a wide report sees the rows a live run adds', async ({
         freshMember,
         browser,
@@ -197,7 +193,7 @@ test.describe('report-exports: live rows at the top', () => {
     }) => {
         const { page: p, user } = freshMember
         const report = await newestFirst(p)
-        await p.setViewportSize({ width: 390, height: 844 })
+        await p.setViewportSize(PHONE)
         // The phone list is drawn: its top area (the title) is the list's header.
         await expect
             .poll(async () => {

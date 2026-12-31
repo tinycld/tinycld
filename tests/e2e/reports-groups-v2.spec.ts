@@ -1,13 +1,15 @@
 import type { Page } from '@playwright/test'
-import { login } from './helpers'
+import { appShell, login } from './helpers'
 import { expect, sharedMemberTest } from './report-fixtures'
 import { cellOf, pressToolbar, rowOf } from './report-view-helpers'
 import {
     addColumn,
+    addSale,
     chooseOption,
     detailLabels,
     groupWithTeamRegion,
     holdRuns,
+    openReportStub,
     openReportsHub,
     SALES_SOURCE,
     saveNewReport,
@@ -204,7 +206,7 @@ test.describe('group levels', () => {
         await expect(p.getByTestId(`${h}-1-places`)).toHaveCount(0)
     })
 
-    test('groups open when the report opens, Collapse all closes them, and opened rows carry their label', async ({
+    test('groups open when the report opens, Collapse all keeps them closed through a live re-run, and opened rows carry their label', async ({
         freshMember,
     }) => {
         const p = freshMember.page
@@ -230,6 +232,24 @@ test.describe('group levels', () => {
         await expect(rowOf(p, 'Bolt at 2026-01-06')).toBeVisible()
         await pressToolbar(p, 'report-fold-all', 'Collapse all')
         await expect(rowOf(p, 'Acme at 2026-01-05')).toBeHidden()
+        const other = await p.context().newPage()
+        try {
+            // A new page loads the app first (the initial load login also makes).
+            await other.goto('/a/settings')
+            await appShell(other).waitFor({ state: 'visible' })
+            await openReportStub(other)
+            await addSale(other, {
+                team: `${stem} C`,
+                customer: 'Cole',
+                amount: 50,
+                cost: 0,
+                day: '2026-01-07',
+            })
+        } finally {
+            await other.close()
+        }
+        await expect(await cellOf(p, 'amount', `${stem} C`)).toHaveText('0.50')
+        await expect(rowOf(p, 'Cole at 2026-01-07')).toBeHidden()
     })
 
     test('a group label formula reads the team record, and a formula sort orders the teams', async ({
