@@ -9,8 +9,8 @@ import {
 import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
+import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
-import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-values'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -104,7 +104,7 @@ const sharedPlainStorage = checkedStorage(plainStorage())
 const sharedTokenStorage = keepUnsavedValues(checkedStorage(tokenStorage))
 
 const authOf = (url: string, storage: TokenStorage): Auth =>
-    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: sessionFetch })
+    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: progressFetch })
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
 let runningSignIns = 0
