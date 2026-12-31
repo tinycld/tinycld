@@ -126,6 +126,16 @@ function useIsShown() {
     return shown
 }
 
+/** Nothing is left to send, and the names of the refused files stay until the user discards them. */
+const keepRefusals = (key: string) =>
+    useFileUploads.getState().change(key, { phase: 'failed', message: undefined, picked: [] })
+
+/** For a field that is not on the screen, which cannot name them. */
+function sayRefused(refused: FileUpload['refused'] = []) {
+    for (const { name, message } of refused)
+        showRefusal('save a file', {})(new UserError(`${name}: ${message}`))
+}
+
 interface Job {
     key: string
     upload: FileUpload
@@ -161,19 +171,22 @@ function useUpload(props: FileFieldProps, field: FieldFiles | null) {
             const refused = useFileUploads.getState().uploads[key]?.refused
             if (!refused) return end(key)
             // What could go is stored. The names of the others stay until the user discards them
-            change(key, { phase: 'failed', message: undefined, picked: [] })
-            if (isShown.current) return
-            for (const { name, message } of refused)
-                showRefusal('save a file', {})(new UserError(`${name}: ${message}`))
+            keepRefusals(key)
+            if (!isShown.current) sayRefused(refused)
         },
         onError: (error, { key, upload }) => {
             const { change, end } = useFileUploads.getState()
+            const refused = useFileUploads.getState().uploads[key]?.refused
             // A cancel
-            if (error instanceof Error && error.name === 'AbortError') return end(key)
+            if (error instanceof Error && error.name === 'AbortError') {
+                return refused ? keepRefusals(key) : end(key)
+            }
             // The server deleted an upload that no record had for a day: a second try sends it again
             if (hasCode('invalid_row')(error)) upload.sent.clear()
             change(key, { phase: 'failed', message: errorToString(error) })
-            if (!isShown.current) showRefusal('save a file', {})(error)
+            if (isShown.current) return
+            showRefusal('save a file', {})(error)
+            sayRefused(refused)
         },
     })
     const start = (

@@ -27,6 +27,7 @@ type Edit = Pick<
     | 'lostSource'
     | 'isLostFieldGone'
     | 'keepLostMessage'
+    | 'recheck'
 >
 type Save = (split: Omit<PatchResult, 'written'>) => Promise<void>
 
@@ -130,7 +131,8 @@ function watchRecord(
             if (state.name) hasUnsent = canResend = true
             // A change of the user has the name of its field. One of another person has none, and must not start
             // a save: a save that the server refuses would start itself again for each change that comes in.
-            if (!isDirty || !state.name) return
+            if (!state.name) return
+            if (!isDirty) return current().edit.recheck()
             stopTimer()
             timer = setTimeout(run, delayMs)
         },

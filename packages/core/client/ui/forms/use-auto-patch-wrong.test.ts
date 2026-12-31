@@ -212,6 +212,68 @@ describe('a rule of two fields with its error on the one that did not change', (
     })
 })
 
+/** A rule of two fields with its error on a third one: `low` and `count` together must fit under `high`. */
+const underHigh = (broken: (low: number, count: number, high: number) => boolean) =>
+    z.looseObject({}).superRefine((values, ctx) => {
+        const { low, count, high } = values as { low?: number; count?: number; high?: number }
+        if (!broken(low ?? 0, count ?? 0, high ?? 0)) return
+        ctx.addIssue({ code: 'custom', path: ['high'], message: 'High is too low' })
+    })
+
+const TWO_CHANGES = [
+    {
+        of: 'only one breaks the rule',
+        typed: [30, 15],
+        rules: underHigh((low, _count, high) => low > high),
+        saved: { low: 1, count: 15, memo: 'kept' },
+        named: 'Low',
+    },
+    {
+        of: 'each one breaks the rule alone',
+        typed: [30, 25],
+        rules: underHigh((low, count, high) => low > high || count > high),
+        saved: { low: 1, count: 0, memo: 'kept' },
+        named: 'Count, Low',
+    },
+    {
+        of: 'only the two together break the rule',
+        typed: [15, 15],
+        rules: underHigh((low, count, high) => low + count > high),
+        saved: { low: 1, count: 0, memo: 'kept' },
+        named: 'Count, Low',
+    },
+]
+
+describe('two changes and a rule with its error on a third field', () => {
+    for (const { of, typed, rules, saved, named } of TWO_CHANGES) {
+        it(`holds back the right ones when ${of}`, async () => {
+            const { screen, saves, set } = start({ count: 0 }, rules)
+            set('low', typed[0])
+            set('count', typed[1])
+            set('memo', 'kept')
+            await wait(DELAY * 10)
+            expect(saves).toEqual([expect.objectContaining(saved)])
+            await act(async () => screen.unmount())
+            await wait(DELAY * 10)
+            expect(notices.map(n => n.body)).toEqual([nameList(named)])
+        })
+    }
+})
+
+describe('a changed field that goes back to its old value', () => {
+    it('takes the error away from the field that did not change', async () => {
+        const { screen, saves, set } = start()
+        set('low', 30)
+        await wait(DELAY)
+        set('low', 1)
+        await wait(DELAY)
+        expect(screen.result.current.form.getFieldState('high').error).toBeUndefined()
+        await act(async () => screen.unmount())
+        expect(saves).toEqual([])
+        expect(notices).toEqual([])
+    })
+})
+
 describe('a problem of the whole record that was there before', () => {
     const closed = z.looseObject({}).superRefine((_, ctx) => {
         ctx.addIssue({ code: 'custom', path: ['root'], message: 'This order is closed' })

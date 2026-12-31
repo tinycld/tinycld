@@ -452,6 +452,10 @@ export function useEditFromChoices(
         schemaRef,
         definition,
         fallback,
+        /** For `useAutoPatch`, when no change is left and so no save runs: takes the error of a rule away that is over. */
+        recheck: () => {
+            if (flaggedRef.current.length > 0) form.trigger(flaggedRef.current)
+        },
         /** The record of `patch`. */
         recordId: record.id,
         /** For `useAutoPatch`: the name of the record in the order of its saves, and the draft that they save. */

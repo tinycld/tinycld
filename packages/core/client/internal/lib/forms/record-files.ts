@@ -36,7 +36,8 @@ interface SendOptions {
 
 /** The field or the server does not take this file, however often it is sent. */
 const isRefusal = (error: unknown) =>
-    error instanceof UserError || (error instanceof FerrobaseError && error.code === 'too_large')
+    error instanceof UserError ||
+    (error instanceof FerrobaseError && ['too_large', 'file_unreadable'].includes(error.code))
 
 /** Before the upload: what the field cannot take must not go out. The server limits the size. */
 function refuseBefore({ name, type, size }: PickedFile, accept: string[]) {

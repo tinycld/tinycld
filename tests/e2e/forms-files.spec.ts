@@ -295,6 +295,44 @@ test('a refused file is named, and does not stop the files that come after it', 
     await expectFiles(page, ['one.txt', 'two.txt', 'three.txt', 'four.txt'])
 })
 
+const PICTURE = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('png') }
+
+test('a cancel of an upload still names the files that were refused', async ({ page }) => {
+    await login(page)
+    await openNewWidget(page, { isMultiple: true, accept: '.bin' })
+    await slowUploads(page)
+    await choose(page, [PICTURE, BIG])
+    await expect(progress(page)).toBeVisible()
+    await part(page, 'cancel').click()
+    await expect(field(page)).toContainText('photo.png is not an accepted type')
+    await expect(part(page, 'retry')).toHaveCount(0)
+    await expectFiles(page, [])
+})
+
+test('a failure after the user left the record names the refused files too', async ({ page }) => {
+    await login(page)
+    await openNewWidget(page, { isMultiple: true, accept: '.txt' })
+    let release = () => {}
+    const left = new Promise<void>(resolve => {
+        release = resolve
+    })
+    await page.route('**/api/files', async route => {
+        await left
+        await route.fulfill({
+            status: 507,
+            json: { error: { code: 'no_space', message: 'full' } },
+        })
+    })
+    await choose(page, [PICTURE, textFile('one.txt')])
+    await expect(progress(page)).toBeVisible()
+    await page.getByTestId('formsstub-widget-new').click()
+    await expect(page.getByTestId('formsstub-widget-create')).toBeVisible()
+    release()
+    const toasts = page.getByTestId('toast-card')
+    await expect(toasts.filter({ hasText: 'The server has no space left' })).toBeVisible()
+    await expect(toasts.filter({ hasText: 'photo.png is not an accepted type' })).toBeVisible()
+})
+
 test('a lost answer makes no second file', async ({ page }) => {
     const writes = await holdWrites(page)
     await login(page)

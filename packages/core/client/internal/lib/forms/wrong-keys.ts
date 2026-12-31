@@ -30,10 +30,19 @@ export async function wrongKeysOf(
     const now = await issuesOf(typed)
     const found = now.filter(issue => !before.has(issue.id))
     const wrong = new Set(changed.filter(key => now.some(issue => issue.key === key)))
+    // First each key alone: when each of two changes breaks a rule, the error stays while one of them is taken back
+    const explained = new Set<string>()
     for (const key of changed) {
-        if (wrong.has(key)) continue
+        const alone = await idsOf(without(changed.filter(other => other !== key)))
+        const own = found.filter(issue => alone.has(issue.id))
+        if (own.length > 0) wrong.add(key)
+        for (const issue of own) explained.add(issue.id)
+    }
+    // Then the keys that break a rule only together: without one of them, its error goes
+    const together = found.filter(issue => !explained.has(issue.id))
+    for (const key of changed) {
         const left = await idsOf(without([key]))
-        if (found.some(issue => !left.has(issue.id))) wrong.add(key)
+        if (together.some(issue => !left.has(issue.id))) wrong.add(key)
     }
     // What goes out must not bring an error of its own, such as with half of a pair
     for (;;) {
