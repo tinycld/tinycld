@@ -5200,13 +5200,122 @@ A document that people edit at the same time is a `yjs` field. `tests/fixtures/p
 | Presence | `<PresenceAvatars awareness={room.awareness} />`. It does not show the own user |
 | State | `<DocumentStatus room={room} />` of `@tinycld/core/client/components/DocumentStatus` |
 
-- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, a change of the user or of the server, and the new connection that the app makes after the server refused the version of the app. They are also lost with no message when a person left the page with unsaved edits and the server then ended the room (the right to the row was removed, or the document was deleted).
+- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, and a change of the user or of the server. A new connection for the same user keeps it.
 - `room.isUnsaved` is true when edits are late, and normal typing does not set it: it is for what the screen shows. `room.hasPendingEdits()` is exact at the call: use it in a leave guard.
 - **Presence is no proof of who is there.** Each client says its name and its cursor about itself, also one that can only read. Make no decision of access from it.
 - All parts of a page that ask for one id have one room.
 - A user can write a row only by its update rule, so who can edit the document can also change the other fields. Give a field rule to each field that only the owner can change.
 - No user can read a derived field: the rows do not carry it. A package that shows the text reads it in server code.
 - A visitor of a share link cannot open a live document yet (G164).
+- A page whose record is not there yet shows `<PageLoading />` of `@tinycld/core/client/components/PageLoading`: it says when the device is offline.
+
+### The field
+
+```ts
+body: yjs({ protectedKeys: ['clientAuthors'], text: { field: 'body_text', from: 'xmlFragment:prosemirror' } }),
+body_text: text({ derived: true }),
+```
+
+- The value in the row is the id of the document. A `yjs` field has no field rule and is in no index.
+- `protectedKeys` are root names that only server code changes, at most 32. A client that writes one is refused for good.
+- `text` names a `derived` field and a root (`text:<root>`, `xmlFragment:<root>` or `map:<root>`). The server writes the text of the root into the field when no update comes for `yjs.textDelayMs` (10 s). Search can index it.
+
+### Rules
+
+```ts
+rules: {
+    read: row => or(eq(row.owner, user.id), eq(row.shared, true)),
+    update: row => eq(row.owner, user.id),
+},
+fieldRules: { shared: { write: row => eq(row.owner, user.id) } },
+```
+
+- The read rule opens the document, and the update rule permits an edit. The server checks them again after each change that can change the answer, and at each append.
+- There is no access control inside one document. For parts with other access, use more fields or more rows.
+- Awareness (cursor and name) is no proof of who is there.
+
+### Work after an edit
+
+```ts
+import { yjs } from 'ferrobase:server'
+
+yjs.onAppend('docs/docs.body', async ({ target, seq, fromSeq }) => {}, { delayMs: 30_000 })
+```
+
+- The handler runs as a job when no append comes for `delayMs` (at least 1,000), and before the document parks. It has full authority.
+- **It runs at least one time, so it must be safe to run two times.**
+- The appends of the handler do not start it again.
+- A package has one trigger for each of its own `yjs` fields.
+
+### Versions
+
+```ts
+const target = { collection: 'docs/docs', id: docId, field: 'body' }
+const version = await yjs.createVersion(target, { label: 'Before review' })
+const list = await yjs.versions(target)
+const { seq } = await yjs.state(target)
+await yjs.restore(target, version.id, { expectSeq: seq })
+await yjs.deleteVersion(target, version.id)
+```
+
+- Only server code makes, lists, deletes and restores versions. For automatic versions, call `createVersion` with `kind: 'auto'` in `onAppend`. The server removes no version by itself.
+- A restore writes new edits, after it makes a version of kind `before_restore`. With `expectSeq`, it commits only at that sequence, else `stale_revision`.
+
+### An update from server code
+
+```ts
+await yjs.apply(target, update, { expectSeq: seq, version: 'Before upload' })
+```
+
+- It appends one Yjs v1 update, and it can change protected keys. `version` keeps the state before it.
+- An update over 262,144 bytes goes in slices. **It is then not atomic:** others see a part of it, and only the first slice checks `expectSeq`. A failure after the first slice is `partial_apply`: call `apply` again with the same update and no `expectSeq`, or restore the version. Do this only for the causes that the Ferrobase README names as transient. In `db.transaction`, such an update is `update_too_large`.
+
+### Limits
+
+| Limit (default) | Over it |
+|---|---|
+| One update of a client: 262,144 bytes (`yjs.maxUpdateBytes`) | `update_too_large` |
+| One transfer: 64 MiB (`yjs.maxTransferBytes`) | `too_large` in the app |
+| One document: 128 MiB (`yjs.maxStateBytes`), 1,000,000 structs | The change is refused |
+| Open documents of one connection: 32 | `closed`, `too_many_documents` |
+| Awareness ids of one user in one room: 32 | |
+
+### Changes that the server does not take
+
+```tsx
+const room = useDocumentRoom(page.body, {
+    title: page.title,
+    getCopy: richTextCopy('prosemirror', page.title),
+})
+
+<DocumentStatus room={room} />
+<DocumentLostWork room={room} />
+```
+
+- `getCopy` gives the file of "Save a copy". It gets the document only, and it can run after the page went away. `richTextCopy` of `@tinycld/core/client/lib/editor/rich/rich-text-copy` is for the rich text editor. With no `getCopy`, the user has no copy.
+- `title` names the document in the notice of the shell, which comes when the user left the page.
+- `DocumentStatus` says nothing while `DocumentLostWork` speaks of the changes of the room.
+- `room.openAgain()` gives the room a new `doc` and `awareness`. `useRichEditor` makes a new editor for a new `collab.document`. A component that keeps the document in another way needs a `key` of `doc.guid`.
+- A copy from a phone or a tablet never ends a notice by itself: the app does not know if the share sheet saved the file.
+
+### Tests
+
+- A spec needs no real document of a feature: `tests/fixtures/packages/livestub` shows the parts.
+- `realtimeOutage(page)` of `tests/e2e/helpers.ts` cuts the connection of one page: `begin()`, then `await end()`.
+- Prove by state, not by a wait: the text that the other page shows, the status text, the notice.
+
+### From the old client
+
+| Old | New |
+|---|---|
+| `useRealtimeRoom({ roomKind, roomID, … })` | `useDocumentRoom(row.body)`. The rules of the row decide, so there is no room kind |
+| `RealtimeRoomHandle` | `DocumentRoom`. `isReady` is `doc !== null`, `isConnected` is `status` |
+| `RealtimeClient` (`client.ts`) | Nothing: `@ferrobase/client` has the protocol |
+| `realtimeProtocols` (`protocols.ts`) | Nothing: the connection signs in |
+| The epoch of a document (`serverHello.docEpoch`) | Nothing: the server does not rebuild a document |
+| `onFirstJoinerBootstrap`, `isEmpty` | Server code writes the first content with `yjs.apply`. A client must not fill a shared document |
+| `serverSlot` | A channel, or a field of the row |
+| `shareSession` | Not built (G164) |
 
 ## Date and number fields
 
@@ -5287,7 +5396,8 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | Push in a browser does not work: Ferrobase sends none (G8). The old client, the panel of the keys and their test stay in `legacy/`, and `public/sw.js` waits for them. The client also needs the public key: the old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more | Lane 1e, at the pin that has G8 |
 | A new file for a new document, and the render, compare, snapshot and restore of a version (the Go packages `blankfile` and `versionhooks`) | Lane 1e, after G5 |
-| Live documents, what is not built: the screen and the export of the work that did not reach the server (a document that is refused, too large or gone), the keeping of unsaved edits when the app makes a new connection for the same user (`reopenStaleDb` in `client/lib/data.ts`), a proof on a phone or a simulator, visitors of a share link (G164) and the help topic. Then `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` go | Lane 1e, then `text`, `calc` and `boards` |
+| Live documents on a phone or a simulator: not run. Above all "Save a copy" with the share sheet, a room that the app keeps in the background, and the notice of the shell | The next device turn of lane 1e |
+| Live documents for a visitor of a share link (G164) | A later pin, then `drive`, `text` and `calc` |
 | `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
 | Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |

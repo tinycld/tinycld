@@ -276,6 +276,8 @@ No area waits as a whole. **Built since:** the pin has the server side of live d
 
 ### Client pieces that need a live connection
 
+The old client, `lib/realtime/client.ts`, `use-realtime-room.ts` and `protocols.ts`, is removed. A package uses `client/lib/realtime/use-document-room`.
+
 | Piece | Why it cannot work without the server |
 |---|---|
 | `core/lib/realtime/client.ts` | It is the client of the sync protocol (`yjs`, `y-protocols/sync`, `y-protocols/awareness`). |
