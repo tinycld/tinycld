@@ -1800,12 +1800,32 @@ describe('a push that fails', () => {
     })
 
     test('a device that fails at each try leaves the row sent, and one line', async () => {
-        const { devices, row } = await twoDevices('half')
+        const { user, devices, row } = await twoDevices('half')
         await jobsDone(ONE_DEVICE)
         expect(await sendsOf(row)).toBe(5)
         expect(reached(row, devices)).toEqual([0, 1])
         expect(await stateOf(row)).toBe('sent')
         expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+        expect((await titled(row.title, user))[0]).toMatchObject({ push_devices: null })
+    })
+
+    test('after a last try that is cut, the next run takes the waiting devices away', async () => {
+        const { user, row } = await twoDevices('half')
+        for (const tries of [2, 3, 4, 5]) {
+            if (tries === 5) await setMode('stop')
+            await advance((nextRun() ?? 0) - (await advance(0)))
+            await idle()
+            expect(await sendsOf(row)).toBe(tries)
+        }
+        await advance((nextRun() ?? 0) - (await advance(0)))
+        await idle()
+        expect(linesOf(directory, row.id, 'core does not try again')).toHaveLength(1)
+        expect(nextRun()).toBeUndefined()
+        expect((await titled(row.title, user))[0]).toMatchObject({
+            push_state: 'sent',
+            push_devices: null,
+        })
+        await settle(error => error.includes(ONE_DEVICE) || error.includes('the run is cut'))
     })
 
     test('a device whose token is gone gets no new try', async () => {

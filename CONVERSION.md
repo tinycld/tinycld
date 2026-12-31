@@ -1621,7 +1621,7 @@ export default types
 **The push.** It is not certain, and the row is what counts.
 
 - One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
-- The server runs at most 2 push jobs of one package at a time (`concurrency` of the job). So a push service with no answer does not take the places of the other jobs.
+- The server runs at most 2 push jobs of one package at a time (`concurrency` of the job). So with a push service that gives no answer, the other pushes of the same package wait behind the crowd: see "The push of a crowd" in `docs/v1/notify-speed.md`.
 - When a device did not get the push, or when there is no answer in 8 s, it is sent again after 10, 20, 40 and 80 s: 5 tries for each user. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
 - When another push of the job waits for its turn (the next point), the next try is 30 to 120 s later. The count of tries goes on.
 - A new try goes only to the devices that did not get it: the row has their ids in `push_devices`. A device whose token the service calls invalid gets no new try, and a device that the user registered since the first answer gets nothing extra. With no answer at all, core has no ids, and the next try goes to the same devices as the last one.
@@ -1637,8 +1637,8 @@ export default types
 |---|---|---|
 | `null` | No push is owed: the user asked for the row in the app, read or dismissed it, lost the access, switched the type off, or is a demo user | No |
 | `waiting` | No send has a result yet | No |
-| `sent` | At least one device has it. While `push_devices` has ids, core tries those devices again | No |
-| `no_device` | The user has no device that takes a push | No |
+| `sent` | At least one device has it. While `push_devices` has ids, core tries those devices again. After the last try, core empties the field | No |
+| `no_device` | The user has no device that takes a push. Also when each device that still waited is gone: a device that the user registered since the first try gets nothing | No |
 | `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
 | `invalid` | Ferrobase refuses the message, no package gives the type at the time of the push, or the texts of the row are over the limits. Core does not try again. The log says which | Yes |
 | `no_answer` | The last try has no result. A device can have the push. It can also be that `canRead` or a read of core failed, and core sent nothing | Yes |

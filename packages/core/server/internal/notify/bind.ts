@@ -108,9 +108,10 @@ const MOST_USERS = 5000
 const ADMINISTRATORS_TRIES = 12
 
 /**
- * A push job holds its place while a push service gives no answer. The server has 4 places for each shared thread, so 4 on
- * the smallest one: with 2, the other jobs have places then too. More would gain nothing, because the server sends to 16
- * devices at one time, which is the `MAX_PUSHES` of 2 jobs. The limit is of one job name, so each package has its own.
+ * A push job holds its place while a push service gives no answer. The server sends to 16 devices at one time in the whole
+ * process, which is the `MAX_PUSHES` of 2 jobs, so more jobs would not send faster. The price: the other pushes of the
+ * same package then wait behind a crowd with no answer. The limit is of one job name, and the smallest server has 4
+ * places for jobs, so two packages with such a crowd can hold all of them.
  */
 const PUSH_JOBS_AT_ONCE = 2
 

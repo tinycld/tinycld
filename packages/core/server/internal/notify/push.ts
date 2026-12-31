@@ -86,7 +86,7 @@ interface Run {
  *
  * It reads no row back, because one large row would not fit in the memory of the run.
  */
-async function mark(id: string, set: PushFields, run: Run): Promise<void> {
+async function mark(id: string, set: PushFields, run: Pick<Run, 'db' | 'isOver'>): Promise<void> {
     for (;;) {
         // A key of its own: without one, a later run that writes the same value at the same place of the job writes
         // nothing, and the row can have another value by then
@@ -227,6 +227,7 @@ async function sendOne(
     open.isSent ||= count.devices.some(({ result }) => result === 'sent')
     if (waiting.length === 0) return end('no_device')
     const push_state = open.isSent ? 'sent' : 'refused'
+    open.devices = waiting
     await mark(id, { push_state, push_devices: waiting.join() }, run)
     throw new Error(
         open.isSent
@@ -249,7 +250,8 @@ export async function sendPushes(
     /** The try of this run, from 1. */
     const tryOf = (id: string) => (tries[id] ?? 0) + attempt
     const open = known.filter(id => tryOf(id) <= PUSH_TRIES)
-    const logLost = (lost: string[], error: string) => {
+    /** Their push has its end, so no device waits for it any more. The line is first: a run again writes both. */
+    const giveUp = async (lost: string[], error: string) => {
         const none = lost.filter(id => !rows.get(id)?.isSent)
         const some = lost.filter(id => rows.get(id)?.isSent)
         if (none.length > 0) {
@@ -260,10 +262,13 @@ export async function sendPushes(
             const text = 'a device of these users got no push, and core does not try again'
             log.warn('notify.push', text, { notifications: some, error })
         }
+        for (const id of lost.filter(id => rows.get(id)?.devices)) {
+            await mark(id, { push_devices: null }, { db, isOver: false })
+        }
     }
     // Their last try was in the run before this one. That run ended early, or it made this run for the others
     const ended = known.filter(id => tryOf(id) === PUSH_TRIES + 1)
-    logLost(ended, 'the last try was in an earlier run')
+    await giveUp(ended, 'the last try was in an earlier run')
 
     const isCut = await isAfterCutRun(attempt, db)
     if (isCut && open.length > 1) {
@@ -325,5 +330,5 @@ export async function sendPushes(
     }
     // Only here, where no other run of this job comes: the next run would write the same line
     const lost = failed.filter(id => tryOf(id) === PUSH_TRIES)
-    logLost(lost, String(failure))
+    await giveUp(lost, String(failure))
 }

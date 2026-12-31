@@ -91,9 +91,9 @@ One job sends the pushes of up to 8 users, all at one time. 8 is the most sends 
 
 Before, the pushes of each group started one second after those of the group before, because a push with no answer in 8 s was lost. Now core sends it again, so this delay is gone.
 
-**When a push service gives no answer, the other jobs do not wait.** Each push job then holds its place for 8 s. So the server runs at most 2 push jobs of one package at a time (`concurrency` of `jobs.define`). 2 jobs have 16 sends, which is all that the server sends at one time, so a higher limit would gain nothing. A server has 4 places for jobs for each shared thread, so 2 places or more stay free for one package with such pushes. The limit is of one job name: two packages with such pushes at one time can take 4 places.
+When a push service gives no answer, each push job holds its place for 8 s. The server runs at most 2 push jobs of one package at a time (`concurrency` of `jobs.define`). 2 jobs have 16 sends, which is all that the server sends at one time, so a higher limit would not send faster.
 
-The price: when no answer comes, the pushes of a crowd wait for their turn. By calculation, 1,000 users make 125 push jobs, and that is about 500 s for each try. A push that waited more than one hour does not go out.
+The price: the other pushes of the same package wait behind the crowd. By calculation, 1,000 users make 125 push jobs, and that is about 500 s for each try. A push that waited more than one hour does not go out. A server has 4 places for jobs for each shared thread. So on a server with one shared thread, two packages with such a crowd at one time can hold all 4 places, and each other job waits.
 
 ## A delivery that fails
 
