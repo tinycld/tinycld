@@ -7,6 +7,9 @@
 
 export const RERUN_DELAY_MS = 250
 
+/** The server ends a run after about this time. A longer run waited for the network, which is no work of the server. */
+const MOST_REST_MS = 10_000
+
 export interface RerunScheduler {
     signal(): void
     dispose(): void
@@ -38,7 +41,7 @@ export function createRerunScheduler(input: {
             .finally(() => {
                 running = false
                 const endedAt = performance.now()
-                restUntil = endedAt + (endedAt - startedAt)
+                restUntil = endedAt + Math.min(endedAt - startedAt, MOST_REST_MS)
                 if (queued && !disposed) {
                     queued = false
                     arm()

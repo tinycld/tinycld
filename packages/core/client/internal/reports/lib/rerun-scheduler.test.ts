@@ -69,6 +69,20 @@ describe('createRerunScheduler', () => {
         expect(run).toHaveBeenCalledTimes(2)
     })
 
+    it('rests at most 10 s after a run that waited an hour for the network', async () => {
+        const { run, settle } = heldRuns()
+        const scheduler = createRerunScheduler({ delayMs: 250, run, onError: vi.fn() })
+        scheduler.signal()
+        vi.advanceTimersByTime(250)
+        scheduler.signal()
+        vi.advanceTimersByTime(3_600_000)
+        await settle()
+        vi.advanceTimersByTime(9999)
+        expect(run).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(1)
+        expect(run).toHaveBeenCalledTimes(2)
+    })
+
     it('runs nothing after it is disposed', () => {
         const { run } = heldRuns()
         const scheduler = createRerunScheduler({ delayMs: 250, run, onError: vi.fn() })
