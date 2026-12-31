@@ -262,6 +262,8 @@ test('a chosen person who is disabled is not chosen any more', async ({
     await page.getByTestId(`heir-${heir.email}`).click()
     await expect(preview(page)).toContainText('owns no work')
     await expect(confirmButton(page)).toBeEnabled()
+    // Also after the count: the poll above passes before a second read
+    expect(reads).toBe(1)
 
     await disableUser(server, heir.id)
     await expect(page.getByTestId('heir-chosen')).toHaveCount(0)

@@ -201,19 +201,21 @@ for (const { name, html, isOfSandbox = false } of LOADS) {
         const css = '<style>[data-press] { display: block; width: 200px; height: 30px }</style>'
         const page = `<!doctype html>${css}<p>Text</p>${html.replace('KEY', KEY)}`
         const shell = surfaceShell({ page, key: KEY, origin: ORIGIN })
-        const attempt = async (text: string) => {
+        const attempt = async (text: string, isLoadExpected: boolean) => {
             const { context, view, asked, opened } = await openView(browser, server)
             await view.setContent(text)
             if (html.includes('data-press')) await press(view)
-            // A load that nothing stops comes at once
-            await view.waitForTimeout(500)
+            if (isLoadExpected) await expect.poll(() => asked.length).toBeGreaterThan(0)
+            // For no load there is no state to wait for. A load that nothing stops comes at once
+            else await view.waitForTimeout(500)
             const top = view.url()
             await context.close()
             return { asked: asked.length > 0, opened: opened.length > 0, top }
         }
-        expect(await attempt(shell)).toEqual({ asked: false, opened: false, top: 'about:blank' })
+        const stopped = { asked: false, opened: false, top: 'about:blank' }
+        expect(await attempt(shell, false)).toEqual(stopped)
         // The control: with no policy in the shell, the same page loads the address
-        const open = await attempt(shell.replace(POLICY, ''))
+        const open = await attempt(shell.replace(POLICY, ''), !isOfSandbox)
         expect(open.asked).toBe(!isOfSandbox)
         expect(open.top).toBe('about:blank')
     })
