@@ -29,15 +29,20 @@ function placeInText(editor: Editor, place: Place): Place {
     const { from, to } = place
     const [$from, $to] = [doc.resolve(from), doc.resolve(to)]
     if ($from.parent.inlineContent) return place
-    const inside = { from: from + 1, to: from + 1 }
-    // A key of the page that took the place of a selected line made this paragraph
-    if (from === to && $from.nodeAfter?.isTextblock) return inside
+    // A key of the page that took the place of a selected line made a paragraph, and the caret is behind that key. After
+    // a deletion, the caret is at the start of the next text, which is not the place
+    const { $from: $caret } = selection
+    const caretStart = $caret.start()
+    const isFirstThere = caretStart > from && caretStart - from === $caret.depth - $from.depth
+    if (from === to && isFirstThere && $caret.parentOffset > 0)
+        return { from: caretStart, to: caretStart }
     const { paragraph } = schema.nodes
     const canHaveText =
         $from.sameParent($to) && $from.parent.canReplaceWith($from.index(), $to.index(), paragraph)
-    if (!canHaveText) return { from: selection.from, to: selection.to }
+    // Behind what the user selected since, which stays
+    if (!canHaveText) return { from: selection.to, to: selection.to }
     editor.view.dispatch(tr.replaceWith(from, to, paragraph.create()))
-    return inside
+    return { from: from + 1, to: from + 1 }
 }
 
 /**

@@ -154,6 +154,38 @@ test('early keys stay with the key of the page that took the place of a selected
     expect(editor.getHTML()).toBe('<p>one</p><p>x</p><p>yk!</p><p>two</p>')
 })
 
+test('early keys after a Backspace on a selected line do not go into the next text', () => {
+    const editor = startOnLine()
+    editor.commands.deleteSelection()
+    send('typed', 'x')
+    send('typed', 'y')
+    expect(editor.getHTML()).toBe('<p>one</p><p>xy</p><p>two</p>')
+})
+
+/** The first item of a list is selected at the focus, and the rest of the text is below the list. */
+function startOnItem() {
+    const editor = start('- a\n- b\n\ntail')
+    editor.commands.setNodeSelection(1)
+    send('focus', 'keep')
+    return editor
+}
+
+test('early keys come before the key of the page that took the place of a selected list item', () => {
+    const editor = startOnItem()
+    press(editor, 'k')
+    send('typed', 'x')
+    expect(editor.getText()).toContain('xk')
+})
+
+test('early keys delete no text that the user selected after the focus', () => {
+    const editor = startOnItem()
+    const end = editor.state.doc.content.size - 1
+    editor.commands.setTextSelection({ from: end - 4, to: end })
+    send('typed', 'x')
+    expect(editor.getText()).toMatch(/tail/)
+    expect(editor.getText()).toMatch(/x/)
+})
+
 test('early keys after a Backspace on a selected line keep the next line', () => {
     const editor = start('one\n\n---\n\n---\n\ntwo')
     editor.commands.setNodeSelection(5)
