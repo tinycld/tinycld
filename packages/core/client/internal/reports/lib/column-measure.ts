@@ -133,8 +133,8 @@ const STAND_IN_CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'CHF', 'MXN'] as const
 
 const isCurrencyKey = (key: string) => key.endsWith('@currency')
 
-// The currencies a column without a fixed one can show (assemble.go
-// currencyOfColumn sends it in `<id>@currency`): each one the measured rows carry
+// The currencies a column without a fixed one can show (the engine sends it in
+// `<id>@currency`): each one the measured rows carry
 // in any `@currency` cell, else the stand-ins.
 function currenciesOf(column: ResultColumn, rows: readonly VisibleRow[]): readonly string[] {
     if (column.currency || !column.currencyCell) return [column.currency ?? '']
@@ -185,7 +185,7 @@ function blankWorstTexts(
 /**
  * How deep a report's rows go: its group levels and its levels of nested child
  * rows. `pivot`: the last group level holds the pivot's cells, so its groups never
- * open (assemble.go canOpen) and no row comes under them.
+ * open and no row comes under them.
  */
 export type RowLevels = { groups: number; nests: number; pivot?: boolean }
 /** A report with no groups and no child rows. */

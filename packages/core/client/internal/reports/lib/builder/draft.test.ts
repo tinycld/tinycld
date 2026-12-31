@@ -150,7 +150,7 @@ describe('draftFromSpec and specFromDraft', () => {
             source: SALES_KEY,
             columns: [
                 { id: 'customer', label: 'Customer', path: [{ field: 'customer' }] },
-                // Outside a lookup an exists belongs to the filter (formula.go ctxBase.exists).
+                // Outside a lookup an exists belongs to the filter.
                 {
                     id: 'flag',
                     label: 'Has a team',
@@ -384,7 +384,7 @@ describe('draftFromSpec and specFromDraft', () => {
 })
 
 // The engine keeps whole cents when an amount is divided by a number: such a
-// division must say scale 0 (formula.go), so the builder must know which
+// division must say scale 0, so the builder must know which
 // columns and subtotals hold amounts. The editor settles scales as it edits; the
 // spec settles them again, since a column read can become an amount elsewhere.
 describe('the scale of a division and an average', () => {
@@ -895,9 +895,9 @@ describe('spec version 2 in the builder', () => {
         expect(JSON.stringify(specFromDraft(draft, CATALOG))).toBe(JSON.stringify(spec))
     })
 
-    // levels.go: a bucketed level has no one value of its date column, so a label
+    // A bucketed level has no one value of its date column, so a label
     // formula starts from the bucket's text spelled by the first date's parts
-    // (rows.go bucketSQL), never from {col}, which would show "(missing)" and run
+    // (as the engine writes it), never from {col}, which would show "(missing)" and run
     // as "(none)".
     it('starts a group label formula from what labels the level by default', () => {
         const columns: ColumnDraft[] = [
@@ -991,7 +991,7 @@ describe('spec version 2 in the builder', () => {
         expect(level.records).toEqual([{ group: 'byTeam', label: 'Team', source: TEAMS_KEY }])
     })
 
-    // levels.go own: a having reads only what a group row has.
+    // A having reads only what a group row has.
     it('offers a level condition only the columns with a value on its rows', () => {
         const draft = draftFromSpec(V2, META, CATALOG)
         const customer: ColumnDraft = {
@@ -1183,7 +1183,7 @@ describe('a no-op save keeps what the spec says', () => {
         expect(JSON.stringify(specFromDraft(again, CATALOG))).toBe(JSON.stringify(kept))
     })
 
-    // spec.go Column.Natural and OptionsFrom.Natural: a saved or copied report keeps
+    // The natural order of a column and of a list: a saved or copied report keeps
     // the natural order of a column's heading sort and of a param's option list.
     it('keeps a natural column and a natural option list, as the spec says them', () => {
         const spec: ReportSpec = {
@@ -1242,7 +1242,7 @@ describe('a no-op save keeps what the spec says', () => {
         expect(off.columns[1]).toEqual(spec.columns[1])
     })
 
-    // spec.go Column.BlankText: a saved or copied report keeps the text a NULL cell shows.
+    // The blank text of a column: a saved or copied report keeps the text a NULL cell shows.
     it('keeps a column’s blank text, as the spec says it', () => {
         const spec: ReportSpec = {
             version: CURRENT_SPEC_VERSION,
@@ -1293,7 +1293,7 @@ describe('a no-op save keeps what the spec says', () => {
         expect(off.columns[1]).toEqual(spec.columns[1])
     })
 
-    // check.go: the builder refuses the blank texts the engine refuses, at the column's
+    // The builder refuses the blank texts the engine refuses, at the column's
     // blankText.
     it('refuses a blank text with a space at an end or of more than 40 characters', () => {
         const spec: ReportSpec = {
@@ -1322,7 +1322,7 @@ describe('a no-op save keeps what the spec says', () => {
         expect(pathsOf('x'.repeat(41))).toEqual(['columns.1.blankText'])
     })
 
-    // spec.go binder.blankText and run.go checkBlankTexts: the builder refuses, at the
+    // As the engine does, the builder refuses, at the
     // column's blankText and with the engine's words, a blank text on the pivot's cell
     // column and on a figure left blank on opened rows; a group-only column keeps it.
     const blankTextIssuesOf = (spec: ReportSpec) =>
@@ -1471,7 +1471,7 @@ describe('the group pick text of a param from a source', () => {
         expect(issues(teamsParam(undefined))).toEqual([])
     })
 
-    it('refuses what the engine refuses (params.go checkGroupLabel)', () => {
+    it('refuses what the engine refuses of a group pick text', () => {
         expect(issues(teamsParam('Every team'))).toEqual([
             'params.0.optionsFrom.groupLabel: Write {group} where the group’s name goes',
         ])
@@ -1525,7 +1525,7 @@ describe('the header line of a choice param', () => {
     })
 })
 
-// E1: a grouped param from a source orders its groups (spec.go OptionsFrom.GroupOrder):
+// E1: a grouped param from a source orders its groups:
 // by name, by the group field's declared options, or by a field of the source.
 describe('the group order of a param from a source', () => {
     type Order = NonNullable<NonNullable<ParamDef['optionsFrom']>['groupOrder']>
@@ -1572,7 +1572,7 @@ describe('the group order of a param from a source', () => {
         }
     })
 
-    // What the engine refuses (bind.go / params.go): the field's own order of a group
+    // What the engine refuses: the field's own order of a group
     // that is not a select, and an order with no groups to order.
     it('refuses what the engine refuses', () => {
         expect(issuePaths(teamsParam({ by: 'declared' }, [{ field: 'name' }]))).toEqual([
@@ -1585,7 +1585,7 @@ describe('the group order of a param from a source', () => {
 })
 
 // E2: a column that only names its group (the team's region on each of the team's
-// rows) is left blank on opened rows (spec.go Column.Detail, "blank").
+// rows) is left blank on opened rows ("blank").
 describe('a column blank on opened rows', () => {
     const BLANK_REGION: ReportSpec = {
         version: CURRENT_SPEC_VERSION,
@@ -1651,7 +1651,7 @@ describe('a column blank on opened rows', () => {
         expect(offered({ ...draft, detailLabel: byCustomer })).toEqual([true, true, true])
     })
 
-    it('refuses a blank column where the engine refuses it (bind.go columns.N.detail)', () => {
+    it('refuses a blank column where the engine refuses it (columns.N.detail)', () => {
         const draft = draftFromSpec(BLANK_REGION, META, CATALOG)
         expect(issuePaths({ ...draft, groups: [] })).toContain('columns.1.detail')
         const first = draft.columns.map((column, i) =>
@@ -1679,7 +1679,7 @@ describe('a column blank on opened rows', () => {
         },
     })
 
-    // A pivot report has no opened rows (bind.go detailBlank, as detail.label), so Leave
+    // A pivot report has no opened rows (as detail.label), so Leave
     // blank would do nothing there.
     it('never offers Leave blank on a pivot report, and says why a blank is refused there', () => {
         const draft = draftFromSpec(BLANK_REGION, META, CATALOG)
@@ -1691,7 +1691,7 @@ describe('a column blank on opened rows', () => {
     })
 
     // Teams by region, each team's sales nested under it as child rows. A nest level's
-    // child rows are named by that level's first column (nest.go firstLabel, cols[0]),
+    // child rows are named by that level's first column (cols[0]),
     // whatever the row label says, so that column cannot be blank on them; the level's
     // later columns can.
     const NESTED_SALES: ReportSpec = {
@@ -2052,7 +2052,7 @@ describe('spec version 3 in the builder', () => {
         expect(keptParams(byBound).map(p => p.id)).toEqual(['period'])
     })
 
-    // bind.go groupsAndPivot: an unbucketed group's column names the group, so its
+    // An unbucketed group's column names the group, so its
     // group and total rows show the group, never a formula.
     it('flags a rollup on a column a group is grouped by with no bucket', () => {
         const byMonth = { id: 'byMonth', col: 'day', bucket: 'month' as const }
@@ -2073,7 +2073,7 @@ describe('spec version 3 in the builder', () => {
         expect(issuePaths(rollupOn(1))).not.toContain('columns.1.rollup')
     })
 
-    // bind.go opening: a child row column has no cell on its level's opening row.
+    // A child row column has no cell on its level's opening row.
     it('flags an opening cell on a child row column', () => {
         const spec: ReportSpec = {
             version: CURRENT_SPEC_VERSION,
@@ -2380,7 +2380,7 @@ const STATEMENT: ReportSpec = {
             row: 'adj',
             label: 'Adjustments',
             within: 'open',
-            // A row inside a section cannot read it (layout.go subtotal).
+            // A row inside a section cannot read it.
             cells: { amount: { value: 5 } },
         },
     ],
@@ -2489,7 +2489,7 @@ describe('statement fields in the builder', () => {
             ['status', 'select' as const],
         ])
         expect(cellColumnIds(draft, types)).toEqual(['amount'])
-        // The engine fills any number column, a percent one too (layout.go computedLeg).
+        // The engine fills any number column, a percent one too.
         expect(cellColumnIds(draft, new Map([...types, ['status', 'percent' as const]]))).toEqual([
             'amount',
             'status',
@@ -2829,7 +2829,7 @@ describe('a pivot over a whole period', () => {
 })
 
 // G2: a column totals only up to a group level; the outer levels and the Total
-// leave it blank (spec.go Column.BlankAbove).
+// leave it blank.
 describe('a column totalled up to a group', () => {
     const UP_TO_TEAM: ReportSpec = {
         version: CURRENT_SPEC_VERSION,
@@ -3084,7 +3084,7 @@ describe('a column totalled up to a group', () => {
         })
     })
 
-    // drill.go drillLevels: a drilled column has a figure on each drill level's rows.
+    // A drilled column has a figure on each drill level's rows.
     it('refuses a total up to a group below a level the column drills from, and leaves that group out of the menu', () => {
         const drilledFrom = (group: string): ReportSpec => ({
             ...UP_TO_TEAM,
@@ -3344,7 +3344,7 @@ describe('inline and muted group conditions in the builder', () => {
         expect(paths).not.toContain('groups.1.having')
     })
 
-    // bind.go blankAboveHavings: amount is blank above team, so a condition on status
+    // Amount is blank above team, so a condition on status
     // that reads it reads a blank.
     describe('a column read where it is blank', () => {
         const UP_TO_TEAM = (field: 'inline' | 'muted', onStatus: boolean): ReportSpec => ({
@@ -3387,7 +3387,7 @@ describe('inline and muted group conditions in the builder', () => {
                     columns: withBlankAbove(read.columns, amount, undefined),
                 }
                 // A total up to Team or up to Customer both leave Amount blank on
-                // the status rows the condition reads (bind.go blankRead(node, gi+1)).
+                // the status rows the condition reads.
                 expect([...blankAboveTrips(unset, amount)]).toEqual(['byTeam', 'byCustomer'])
                 const cleared =
                     field === 'inline' ? { inline: emptyGroup() } : { muted: emptyGroup() }

@@ -50,7 +50,7 @@ export function row(
     return { id, kind, depth: 0, label, cells, ...rest }
 }
 
-/** A report of every cell type, with the number options all on (GO export_xlsx_test.go typedExport). */
+/** A report of every cell type, with the number options all on. */
 export function typedSheet(over: Partial<ExportSheet> = {}): ExportSheet {
     return sheetOf({
         heading: 'Zoo Holdings',

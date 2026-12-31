@@ -176,7 +176,7 @@ describe('parseSpec', () => {
         }
     })
 
-    // optionsFrom.labelFormula (spec.go OptionsFrom) labels options in place of a
+    // optionsFrom.labelFormula labels options in place of a
     // label path, and optionsFrom.order orders them by a path's value.
     it('reads a label formula or a label path, one of the two, and an order path', () => {
         const codeName = {
@@ -1036,7 +1036,7 @@ describe('a spec header line with a value the run reads', () => {
     })
 })
 
-// spec.go Column.Natural and OptionsFrom.Natural: a heading sort on the column, and
+// Natural order: a heading sort on the column, and
 // the param's option list, go in natural order ("A-2" before "A-10").
 describe('the natural order flags', () => {
     const SITES = {

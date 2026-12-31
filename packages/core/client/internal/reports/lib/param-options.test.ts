@@ -13,7 +13,7 @@ import {
 describe('options from a source', () => {
     it('sections the loaded pages by group, in the groups order, the blank group first with no head', () => {
         // The server lists the blank group ("" value, "(none)") first and sends its
-        // options with no group (options.go: Group is omitted when empty). Its section
+        // options with no group (`group` is omitted when empty). Its section
         // has no group, so the picker draws no head and no whole-group pick for it.
         const pages = [
             {

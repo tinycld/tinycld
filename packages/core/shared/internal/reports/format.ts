@@ -196,8 +196,8 @@ function linkDisplay(
 
 // The column's blank text (spec `blankText`) that a NULL cell shows in place of
 // nothing (or of (none) for a link): the row's `<id>@blank` cell, which the engine
-// sends only beside a NULL value of the column's own (Go blankCell). The value stays
-// NULL. Go export_format.go blankTextOf is the same rule for the exports.
+// sends only beside a NULL value of the column's own. The value stays
+// NULL. The exports use the same rule.
 function blankTextOf(column: ResultColumn, row: ResultRow, value: CellValue): string | undefined {
     if (value !== null) return undefined
     const text = row.cells[`${column.id}@blank`]

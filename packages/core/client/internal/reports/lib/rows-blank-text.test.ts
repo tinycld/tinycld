@@ -3,7 +3,7 @@ import type { ResultColumn, ResultRow } from '@tinycld/core/shared/internal/repo
 import { describe, expect, it } from 'vitest'
 import { visibleRows } from './rows'
 
-// spec.go Column.BlankText: where a column's own value is NULL, the engine sends the
+// Blank text: where a column's own value is NULL, the engine sends the
 // NULL cell and the text in `<id>@blank` (a detail row's cell, a group-only column's
 // group row cell). The table shows the text; the value stays NULL.
 
