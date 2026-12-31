@@ -12,7 +12,7 @@ import {
     PHONE,
     TEST_USER_PASSWORD,
 } from './helpers'
-import { SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
+import { isDryRun, SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
 
 const ZONE = 'Europe/Berlin'
 const FIXED = 'This setting cannot be changed in the app.'
@@ -154,6 +154,69 @@ test('a failed last write leaves the updates off, and the next save turns them o
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
     await expect(end(page)).toHaveValue('06:00')
     await expect(zone(page)).toHaveValue('Europe/Paris')
+})
+
+test('a lost answer of the last write says nothing, and the switch then turns the updates off', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    const writes = watchSettingWrites(page)
+    await turnOn(page, server.url)
+    let isLost = false
+    await page.route(`**${SETTINGS_ROUTE}/upgrades.auto`, async route => {
+        if (isLost || !route.request().postData()?.includes('"value":"on"')) return route.continue()
+        isLost = true
+        // The server has the value, and the page gets no answer
+        await route.fetch()
+        return route.abort()
+    })
+    await end(page).fill('06:00')
+    await zone(page).fill('Europe/Paris')
+    await save(page).click()
+    await expect.poll(() => isLost).toBe(true)
+    await expect(save(page)).toHaveText('Save')
+    await expect(page.getByText(LEFT_OFF)).toHaveCount(0)
+
+    writes.length = 0
+    await autoSwitch(page).click()
+    await save(page).click()
+    await saved(page)
+    expect(writes).toEqual(['upgrades.auto'])
+    await page.reload()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
+    await expect(end(page)).toHaveValue('06:00')
+})
+
+test('with no answer after a failure, the page says that the updates can be off', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await turnOn(page, server.url)
+    let isCut = false
+    await page.route(`**${SETTINGS_ROUTE}/upgrades.window`, route => {
+        if (isDryRun(route.request())) return route.continue()
+        isCut = true
+        return route.abort()
+    })
+    await page.route(`**${SETTINGS_ROUTE}`, route => (isCut ? route.abort() : route.continue()))
+    await end(page).fill('06:00')
+    await zone(page).fill('Europe/Paris')
+    await save(page).click()
+    await expect(page.getByText('Automatic updates can be off now. Save again.')).toBeVisible()
+
+    // Also with the old window and zone again, a save must turn the updates on
+    await page.unrouteAll()
+    await end(page).fill('05:00')
+    await zone(page).fill('Europe/London')
+    await expect(save(page)).toBeEnabled()
+    await save(page).click()
+    await saved(page)
+    await page.reload()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+    await expect(end(page)).toHaveValue('05:00')
+    await expect(zone(page)).toHaveValue('Europe/London')
 })
 
 test('a cancelled password in the middle of the writes says that the updates are off', async ({

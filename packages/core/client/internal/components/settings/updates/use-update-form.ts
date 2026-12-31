@@ -1,13 +1,18 @@
 import { FerrobaseError } from '@ferrobase/client'
 import { settingErrorText } from '@tinycld/core/client/internal/lib/operator/setting-errors'
 import {
+    createUpdateSave,
+    type LeftOff,
+    type UpdateServer,
+} from '@tinycld/core/client/internal/lib/operator/update-save'
+import {
     type SettingWrite,
     UPDATE_KEYS,
     type UpdateSettings,
     type UpdateValues,
     updateSchema,
+    updateSettingsOf,
     updateValuesOf,
-    updateWrites,
 } from '@tinycld/core/client/internal/lib/operator/update-window'
 import {
     useOperatorWrite,
@@ -52,11 +57,10 @@ const INPUT_OF: Readonly<Record<string, keyof UpdateValues>> = {
     [UPDATE_KEYS.timeZone]: 'timeZone',
 }
 
-const LEFT_OFF = 'Automatic updates are off until you save again.'
-
-/** The settings as the writes of this form left them: a read of the server can be older, or can have failed. */
-const withUpdatesOff = (settings: UpdateSettings): UpdateSettings =>
-    settings.auto ? { ...settings, auto: { ...settings.auto, value: 'off' } } : settings
+const LEFT_OFF: Readonly<Record<LeftOff, string>> = {
+    off: 'Automatic updates are off until you save again.',
+    unknown: 'Automatic updates can be off now. Save again.',
+}
 
 interface UpdateFormOptions {
     /** Off where no input shows the window and the zone: a value of the server there must not stop the save. */
@@ -78,6 +82,12 @@ export function useUpdateForm(
         timeZone: checksTimes && settings.timeZone?.writable === true,
     }
     const lastWrite = useRef<SettingWrite>(undefined)
+    const server: UpdateServer = {
+        read: async () => updateSettingsOf((await write(operator => operator.settings())).keys),
+        check: ({ key, value }) =>
+            write(operator => operator.setSetting(key, value, { dryRun: true })),
+        write: ({ key, value }) => write(operator => operator.setSetting(key, value)),
+    }
     const live = useLiveForm<UpdateValues>({
         schema: updateSchema(checks, values),
         name: 'core.upgrades',
@@ -88,36 +98,26 @@ export function useUpdateForm(
     const { control } = live.form
     const { errors } = useFormState({ control })
 
-    // True while a write of this form turned the updates off, and the one that turns them on again did not come
-    const turnedOff = useRef(false)
-    const [isLeftOff, setLeftOff] = useState(false)
+    const [leftOff, setLeftOff] = useState<LeftOff>()
+    const isOffSeen = useRef(false)
     const isAutoChosen = useWatch({ control, name: 'auto' })
 
     // The server has the updates off, and the user chose them on: the switch keeps that choice as a change, so that the
-    // next save writes it. An effect, because the form takes the new value of the server in an effect before this one.
+    // next save writes it. An effect, because the form takes the new value of the server in an effect before this one,
+    // and `isAutoChosen` is then still the choice of the user. When the updates are on again, another device did it, and
+    // the form follows the server as before.
     useEffect(() => {
-        if (isLeftOff && !values.auto) live.form.setValue('auto', true, { shouldDirty: true })
-    }, [isLeftOff, values.auto, live.form.setValue])
+        if (leftOff === undefined) {
+            isOffSeen.current = false
+        } else if (!values.auto) {
+            isOffSeen.current = true
+            if (isAutoChosen) live.form.setValue('auto', true, { shouldDirty: true })
+        } else if (isOffSeen.current) {
+            setLeftOff(undefined)
+        }
+    }, [leftOff, values.auto, isAutoChosen, live.form.setValue])
 
-    // Can run a second time, after the proof: each write gives the same result again
-    const writeAll = async (changes: Partial<UpdateValues>) => {
-        const held = turnedOff.current ? withUpdatesOff(settings) : settings
-        const writes = updateWrites(held, { ...values, ...changes })
-        // A refusal of the window or the zone comes before anything is written
-        for (const next of writes.filter(({ key }) => key !== UPDATE_KEYS.auto)) {
-            lastWrite.current = next
-            await write(operator => operator.setSetting(next.key, next.value, { dryRun: true }))
-        }
-        for (const next of writes) {
-            lastWrite.current = next
-            await write(operator => operator.setSetting(next.key, next.value))
-            if (next.key === UPDATE_KEYS.auto) {
-                turnedOff.current = next.value === 'off' && (changes.auto ?? values.auto)
-            }
-        }
-    }
     const showFailure = (error: unknown, changes: Partial<UpdateValues>) => {
-        setLeftOff(turnedOff.current)
         live.onError(shownError(error, lastWrite.current, checksTimes), changes)
         // With no input for the zone, another save would fail the same way: the question goes back to off
         if (isRefusedZone(error, lastWrite.current) && !checksTimes) {
@@ -126,22 +126,34 @@ export function useUpdateForm(
     }
     const save = useMutation({
         mutationFn: async (changes: Partial<UpdateValues>) => {
+            const one = createUpdateSave(server, {
+                changes,
+                leftBefore: leftOff,
+                shownAuto: live.form.getValues('auto'),
+                deviceZone: readerTimeZone(),
+            })
             try {
-                await withProof(() => writeAll(changes))
+                await withProof(one.run)
+            } catch (error) {
+                lastWrite.current = one.lastWrite()
+                // Before the refresh: the switch must keep the choice of the user when the new value comes
+                setLeftOff(await one.leftOff())
+                throw error
             } finally {
                 // Also after a failure: the writes before it are there, and a refusal can say that a value is fixed now
                 await refresh()
             }
         },
         onSuccess: (_saved, changes) => {
-            turnedOff.current = false
-            setLeftOff(false)
+            setLeftOff(undefined)
             live.markSaved(changes)
             onSaved?.()
         },
         onError: showFailure,
     })
-    const canSave = live.isDirty && !save.isPending && !live.isReading
+    // While the page has only the old value, the form has no change, and a save is still the way to correct the server
+    const isUnknown = leftOff !== undefined && values.auto
+    const canSave = (live.isDirty || isUnknown) && !save.isPending && !live.isReading
     const saveChanges = async () => {
         const changes = await live.changes()
         if (changes) save.mutate(changes)
@@ -154,7 +166,7 @@ export function useUpdateForm(
         canSave,
         isDirty: live.isDirty,
         /** A failed save left the updates off, and the switch still shows the choice of the user. */
-        leftOff: isLeftOff && isAutoChosen ? LEFT_OFF : undefined,
+        leftOff: leftOff && isAutoChosen ? LEFT_OFF[values.auto ? leftOff : 'off'] : undefined,
         isSaving: save.isPending,
         // The button disables itself. This also stops the Enter key.
         save: () => {

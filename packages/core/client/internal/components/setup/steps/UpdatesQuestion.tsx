@@ -32,7 +32,6 @@ export function UpdatesQuestion({ settings, hasLead, next }: UpdatesQuestionProp
                 testID="setup-updates-auto"
             />
             <Refusal message={form.refusal} />
-            <Refusal message={form.leftOff} />
             <SetupContinueButton
                 onPress={form.isDirty ? form.save : next}
                 isDisabled={form.isSaving}
