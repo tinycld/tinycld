@@ -35,6 +35,21 @@
                 "scheme": "tinycld",
                 "link": "tinycld://a/{page}?server={server}"
             }
+        },
+        "operator": {
+            "permissions": {
+                "owner": [
+                    "packages",
+                    "grants",
+                    "backups",
+                    "settings:*",
+                    "secrets:*",
+                    "mfa"
+                ],
+                "admin": [
+                    "backups"
+                ]
+            }
         }
     },
     "dependencies": {
