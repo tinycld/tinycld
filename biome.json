@@ -147,6 +147,7 @@
                         }
                     }
                 },
+                "noNestedTernary": "error",
                 "noRestrictedGlobals": {
                     "level": "error",
                     "options": {
@@ -261,7 +262,7 @@
             "plugins": ["./biome-plugins/no-typeof-dom-global.grit"]
         },
         {
-            "includes": ["packages/core/shared/**"],
+            "includes": ["packages/*/shared/**"],
             "linter": {
                 "rules": {
                     "style": {
@@ -366,18 +367,58 @@
             }
         },
         {
+            "includes": ["**/*.ts", "**/*.tsx"],
+            "plugins": [
+                "./biome-plugins/banned-imports.grit",
+                "./biome-plugins/users-read.grit",
+                "./biome-plugins/spec-skips.grit",
+                "./biome-plugins/ferrobase/live-query-inner-join.grit"
+            ]
+        },
+        {
             "includes": [
-                "**/calc/components/CsvImportDialog.tsx",
-                "**/calc/components/grid/FilterColumnDialog.tsx",
-                "**/calc/components/pivot/FieldList.tsx",
-                "**/calc/components/pivot/PivotGrid.tsx",
-                "**/calc/components/pivot/PivotSidePanel.tsx",
-                "**/text/components/ImportWarningBanner.tsx"
+                "**/seed.ts",
+                "**/seed-*.ts",
+                "**/seed/**/*.ts",
+                "!**/*.test.ts",
+                "!**/legacy/**"
             ],
+            "plugins": ["./biome-plugins/ferrobase/seed-clock.grit"]
+        },
+        {
+            "includes": ["**/schema.ts", "**/schema/**/*.ts"],
+            "plugins": ["./biome-plugins/ferrobase/role-by-name.grit"]
+        },
+        {
+            "includes": [
+                "packages/*/server/**",
+                "tests/fixtures/packages/*/server/**",
+                "!**/*.test.ts",
+                "!packages/core/server/internal/reports/engine/server-read.ts"
+            ],
+            "plugins": ["./biome-plugins/ferrobase/sql-text.grit"]
+        },
+        {
+            "includes": ["tests/fixtures/packages/*/shared/**"],
             "linter": {
                 "rules": {
-                    "suspicious": {
-                        "noArrayIndexKey": "off"
+                    "style": {
+                        "noRestrictedGlobals": {
+                            "level": "error",
+                            "options": {
+                                "deniedGlobals": {
+                                    "window": "The server also runs the code of shared/, and it has no browser.",
+                                    "document": "The server also runs the code of shared/, and it has no browser.",
+                                    "navigator": "The server also runs the code of shared/, and it has no browser.",
+                                    "location": "The server also runs the code of shared/, and it has no browser.",
+                                    "localStorage": "The server also runs the code of shared/, and it has no browser.",
+                                    "sessionStorage": "The server also runs the code of shared/, and it has no browser.",
+                                    "process": "The code of shared/ runs in the app and in the server, and neither is Node.",
+                                    "Buffer": "The code of shared/ runs in the app and in the server, and neither is Node.",
+                                    "fetch": "The code of shared/ is pure. A request is in client/ or in server/."
+                                }
+                            }
+                        }
                     }
                 }
             }

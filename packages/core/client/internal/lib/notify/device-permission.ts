@@ -24,7 +24,8 @@ export function createDevicePermission(notifications: Notifications) {
     async function refresh(): Promise<PermissionState> {
         const { status, granted, canAskAgain } = await notifications.getPermissions()
         const canAsk = status === 'undetermined' && canAskAgain
-        const state = granted ? 'on' : canAsk ? 'ask' : 'blocked'
+        const notGranted = canAsk ? 'ask' : 'blocked'
+        const state = granted ? 'on' : notGranted
         useStore.setState({ state })
         return state
     }

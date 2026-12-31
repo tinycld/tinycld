@@ -1,0 +1,30 @@
+// Flags a test that does not run. The one skip that the documents have is for a spec of an optional peer, in an app
+// without that package: `test.skip(!isPackageLinked(…), …)`. `noSkippedTests` of Biome cannot permit that form.
+language js
+
+or {
+    JsCallExpression(callee = $callee) where {
+        $callee <: r"(?s)(?:test|it|describe|base|testInfo)(?:\.(?:describe|serial|parallel|concurrent))*\.(?:skip|skipIf|fixme|todo)(?:\.(?:each|for))?",
+        $callee <: not r"test\.skip"
+    },
+    // The permitted forms have `!isPackageLinked(…)` as their whole condition, with a reason or with none
+    JsCallExpression(callee = `test.skip`) as $skip where {
+        $skip <: not or { `test.skip(!isPackageLinked($_), $_)`, `test.skip(!isPackageLinked($_))` }
+    },
+    // The option of Vitest and of the test runner of Node, also beside other options
+    JsCallExpression(callee = $callee, arguments = JsCallArguments(args = $args)) where {
+        $callee <: r"(?s)(?:test|it|describe|suite|base)(?:\.\w+)*(?:\(.*\))?",
+        $args <: some JsObjectExpression(members = $members) where {
+            $members <: some or {
+                JsPropertyObjectMember(name = $name) where { $name <: r"['\x22]?skip['\x22]?" },
+                JsShorthandPropertyObjectMember() as $short where { $short <: r"skip" }
+            }
+        }
+    }
+} as $call where {
+    register_diagnostic(
+        span = $call,
+        message = "Do not skip a test: correct what stops it. The one skip is for an optional peer: test.skip(!isPackageLinked(…), …).",
+        severity = "error"
+    )
+}

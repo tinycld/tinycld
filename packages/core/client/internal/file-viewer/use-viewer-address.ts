@@ -104,6 +104,7 @@ export function useViewerAddress({ url, isError, isPaused = false, renew }: File
     // With no network, the wait can have no end, so the user sees the failure and not a spinner
     const isWaiting =
         !isPaused && shown.loads < MOST_LOADS && (requests > 0 || (url === null && !isError))
-    const state = shown.address !== null ? 'ready' : isWaiting ? 'loading' : 'failed'
+    const noAddressState = isWaiting ? 'loading' : 'failed'
+    const state = shown.address !== null ? 'ready' : noAddressState
     return { state, url: shown.address, key, onFail, retry }
 }

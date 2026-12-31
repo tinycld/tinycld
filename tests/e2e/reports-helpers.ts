@@ -601,11 +601,8 @@ export function xlsxRows(bytes: Uint8Array): Map<number, string[]> {
         for (const cell of (row[2] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
             const [, attributes = '', body = ''] = cell
             const value = /<v>([^<]*)<\/v>/.exec(body)?.[1]
-            const text = /\bt="s"/.test(attributes)
-                ? (shared[Number(value)] ?? '')
-                : /\bt="inlineStr"/.test(attributes)
-                  ? xmlText(body)
-                  : (value ?? '')
+            const ownText = /\bt="inlineStr"/.test(attributes) ? xmlText(body) : (value ?? '')
+            const text = /\bt="s"/.test(attributes) ? (shared[Number(value)] ?? '') : ownText
             if (text !== '') cells.push(text)
         }
         rows.set(Number(row[1]), cells)

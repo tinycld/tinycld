@@ -65,6 +65,12 @@ function joined(chunks: Uint8Array[], length: number): Uint8Array {
     return bytes
 }
 
+function characterSize(first: number): number {
+    if (first >= 0xf0) return 4
+    if (first >= 0xe0) return 3
+    return first >= 0xc0 ? 2 : 1
+}
+
 /**
  * Without the last character when the cut is inside it. By hand: not each engine of a phone has the `stream` option of
  * `TextDecoder`, which does the same.
@@ -73,7 +79,6 @@ function wholeCharacters(bytes: Uint8Array): Uint8Array {
     let start = bytes.length - 1
     // A character has at most 3 bytes after its first one
     while (start > bytes.length - 4 && (bytes[start] & 0xc0) === 0x80) start -= 1
-    const first = bytes[start]
-    const size = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1
+    const size = characterSize(bytes[start])
     return start + size > bytes.length ? bytes.subarray(0, start) : bytes
 }

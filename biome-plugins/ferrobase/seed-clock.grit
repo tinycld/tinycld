@@ -1,0 +1,14 @@
+// Flags the clock of the machine in a seed. A seed takes its dates from the clock of its context, so that a screen and a
+// spec see the same day in each run. `biome.json` gives the plugin the files of a seed.
+language js
+
+or {
+    `new Date()`,
+    `Date.now()`
+} as $read where {
+    register_diagnostic(
+        span = $read,
+        message = "A seed takes its dates from `ctx.clock`: the clock of the machine moves at each run.",
+        severity = "error"
+    )
+}
