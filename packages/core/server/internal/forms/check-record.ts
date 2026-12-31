@@ -485,18 +485,47 @@ function requiredProblems(input: CheckInput, fields: Row, { values, state, store
     })
 }
 
+const isPersonId = (id: unknown): id is string => typeof id === 'string' && id !== ''
+
+/** The persons that a change of a person field adds. */
+function addedToField(value: unknown, stored: unknown): string[] {
+    const known = new Set<unknown>([stored].flat())
+    return [...new Set([value].flat())].filter(isPersonId).filter(id => !known.has(id))
+}
+
+/**
+ * The persons of the new and the changed cells of the person columns. A cell that did not change is not checked again, so
+ * a person who left does not stop a save.
+ */
+function addedToCells(columns: readonly TableColumn[], value: unknown, stored: unknown) {
+    const keys = columns.filter(c => c.kind === 'user').map(c => c.key)
+    if (keys.length === 0) return []
+    const before = storedRows(stored).byId
+    const ids = new Set<string>()
+    for (const row of rowsOf(value)) {
+        const old = typeof row.id === 'string' ? before.get(row.id) : undefined
+        for (const key of keys) {
+            const id = own(row, key)
+            if (isPersonId(id) && (old === undefined || own(old, key) !== id)) ids.add(id)
+        }
+    }
+    return [...ids]
+}
+
+function addedPeople({ field, value, stored }: Change): string[] {
+    if (field?.kind === 'user') return addedToField(value, stored)
+    return field?.kind === 'table' ? addedToCells(field.columns, value, stored) : []
+}
+
 /** The persons that the write adds, each id one time, and a problem when they are too many. */
 function peopleOf(host: FormHostDef, changes: Change[]) {
     const people: People[] = []
     const problems: (readonly [string, string])[] = []
     const all = new Set<string>()
-    for (const { key, value, stored, field } of changes) {
-        if (field?.kind !== 'user') continue
-        const known = new Set<unknown>([stored].flat())
-        const ids = [...new Set([value].flat())].filter(
-            (id): id is string => typeof id === 'string' && id !== '' && !known.has(id)
-        )
-        if (ids.length === 0) continue
+    for (const change of changes) {
+        const ids = addedPeople(change)
+        const { key, field } = change
+        if (field === undefined || ids.length === 0) continue
         const column = `${host.fieldsColumn}.${key}`
         for (const id of ids) all.add(id)
         if (all.size > MAX_NEW_PEOPLE) {

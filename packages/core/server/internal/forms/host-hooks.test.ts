@@ -196,10 +196,10 @@ beforeAll(async () => {
             .replace('...forms', '...forms, ...formsstub')
     )
     app.run(['migrate', 'generate', '--package', 'core', '--name', 'formsstub'])
-    // The checks of a person and of a long text are there already, and no form can have these fields until Task 15 of the
-    // forms lane: the copy of the app allows them
+    // The check of a long text is there already, and no form can have such a field until Task 15 of the forms lane: the
+    // copy of the app allows it
     edit('shared/internal/lib/forms/definition-schema.ts', text =>
-        text.replace("['user', 'richtext', 'markdown']", '[]')
+        text.replace("['richtext', 'markdown']", '[]')
     )
     writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     edit('server/index.ts', text => `${text}import './probe'\n`)

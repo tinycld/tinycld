@@ -278,6 +278,29 @@ describe('the default form of a host', () => {
 })
 
 // `docs/v1/forms-speed.md` has the times of such a save
+// A visitor with no session fills a web form, and must get no list and no name of a member
+describe('a web form and persons', () => {
+    const personColumn = { key: 'who', kind: 'user', label: 'Who', required: false, hidden: false }
+    const personField = textField('who', { kind: 'user', label: 'Who' })
+    const personTable = textField('crew', { kind: 'table', columns: [personColumn] })
+
+    test.each([
+        ['field', definitionOf(personField), 'definition.fields.0.kind'],
+        ['column', definitionOf(personTable), 'definition.fields.0.columns.0.kind'],
+    ])('takes no Person %s, for a new form and for a change', async (_, definition, path) => {
+        const before = await forms()
+        await expect(create({ definition })).rejects.toMatchObject(
+            refused('invalid_definition', path)
+        )
+        expect(await forms()).toEqual(before)
+        const { id, definition: stored } = await create()
+        await expect(change(id, { definition })).rejects.toMatchObject(
+            refused('invalid_definition', path)
+        )
+        expect(await formOf(id)).toMatchObject({ definition: stored })
+    })
+})
+
 test('stores a large form as it was sent, with one version for each save', async () => {
     const columns = Array.from({ length: 20 }, (_, i) => ({
         key: `c${i}`,
