@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import {
     createAuth,
     memoryStorage,
+    REFRESH_TIMEOUT_MS,
     STORAGE_TIMEOUT_MS,
     type TokenStorage,
 } from '@ferrobase/client/auth'
@@ -543,7 +544,8 @@ test('a key store that names the token in its error does not put it in the log',
     const session = open(first.url, {
         get: async () => null,
         set: async (_key, value) => {
-            token = value
+            // After a refused sign-in the client also removes the token, which it gives as `null`
+            if (value !== null) token = value
             throw new Error(`cannot save ${value}`)
         },
     })
@@ -581,7 +583,8 @@ test('a slow renewal of a browser has no second one beside it', async () => {
         vi.useRealTimers()
     })
     await untilPasses(() => expect(sent).toBe(1))
-    await vi.advanceTimersByTimeAsync(29_999)
+    // The client itself gives a renewal `REFRESH_TIMEOUT_MS`, then stops it and asks one more time
+    await vi.advanceTimersByTimeAsync(REFRESH_TIMEOUT_MS - 1)
     expect(sent).toBe(1)
     await vi.advanceTimersByTimeAsync(1)
     await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
