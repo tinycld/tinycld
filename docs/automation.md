@@ -406,6 +406,14 @@ is that one transaction writes the runs of all the rules of a person for an
 event. It has 1 s for this. Only after a failure does the server write them in
 smaller parts.
 
+**A slow server can refuse a large rule that is inside the limits.** The app then
+says that the server took too long, and the log has `hook_timeout`. The checks of
+one save have 100 ms of CPU time. On a Mac, the largest rule needs 12 to 17 ms. On
+such a server, the operator raises the setting `serverCode.hookLimitMs`: the flag
+`--hook-limit-ms` of `serve`, or `FERROBASE_SERVER_CODE_HOOK_LIMIT_MS` in its
+environment. A new order of very many rules has another limit,
+`serverCode.beforeCommitLimitMs`.
+
 **Each of the two sends one time at most.** When the server stops during the
 send, nobody knows if the message left. So the run shows "The server stopped
 during this action. It was not repeated.", and the rule goes on with its next

@@ -184,8 +184,9 @@ describe('the daily job for old results', () => {
             .slice(known)
             .filter(line => !isLoggedLimitOfTime(line))
         expect(others.length).toBeGreaterThan(0)
-        // The refused write of the part with the stuck row. The log has its code, and not its text
+        // The line of the job has the code of the failure only. Each failure is one of the hook that keeps the stuck row
         expect(others.filter(line => !line.includes('server_error'))).toEqual([])
+        expect(linesOf(logs, 'hook_failed', 'this row stays')).toHaveLength(others.length)
     })
 })
 

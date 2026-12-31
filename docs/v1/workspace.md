@@ -196,6 +196,8 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 
 **At this pin, a data directory of an older pin does not start.** The start stops with the code `storage`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
 
+**Do the same after the merge that adds `real_created` to `classifications`.** That field is in the migration `0006_automation.sql`, which was changed in place because no version has it yet. A database that already has this migration does not get the field.
+
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
 - **`openPage` and `isPageOnItsWay()` stay in the app, and not in a patch of One.** On web, One 2.24.0 waits for the files of a page and then moves the user, also one who chose another page in that time. `openPage` loads the files first, and only the newest choice of the user goes on (`packages/core/client/internal/lib/page-moves.ts`).

@@ -892,6 +892,49 @@ test.describe('Rules', () => {
         await expect.poll(order).toEqual(['First', 'Second'])
     })
 
+    // The server refuses conditions that it cannot read, so no test can store them. The page sees those of the rule with a
+    // `match` of a later version here, and the server gets the real one back
+    test('conditions that the builder cannot show stay at a save, until they are replaced', async ({
+        page,
+        newMember,
+    }) => {
+        const [stored, later] = ['"match":"all"', '"match":"later"']
+        const writes: string[] = []
+        await page.routeWebSocket('**/ws', socket => {
+            const server = socket.connectToServer()
+            server.onMessage(message => socket.send(String(message).replaceAll(stored, later)))
+            socket.onMessage(message => {
+                const text = String(message)
+                if (JSON.parse(text).t === 'write') writes.push(text)
+                server.send(text.replaceAll(later, stored))
+            })
+        })
+        const { email, password } = await newMember('member')
+        await loginAs(page, email, password)
+        await openRules(page)
+        await createManualRule(page, 'Later')
+        // From the server, and not the row that this page wrote
+        await page.reload()
+        await expect(row(page, 'Later')).toBeVisible()
+
+        const replace = page.getByTestId('rule-replace-conditions')
+        await chooseInMenu(page, 'Later', 'Edit')
+        await expect(replace).toBeVisible()
+        writes.length = 0
+        await nameInput(page).fill('Renamed')
+        await saveRule(page)
+        await expect(row(page, 'Renamed')).toBeVisible()
+        expect(writes).toHaveLength(1)
+        expect(writes[0]).not.toContain(stored)
+
+        await chooseInMenu(page, 'Renamed', 'Edit')
+        await replace.click()
+        await expect(replace).toHaveCount(0)
+        await saveRule(page)
+        expect(writes).toHaveLength(2)
+        expect(writes[1]).toContain(stored)
+    })
+
     test('PickMenu: arrow keys, Enter and Escape', async ({ page }) => {
         await openRulesAsOwner(page)
         await newRule(page)

@@ -176,7 +176,7 @@ afterAll(async () => {
 })
 
 // A test that failed can leave a job that waits, and then each later test would fail with it
-afterEach(() => settleJobs(server, { expected: () => true }))
+afterEach(({ task }) => settleJobs(server, { expected: () => task.result?.state === 'fail' }))
 
 const probe = (client: SignedInClient, args: Row) =>
     client.connection.call('widgets.probe', args) as Promise<Row | null>

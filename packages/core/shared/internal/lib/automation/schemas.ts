@@ -74,7 +74,8 @@ const MAX_UID = 64
 
 type ActionParams = Record<string, string | number | boolean>
 
-const PARAM_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean'])
+const isParam = (value: unknown) =>
+    typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)
 
 // One check for all params. A `z.record` of a `z.union` makes some objects for each value: with 1,200 params, that took
 // more than half of the time of the parse, and the hook of a save has little time
@@ -84,7 +85,7 @@ const actionParams = z.custom<ActionParams>().superRefine((params: unknown, ctx)
         return
     }
     for (const [key, value] of Object.entries(params)) {
-        if (PARAM_TYPES.has(typeof value)) continue
+        if (isParam(value)) continue
         const message = 'a param must be a text, a number or a boolean'
         ctx.addIssue({ code: 'custom', message, path: [key] })
     }

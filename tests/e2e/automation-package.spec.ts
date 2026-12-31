@@ -377,6 +377,38 @@ test.describe('the labels of the classifier', () => {
         await expect(question).toHaveCount(0)
     })
 
+    test('a move during a save goes on when the save ends well, and asks when it does not', async ({
+        page,
+        newMember,
+    }) => {
+        const writes = await holdWrites(page)
+        await openLabels(page, await newMember())
+        await chooseSizes(page)
+        const questions = page.getByRole('dialog')
+        const saving = questions.filter({ hasText: 'Leave during the save?' })
+        const saveAndLeave = async () => {
+            await save(page).click()
+            await writes.arrived()
+            await page.getByTestId('settings-back').click()
+            await expect(saving).toBeVisible()
+        }
+
+        writes.start()
+        await saveAndLeave()
+        await writes.refuse('conflict')
+        await expect(questions.filter({ hasText: 'Discard changes?' })).toBeVisible()
+        await button(page, 'Keep editing').click()
+        await expectNames(page, ['Small', 'Large', 'Broken'])
+
+        await saveAndLeave()
+        writes.stop()
+        await writes.accept()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await expect(questions).toHaveCount(0)
+        await settingsLink(page, ...LABELS).click()
+        await expectNames(page, ['Small', 'Large', 'Broken'])
+    })
+
     test('a row that is removed here while another device changes it goes away', async ({
         page,
         newMember,

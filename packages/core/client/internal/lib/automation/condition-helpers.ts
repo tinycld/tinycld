@@ -33,6 +33,11 @@ export interface DraftGroup {
 export interface DraftConditions {
     match: Match
     groups: DraftGroup[]
+    /**
+     * The stored conditions when this client cannot read them. A save sends them as they are, until the user replaces them:
+     * `groups` is then empty, and a rule with no conditions runs for each event.
+     */
+    unread?: unknown
 }
 
 export type ConditionPatch = Partial<Omit<DraftCondition, 'uid'>>

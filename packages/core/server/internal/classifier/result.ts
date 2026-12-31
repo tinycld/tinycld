@@ -35,13 +35,13 @@ async function rowOf(db: Pick<Db, 'find'>, payload: ResultPayload) {
 }
 
 /**
- * Whether the package must still hear of the payload. After a newer real result it hears of that one only. A preview
- * only shows: it must not take away a real result on which the package did not act yet.
+ * Whether the package must still hear of the payload: a preview while the row is its own, and a real result while no
+ * newer real one came. A preview only shows, so it takes no real result away from the package, and a real result that
+ * was replaced does not come back with it.
  */
 async function isWanted(db: Pick<Db, 'find'>, payload: ResultPayload) {
     const row = await rowOf(db, payload)
-    if (row === undefined) return false
-    return row.created === payload.created || (row.preview === true && !payload.preview)
+    return (payload.preview ? row?.created : row?.real_created) === payload.created
 }
 
 export async function giveResult({ payload, job, db }: JobContext<ResultPayload>): Promise<void> {

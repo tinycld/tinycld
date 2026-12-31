@@ -13,7 +13,7 @@ export const SAVE_REFUSALS = {
     conflict: 'The rule was not saved. Try again.',
     // Of a save, a switch and a new order: the checks of the server took too long, such as for very many rules
     hook_timeout:
-        'The server took too long and changed nothing. Try again. If it fails again, move a rule fewer places at a time, or give the rule fewer conditions and actions.',
+        'The server took too long and changed nothing. Try again. If it fails again, use fewer rules, or fewer conditions and actions in a rule.',
 }
 
 /** A dry run ends with this code when the server stops it, which has a text for a developer. */

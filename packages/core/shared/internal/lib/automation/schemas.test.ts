@@ -123,7 +123,7 @@ describe('ruleActionsSchema', () => {
         const good = { text: 'x', empty: '', count: 1, isOn: false }
         expect(withParams(good).data).toEqual([{ uid: 'a', ref: 'core:notify', params: good }])
 
-        for (const other of [null, ['x'], { y: 1 }]) {
+        for (const other of [null, ['x'], { y: 1 }, Number.NaN, Number.POSITIVE_INFINITY]) {
             const [issue, ...more] = withParams({ ...good, other }).error?.issues ?? []
             expect(issue?.path).toEqual([0, 'params', 'other'])
             expect(more).toEqual([])

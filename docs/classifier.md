@@ -157,7 +157,9 @@ The steps of core:
   `interrupted`. When the server cannot write this end too, a job at 3:57 (UTC) each
   day gives `interrupted` to each request of more than a day. `onResult` runs for it.
   After the server was off for a day, this can also end a request that still had a job.
-- **The users.** A guest, and a user who is off or deleted, gets nothing.
+- **The users.** A guest, and a user who is off or deleted, gets nothing. A demo user
+  gets nothing too: visitors with no account share it, so no text of theirs goes to
+  the provider.
 - **The time.** `options` has 2 s, for all users of the step at one time. `options`
   and `evidence` have 5 s together, and `onResult` has 5 s. A slow `evidence` leaves
   less time for the provider: 1 s at least, and 7.5 s at most.
@@ -176,9 +178,9 @@ The steps of core:
   see "What runs one time, and what can run again" in `docs/automation.md`. After an error it runs again, 5 times at most, and then the log has one line. An
   error for one user does not stop the others, and the saved result stays. When a
   newer result of the same record and user is saved, the older one is not given
-  any more. A preview is the exception: a real result whose `onResult` waits for
-  its next try still comes after a preview took its row. `applied_action` then
-  stays empty, because the row is of the preview.
+  any more. A preview takes the row, but no real result away from the package: the
+  last real result whose `onResult` waits for its next try still comes, and an older
+  one does not. `applied_action` then stays empty, because the row is of the preview.
 - **`applied_action`** of the row is what `onResult` gives: the name of what the
   package did by itself, at most 64 characters of `A-Z a-z 0-9 _ . : -`. A later
   run that gives nothing does not remove the name.

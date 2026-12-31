@@ -13,7 +13,7 @@ import { useLeaveGuard } from '@tinycld/core/client/lib/use-leave-guard'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { FormErrorSummary, SelectInput, useForm } from '@tinycld/core/client/ui/form'
-import { type Ref, useRef } from 'react'
+import { type Ref, useEffect, useRef } from 'react'
 import { View, type ViewInstance } from 'react-native'
 
 interface TaxonomyEditorProps {
@@ -47,15 +47,18 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
     const form = useTaxonomyForm(app, scope, presets)
     const focusAfterRemoval = useRef<string>(null)
     const addButton = useRef<ViewInstance>(null)
-    const leave = useLeaveGuard(form.isDirty)
+    const question = <LeaveQuestion isDirty={form.isDirty} isSaving={form.isSaving} />
     // An empty list would look like the saved one
     if (!form.isReady) {
         return (
-            <LoadFailure
-                testID={`${testID}-failure`}
-                isVisible={form.isError}
-                onRetry={form.retry}
-            />
+            <>
+                <LoadFailure
+                    testID={`${testID}-failure`}
+                    isVisible={form.isError}
+                    onRetry={form.retry}
+                />
+                {question}
+            </>
         )
     }
     const rows = form.rows.map((row, index) => (
@@ -88,17 +91,35 @@ function Editor(props: Omit<TaxonomyEditorProps, 'isVisible'>) {
                 isEnabled
             />
             <EditorButtons form={form} addButton={addButton} testID={testID} />
-            <ConfirmDialog
-                isOpen={leave.isConfirming}
-                onClose={leave.cancel}
-                // A move that removes the page can come while another page is above it, and it waits for the answer
-                closesOnNavigate={false}
-                onConfirm={leave.discard}
-                {...(form.isSaving ? SAVING_QUESTION : DISCARD_QUESTION)}
-                cancelLabel="Keep editing"
-                requiresServer={false}
-            />
+            {question}
         </View>
+    )
+}
+
+interface LeaveQuestionProps {
+    isDirty: boolean
+    isSaving: boolean
+}
+
+/** Holds a move away from the page while a label is not saved, and asks. */
+function LeaveQuestion({ isDirty, isSaving }: LeaveQuestionProps) {
+    const { isConfirming, cancel, discard } = useLeaveGuard(isDirty)
+    // The save ended well while the question was open: nothing is left to ask, and the user wanted to leave
+    const isAnswered = isConfirming && !isDirty
+    useEffect(() => {
+        if (isAnswered) discard()
+    }, [isAnswered, discard])
+    return (
+        <ConfirmDialog
+            isOpen={isConfirming && isDirty}
+            onClose={cancel}
+            // A move that removes the page can come while another page is above it, and it waits for the answer
+            closesOnNavigate={false}
+            onConfirm={discard}
+            {...(isSaving ? SAVING_QUESTION : DISCARD_QUESTION)}
+            cancelLabel="Keep editing"
+            requiresServer={false}
+        />
     )
 }
 

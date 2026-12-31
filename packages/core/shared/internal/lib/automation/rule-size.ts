@@ -84,20 +84,16 @@ const tooLarge = (what: string, most: number, toDo: string) =>
     `This rule has ${what}. A rule has at most ${withCommas(most)}. ${toDo}`
 
 /**
- * Whether the rule is sure to be over a limit, from its count alone. A rule that is only a little over the limit of the
- * characters is not: `checkedSize` finds it, and needs two times the time.
- */
-export function isFarTooLarge(rule: RuleParts): boolean {
-    if (Array.isArray(rule.actions) && rule.actions.length > RULE_LIMITS.actions) return true
-    const { values, characters } = countOf(...valuesOf(rule))
-    return values > RULE_LIMITS.values || characters > RULE_LIMITS.characters
-}
-
-/**
  * Which limit the rule is over, as a text for the person, or the `size` of a rule that is over none. One count gives
  * both, because the hook of a save has little time.
+ *
+ * With `isRough`, it makes no JSON of a rule whose texts alone are under the limit of the characters. That takes half of
+ * the time, and it does not find a rule that only the marks of the JSON put over the limit.
  */
-export function checkedSize(rule: RuleParts): { problem: string } | { size: number } {
+export function checkedSize(
+    rule: RuleParts,
+    { isRough = false }: { isRough?: boolean } = {}
+): { problem: string } | { size: number } {
     const { actions, values, characters } = RULE_LIMITS
     if (Array.isArray(rule.actions) && rule.actions.length > actions) {
         const what = `${withCommas(rule.actions.length)} actions`
@@ -110,10 +106,9 @@ export function checkedSize(rule: RuleParts): { problem: string } | { size: numb
         return { problem: tooLarge(what, values, 'Remove some, or make a second rule.') }
     }
     // A very long text needs no JSON, which takes time. Its length without the marks of the JSON is near enough
-    const length =
-        count.characters > 2 * characters
-            ? count.characters
-            : JSON.stringify([rule.name, ...parts]).length
+    const needsNoJson =
+        count.characters > 2 * characters || (isRough && count.characters <= characters)
+    const length = needsNoJson ? count.characters : JSON.stringify([rule.name, ...parts]).length
     if (length > characters) {
         const what = `${withCommas(length)} characters in all its texts together`
         const over = length - characters

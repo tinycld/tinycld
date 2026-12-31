@@ -200,6 +200,9 @@ const classifications = collection({
         applied_action: text(),
         error: text(),
         created: date({ required: true }),
+        // `created` of the last result that is no preview. A preview takes the row and leaves this as it is, so that the
+        // package hears of that result and of no older one
+        real_created: date(),
     },
     indexes: [
         { fields: ['collection', 'record_id', 'user'], unique: true },

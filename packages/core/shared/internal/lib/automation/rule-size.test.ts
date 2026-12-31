@@ -1,7 +1,6 @@
 import {
     checkedSize,
     countOf,
-    isFarTooLarge,
     LARGEST_SIZE,
     problemOfSize,
     RULE_LIMITS,
@@ -78,7 +77,9 @@ test.each([
     expect(problemOfSize(tooLarge)).toBe(text)
 })
 
-test('the count alone never refuses a rule that is under the limits', () => {
+test('a rough check never refuses a rule that is under the limits', () => {
+    const isRefused = (rule: ReturnType<typeof ruleOf>) =>
+        'problem' in checkedSize(rule, { isRough: true })
     const large = [
         ruleOf(many(MOST_ACTIONS)),
         ruleOf([note(paramsOf(FREE_VALUES))]),
@@ -86,13 +87,13 @@ test('the count alone never refuses a rule that is under the limits', () => {
         // Over the limit by the marks of the JSON only
         withText(FREE + 1),
     ]
-    expect(large.map(isFarTooLarge)).toEqual([false, false, false, false])
+    expect(large.map(isRefused)).toEqual([false, false, false, false])
     const tooLarge = [
         ruleOf(many(MOST_ACTIONS + 1)),
         ruleOf([note(paramsOf(FREE_VALUES + 1))]),
         withText(RULE_LIMITS.characters),
     ]
-    expect(tooLarge.map(isFarTooLarge)).toEqual([true, true, true])
+    expect(tooLarge.map(isRefused)).toEqual([true, true, true])
     for (const rule of tooLarge) expect(problemOfSize(rule)).not.toBeNull()
 })
 

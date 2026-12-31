@@ -3,6 +3,7 @@ import { appendFileSync, globSync, mkdirSync, readFileSync, statSync, writeFileS
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer, type TestServer } from '@ferrobase/client/testing'
 import type {
@@ -430,10 +431,10 @@ beforeEach(async () => {
     asked.length = 0
     replies.length = 0
 })
-afterEach(async () => {
+afterEach(async ({ task }) => {
     release()
     // A test that failed in the middle has work left, and the next tests must not fail with it
-    await settleJobs(server, { expected: () => true })
+    await settleJobs(server, { expected: () => task.result?.state === 'fail' })
 })
 
 interface Start {
@@ -1014,6 +1015,23 @@ describe('a job that runs again', () => {
         // The name of the action is not of the row of the preview
         expect(await savedOf(id)).toMatchObject([{ preview: true, applied_action: null }])
     })
+
+    test('for `onResult` drops a real result that a newer one replaced, also after a preview', async () => {
+        const id = await start({ subject: SURE, mode: 'result throws one time' })
+        // Not `finish`: the next try of the first result must wait until the other two have theirs
+        await server.jobs.idle()
+        await ask({ recordId: id, users: [boss.id] })
+        await server.jobs.idle()
+        await ask({ recordId: id, users: [boss.id], preview: true })
+        await server.jobs.idle()
+        const order = [{ preview: false }, { preview: false }, { preview: true }]
+        expect(await toldOf(id)).toMatchObject(order)
+        expect(await savedOf(id)).toMatchObject([{ preview: true }])
+        await finish(id, RESULT_FAILS)
+        const told = await toldOf(id)
+        expect(told).toMatchObject(order)
+        expect(told).toHaveLength(order.length)
+    })
 })
 
 describe('a function of the package', () => {
@@ -1184,6 +1202,32 @@ describe('a record or a user', () => {
     test('who is a guest gets no classification', async () => {
         await classifyToNothing({ subject: SURE, users: [await newUser('guest')] })
         expect(asked).toEqual([])
+    })
+
+    test('who is a demo user gets no classification, and no text of theirs is sent', async () => {
+        const visitor = await newUser()
+        // Only a seed or a package makes a demo user, and this server has none
+        const [path = ''] = globSync(join(logs, '**/db/data.sqlite'))
+        const database = new DatabaseSync(path)
+        try {
+            database.exec('PRAGMA busy_timeout = 10000')
+            database
+                .prepare('UPDATE users SET demo_package = ? WHERE id = ?')
+                .run('widgets', visitor)
+        } finally {
+            database.close()
+        }
+        await classifyToNothing({ subject: SURE, users: [visitor] })
+        expect(asked).toEqual([])
+        expect(await usage()).toEqual([])
+        expect(await turnsOf(visitor)).toBe(0)
+
+        // The others of the record still get theirs
+        const id = await start({ subject: SURE, users: [visitor, boss.id] })
+        await finish(id)
+        expect(await toldOf(id, visitor)).toEqual([])
+        expect(await toldOf(id)).toMatchObject([{ result: { label: 'Junk' } }])
+        expect(asked).toHaveLength(1)
     })
 })
 

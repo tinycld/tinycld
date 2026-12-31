@@ -14,6 +14,7 @@ CREATE TABLE "core_classifications" (
     "model" TEXT,
     "preview" INTEGER NOT NULL DEFAULT 0 CONSTRAINT "ck_core_classifications_preview" CHECK ("preview" IN (0, 1)),
     "probabilities" TEXT CONSTRAINT "ck_core_classifications_probabilities" CHECK (json_valid("probabilities")),
+    "real_created" INTEGER CONSTRAINT "ck_core_classifications_real_created" CHECK ("real_created" BETWEEN -8640000000000000 AND 8640000000000000),
     "record_id" TEXT NOT NULL,
     "stage" TEXT CONSTRAINT "ck_core_classifications_stage" CHECK ("stage" IN ('metadata', 'full')),
     "user" TEXT NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
