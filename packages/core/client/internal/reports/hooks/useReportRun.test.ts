@@ -6,7 +6,7 @@ import { DbProvider } from '@tinycld/core/client/lib/data-context'
 import type { ResultRow, RunResult } from '@tinycld/core/shared/internal/reports/types'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { fakeReportsServer, refusedAnswer } from '../lib/fake-reports-server'
+import { fakeReportsServer, quietContext, refusedAnswer } from '../lib/fake-reports-server'
 import type { RunBody } from '../lib/run-client'
 import { useReportRun } from './useReportRun'
 
@@ -64,15 +64,15 @@ const body: RunBody = {
     options: { today: '2026-11-07' },
 }
 
-/** Only what the hook uses: the fetch of the user and the cache of the answers. */
+/** Only what the hook uses: the fetch of the user, the cache of the answers and the watch of a run's collections. */
 const wrapperOf = (queryClient: QueryClient) => {
-    const db = { queryClient, fetch: server.fetch, context: {} } as unknown as Db
+    const db = { queryClient, fetch: server.fetch, context: quietContext } as unknown as Db
     return ({ children }: { children: ReactNode }) => createElement(DbProvider, { db }, children)
 }
 
 function renderRun(queryClient = new QueryClient()) {
     const wrapper = wrapperOf(queryClient)
-    return renderHook(() => useReportRun({ body, userId: 'u1' }), { wrapper })
+    return renderHook(() => useReportRun({ body }), { wrapper })
 }
 
 /** Until the live signal of the records exists, the return of the app starts a run again. */
@@ -306,7 +306,7 @@ describe('useReportRun at the return of the app', () => {
         const errors: unknown[] = []
         const queryCache = new QueryCache({ onError: error => errors.push(error) })
         const asked = server.requests.length
-        renderHook(() => useReportRun({ body: null, userId: 'u1' }), {
+        renderHook(() => useReportRun({ body: null }), {
             wrapper: wrapperOf(new QueryClient({ queryCache })),
         })
         signal()
@@ -433,10 +433,10 @@ describe('useReportRun after a fold', () => {
 
     function renderFold() {
         const wrapper = wrapperOf(new QueryClient())
-        return renderHook(
-            ({ runBody }: { runBody: RunBody }) => useReportRun({ body: runBody, userId: 'u1' }),
-            { wrapper, initialProps: { runBody: collapsed } }
-        )
+        return renderHook(({ runBody }: { runBody: RunBody }) => useReportRun({ body: runBody }), {
+            wrapper,
+            initialProps: { runBody: collapsed },
+        })
     }
 
     async function expandAll(fold: ReturnType<typeof renderFold>) {

@@ -288,6 +288,44 @@ test.describe('the report view', () => {
         }
     })
 
+    test('a Refresh that fails keeps the figures and says so, until Retry gets them', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        let failure: number | undefined
+        // The answer has the manual mark, so the report has its Refresh button
+        await p.route('**/api/salesstub/reports/run', async route => {
+            if (failure) {
+                await route.fulfill({ status: failure, json: { message: 'no' } })
+                return
+            }
+            const response = await route.fetch()
+            await route.fulfill({
+                response,
+                json: { ...(await response.json()), manual: true, topics: [] },
+            })
+        })
+        await seedSales(p)
+        await makeReport(p, false)
+        const line = p.getByTestId('report-refresh-failed')
+        const figure = p.getByTestId('report-table').getByText('Beta', { exact: true })
+        await expect(figure).toBeVisible()
+        await expect(line).toHaveCount(0)
+
+        for (const status of [500, 429]) {
+            failure = status
+            await p.getByTestId('report-refresh').click()
+            await expect(line).toContainText(
+                'Could not refresh. These figures are from the last run.'
+            )
+            await expect(figure).toBeVisible()
+            failure = undefined
+            await p.getByTestId('report-refresh-retry').click()
+            await expect(line).toHaveCount(0)
+            await expect(figure).toBeVisible()
+        }
+    })
+
     test('Customize changes the number format and hides a column', async ({ p }) => {
         await makeReport(p, false)
         await expect(await cellOf(p, 'amount', 'Alpha')).toHaveText('1,500.00')

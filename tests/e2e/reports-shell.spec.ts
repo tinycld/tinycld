@@ -1,12 +1,16 @@
 // The list of the reports, the share dialog, and the states of the report screen that need no run. The run of a report
 // and the builder have their own specs.
 import type { Browser, Page } from '@playwright/test'
+import { newMemberOf } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
+    appShell,
     login,
     loginAs,
     PHONE,
     signInAsCollaborator,
+    signInWith,
+    signOut,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
     TEST_USER_NAME,
@@ -516,6 +520,31 @@ test('the hub shows when this device last ran a report, also on a card of a phon
     await page.setViewportSize(PHONE)
     await expect(page.getByTestId('reports-hub-heading-row')).toHaveCount(0)
     await expect(hubRow(page, SHIPPED_TITLE)).toContainText('just now')
+})
+
+test('a sign-out removes what this device knows of the reports that the person ran', async ({
+    page,
+    server,
+}) => {
+    const first = await newMemberOf(server)
+    const second = await newMemberOf(server)
+    const saved = () =>
+        page.evaluate(() => JSON.stringify(Object.entries(localStorage).map(entry => entry.join())))
+
+    await loginAs(page, first.email, first.password)
+    await openReportsHub(page)
+    await tab(page, 'published').click()
+    await hubRow(page, SHIPPED_TITLE).click()
+    await expect(page.getByTestId('report-export-open')).toBeEnabled()
+    const report = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+    await expect.poll(saved).toContain(report)
+
+    await page.getByTestId('report-back').click()
+    await signOut(page)
+    await signInWith(page, second.email, second.password)
+    await expect(appShell(page)).toBeVisible()
+    expect(await saved()).not.toContain(report)
+    expect(await saved()).not.toContain(first.id)
 })
 
 // The phone draws cards in place of rows, and the menu and the dialog are sheets
