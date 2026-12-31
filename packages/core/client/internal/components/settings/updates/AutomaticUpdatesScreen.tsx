@@ -11,19 +11,16 @@ import {
 } from '@tinycld/core/client/internal/components/settings/updates/SettingRows'
 import { UpdateWindowFields } from '@tinycld/core/client/internal/components/settings/updates/UpdateWindowFields'
 import { useUpdateForm } from '@tinycld/core/client/internal/components/settings/updates/use-update-form'
+import { useUpdateSettings } from '@tinycld/core/client/internal/components/settings/updates/use-update-settings'
 import {
     FIXED_TEXT,
     settingStateOf,
 } from '@tinycld/core/client/internal/lib/operator/setting-state'
-import {
-    type UpdateSettings,
-    type UpdateValues,
-    updateSettingsOf,
+import type {
+    UpdateSettings,
+    UpdateValues,
 } from '@tinycld/core/client/internal/lib/operator/update-window'
-import {
-    useOperatorRead,
-    useRefreshOperator,
-} from '@tinycld/core/client/internal/lib/operator/use-operator'
+import { useRefreshOperator } from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { type Control, Toggle } from '@tinycld/core/client/ui/form'
 import { useFocusEffect } from 'one'
@@ -49,25 +46,13 @@ export function AutomaticUpdatesScreen() {
     )
 }
 
-function useUpdateSettings() {
-    const { data, isError, refetch } = useOperatorRead('settings', async operator => {
-        const { keys } = await operator.settings()
-        return keys
-    })
+function Updates() {
+    const { settings, isError, retry } = useUpdateSettings()
     const refresh = useRefreshOperator()
     // On native the screen stays below the next one, and another device can change a value or an update can run
     useFocusEffect(() => {
         void refresh()
     }, [refresh])
-    return {
-        settings: data === undefined ? undefined : updateSettingsOf(data),
-        isError,
-        retry: () => void refetch(),
-    }
-}
-
-function Updates() {
-    const { settings, isError, retry } = useUpdateSettings()
     if (settings === undefined) {
         return (
             <LoadingOrFailure

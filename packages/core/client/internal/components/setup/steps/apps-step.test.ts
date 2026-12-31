@@ -33,6 +33,11 @@ const given = vi.hoisted(() => ({
         retry: () => {},
     },
     decide: vi.fn(),
+    updates: { settings: undefined as object | undefined, isError: false },
+}))
+// The question about automatic updates reads the server; `tests/e2e/setup-updates.spec.ts` has it
+vi.mock('@tinycld/core/client/internal/components/settings/updates/use-update-settings', () => ({
+    useUpdateSettings: () => ({ ...given.updates, retry: () => {} }),
 }))
 vi.mock('@tinycld/core/client/lib/packages', () => ({ useSortedPackages: () => given.apps }))
 vi.mock('@tinycld/core/client/lib/use-current-role', () => ({ useCurrentRole: () => given.role }))
@@ -59,6 +64,7 @@ vi.mock('@tinycld/core/client/internal/lib/terms/use-package-terms', () => ({
 beforeEach(() => {
     given.apps = [SHOP, STOCK]
     given.hidden = new Set()
+    given.updates = { settings: undefined, isError: false }
     given.role = { isReady: true, isError: false, isOwner: true }
     Object.assign(given.terms, { entries: [], unreadable: [], isReady: true })
     given.setHidden.mockClear()
@@ -83,9 +89,21 @@ describe('the step shows', () => {
         expect(isVisible()).toBe(false)
     })
 
-    it('not when there is no app to choose, also before the role is known', () => {
+    it('with no app, only when the owner can turn automatic updates on', () => {
         given.apps = []
-        given.role.isReady = false
+        given.updates = { settings: { auto: { writable: true } }, isError: false }
+        expect(isVisible()).toBe(true)
+        given.updates.settings = { auto: { writable: false } }
+        expect(isVisible()).toBe(false)
+        // The user cannot read the setting
+        given.updates.settings = {}
+        expect(isVisible()).toBe(false)
+    })
+
+    it('with no app, after the settings are read, and the setup does not wait for a failed read', () => {
+        given.apps = []
+        expect(isVisible()).toBeUndefined()
+        given.updates.isError = true
         expect(isVisible()).toBe(false)
     })
 

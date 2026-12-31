@@ -12,9 +12,9 @@ import {
     PHONE,
     TEST_USER_PASSWORD,
 } from './helpers'
+import { SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
 
 const ZONE = 'Europe/Berlin'
-const SETTINGS_ROUTE = '/api/ferrobase/v1/operator/settings'
 const FIXED = 'This setting cannot be changed in the app.'
 const DEPLOYMENT = 'The configuration of the server sets this value. Change it there.'
 
@@ -32,24 +32,13 @@ async function saved(page: Page): Promise<void> {
     await expect(save(page)).toHaveText('Save')
 }
 
-/** The keys of the settings that the page writes, in their order. */
-function watchWrites(page: Page): string[] {
-    const keys: string[] = []
-    page.on('request', request => {
-        const { pathname } = new URL(request.url())
-        if (request.method() !== 'PUT' || !pathname.startsWith(`${SETTINGS_ROUTE}/`)) return
-        keys.push(pathname.slice(SETTINGS_ROUTE.length + 1))
-    })
-    return keys
-}
-
 for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
     test(`the owner turns automatic updates on and off, at ${viewport.width} px`, async ({
         page,
         startSecondServer,
     }) => {
         const server = await startSecondServer()
-        const writes = watchWrites(page)
+        const writes = watchSettingWrites(page)
         await page.setViewportSize(viewport)
         await login(page, { startAt: server.url })
         await openSettingsItem(page, 'Automatic updates')
@@ -124,7 +113,7 @@ test('a value of the configuration of the server shows, and cannot be changed', 
     startSecondServer,
 }) => {
     const server = await withSettings({ FERROBASE_UPGRADES_AUTO: 'on' }, () => startSecondServer())
-    const writes = watchWrites(page)
+    const writes = watchSettingWrites(page)
     await login(page, { startAt: server.url })
     await openSettingsItem(page, 'Automatic updates')
     await expect(page.getByTestId('updates-auto-value')).toHaveText('On')

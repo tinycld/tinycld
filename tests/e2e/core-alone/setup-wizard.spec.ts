@@ -1,11 +1,13 @@
-// The setup steps of a new server. This app has no feature package, so it has no app to choose: `../setup-steps.spec.ts`
-// has the Apps step. A test that saves has a server of its own, because the state of the setup is one for each server.
+// The setup steps of a new server. This app has no feature package, so its Apps step has no app to choose, only the
+// question about automatic updates for the owner: `../setup-steps.spec.ts` has the step with apps. A test that saves has
+// a server of its own, because the state of the setup is one for each server.
 import type { Page } from '@playwright/test'
 import { newMemberOf } from '../harness/accounts'
 import { expect, type TestServer, test } from '../harness/test'
 import { untilIdle } from '../held-files'
 import { holdWrites, watchSaves } from '../held-writes'
 import { appShell, clearSession, login, loginAs, PHONE } from '../helpers'
+import { watchSettingWrites } from '../operator-writes'
 import { drawPicture } from '../pictures'
 import { serverSwitch } from '../server-switch'
 import {
@@ -21,11 +23,12 @@ import {
     setupDone,
     setupStep,
     setupWorkspaceName,
+    skipSetupStep,
 } from '../setup-helpers'
 
 test.use({ seedEnv: 'test-setup' })
 
-const WORKSPACE = CORE_STEP_IDS.workspace
+const { workspace: WORKSPACE, apps: APPS } = CORE_STEP_IDS
 
 const openSetup = (page: Page, server: TestServer) =>
     login(page, { startAt: `${server.url}/`, landed: setupStep(page, WORKSPACE) })
@@ -50,14 +53,17 @@ test('a new organization is set up, left and opened again', async ({ page, start
     await setupWorkspaceName(page).fill('Harbor Dental')
     await page.getByTestId('brand-color-input').fill('#1E40AF')
     await continueSetupStep(page, WORKSPACE)
+    await expectSetupStep(page, APPS)
+    await continueSetupStep(page, APPS)
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')
     await expect(heading(page)).toBeFocused()
     // Without the row of the setup, a name says that the setup is not for this server
-    await expect.poll(() => saves).toHaveLength(3)
+    await expect.poll(() => saves).toHaveLength(4)
     expect(saves[0]).toContain('setup.wizard')
     expect(saves[1]).toContain('"Harbor Dental"')
     expect(saves[1]).toContain('"#1e40af"')
     expect(saves[2]).toContain(WORKSPACE)
+    expect(saves[3]).toContain(APPS)
 
     await clearSession(page)
     // Not the first step
@@ -177,7 +183,7 @@ test('a refused save keeps the step and its text, and a second press sends nothi
     await expect(refusal).toHaveCount(0)
     writes.stop()
     await continueSetupStep(page, WORKSPACE)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, APPS)
 })
 
 test('a loss of the connection keeps the text, and the save works when it is back', async ({
@@ -196,6 +202,7 @@ test('a loss of the connection keeps the text, and the save works when it is bac
     await expect(next).toBeEnabled({ timeout: 10_000 })
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await next.click()
+    await continueSetupStep(page, APPS)
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')
 })
 
@@ -207,10 +214,15 @@ test('the browser goes back to a step, and the list opens one', async ({
     await openSetup(page, server)
     await setupWorkspaceName(page).fill('Harbor')
     await continueSetupStep(page, WORKSPACE)
+    await continueSetupStep(page, APPS)
     await expect(setupDone(page)).toBeVisible()
+    await page.goBack()
+    await expectSetupStep(page, APPS)
     await page.goBack()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor')
     await expect(heading(page)).toBeFocused()
+    await page.goForward()
+    await expectSetupStep(page, APPS)
     await page.goForward()
     await setupDone(page).waitFor()
     await page.getByRole('link', { name: 'Organization, done' }).click()
@@ -227,7 +239,7 @@ test('after Skip and a Back, the focus is on the heading, and Space does not ski
     const server = await startSecondServer()
     await openSetup(page, server)
     await setupStep(page, WORKSPACE).getByTestId(SETUP_SKIP_TEST_ID).press('Enter')
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, APPS)
     await expect(heading(page)).toBeFocused()
     await page.goBack()
     await expect(setupStep(page, WORKSPACE)).toBeVisible()
@@ -261,6 +273,7 @@ for (const viewport of [
         await expect(page.getByText('Enter a name')).toBeVisible()
         await page.keyboard.type('Harbor Dental')
         await continueSetupStep(page, WORKSPACE)
+        await continueSetupStep(page, APPS)
         await expect(setupDone(page)).toContainText('Harbor Dental')
     })
 }
@@ -282,21 +295,44 @@ test('a step whose file does not come does not stop the setup', async ({
     })
     // The app waits between its tries for the file, and the test does not
     await page.clock.install()
-    const landed = page.getByRole('progressbar').or(setupDone(page)).first()
+    const landed = page.getByRole('progressbar').or(setupStep(page, APPS)).first()
     await login(page, { startAt: `${server.url}/`, landed })
     await expect.poll(() => refused).toBeGreaterThan(0)
-    const failure = page.getByTestId('setup-steps-failure')
     await expect(async () => {
         await page.clock.fastForward(5_000)
-        await expect(failure).toBeVisible({ timeout: 100 })
+        await expect(setupStep(page, APPS)).toBeVisible({ timeout: 100 })
     }).toPass()
+    // The last page says that a step is absent
+    await skipSetupStep(page, APPS)
+    const failure = page.getByTestId('setup-steps-failure')
     await expect(setupDone(page)).toBeVisible()
+    await expect(failure).toBeVisible()
     await page.unroute(file)
     await failure.getByRole('button', { name: 'Try again' }).click()
     await expect(failure).toHaveCount(0)
     await page.getByRole('link', { name: 'Organization, not done' }).click()
     await expectSetupStep(page, WORKSPACE)
 })
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    test(`with no app, the Apps step asks only about automatic updates, at ${viewport.width} px`, async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        const writes = watchSettingWrites(page)
+        await page.setViewportSize(viewport)
+        await openSetup(page, server)
+        await skipSetupStep(page, WORKSPACE)
+        await expectSetupStep(page, APPS)
+        await expect(heading(page)).toHaveText('Automatic updates')
+        await expect(page.getByRole('checkbox')).toHaveCount(0)
+        await page.getByTestId('setup-updates-auto').click()
+        await continueSetupStep(page, APPS)
+        await expect(setupDone(page)).toBeVisible()
+        expect(writes.at(-1)).toBe('upgrades.auto')
+    })
+}
 
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE })
@@ -308,6 +344,9 @@ test.describe('on a phone', () => {
         expect(await width()).toBe(PHONE.width)
         await setupWorkspaceName(page).fill('Harbor Dental')
         await continueSetupStep(page, WORKSPACE)
+        await expectSetupStep(page, APPS)
+        expect(await width()).toBe(PHONE.width)
+        await continueSetupStep(page, APPS)
         await expect(setupDone(page)).toBeVisible()
         expect(await width()).toBe(PHONE.width)
         await openAppFromSetup(page)

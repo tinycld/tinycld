@@ -24,16 +24,25 @@ function shownError(error: unknown) {
     return text === undefined ? error : new UserError(text)
 }
 
+interface UpdateFormOptions {
+    /** Off where no input shows the window and the zone: a value of the server there must not stop the save. */
+    checksTimes?: boolean
+    onSaved?: () => void
+}
+
 /** The form of the automatic updates, and its save. */
-export function useUpdateForm(settings: UpdateSettings) {
+export function useUpdateForm(
+    settings: UpdateSettings,
+    { checksTimes = true, onSaved }: UpdateFormOptions = {}
+) {
     const write = useOperatorWrite()
     const refresh = useRefreshOperator()
     const { withProof, dialog } = useReauth()
     const values = updateValuesOf(settings, readerTimeZone())
     const live = useLiveForm<UpdateValues>({
         schema: updateSchema({
-            window: settings.window?.writable === true,
-            timeZone: settings.timeZone?.writable === true,
+            window: checksTimes && settings.window?.writable === true,
+            timeZone: checksTimes && settings.timeZone?.writable === true,
         }),
         name: 'core.upgrades',
         values,
@@ -58,7 +67,10 @@ export function useUpdateForm(settings: UpdateSettings) {
                 await refresh()
             }
         },
-        onSuccess: (_saved, changes) => live.markSaved(changes),
+        onSuccess: (_saved, changes) => {
+            live.markSaved(changes)
+            onSaved?.()
+        },
         onError: (error, changes) => live.onError(shownError(error), changes),
     })
     const canSave = live.isDirty && !save.isPending && !live.isReading
@@ -72,6 +84,7 @@ export function useUpdateForm(settings: UpdateSettings) {
         proofDialog: dialog,
         refusal: errors.root?.message,
         canSave,
+        isDirty: live.isDirty,
         isSaving: save.isPending,
         // The button disables itself. This also stops the Enter key.
         save: () => {
