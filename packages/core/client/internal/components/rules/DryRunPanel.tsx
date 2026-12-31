@@ -25,6 +25,8 @@ export function DryRunPanel({ form, trigger }: DryRunPanelProps) {
     // Such a trigger has no records
     if (trigger === undefined || trigger.synthetic !== undefined) return null
     const { triggerConfig, conditions, scope } = form.draft
+    // A test of other conditions than the stored ones would say something false
+    if (conditions.unread !== undefined) return null
     const request: DryRunRequest = {
         trigger: trigger.ref,
         triggerConfig,

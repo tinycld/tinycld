@@ -68,7 +68,7 @@ interface MarkedWrite {
     mark: Mark
     /**
      * The name of the transaction in the job of the step. Without one, Ferrobase knows it by its place among such calls:
-     * a job that runs again then gets the answer of another write at this place, and does not run this one.
+     * when a job that runs again makes other writes, it is a new write there, and its work can be done a second time.
      */
     key: string
     server: Pick<EngineServer, 'kv' | 'log'>

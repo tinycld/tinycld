@@ -71,8 +71,8 @@ function actionsByUid(rule: Rule | null) {
 }
 
 /** Refuses a rule that is over a limit, and gives the size of each other one. */
-function checkSize(rule: Rule): number {
-    const checked = checkedSize(rule)
+function checkSize(rule: Rule, options?: { isRough: boolean }): number {
+    const checked = checkedSize(rule, options)
     if ('problem' in checked) throw reject('too_large', checked.problem, { field: 'actions' })
     return checked.size
 }
@@ -103,8 +103,8 @@ function checkParts(record: Rule, old: Rule | null) {
     const areActionsSame = old !== null && isSame(record.actions, old.actions)
     const hasNewSize =
         hasNewConfig || hasNewConditions || !areActionsSame || record.name !== old?.name
-    // First, because the time of all that follows goes with the size. `save` checks the form that it stores again
-    if (hasNewSize) checkSize(record)
+    // First, because the time of all that follows goes with the size. `save` checks the form that it stores in full
+    if (hasNewSize) checkSize(record, { isRough: true })
 
     if (hasNewConfig) {
         const triggerConfig = parsed(triggerConfigSchema, config, 'trigger_config')

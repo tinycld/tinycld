@@ -36,6 +36,8 @@ export function SecretInput(props: SecretInputProps) {
                 secureTextEntry
                 // Not the password of the user, which a browser would offer
                 autoComplete="new-password"
+                // Else iOS offers a strong password of its own and takes the typed letters
+                textContentType="none"
                 autoCapitalize="none"
                 autoCorrect={false}
                 className={`rounded-lg border bg-background px-2.5 py-1.5 text-sm text-foreground ${border} ${touchTarget}`}
