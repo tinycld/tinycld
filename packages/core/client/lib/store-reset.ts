@@ -62,8 +62,10 @@ export function resetOnUserChange<T>(store: ResettableStore<T>): void {
         const before = lastOwner
         lastOwner = owner
         hadUser ||= owner !== null
-        // The first sign-in after a start of the app takes nothing from the user who saved it
-        const isReset = before !== null || (owner !== null && savedOwner?.isOther(owner))
+        // The first sign-in after a start of the app takes nothing from the user who saved it. A new `Db` of the same
+        // user takes nothing either: the app connects again after the server refused its version
+        const isReset =
+            (before !== null && before !== owner) || (owner !== null && savedOwner?.isOther(owner))
         try {
             if (isReset) store.setState(store.getInitialState(), true)
             // Only after a reset that was saved: until then the saved content is of the user before

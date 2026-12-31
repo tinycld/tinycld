@@ -222,7 +222,7 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
 | Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
 
-**Raw writes of a signed-in user are not superuser writes.** A spec makes them with `auth.fetch` of `ownerOf` (`tests/e2e/harness/accounts.ts`), on the data API of the server, only for a setup that the test is not about. A comment in the spec says why.
+**Raw writes of a signed-in user are not superuser writes.** A spec makes them with `auth.fetch` of `ownerOf` (`tests/e2e/harness/accounts.ts`), on the data API of the server, or with a route of a fixture package as the user. It does so only for a setup that the test is not about. A comment in the spec says why.
 
 | Setup | File | Why not through the UI |
 |---|---|---|
@@ -230,6 +230,8 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | A label that an API token made | `tests/e2e/audit-log.spec.ts` | A program makes it, and no screen does |
 | An access to an app that was there and is gone, of a person with no name | `tests/e2e/audit-log.spec.ts` | The test is about its entries in the log |
 | A setting with a secret | `tests/e2e/audit-log.spec.ts` | No screen of core stores one |
+| Two report drafts of a user, with the route of `notestub` as that user | `tests/e2e/account-access.spec.ts` | No screen makes a report yet |
+| Published, shared and draft reports, and one draft for a count that fails, with the route of `notestub` as the person who leaves | `tests/e2e/member-remove.spec.ts` | No screen makes a report yet |
 
 ## Stubs for unit tests
 

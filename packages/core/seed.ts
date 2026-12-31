@@ -72,7 +72,24 @@ export default defineSeed(async ctx => {
     if (ctx.env === 'test-many-users') await seedManyUsers(ctx)
     if (ctx.env === 'test-notifications') await seedNotifications(ctx)
     if (ctx.env === 'test-many-labels') await seedManyLabels(ctx)
+    if (ctx.env === 'test-large-group') await seedLargeGroup(ctx)
 })
+
+/** A group `Large crew` of `Crew 01` to `Crew 60`: more than one screen of its list shows. */
+async function seedLargeGroup(ctx: SeedContext): Promise<void> {
+    const group = ctx.id('large-crew')
+    await ctx.put('user_groups', { id: group, name: 'Large crew', description: '' })
+    for (let index = 1; index <= 60; index++) {
+        const number = String(index).padStart(2, '0')
+        const { id } = await ctx.users.create({
+            email: `crew${number}@tinycld.org`,
+            name: `Crew ${number}`,
+            role: 'member',
+            password: 'TestUser1234!',
+        })
+        await ctx.put('group_members', { id: ctx.id(`crew-${number}`), group_id: group, user: id })
+    }
+}
 
 /**
  * A report whose source no package has, for `tests/e2e/reports-shell.spec.ts`. The server marks it as broken when it

@@ -18,6 +18,8 @@ export interface Shortcut {
      * stops the browser's Save page while the screen offers no save).
      */
     isUnlisted?: boolean
+    /** A repeat of a held key does not run it. The matcher still takes the key, so the browser does not get it. */
+    isOncePerPress?: boolean
     run: (e: ShortcutEvent) => void
     /**
      * Which scope instance owns this shortcut. Stamped by `useRegisterShortcut`

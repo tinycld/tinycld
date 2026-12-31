@@ -53,6 +53,8 @@ export function useButtonShortcut({ label, shortcut, isDisabled, onPress, scopeO
             allowInInputs,
             group,
             description: label,
+            // The first press can open a dialog, and a repeat would answer it
+            isOncePerPress: true,
             when: () => !latest.current.isDisabled && !latest.current.isHeld?.(),
             run: () => latest.current.onPress(),
         }),
