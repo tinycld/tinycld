@@ -346,25 +346,26 @@ test('with no answer of the server, the form says that the other devices can sti
     await expect(notice(page)).toHaveText(ENDED)
 })
 
-test('a user who is signed in again before the failure reads it in the app', async ({
+test('a user who is signed in again while the request is held reads the failure in the app', async ({
     page,
     newMember,
 }) => {
     const { email, password } = await newMember()
     await loginAs(page, email, password)
     await openAccountSecurity(page)
-    const fail = await holdRequest(page, 'abort')
+    // Never released: a sign-in does not wait for it
+    await holdRequest(page, 'abort')
     await button(page).click()
     await confirm(page).click()
     await expect(notice(page)).toHaveText(WAITING)
     await signInWith(page, email, password)
     await expect(appShell(page)).toBeVisible()
-    await expect(page.getByTestId('toast-card')).toHaveCount(0)
+    // The sign-in stops the held request (Ferrobase, gap G175), so the failure is known at once
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toBeVisible()
     // Away from Security, to see that the button of the message opens it
     await openSettingsItem(page, 'Profile')
     await expect(button(page)).toHaveCount(0)
-    fail()
-    const toast = page.getByTestId('toast-card')
     await expect(toast).toContainText(
         'The server did not confirm that your other devices are signed out'
     )

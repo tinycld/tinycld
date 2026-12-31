@@ -22,9 +22,6 @@ const EMAIL = 'user@tinycld.org'
 const OTHER_EMAIL = 'collaborator@tinycld.org'
 const PASSWORD = 'TestUser1234!'
 
-/** After two lost answers the client sends nothing for 4 to 6 s. The start asks it again 1, 3 and 7 s after them. */
-const NEXT_START_MS = 7_000
-
 let server: TestServer
 
 beforeAll(async () => {
@@ -174,19 +171,57 @@ test('two lost answers keep the user', async () => {
     await untilDone(seen, 2)
     await advance(REFRESH_TIMEOUT_MS)
     await untilPasses(() => expect(session.problem).toBe('unreachable'))
-    await advance(NEXT_START_MS)
-    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    await untilSignedIn(session)
     expect(seen.statuses).toEqual([200, 200, 200])
     expect(await session.auth.listSessions()).not.toEqual([])
 })
 
+/** Moves the clock of the client on until the user is known: each retry of a start first asks the real server. */
+const untilSignedIn = (session: Session) =>
+    untilPasses(async () => {
+        await advance(1_000)
+        await realWait(50)
+        expect(session.auth.state).toBe('signedIn')
+    })
+
+/** As `advance`, in steps of a second with real time between them, so that a health check has its answer. */
+async function passTime(ms: number) {
+    for (let passed = 0; passed < ms; passed += 1_000) {
+        await advance(1_000)
+        await realWait(20)
+    }
+}
+
 // The server permits only some lost answers of one token, so the retries of the start must not end the waits of the client
-test('the retries of a start that gets no answer send nothing while the client waits', async () => {
+test('a server that answers its health check and loses each renewal gets no extra request', async () => {
     const offline: Fate = () => Promise.reject(new TypeError('no network'))
     const { seen } = await startWith(...Array<Fate>(20).fill(offline))
     // Two requests at once, two after the first wait of 4 to 6 s, and the next after a wait of 12 to 18 s
-    await advance(18_000)
+    await passTime(18_000)
     expect(seen.sent).toBe(4)
+})
+
+test('a start during an outage renews at the first health check that answers', async () => {
+    const storage = memoryStorage()
+    await open(storage).signIn(EMAIL, PASSWORD)
+    let isUp = false
+    const { fetch } = globalThis
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (!isUp) throw new TypeError('no network')
+        return fetch(input, init)
+    })
+    onTestFinished(() => requests.mockRestore())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const session = open(storage)
+    releaseTimersAtEnd()
+    // By now the client waits 36 s or more before its next renewal
+    await advance(40_000)
+    expect(session.problem).toBe('unreachable')
+
+    isUp = true
+    // To the next retry of the start
+    await advance(5_000)
+    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
 })
 
 test('two answers that are cut at once keep the user, and the next request goes out after a wait', async () => {
@@ -195,8 +230,7 @@ test('two answers that are cut at once keep the user, and the next request goes 
     await advance(3_000)
     expect(seen.sent).toBe(2)
     expect(session.auth.state).toBe('unknown')
-    await advance(NEXT_START_MS - 3_000)
-    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    await untilSignedIn(session)
     expect(seen.statuses).toEqual([200, 200, 200])
 })
 
@@ -206,8 +240,7 @@ test('the user stays signed in when no request reached the server, and the netwo
     await untilPasses(() => expect(seen.sent).toBe(2))
     await advance(REFRESH_TIMEOUT_MS)
     await untilPasses(() => expect(session.problem).toBe('unreachable'))
-    await advance(NEXT_START_MS)
-    await untilPasses(() => expect(session.auth.state).toBe('signedIn'))
+    await untilSignedIn(session)
     expect(seen.sent).toBe(3)
 })
 

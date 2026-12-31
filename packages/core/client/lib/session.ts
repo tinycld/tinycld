@@ -16,6 +16,7 @@ import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-val
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     getResolvedAddress,
+    probeServer,
     subscribeResolvedAddress,
 } from '@tinycld/core/client/lib/server-address'
 import { removeServer, type SavedServer, useServersStore } from '@tinycld/core/client/lib/servers'
@@ -50,6 +51,7 @@ export interface Session {
 
 // The waits before the start asks again, while the user is not known. The last one repeats.
 const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
+const HEALTH_TIMEOUT_MS = 3_000
 
 /** A store of this device failed. The server also has an error with the code `storage`, for its own database. */
 export class DeviceStorageError extends FerrobaseError {
@@ -148,13 +150,31 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
     let loggedCode: string | null = null
     let isClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    // The server did not answer the health check of a retry, and no retry got an answer since
+    let wasAway = false
+
+    /**
+     * The request of a retry. The first retry that the server answers again after an outage ends the wait of the client:
+     * the client can else wait more than a minute. Only a health check that failed counts: a server that answers it and
+     * loses the answers of renewals must get no extra one.
+     */
+    async function retryRenewal(): Promise<void> {
+        const isAnswered = await probeServer(url, HEALTH_TIMEOUT_MS).then(
+            () => true,
+            () => false
+        )
+        if (isClosed) return
+        const isBack = isAnswered && wasAway
+        wasAway = !isAnswered
+        await (isBack ? auth.renewNow() : auth.accessToken())
+    }
 
     /** One attempt. The answer tells why the user is not known, when that is so after it. */
     async function attempt(): Promise<SessionProblem> {
         const isFirst = !hasStarted
         hasStarted = true
         try {
-            await (isFirst ? auth.start() : auth.accessToken())
+            await (isFirst ? auth.start() : retryRenewal())
         } catch (error) {
             // Ferrobase takes each other error for the network
             if (!(error instanceof FerrobaseError)) return 'unreachable'
