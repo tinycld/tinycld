@@ -76,6 +76,10 @@ test('two people type in one document and see each other', async ({
     await expect(avatarsOf(other.page)).toHaveCount(1)
     await expect(caretOf(page, bea.name)).toBeVisible()
     await expect(caretOf(other.page, ann.name)).toBeVisible()
+    // The view around the text cuts what is above it, and both carets are on the first line
+    const nameBox = await caretOf(page, bea.name).boundingBox()
+    const textBox = await body(page).boundingBox()
+    expect(nameBox?.y).toBeGreaterThanOrEqual(textBox?.y ?? Number.POSITIVE_INFINITY)
     // All is saved, so there is nothing to say, and both parts of the page have the one room
     await expect(statusOf(page)).toHaveText('')
     await expect(page.getByTestId('live-second')).toHaveText('synced, can edit')

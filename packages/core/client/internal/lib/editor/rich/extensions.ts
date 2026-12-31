@@ -31,7 +31,7 @@ import {
 } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { PastedTableHeader } from './pasted-table'
-import { awarenessForCarets } from './remote-carets'
+import { awarenessForCarets, RoomForCaretNames } from './remote-carets'
 import { SubmitShortcut } from './submit-shortcut'
 import { UnreadableText } from './unreadable-text'
 
@@ -194,7 +194,8 @@ export function buildRichEditorExtensions(
                         ),
                     },
                     user: collab.user,
-                })
+                }),
+                RoomForCaretNames
             )
         }
     }

@@ -14,6 +14,7 @@ afterEach(() => {
 
 function setup(origin: { x: number; y: number } | null = { x: 10, y: 100 }) {
     const give = vi.fn()
+    const giveEarly = vi.fn()
     /** For each focus that the page got, if it was the first one of its edit. */
     const firsts: boolean[] = []
     const input = createFocusInput()
@@ -24,10 +25,11 @@ function setup(origin: { x: number; y: number } | null = { x: 10, y: 100 }) {
             give(position)
             firsts.push(isFirst)
         },
+        giveEarly,
     })
     focus.setWritable(true)
     focus.watchInput()
-    return { give, firsts, focus, input }
+    return { give, giveEarly, firsts, focus, input }
 }
 const settle = () => vi.advanceTimersByTimeAsync(SETTLE_MS)
 
@@ -239,7 +241,12 @@ test('a page that lost the focus in a move, and did not say it yet, is waited fo
 
 test('the hidden input is wanted while the editor is measured, and a new edit ends that', async () => {
     const input = createFocusInput()
-    const focus = createPageFocus({ input, place: () => new Promise(() => {}), give: vi.fn() })
+    const focus = createPageFocus({
+        input,
+        place: () => new Promise(() => {}),
+        give: vi.fn(),
+        giveEarly: vi.fn(),
+    })
     focus.setWritable(true)
     focus.show()
     await settle()
@@ -250,6 +257,45 @@ test('the hidden input is wanted while the editor is measured, and a new edit en
     focus.reset()
     focus.setWritable(true)
     expect(input.isWanted()).toBe(false)
+})
+
+test('the page gets the early keys after its focus', async () => {
+    const { focus, input, give, giveEarly } = setup()
+    focus.show()
+    focus.focus('end')
+    input.noteFocus(true)
+    input.noteText('he')
+    await settle()
+    expect(give).toHaveBeenCalledOnce()
+    expect(giveEarly).not.toHaveBeenCalled()
+    input.noteFocus(false)
+    expect(giveEarly.mock.calls).toEqual([['he']])
+})
+
+test('the keys of a move go to the page also when it says that it has the focus before the blur', async () => {
+    const { focus, input, giveEarly } = setup()
+    const leave = focus.show()
+    await settle()
+    focus.note(true)
+    leave()
+    focus.show()
+    input.noteFocus(true)
+    input.noteText('he')
+    await settle()
+    focus.note(true)
+    input.noteFocus(false)
+    expect(giveEarly.mock.calls).toEqual([['he']])
+})
+
+test('the user who goes to another input takes no early keys to the page', async () => {
+    const { focus, input, giveEarly } = setup()
+    focus.show()
+    focus.focus('end')
+    input.noteFocus(true)
+    input.noteText('he')
+    input.noteFocus(false)
+    await settle()
+    expect(giveEarly).not.toHaveBeenCalled()
 })
 
 test('an edit after one with no focus waits for nothing', () => {

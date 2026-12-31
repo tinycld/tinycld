@@ -15,6 +15,7 @@ import {
     APP_FOCUS,
     APP_INIT,
     APP_KEYBOARD_INSET,
+    APP_TYPED,
     FORMAT_SET_EDITABLE,
     STATE_UPDATE,
     UI_CARET,
@@ -38,6 +39,7 @@ import { EscapeKey } from '../escape-key'
 import { buildRichEditorExtensions } from '../extensions'
 import { isDragOfText, shareFiles, withoutLocalPictures } from '../extract-image-files'
 import { mentionsAsText } from '../mention-node'
+import { createEarlyKeys, type EarlyKeys } from './early-keys'
 import { createKeptSelection, type KeptSelection } from './kept-selection'
 import {
     APP_CONFIGURE,
@@ -96,6 +98,7 @@ interface Mounted {
     memory: StartMemory
     shared: PageSharedDocument | null
     kept: KeptSelection
+    early: EarlyKeys
     /** The last read of this surface is done. What the user types after it is for the next surface. */
     isHandedOver: boolean
     /** The last text that the host got. The start is the same for the whole edit, so it is written one time. */
@@ -337,6 +340,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             memory,
             shared,
             kept: createKeptSelection(editor, () => next.showState()),
+            early: createEarlyKeys(editor),
             isHandedOver: false,
             posted: null,
             answerState: () => {},
@@ -621,6 +625,9 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
             focusEditor(mounted.editor, payload)
             // The host waits for this. A blur and a focus in one step change nothing in the state.
             mounted.answerState()
+            mounted.early.mark()
+        } else if (type === APP_TYPED && mounted) {
+            if (typeof payload === 'string') mounted.early.insert(payload)
         } else if (type === APP_KEYBOARD_INSET && mounted) {
             const bottom = readKeyboardInset(payload)
             if (bottom !== null) applyKeyboardInset(mounted.editor, bottom)

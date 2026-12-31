@@ -32,8 +32,18 @@ export function createFocusInput() {
     let hasWindow = true
     const windowListeners = new Set<() => void>()
     let hasFocus = false
+    /**
+     * What the hidden input has. It keeps its text while it is wanted: a command that empties it can reach Android after
+     * the next key, and that key would then come two times or not at all.
+     */
+    let text = ''
+    /** The start of `text` that is no new key: `early` had it, or it is from an edit that is over. */
+    let known = ''
+    /** What the user typed before the page had the focus, until the page gets it. */
+    let early = ''
     /** A press that the hidden input did not hear of yet. */
     let newPress: Press | null = null
+    const pressWaits: (() => void)[] = []
     /** The input that had the focus at that press. */
     let inputAtPress: object | null = null
     let otherFocused: () => object | null = () => null
@@ -43,15 +53,26 @@ export function createFocusInput() {
         const isWanted = wants.size > 0
         const isReady = shown === null || (shown.isWanted && shown.isReady)
         if (isWanted === state.isWanted && isReady === state.isReady) return
+        // The keys were for an edit that is over
+        if (isWanted !== state.isWanted) {
+            early = ''
+            known = text
+        }
         state = { isWanted, isReady }
         for (const listener of [...listeners]) listener()
         tellPress()
     }
 
+    function takeNewPress(): Press | null {
+        const press = newPress
+        newPress = null
+        for (const resolve of pressWaits.splice(0)) resolve()
+        return press
+    }
+
     function tellPress() {
         if (!newPress || !state.isReady) return
-        const { isPageReady = false } = newPress
-        newPress = null
+        const { isPageReady = false } = takeNewPress() ?? {}
         // JS hears of a focus only by an event, in the order of what the user did (`_onFocus` in TextInput of React
         // Native). So when JS was busy, a focus of after the press comes here before the hidden input is enabled. The
         // user is in that input now, and it keeps the focus.
@@ -93,7 +114,7 @@ export function createFocusInput() {
             const endWant = want()
             const end = () => {
                 presses.delete(end)
-                if (presses.size === 0) newPress = null
+                if (presses.size === 0) takeNewPress()
                 endWant()
             }
             presses.set(end, press.onEnd)
@@ -101,6 +122,12 @@ export function createFocusInput() {
             tellPress()
             return end
         },
+        /**
+         * When the hidden input was told of the last press, or at once with no such press. Work that keeps JS busy waits for
+         * it: Android gives the keys to the hidden input also while JS is busy, but the focus comes from JS.
+         */
+        afterPress: () =>
+            newPress ? new Promise<void>(resolve => pressWaits.push(resolve)) : Promise.resolve(),
         /**
          * After a press, when the hidden input can take the focus from another input. At once when there is no hidden
          * input, as on iOS. Returns the end of the listener.
@@ -143,8 +170,27 @@ export function createFocusInput() {
             const isBlur = hasFocus && !next
             hasFocus = next
             if (!isBlur) return
+            early += text.slice(known.length)
+            known = text
             for (const listener of [...blurListeners]) listener()
             endPresses()
+        },
+        /** The whole text of the hidden input, after each key and when it was emptied. */
+        noteText(next: string) {
+            text = next
+            // A key that Android sends after the end of the edit is not for the next one
+            if (!state.isWanted) known = next
+            // The user can delete more than the new keys
+            else while (!next.startsWith(known)) known = known.slice(0, -1)
+        },
+        /**
+         * What the user typed before the hidden input lost the focus. Only the page that got the focus may take it, and
+         * only one time. When the user goes to another input in place of the page, nobody takes it.
+         */
+        takeEarly(): string {
+            const taken = early
+            early = ''
+            return taken
         },
         /** The focus went on: to a page, or to another input that the user pressed. Returns the end of the listener. */
         onBlur: (listener: () => void) => listen(blurListeners, listener),
