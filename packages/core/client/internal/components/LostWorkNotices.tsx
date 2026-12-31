@@ -1,6 +1,7 @@
 import type { LostWorkEntry } from '@tinycld/core/client/internal/lib/stores/lost-work-store'
-import { useSaid } from '@tinycld/core/client/internal/lib/use-said'
+import { useAnnouncement } from '@tinycld/core/client/internal/lib/use-announcement'
 import { useInertExempt } from '@tinycld/core/client/ui/overlay/use-inert-exempt'
+import { useEffect, useRef } from 'react'
 import { ScrollView, useWindowDimensions, View } from 'react-native'
 import { Announcement } from './Announcement'
 import { LostWorkCard, lostWorkSentence } from './LostWorkCard'
@@ -35,21 +36,31 @@ export function LostWorkNotices({ entries }: { entries: readonly LostWorkEntry[]
 }
 
 /**
- * Says the newest notice to a screen reader. It is in the app also while there is none: a screen reader can miss a
- * region that comes with its text in it.
+ * Says each notice to a screen reader, one time, when it first shows in the shell. It is in the app also while there is
+ * none: a screen reader can miss a region that comes with its text in it.
  */
 export function LostWorkAnnouncer({ entries }: { entries: readonly LostWorkEntry[] }) {
-    const newest = entries.at(-1)
-    const said = useSaid(
-        newest === undefined ? '' : lostWorkSentence(newest, headingOf(newest.title))
-    )
+    const announcement = useSaidOnce(entries)
     // An open dialog must not hide it
     const inertExemptRef = useInertExempt()
     return (
         <View ref={inertExemptRef} className="absolute">
-            <Announcement {...said} />
+            <Announcement {...announcement} />
         </View>
     )
+}
+
+// By the id and not by the text: two notices can have the same words
+function useSaidOnce(entries: readonly LostWorkEntry[]) {
+    const { announcement, announce } = useAnnouncement()
+    const said = useRef(new Set<number>())
+    useEffect(() => {
+        const fresh = entries.filter(entry => !said.current.has(entry.id))
+        if (fresh.length === 0) return
+        for (const entry of fresh) said.current.add(entry.id)
+        announce(fresh.map(entry => lostWorkSentence(entry, headingOf(entry.title))).join(' '))
+    })
+    return announcement
 }
 
 const headingOf = (title: string | undefined) =>

@@ -120,7 +120,7 @@ export class DocumentRoomLink {
     private isPageAway = false
     // The presence of this client while nobody shows it
     private presence: Presence = {}
-    // A provider that the room closed had edits with no `ack`. The new one does not count them
+    // Edits from before this provider opened, which its `pending` does not count: see `open`
     private hasEarlierEdits = false
     // The server has not said that it has all edits of this client
     private hasEdits = false
@@ -250,7 +250,6 @@ export class DocumentRoomLink {
         this.awareness = new Awareness(this.doc)
         this.awareness.setLocalState(null)
         this.hasEdits = false
-        this.hasEarlierEdits = false
         this.lastPending = 0
         this.followDoc()
         this.set({ ...LOADING, doc: this.doc, awareness: this.awareness })
@@ -270,7 +269,6 @@ export class DocumentRoomLink {
             this.forgetWhenUnused()
             return
         }
-        this.hasEarlierEdits = this.hasEdits
         clearTimeout(this.reopenTimer)
         this.closeProvider()
         const mine = this.awareness.getLocalState()
@@ -302,6 +300,8 @@ export class DocumentRoomLink {
 
     private open(): void {
         const { doc, awareness } = this
+        // Read now and not when the provider before it went: an edit can come in between
+        this.hasEarlierEdits = this.hasEdits
         let provider: YjsProvider
         try {
             provider = this.connection.yjs.open(this.documentId, doc, { awareness })
@@ -338,7 +338,7 @@ export class DocumentRoomLink {
     private lose(error: FerrobaseError): void {
         if (isSlowClient(error)) {
             // The provider dropped its batch, but the doc has each edit, and the sync of a new one sends them
-            this.hasEarlierEdits = this.hasEdits
+            log.warn('core.realtime.room', 'a document room opens again', { code: error.code })
             this.closeProvider()
             this.publish({ status: 'loading', reason: null })
             this.scheduleReopen()
@@ -390,7 +390,6 @@ export class DocumentRoomLink {
 
     private reopen(): void {
         this.hasReopened = true
-        this.hasEarlierEdits ||= (this.provider?.pending ?? 0) > 0
         this.closeProvider()
         // The room left this client out with its clock plus one. The others take the state again only with a later clock
         const mine = this.awareness.getLocalState()

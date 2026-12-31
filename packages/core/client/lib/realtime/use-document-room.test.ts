@@ -975,6 +975,31 @@ test('a client that was too slow opens the document again and sends its edits', 
     expect(lostEntries()).toEqual([])
 })
 
+test('an edit in the pause before the document opens again is not lost', async () => {
+    const { body } = await newPage()
+    const other = await otherClient(body)
+    const part = await mountSynced(body, { options: copyOf })
+    // The first one opens again at once, and the second one after a pause
+    act(() => closeByServer(body, 'slow_client'))
+    await until(() => expect(part.room().status).toBe('synced'))
+    act(() => closeByServer(body, 'slow_client'))
+    expect(part.room().status).toBe('loading')
+
+    write(part.room().doc, 'in the pause')
+    cutNetwork()
+    await until(() => expect(part.room().status).toBe('offline'))
+    expect(part.room().hasPendingEdits()).toBe(true)
+    part.unmount()
+    // A room with all saved would end now
+    await pause(2_000)
+
+    network.isCut = false
+    await until(() => expect(textOf(other.doc)).toBe('in the pause'))
+    const back = await mountSynced(body)
+    write(back.room().doc, '.')
+    await until(() => expect(textOf(other.doc)).toBe('in the pause.'))
+})
+
 test('a second refusal after "Open again" is told too', async () => {
     const { body } = await newPage()
     const part = await mountSynced(body, { options: copyOf })

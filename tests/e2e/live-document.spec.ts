@@ -379,6 +379,16 @@ test('many notices of the shell scroll on a phone', async ({ page, newMember }) 
     await expect(lostWork(page).last()).not.toBeInViewport({ ratio: 1 })
     await lostWork(page).last().scrollIntoViewIfNeeded()
     await expect(lostWork(page).last()).toBeInViewport({ ratio: 1 })
+
+    // Only the region for a screen reader has the heading and the sentence in one text
+    const said = (number: number) =>
+        page.getByText(`Changes to “Page ${number} of ${ann.id}” are not saved. The server`)
+    await expect(said(5)).toHaveCount(1)
+    await lostWork(page).last().getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await page.getByTestId('lost-work-confirm').click()
+    await expect(lostWork(page)).toHaveCount(titles.length - 1)
+    // A notice that was said is not said again
+    await expect(said(4)).toHaveCount(0)
 })
 
 test('a refused change can be saved, and the document opens again, on a phone', async ({
