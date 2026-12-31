@@ -2,12 +2,13 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSetPageParams } from '@tinycld/core/client/internal/lib/page-params'
-import { saved } from '@tinycld/core/client/internal/lib/refusals'
+import { isGone, saved } from '@tinycld/core/client/internal/lib/refusals'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { useForm, useWatch, zodResolver } from '@tinycld/core/client/ui/form'
 import schema from '@tinycld/core/schema'
 import type { ParamDef, ReportSpec } from '@tinycld/core/shared/internal/reports/definition/schema'
@@ -33,6 +34,7 @@ import { useBackToReports } from './useBackToReports'
 import type { SavedReport } from './useReportRecord'
 
 const PREVIEW_DELAY_MS = 400
+const DELETED = 'This report was deleted. Use Save as…'
 
 /** The version on the server, from the refusal of a save that did not know it. Null for another error. */
 const refusedVersion = (error: unknown) =>
@@ -225,6 +227,8 @@ export function useReportBuilder(input: BuilderInput) {
                 const from = over?.content ?? target.known
                 const version = over?.version ?? contentVersion(from)
                 if (Object.keys(changes).length > 0) {
+                    // A row that left the store has no update
+                    if (!current) throw new UserError(DELETED)
                     await saved(
                         reports.update(target.id, row => {
                             Object.assign(row, changes)
@@ -232,7 +236,9 @@ export function useReportBuilder(input: BuilderInput) {
                             row.updated = -version
                         }),
                         () => false
-                    )
+                    ).catch(error => {
+                        throw isGone(error) ? new UserError(DELETED) : error
+                    })
                 }
                 return { id: target.id, title, spec: nextSpec, known: { ...from, ...changes } }
             }

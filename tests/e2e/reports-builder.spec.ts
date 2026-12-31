@@ -201,6 +201,34 @@ test('a person who loses the right to edit keeps the draft and saves a copy', as
     await other.close()
 })
 
+test('Save on a report that another person deleted says so, and Save as keeps the draft', async ({
+    page,
+    browser,
+    server,
+}) => {
+    const { id, title } = await seedTeamReport(server)
+    const collaborator = await server.signInAs(TEST_COLLABORATOR_EMAIL)
+    await seedShares(server, [{ report: id, role: 'editor', user: collaborator.id }])
+    const other = await asCollaborator(browser, `${HUB}/${id}?edit=1`)
+    await titleInput(other.page).fill('My changes')
+
+    await login(page, { startAt: HUB })
+    await rowMenu(page, title).click()
+    await hubAction(page, 'delete').click()
+    await page.getByTestId('reports-hub-delete-confirm').click()
+    await expect(other.page.getByTestId('report-builder-lost')).toBeVisible()
+
+    await save(other.page).click()
+    await expect(other.page.getByText('This report was deleted. Use Save as…')).toBeVisible()
+    await expect(titleInput(other.page)).toHaveValue('My changes')
+
+    await other.page.getByTestId('report-builder-save-as').click()
+    await other.page.getByPlaceholder('Report title').press('Enter')
+    await expect(builder(other.page)).toBeHidden()
+    await expect(other.page).not.toHaveURL(new RegExp(id))
+    await other.close()
+})
+
 test('Save opens the folded section that has an error', async ({ page }) => {
     await login(page, { startAt: HUB })
     await startNew(page)
