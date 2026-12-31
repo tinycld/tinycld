@@ -156,6 +156,11 @@ test('the question goes away when another owner makes the time as short', async 
     // To keep for 1 year is now longer, and "Delete older changes" would not be true
     await expect(question(page)).toHaveCount(0)
     await expect(line(page)).toHaveText(KEEPS('90 days'))
+
+    // The old question does not come back when it would be true again
+    await choose(page, 'never')
+    await expect(line(page)).toHaveText(KEEPS_ALL)
+    await expect(question(page)).toHaveCount(0)
 })
 
 test('a stored time that is not valid says it, and each time with an end asks', async ({

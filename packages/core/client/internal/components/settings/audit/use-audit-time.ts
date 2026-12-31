@@ -38,6 +38,9 @@ export function useAuditTime() {
         else save.mutate(next)
     }
     const closeQuestion = () => setQuestion({ ...question, isOpen: false })
+    // Another owner made the time as short while the question is open, so it is not true now. It closes for good: a
+    // hidden one would come back after the next change
+    if (question.isOpen && !isShorterAuditTime(question.time, time)) closeQuestion()
     const confirm = () => {
         closeQuestion()
         save.mutate(question.time)
@@ -49,11 +52,7 @@ export function useAuditTime() {
         reload,
         canChange: available,
         choose,
-        // Another owner can make the time as short while the question is open, and then it asks nothing
-        question: {
-            time: question.time,
-            isOpen: question.isOpen && isShorterAuditTime(question.time, time),
-        },
+        question,
         closeQuestion,
         confirm,
     }
