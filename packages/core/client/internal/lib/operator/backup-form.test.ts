@@ -221,6 +221,14 @@ describe('the order of the path style', () => {
         ])
     })
 
+    test('has no dry run of any value in a save that turns S3 or the hours off', () => {
+        const stored = { ...ON, 'backup.schedule': '0 3 * * *' }
+        const others = { keep: '30', region: 'eu-1', prefix: 'a', accessKeyId: 'AK2' }
+        expect(checked(stored, { ...others, target: 'local' })).toEqual([])
+        expect(checked(stored, { ...others, schedule: 'never' })).toEqual([])
+        expect(checked(stored, others)).toHaveLength(4)
+    })
+
     test('has no dry run when more than one of these keys or the target changes', () => {
         expect(checked(ON, { bucket: 'other' })).toEqual(['backup.s3.bucket'])
         expect(checked(ON, { bucket: 'a.b', pathStyle: true })).toEqual([])

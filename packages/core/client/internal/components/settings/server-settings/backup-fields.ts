@@ -43,6 +43,10 @@ const ADDRESS_KEYS = {
     pathStyle: 'backup.s3.pathStyle',
 }
 
+// The server checks the section with all its stored rows. In a save that changes the place or the
+// hours, a dry run of another value would run on the rows that this save takes out of use.
+const SWITCHES = ['backup.target', 'backup.schedule']
+
 export const BACKUP_FIELDS: readonly ServerField[] = [
     {
         name: 'schedule',
@@ -62,6 +66,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
             text => /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 1000,
             'Write a number from 1 to 1000.'
         ),
+        pairedWith: SWITCHES,
     },
     {
         name: 'target',
@@ -84,7 +89,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
             isEndpoint,
             'Write a full address, such as https://s3.example.org. “http” is only for this machine.'
         ),
-        pairedWith: [ADDRESS_KEYS.bucket, ADDRESS_KEYS.pathStyle, 'backup.target'],
+        pairedWith: [ADDRESS_KEYS.bucket, ADDRESS_KEYS.pathStyle, ...SWITCHES],
     },
     {
         name: 'region',
@@ -93,6 +98,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
         hint: 'With no value: us-east-1',
         kind: 'text',
         rule: optional(matches(/^[a-z0-9-]{1,32}$/), 'Write a region, such as us-east-1.'),
+        pairedWith: SWITCHES,
     },
     {
         name: 'bucket',
@@ -103,7 +109,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
             matches(BUCKET),
             'Write 3 to 63 small letters, digits, dots or hyphens, with a letter or a digit at each end.'
         ),
-        pairedWith: [ADDRESS_KEYS.endpoint, ADDRESS_KEYS.pathStyle, 'backup.target'],
+        pairedWith: [ADDRESS_KEYS.endpoint, ADDRESS_KEYS.pathStyle, ...SWITCHES],
     },
     {
         name: 'prefix',
@@ -115,6 +121,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
             isPrefix,
             'Write names of letters, digits, dots, “_” or “-”, with “/” between them only.'
         ),
+        pairedWith: SWITCHES,
     },
     {
         name: 'pathStyle',
@@ -126,7 +133,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
         isPlain: true,
         // A dot in the bucket and an IP address need it: it is on before them and off after them
         order: { true: -1, false: 1 },
-        pairedWith: [ADDRESS_KEYS.endpoint, ADDRESS_KEYS.bucket, 'backup.target'],
+        pairedWith: [ADDRESS_KEYS.endpoint, ADDRESS_KEYS.bucket, ...SWITCHES],
     },
     {
         name: 'accessKeyId',
@@ -137,6 +144,7 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
             matches(ACCESS_KEY_ID),
             'Write 1 to 128 letters, digits or the signs _ + = / . -'
         ),
+        pairedWith: SWITCHES,
     },
     {
         name: 'secretAccessKey',
