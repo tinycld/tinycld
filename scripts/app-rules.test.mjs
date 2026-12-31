@@ -127,6 +127,7 @@ test('a skip is only for an optional peer that is not there', () => {
             'test(name, { skip }, run)',
             "describe(name, { 'skip': true }, run)",
             'it.skip.for([1])(name, run)',
+            "t.test(name, { skip: 'why' }, run)",
         ],
         [
             "test.skip(!isPackageLinked('drive'), 'needs drive')",

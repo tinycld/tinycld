@@ -39,7 +39,7 @@ or {
         // `Array.from` makes a list of parts only with a second argument, the function
         or {
             $callee <: r"(?s).*\.(?:map|flatMap)",
-            and { $callee <: r"Array\.from", $call <: r"(?s).*=>.*" }
+            $call <: `Array.from($_, $_)`
         },
         $call <: within or { JsxExpressionChild(), JsxExpressionAttributeValue() } as $box,
         $box <: contains $call until or { JsArrowFunctionExpression(), JsFunctionExpression() },

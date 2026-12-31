@@ -13,7 +13,8 @@ or {
     },
     // The option of Vitest and of the test runner of Node, also beside other options
     JsCallExpression(callee = $callee, arguments = JsCallArguments(args = $args)) where {
-        $callee <: r"(?s)(?:test|it|describe|suite|base)(?:\.\w+)*(?:\(.*\))?",
+        // `t` and `context` hold the subtests of Node
+        $callee <: r"(?s)(?:(?:t|context)\.test|(?:test|it|describe|suite|base)(?:\.\w+)*(?:\(.*\))?)",
         $args <: some JsObjectExpression(members = $members) where {
             $members <: some or {
                 JsPropertyObjectMember(name = $name) where { $name <: r"['\x22]?skip['\x22]?" },

@@ -41,7 +41,9 @@ async function boxOf(locator: Locator) {
  */
 const heightOfRows = (page: Page) =>
     rows(page).evaluateAll(([element]) => {
-        let box = element?.parentElement ?? null
+        // No row is there yet: a poll then reads again
+        if (element === undefined) return 0
+        let box = element.parentElement
         while (box !== null && box.scrollHeight <= box.clientHeight + 1_000) {
             box = box.parentElement
         }

@@ -391,6 +391,10 @@
             ]
         },
         {
+            "includes": ["scripts/**/*.test.mjs"],
+            "plugins": ["./biome-plugins/spec-skips.grit"]
+        },
+        {
             "includes": [
                 "tests/e2e/**/*.ts",
                 "packages/*/tests/**/*.ts",
