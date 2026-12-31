@@ -108,7 +108,15 @@ A host with `files` names the collection that keeps one row for each file of a f
 
 For a host with files, a `beforeCommit` hook of yours that writes the record comes before `bindFormHost`.
 
-Person, Rich text and Markdown fields are not built yet. No custom field has these kinds. Do not declare a built-in of these kinds: the form shows "This field is not available yet." for it.
+Rich text and Markdown fields are not built yet. No custom field has these kinds. Do not declare a built-in of these kinds: the form shows "This field is not available yet." for it.
+
+## Persons
+
+A form has a Person field (one person, or a list) and a table can have a Person column (one person in a cell). A host with `kinds` permits both with `'user'`. A form that a visitor without an account gets must not permit `'user'`: the web form host does not.
+
+A built-in Person field is a `kind: 'user'` entry on a column of your record. Declare that column as `relation('users', { onDelete: 'setNull' })`, or with `multiple` for a list. The same applies to a `user` column of a table whose rows are records of your collection: the client writes it as any other cell, so the relation and the rules of your collection are what check it. For custom fields and custom tables, core checks each new person at a write.
+
+The list of a picker comes from `usePersons()`. The name of a chosen person comes from `users`, so a person who left keeps the name.
 
 ## Limits
 

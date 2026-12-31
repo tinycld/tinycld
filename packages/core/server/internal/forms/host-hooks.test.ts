@@ -696,18 +696,24 @@ describe('the size of the custom fields', () => {
     // A hook that runs out of time shows at once, and not as a test that is silent for 30 s
     const inTime = <T>(run: () => Promise<T>) => runInTime(server, run)
 
-    test('at both limits, with 100 new persons and the largest form, a write passes', async () => {
-        const columns = ['a', 'b', 'c', 'd'].map(key => ({
+    test.each([
+        'a field',
+        'the cells of a table',
+    ])('at both limits, with 100 new persons in %s and the largest form, a write passes', async place => {
+        const inCells = place === 'the cells of a table'
+        const column = (key: string, kind: string) => ({
             key,
             label: key,
-            kind: 'text',
+            kind,
             required: true,
             hidden: false,
             width: 'auto',
-        }))
+        })
+        const columns = ['a', 'b', 'c', 'd'].map(key => column(key, 'text'))
+        if (inCells) columns.push(column('who', 'user'))
         const table = field('items', 'table', { columns })
-        const people = field('helpers', 'user', { multiple: true })
-        const some = [...builtins, table, people]
+        const people = inCells ? [] : [field('helpers', 'user', { multiple: true })]
+        const some = [...builtins, table, ...people]
         const { rules } = largeDefinition('rules', DEFINITION_MAX_BYTES - 4_000)
         const toggles = [field('a', 'toggle'), field('b', 'toggle')]
         const largest = { ...definition, fields: [...some, ...toggles], rules }
@@ -718,14 +724,17 @@ describe('the size of the custom fields', () => {
         const helpers = Array.from({ length: 100 }, () => newId())
         await call('core.probeUsers', { ids: helpers, metadata: null })
         // The column, the two lists and the persons are 103 values, and a row has 6
-        const count = Math.floor((RECORD_FIELDS_MAX_VALUES - 103) / 6)
+        // A person cell is one more value of a row, so there are fewer rows, with more text to reach the size limit
+        const count = Math.floor((RECORD_FIELDS_MAX_VALUES - 103) / (inCells ? 7 : 6))
         const full = (letter: string) => {
             const items = Array.from({ length: count }, (_, i) => {
-                const text = letter.repeat(55)
-                return { id: `${i}`, a: text, b: text, c: text, d: text }
+                const text = letter.repeat(inCells ? 58 : 55)
+                const who = inCells ? { who: helpers[i % helpers.length] } : {}
+                return { id: `${i}`, a: text, b: text, c: text, d: text, ...who }
             })
-            return { items, helpers }
+            return inCells ? { items } : { items, helpers }
         }
+        expect(count).toBeGreaterThanOrEqual(helpers.length)
         const bytes = JSON.stringify(full('a')).length
         expect(bytes).toBeLessThanOrEqual(RECORD_FIELDS_MAX_BYTES)
         expect(bytes).toBeGreaterThan(0.95 * RECORD_FIELDS_MAX_BYTES)
