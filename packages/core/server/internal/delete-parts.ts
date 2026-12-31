@@ -17,7 +17,11 @@ export interface Watch {
 }
 
 /** A list and not `Address`: the types of a batch need each collection by its name. */
-type Deleted = 'core/classifications' | 'core/rule_runs' | 'core/webhook_deliveries'
+type Deleted =
+    | 'core/audit_logs'
+    | 'core/classifications'
+    | 'core/rule_runs'
+    | 'core/webhook_deliveries'
 
 /**
  * Deletes the rows of the parts, which have only the ids: some large runs or bodies fill the memory of the job. True when
