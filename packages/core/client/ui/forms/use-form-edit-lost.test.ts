@@ -452,3 +452,18 @@ describe('useAutoPatch after a lost answer', () => {
         expect(save).toHaveBeenCalledTimes(1)
     })
 })
+
+describe('the answer of the server on a field', () => {
+    it('leaves the field when a later save succeeds', async () => {
+        const h = start({ lines: [a, b] })
+        act(() => h.result.current.form.setError('lines', { type: 'server', message: 'Stale' }))
+        set(h, 'name', 'Mine')
+        let result: PatchResult | null = null
+        await act(async () => {
+            result = await h.result.current.patch()
+        })
+        const { written } = result as unknown as PatchResult
+        act(() => h.result.current.markSaved(written))
+        expect(h.result.current.form.getFieldState('lines').error).toBeUndefined()
+    })
+})

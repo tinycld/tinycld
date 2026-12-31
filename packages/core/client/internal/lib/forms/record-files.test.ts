@@ -1,3 +1,4 @@
+import { FerrobaseError } from '@ferrobase/client'
 import type { PickedFile } from '@tinycld/core/client/file-viewer/picked-file'
 import { describe, expect, test } from 'vitest'
 import { planFileWrites, type SentCache, sendFiles } from './record-files'
@@ -80,6 +81,22 @@ describe('sendFiles', () => {
             'a.txt is not an accepted type'
         )
         expect(files.uploaded).toEqual([])
+    })
+
+    test('a file that the device cannot read is refused, and the others go on', async () => {
+        const files = fakeFiles()
+        const unreadable = new FerrobaseError('file_unreadable', 'This file cannot be read.')
+        const uploadFile: typeof files.uploadFile = async file => {
+            if ((file as File).name === 'gone.txt') throw unreadable
+            return files.uploadFile(file)
+        }
+        const refused: string[] = []
+        const done = await sendFiles({ uploadFile }, [picked('gone.txt'), picked('b.txt')], {
+            ...options(),
+            onRefused: file => refused.push(file.name),
+        })
+        expect(done.map(file => file.id)).toEqual(['id-b.txt'])
+        expect(refused).toEqual(['gone.txt'])
     })
 
     // As the server of a web form: the bytes count, and not what the sender says
