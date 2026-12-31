@@ -86,7 +86,7 @@ This document gives one outcome to each directory of `core/server/`.
 | `passkey` | 706 | - | ferrobase | - | Passkeys are "Later": `docs/specs/2026-12-10-auth-1c-design.md:27` and `docs/specs/2026-11-30-ferrobase-design.md:170`. Gap G6 |
 | `payloadgen` | 498 | - | removed | - | Built. `ferrobase types` writes typed calls from `server/rpc.ts`: `README.md:1106` |
 | `pb_migrations` | 0 | - | ts | org | JS migrations, no Go. The tables are TinyCld tables. Each area gets its collections in `schema.ts`; most rows (users, roles, invites, audit) are in `org`. Ferrobase writes the SQL migrations: `README.md:1022` |
-| `pdfrender` | 172 | books | removed | - | Built. `convert.file` from `html` to `pdf`: `README.md:3545`. Left: the file name header, one line in a route. Not verified: that `@page` rules give the same pages |
+| `pdfrender` | 172 | books | removed | - | Built. `convert.file` from `html` to `pdf`: `README.md:3545`. Left: the file name header, one line in a route. `@page` rules give pages since the pin `661dfb358`: "A PDF of more than one page" in `CONVERSION.md` |
 | `pkgaccess` | 166 | mail, calendar, books (tests) | ts | org | Built: `packages/core/server/pkgaccess`. No G5 and no G35. The levels `full`, `readonly` and `none` for a user and a package are a TinyCld rule. Ferrobase has only grants of a package (`README.md:1287`). Each package calls `guardPackageWrites`: see "Package access" in `CONVERSION.md` |
 | `pkgbuild` | 4336 | - | removed | - | Built. The binary builds web, native and server code (`README.md:400`) and installs packages (`README.md:1187`). A screen needs G16 |
 | `pkgterms` | 193 | - | ts | org | The terms of a package and the decision of the owner are TinyCld logic |

@@ -10,6 +10,8 @@ import {
     encodeUpdate,
     YJS_UPDATE,
 } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
+import * as decoding from 'lib0/decoding'
+import * as encoding from 'lib0/encoding'
 import { Awareness, applyAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import * as z from 'zod/mini'
@@ -24,6 +26,27 @@ const leaveSchema = z.object({ clientIDs: z.array(z.number()) })
 
 export type PageSharedDocument = ReturnType<typeof createPageSharedDocument>
 
+/**
+ * The update with no state for `own`. Another person can send one for the id of the page, which each reader sees in the
+ * edits, and `applyAwarenessUpdate` would take it as the state of the user of the page. It has no way to leave one out.
+ */
+function withoutClient(update: Uint8Array, own: number): Uint8Array {
+    const decoder = decoding.createDecoder(update)
+    const states = Array.from({ length: decoding.readVarUint(decoder) }, () => ({
+        client: decoding.readVarUint(decoder),
+        clock: decoding.readVarUint(decoder),
+        state: decoding.readVarString(decoder),
+    })).filter(({ client }) => client !== own)
+    const encoder = encoding.createEncoder()
+    encoding.writeVarUint(encoder, states.length)
+    for (const { client, clock, state } of states) {
+        encoding.writeVarUint(encoder, client)
+        encoding.writeVarUint(encoder, clock)
+        encoding.writeVarString(encoder, state)
+    }
+    return encoding.toUint8Array(encoder)
+}
+
 /** The copy of the shared document in the page. The host has the connection, and takes each update from here. */
 export function createPageSharedDocument(
     { field, state, peers, user }: Extract<PageContent, { is: 'shared' }>,
@@ -33,7 +56,9 @@ export function createPageSharedDocument(
     const document = new Y.Doc()
     Y.applyUpdate(document, decodeUpdate(state), FROM_HOST)
     const awareness = user ? new Awareness(document) : undefined
-    if (awareness && peers) applyAwarenessUpdate(awareness, decodeUpdate(peers), FROM_HOST)
+    const takePeers = (to: Awareness, update: string) =>
+        applyAwarenessUpdate(to, withoutClient(decodeUpdate(update), to.clientID), FROM_HOST)
+    if (awareness && peers) takePeers(awareness, peers)
 
     document.on('update', (update: Uint8Array, origin: unknown) => {
         if (origin === FROM_HOST) return
@@ -48,7 +73,7 @@ export function createPageSharedDocument(
         const written = JSON.stringify(cursor)
         if (written === lastSent) return
         lastSent = written
-        post(makeMessage('awareness', AWARENESS_CURSOR, { cursor }))
+        post(makeMessage('awareness', AWARENESS_CURSOR, { cursor, clientID: awareness.clientID }))
     })
 
     const collab: RichEditorCollabOptions = { document, field, awareness, user }
@@ -63,10 +88,12 @@ export function createPageSharedDocument(
             if (namespace !== 'awareness' || !awareness) return
             if (type === AWARENESS_PEERS) {
                 const change = decode(updateSchema, payload)
-                if (change) applyAwarenessUpdate(awareness, decodeUpdate(change.update), FROM_HOST)
+                if (change) takePeers(awareness, change.update)
             } else if (type === AWARENESS_LEAVE) {
                 const gone = decode(leaveSchema, payload)
-                if (gone) removeAwarenessStates(awareness, gone.clientIDs, FROM_HOST)
+                if (!gone) return
+                const others = gone.clientIDs.filter(id => id !== awareness.clientID)
+                removeAwarenessStates(awareness, others, FROM_HOST)
             }
         },
         destroy() {

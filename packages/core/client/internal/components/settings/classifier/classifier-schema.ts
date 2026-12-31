@@ -23,15 +23,20 @@ export function classifierSchemaFor(signs: NumberSigns) {
             error: 'Enter a number',
             abort: true,
         })
+    // As the row gives it back: with "12.50", the form would show "12.5" as a change of another person
+    const asStored = (text: string) => String(Number(text))
     const shareText = ({ min, max }: { min: number; max: number }) =>
-        numberText.refine(
-            text => Number(text) >= min && Number(text) <= max,
-            `Use a value from ${min} to ${max}`
-        )
+        numberText
+            .refine(
+                text => Number(text) >= min && Number(text) <= max,
+                `Use a value from ${min} to ${max}`
+            )
+            .overwrite(asStored)
     return z.object({
         budgetUsd: numberText
             .refine(text => Number(text) >= 0, 'The budget cannot be negative')
-            .refine(text => CENTS_TEXT.test(text), 'Use at most two decimals'),
+            .refine(text => CENTS_TEXT.test(text), 'Use at most two decimals')
+            .overwrite(asStored),
         fullThreshold: shareText(CLASSIFIER_SETTINGS.fullThreshold),
         autoActionThreshold: shareText(CLASSIFIER_SETTINGS.autoActionThreshold),
     })
