@@ -85,6 +85,18 @@ export function onFrontLayerChange(listener: () => void): () => void {
     return stop
 }
 
+/**
+ * Notes the open layers now. The function that it gives says if a layer that opened after this call is in front. For a
+ * move of the focus in a later frame: a layer that only goes does not stop the move, a new one does.
+ */
+export function watchNewFrontLayer(): () => boolean {
+    const before = new Set(useLayers.getState().layers.map(({ id }) => id))
+    return () => {
+        const front = frontOf(useLayers.getState())
+        return front !== undefined && !before.has(front.id)
+    }
+}
+
 /** Calls `listener` one frame after the last layer goes: the page is hidden from a screen reader until then. */
 export function onPageUncovered(listener: () => void): () => void {
     return useLayers.subscribe(({ layers }, before) => {

@@ -24,6 +24,7 @@ import {
     connectAs,
     coreBinary,
     startCoreServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -164,7 +165,7 @@ describe('on the server of core', () => {
         expect(await rows(person, 'core/reports')).toEqual([])
         expect(await rows(person, 'core/report_shares')).toEqual([])
         expect(await groupsOf(owner, user.id)).toEqual([])
-        await vi.waitFor(() => expect(ofOwner).not.toContain(membership.id))
+        await untilPasses(() => expect(ofOwner).not.toContain(membership.id))
     })
 
     // No hook learns who changed the role, so the entry names no person
@@ -476,7 +477,7 @@ routes.post('/add', async (request, { admin: { db } }) => {
 
         expect(await groupsOf(owner, user.id)).toEqual([])
         expect(await groupsOf(owner, stays.id)).toEqual([group])
-        await vi.waitFor(() => expect(found).not.toContain(membership.id))
+        await untilPasses(() => expect(found).not.toContain(membership.id))
         expect(await auditOf(owner, membership.id)).toMatchObject([
             { resource_type: 'group_members', actor: null, metadata: { reason: 'guest' } },
         ])

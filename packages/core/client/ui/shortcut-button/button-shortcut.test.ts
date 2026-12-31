@@ -50,6 +50,15 @@ describe('useButtonShortcut', () => {
         expect(onPress).toHaveBeenCalledTimes(1)
     })
 
+    // The first press can open a dialog, and a repeat of a held key would answer it
+    it('takes the key of a repeat, and does not press the button', () => {
+        const onPress = vi.fn()
+        renderInLayer({ onPress })
+        const repeat = { inInput: false, isRepeat: true }
+        expect(createMatcher().feedAtom('$mod+Enter', repeat)).toBe(true)
+        expect(onPress).not.toHaveBeenCalled()
+    })
+
     it('leaves the key alone while the button is disabled', () => {
         const onPress = vi.fn()
         renderInLayer({ onPress, isDisabled: true })

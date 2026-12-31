@@ -1,5 +1,6 @@
 import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     ListMessage,
     SearchField,
@@ -48,7 +49,15 @@ function findMembers(members: Member[], search: string) {
 }
 
 function MemberManager() {
-    const { members: liveMembers, isReady, isError, hasStates, statesFailed, retry } = useMembers()
+    const {
+        members: liveMembers,
+        isReady,
+        isError,
+        hasStates,
+        statesFailed,
+        retry,
+        retryRows,
+    } = useMembers()
     // The answer of the server can come before the live row goes
     const [removedId, setRemovedId] = useState<string>()
     const members = liveMembers.filter(({ id }) => id !== removedId)
@@ -126,7 +135,7 @@ function MemberManager() {
                         openedRow={openedRow}
                         openedId={openedId}
                         header={header}
-                        empty={<NoRows isError={isError} isReady={isReady} />}
+                        empty={<NoRows isError={isError} isReady={isReady} onRetry={retryRows} />}
                         footer={<AloneHint isVisible={isReady && !isError && isAlone} />}
                     />
                 </AboveKeyboard>
@@ -207,8 +216,23 @@ function StatesFailure({ isVisible, hasStates, onRetry }: StatesFailureProps) {
     )
 }
 
-function NoRows({ isError, isReady }: { isError: boolean; isReady: boolean }) {
-    if (isError) return <ListMessage text="The members did not load." />
+interface NoRowsProps {
+    isError: boolean
+    isReady: boolean
+    onRetry: () => void
+}
+
+function NoRows({ isError, isReady, onRetry }: NoRowsProps) {
+    if (isError) {
+        return (
+            <LoadFailure
+                testID="members-failure"
+                text="The members did not load."
+                isVisible
+                onRetry={onRetry}
+            />
+        )
+    }
     if (!isReady) return null
     return <ListMessage text="No member found" />
 }

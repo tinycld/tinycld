@@ -203,7 +203,7 @@ test.describe('the name', () => {
         await expect(nameField(page)).toHaveValue('Own Name')
     })
 
-    test('a name from another device waits until the user leaves the field', async ({
+    test('a name from another device shows in a field that the user did not change', async ({
         page,
         server,
         newMember,
@@ -214,14 +214,14 @@ test.describe('the name', () => {
         await nameField(page).focus()
         await renameElsewhere(server, member, 'Other Name')
         await expect(page.getByTestId('avatar-preview')).toHaveText('ON')
-        await expect(nameField(page)).toHaveValue('New User')
-        await page.getByTestId('avatar-upload').focus()
         await expect(nameField(page)).toHaveValue('Other Name')
+        await page.getByTestId('avatar-upload').focus()
         // The user typed nothing, so the old text does not go over the new name
+        await expect(nameField(page)).toHaveValue('Other Name')
         expect(saves.count).toBe(0)
     })
 
-    test('a name that another device puts back shows when the user leaves the field', async ({
+    test('a name that another device puts back shows, and the saved name does not go again', async ({
         page,
         server,
         newMember,
@@ -240,10 +240,24 @@ test.describe('the name', () => {
         await expect(initials).toHaveText('AT')
         await renameElsewhere(server, member, 'New User')
         await expect(initials).toHaveText('NU')
-        await expect(nameField(page)).toHaveValue('Ada Test')
+        await expect(nameField(page)).toHaveValue('New User')
         await page.getByTestId('avatar-upload').focus()
         await expect(nameField(page)).toHaveValue('New User')
         expect(sent).toEqual(['Ada Test'])
+    })
+
+    test('a text of the user stays when another device saves, with a note', async ({
+        page,
+        server,
+        newMember,
+    }) => {
+        const member = await newMember()
+        await openProfile(page, member)
+        await nameField(page).fill('Ada Test')
+        await renameElsewhere(server, member, 'Other Name')
+        await expect(page.getByTestId('avatar-preview')).toHaveText('ON')
+        await expect(nameField(page)).toHaveValue('Ada Test')
+        await expect(page.getByTestId('profile-name-note')).toContainText('Other Name')
     })
 
     test('a name that is typed and not saved is saved at a back', async ({ page, newMember }) => {

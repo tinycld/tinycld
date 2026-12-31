@@ -27,6 +27,9 @@ an admin can invite a member or a guest.
 1. Open **Settings → Members** and choose the person.
 2. Choose the new role. It applies at once, also in the open app of the person.
 
+A guest is in no group. So the app asks you before you make a person a guest. The
+person leaves all groups, and does not come back to them with a new role.
+
 The share links of a guest do not work. When you make the person a member again,
 they work again.
 

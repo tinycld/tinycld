@@ -92,6 +92,20 @@ test.each([
     expect(cursor).not.toHaveBeenCalled()
 })
 
+test('after the last move, another layer no more ends it', () => {
+    vi.spyOn(Keyboard, 'isVisible').mockReturnValue(false)
+    const { rerender } = render(layers(false))
+    let isStillWanted: (() => boolean) | undefined
+    afterKeyboard(asked => {
+        isStillWanted = asked
+    })
+    runFrames(4)
+    expect(isStillWanted?.()).toBe(true)
+    // With the watch still on, the layer would end the move that is done
+    rerender(layers(true))
+    expect(isStillWanted?.()).toBe(true)
+})
+
 test('after a cancel, no keyboard moves the cursor', () => {
     const { cursor, cancel } = start({ isKeyboardOpen: true })
     cancel()

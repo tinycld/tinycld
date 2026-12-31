@@ -60,6 +60,7 @@ function factsOf(event: KeyboardEvent): KeyFacts {
         ctrlKey: event.ctrlKey,
         metaKey: event.metaKey,
         altKey: event.altKey,
+        isRepeat: event.repeat,
         inInput: isInputKeyEvent(event),
         layerTakesEscape: layer?.dismissOnEscape === true,
         menuOpen: layer !== null && !layer.isModal,
