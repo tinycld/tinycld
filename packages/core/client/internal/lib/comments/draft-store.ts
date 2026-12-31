@@ -33,11 +33,16 @@ interface CommentDraftState {
     start: (key: string, place: DraftPlace) => void
     /** The threads of these drafts go to the chip of their state again. */
     unpin: (keys: readonly string[]) => void
+    /** The same for each field of the document with no text of the user. */
+    unpinUntyped: (document: string) => void
     write: (key: string, body: string) => void
     noteFocus: (key: string) => void
     noteSending: (key: string, isSending: boolean) => void
     drop: (key: string) => void
 }
+
+/** It has a text that is lost when nobody sees it. An edit with no change has none. */
+const isTypedDraft = ({ body, original }: CommentDraft) => body.trim() !== '' && body !== original
 
 const fresh = (body: string, wantsFocus: boolean): CommentDraft => ({
     body,
@@ -72,6 +77,17 @@ export const useCommentDraftStore = create<CommentDraftState>()(set => {
         unpin: keys => {
             for (const key of keys) patch(key, { filter: undefined })
         },
+        unpinUntyped: document =>
+            set(({ drafts }) => ({
+                drafts: Object.fromEntries(
+                    Object.entries(drafts).map(([key, draft]) => [
+                        key,
+                        draft.document !== document || isTypedDraft(draft)
+                            ? draft
+                            : { ...draft, filter: undefined },
+                    ])
+                ),
+            })),
         write: (key, body) =>
             change(key, draft => (draft ? { ...draft, body } : fresh(body, false))),
         noteFocus: key => patch(key, { wantsFocus: false }),
@@ -101,16 +117,13 @@ const draftsOf =
     ({ drafts }: CommentDraftState) =>
         Object.entries(drafts)
             .filter(([, draft]) => draft.document === document)
-            .map(([key, { body, original, filter }]) => {
-                const isTyped = body.trim() !== '' && body !== original
-                return `${key}=${filter ?? ''}=${isTyped ? '1' : ''}`
-            })
+            .map(([key, draft]) => `${key}=${draft.filter ?? ''}=${isTypedDraft(draft) ? '1' : ''}`)
             .join(' ')
 
 export interface OpenDraft {
     key: string
     filter?: CommentFilter
-    /** It has a text that is lost when nobody sees it. */
+    /** See `isTypedDraft`. */
     isTyped: boolean
 }
 

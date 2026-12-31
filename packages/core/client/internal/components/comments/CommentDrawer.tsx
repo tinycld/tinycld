@@ -25,6 +25,7 @@ import {
     type DrawerRow,
     drawerRows,
     filterOfThread,
+    type KeptIn,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
 import { hiddenDrafts } from '@tinycld/core/client/internal/lib/comments/hidden-drafts'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
@@ -34,7 +35,7 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import type { BaseCommentRow, Thread } from '@tinycld/core/shared/lib/comments'
+import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
 import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
 import {
@@ -98,11 +99,15 @@ export function CommentDrawer({ isOpen, ...content }: CommentDrawerProps) {
  * The chip that is on. A thread that the user came for turns on its own chip one time. After that, a change of the thread
  * does not move the list: the user can resolve it and go on to the next one.
  */
-function useCommentFilter(groups: readonly CommentDrawerGroup[], focusedThreadId: string | null) {
+function useCommentFilter(
+    groups: readonly CommentDrawerGroup[],
+    focusedThreadId: string | null,
+    keptIn: KeptIn
+) {
     const [filter, setFilter] = useState<CommentFilter>('open')
     const [shownThreadId, setShownThreadId] = useState<string | null>(null)
     if (focusedThreadId !== shownThreadId) {
-        const wanted = filterOfThread(groups, focusedThreadId)
+        const wanted = filterOfThread(groups, focusedThreadId, keptIn)
         // Its comments can come later
         if (wanted !== null || focusedThreadId === null) setShownThreadId(focusedThreadId)
         if (wanted !== null) setFilter(wanted)
@@ -112,14 +117,17 @@ function useCommentFilter(groups: readonly CommentDrawerGroup[], focusedThreadId
 
 type CommentRow = Extract<DrawerRow, { kind: 'comment' }>
 
-/** The drafts of the document: which threads they keep in the chip, and which texts no field shows. */
-function useDrafts(props: ContentProps, filter: CommentFilter) {
+/** The drafts of the document: which threads they keep in a chip, and which texts no field shows. */
+function useDrafts(props: ContentProps) {
     const { documentId, groups, isLoading, isError, isReadOnly = false } = props
     const drafts = useDraftsOfDocument(documentId)
-    const pinned = new Set(drafts.filter(draft => draft.filter === filter).map(({ key }) => key))
-    const isKept = ({ root, replies }: Thread) =>
-        pinned.has(replyKey(root.id)) ||
-        [root, ...replies].some(({ id }) => pinned.has(editKey(id)))
+    const pins = new Map(drafts.map(({ key, filter }) => [key, filter]))
+    const keptIn: KeptIn = ({ root, replies }) =>
+        [replyKey(root.id), ...[root, ...replies].map(({ id }) => editKey(id))]
+            .map(key => pins.get(key))
+            .find(filter => filter !== undefined)
+    // A field that the user left with no text keeps its thread only while the drawer is open
+    useEffect(() => () => useCommentDraftStore.getState().unpinUntyped(documentId), [documentId])
     const hidden = hiddenDrafts({ drafts, groups, isReady: !isLoading && !isError, isReadOnly })
     /** After the user's own Resolve or Reopen, the thread goes to its chip, also with an open field. */
     const unpin = (threadId: string) => {
@@ -130,13 +138,13 @@ function useDrafts(props: ContentProps, filter: CommentFilter) {
         const edits = [thread.root, ...thread.replies].map(({ id }) => editKey(id))
         useCommentDraftStore.getState().unpin([replyKey(threadId), ...edits])
     }
-    return { isKept, hidden, unpin }
+    return { keptIn, hidden, unpin }
 }
 
 function Content(props: ContentProps) {
     const { groups, isError, focusedThreadId, onClose, onDelete } = props
-    const { filter, setFilter } = useCommentFilter(groups, focusedThreadId)
-    const { isKept, hidden, unpin } = useDrafts(props, filter)
+    const { keptIn, hidden, unpin } = useDrafts(props)
+    const { filter, setFilter } = useCommentFilter(groups, focusedThreadId, keptIn)
     const [deleting, setDeleting] = useState<CommentRow | null>(null)
     const closeButton = useRef<ViewInstance>(null)
     const activeChip = useRef<ViewInstance>(null)
@@ -162,6 +170,7 @@ function Content(props: ContentProps) {
                     isVisible={!isError}
                     activeRef={activeChip}
                     groups={groups}
+                    keptIn={keptIn}
                     filter={filter}
                     onChange={setFilter}
                 />
@@ -170,7 +179,7 @@ function Content(props: ContentProps) {
             <CommentList
                 {...props}
                 filter={filter}
-                isKept={isKept}
+                keptIn={keptIn}
                 onAskDelete={setDeleting}
                 onResolve={moveThread(props.onResolve)}
                 onReopen={moveThread(props.onReopen)}
@@ -270,13 +279,14 @@ interface ChipsProps {
     isVisible: boolean
     activeRef: Ref<ViewInstance>
     groups: readonly CommentDrawerGroup[]
+    keptIn: KeptIn
     filter: CommentFilter
     onChange: (filter: CommentFilter) => void
 }
 
-function Chips({ isVisible, activeRef, groups, filter, onChange }: ChipsProps) {
+function Chips({ isVisible, activeRef, groups, keptIn, filter, onChange }: ChipsProps) {
     if (!isVisible) return null
-    const counts = countThreads(groups)
+    const counts = countThreads(groups, keptIn)
     // Most documents have no orphan, and the word means nothing to most users
     const shown = CHIPS.filter(
         chip => chip.filter !== 'orphaned' || counts.orphaned > 0 || filter === 'orphaned'
@@ -320,7 +330,7 @@ function Chip({ ref, text, isOn, onPress }: ChipProps) {
 
 interface CommentListProps extends ContentProps {
     filter: CommentFilter
-    isKept: (thread: Thread) => boolean
+    keptIn: KeptIn
     onAskDelete: (row: CommentRow) => void
 }
 
@@ -332,9 +342,9 @@ function emptyText(groups: readonly CommentDrawerGroup[], filter: CommentFilter)
 
 /** Only the rows on the screen are in the page: a document can have hundreds of comments. */
 function CommentList(allProps: CommentListProps) {
-    const { isLoading, isError, onRetry, groups, isKept, focusedThreadId, ...props } = allProps
+    const { isLoading, isError, onRetry, groups, keptIn, focusedThreadId, ...props } = allProps
     const { filter } = props
-    const rows = drawerRows(groups, filter, isKept)
+    const rows = drawerRows(groups, filter, keptIn)
     const { list, onLoad } = useScrollToThread(rows, focusedThreadId)
     const hasList = !isLoading && !isError && rows.length > 0
     const reveal = useListReveal(
@@ -402,7 +412,7 @@ function useScrollToThread(rows: readonly DrawerRow[], threadId: string | null) 
 }
 
 interface RowProps
-    extends Omit<CommentListProps, 'isLoading' | 'isError' | 'onRetry' | 'groups' | 'isKept'> {
+    extends Omit<CommentListProps, 'isLoading' | 'isError' | 'onRetry' | 'groups' | 'keptIn'> {
     row: DrawerRow
 }
 

@@ -309,10 +309,38 @@ test('a thread that another browser resolves stays while its field is open', asy
     await expect(drawer(other.page)).toHaveCount(0)
     await openComments(other.page)
     await expect(replyField(other.page)).toHaveValue('Half an answer')
+    // It counts where it shows, and only there
+    await expect(filter(other.page, /^Open/)).toHaveText('Open 1')
+    await expect(filter(other.page, /^Resolved/)).toHaveText('Resolved 0')
 
     await inDrawer(other.page, 'Cancel').click()
     await expect(comments(other.page)).toHaveCount(0)
     await expect(filter(other.page, /^Open/)).toHaveAttribute('aria-pressed', 'true')
+    await other.close()
+})
+
+test('a field with no text does not keep a resolved thread after the drawer closed', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const ann = await newMember()
+    await startNote(page, ann)
+    await addComment(page, 'A point')
+    const other = await openSecond(browser, ann)
+    await threadButton(other.page, 'Reply to').click()
+    await openComments(page)
+    await threadButton(page, 'Resolve').click()
+    // The field is there while the drawer is open
+    await expect(threadButton(other.page, 'Reopen')).toBeVisible()
+    await expect(replyField(other.page)).toBeVisible()
+
+    await other.page.keyboard.press('Escape')
+    await expect(drawer(other.page)).toHaveCount(0)
+    await openComments(other.page)
+    await expect(filter(other.page, /^Open/)).toHaveText('Open 0')
+    await expect(filter(other.page, /^Resolved/)).toHaveText('Resolved 1')
+    await expect(comments(other.page)).toHaveCount(0)
     await other.close()
 })
 
