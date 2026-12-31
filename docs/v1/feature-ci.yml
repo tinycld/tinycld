@@ -169,20 +169,73 @@ jobs:
         working-directory: ws/tinycld
         run: pnpm audit --prod --audit-level high
 
-  # The required check. It always runs, because GitHub counts a skipped required check as passed, and `check-run` is
-  # skipped after a failed build and after a cancel by hand.
+  # The bundles of the app with the feature for iOS and Android. `pnpm run check` makes only the web build, so this job
+  # finds a wrong `.native` file and code that Hermes cannot compile. The compiler is in the Ferrobase binary, so Linux
+  # can make both, with no Xcode and no Android SDK.
+  native:
+    needs: ferrobase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tinycld/tinycld
+          ref: ${{ needs.ferrobase.outputs.core }}
+          path: ws/tinycld
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ws/tinycld/packages/${{ env.PACKAGE }}
+
+      - name: Clone the peers
+        working-directory: ws/tinycld/packages
+        env:
+          REFS: ${{ needs.ferrobase.outputs.peers }}
+        run: |
+          for entry in $REFS; do
+              peer=${entry%:*}
+              dir=$peer
+              [ "$peer" = google-takeout-import ] && dir=gtakeout
+              git clone "https://github.com/tinycld/$peer" "$dir"
+              git -C "$dir" checkout --detach "${entry#*:}"
+          done
+
+      - uses: ./ws/tinycld/.github/actions/ferrobase
+
+      # The install also writes the pages of the native editors
+      - name: Install
+        working-directory: ws/tinycld
+        run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --no-frozen-lockfile
+
+      - name: Write the type files
+        working-directory: ws/tinycld
+        run: ../ferrobase/ferrobase types --app .
+
+      - name: Build the bundle for iOS
+        working-directory: ws/tinycld
+        run: ../ferrobase/ferrobase build-native --app . --platform ios --out ../tinycld-native/ios
+
+      - name: Build the bundle for Android
+        working-directory: ws/tinycld
+        run: ../ferrobase/ferrobase build-native --app . --platform android --out ../tinycld-native/android
+
+  # The required check. It always runs, because GitHub counts a skipped required check as passed, and the jobs that it
+  # needs are skipped after a failed build and after a cancel by hand.
   check:
-    needs: check-run
+    needs: [check-run, native]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: The check passed
+      - name: The check and the native bundles passed
         env:
-          RESULT: ${{ needs.check-run.result }}
+          CHECK_RUN: ${{ needs.check-run.result }}
+          NATIVE: ${{ needs.native.result }}
         run: |
-          echo "check-run: $RESULT"
-          test "$RESULT" = success
+          echo "check-run: $CHECK_RUN"
+          echo "native: $NATIVE"
+          test "$CHECK_RUN" = success
+          test "$NATIVE" = success
 
   e2e:
     needs: ferrobase
