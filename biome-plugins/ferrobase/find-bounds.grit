@@ -5,7 +5,8 @@
 language js
 
 JsCallExpression(callee = $callee, arguments = $arguments) as $call where {
-    $callee <: r"(?s)(?:(?:.*\.)?(?:db|tx|\w*Db)|(?:.*\.)?(?:db|admin)\.as\(.*\))\s*\.find",
+    // Also with `?.`, and with each part on its own line
+    $callee <: r"(?s)(?:(?:.*\.)?(?:db|tx|\w*Db)|(?:.*\.)?(?:db|admin)\s*\??\.as\(.*\))\s*\??\.find",
     or {
         $arguments <: r"(?s)\(\s*[^,()]+,?\s*\)",
         and {

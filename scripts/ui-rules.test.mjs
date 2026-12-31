@@ -17,9 +17,14 @@ const MOCK = /^Do not mock a module of TinyCld/
 
 /** The lines of `file` that the rule with the message `rule` refuses must be `wrong`, and no line of `right`. */
 function check(rule, file, wrong, right) {
-    const found = refusedLines({ [file]: [...wrong, ...right] })[file]
-    const lines = found.filter(({ message }) => rule.test(message)).map(({ line }) => line)
-    assert.deepEqual([...new Set(lines)], wrong)
+    const all = [...wrong, ...right]
+    const found = refusedLines({ [file]: all })[file]
+    const lines = new Set(found.filter(({ message }) => rule.test(message)).map(({ line }) => line))
+    // Biome gives the refusals of a file in no fixed order
+    assert.deepEqual(
+        all.filter(line => lines.has(line)),
+        wrong
+    )
 }
 
 test('a color value and a palette class are refused', () => {
@@ -87,11 +92,14 @@ test('the returned JSX has no .map()', () => {
             'const o = <View>{Array.from(rows, row => <Row key={row} />)}</View>',
             'const p = <View>{Array.from(names, toRow)}</View>',
             'const q = <View>{Array.from(rows, function (row) { return row })}</View>',
+            'const r = <View>{Array.from(rows, toRow, self)}</View>',
+            'const s = <View>{Array.from<Item, Row>(rows, toRow)}</View>',
         ],
         [
             'const rows = items.map(item => <Row key={item} />)',
             'const f = <Button onPress={() => items.map(save)} />',
             'const g = <List renderItem={function (row) { return row.items.map(toRow) }} />',
+            "const h = <Text>{Array.from<Item>(names).join(', ')}</Text>",
         ]
     )
 })
@@ -109,6 +117,9 @@ test('a part that a condition shows gets isVisible', () => {
             'const f = <View>{open ? <><Text /></> : null}</View>',
             'const g = <View>{open ? name : <SetupPages />}</View>',
             'const m = <Panel footer={open ? <Footer /> : null} />',
+            'const q = <Panel footer={open ? <Footer /> : false} />',
+            'const s = <Panel footer={open ? (null) : <Footer />} />',
+            'const t = <Panel footer={open ? <Footer /> : (undefined)} />',
         ],
         [
             'const n = <View>{custom ?? <Fallback />}</View>',
@@ -119,6 +130,8 @@ test('a part that a condition shows gets isVisible', () => {
             'const j = <Panel icon={open && <Dot />} />',
             'const k = <View>{open && name}</View>',
             'const l = <Panel isVisible={open} />',
+            'const u = <Panel footer={open ? <Footer /> : <Other />} />',
+            'const v = <Panel footer={open ? <Footer /> : falseFooter} />',
         ]
     )
 })

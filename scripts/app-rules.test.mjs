@@ -5,9 +5,14 @@ import { test } from 'node:test'
 import { refusedLines, refusedNames } from './lint-rules.mjs'
 
 function check(file, wrong, right) {
-    const found = refusedLines({ [file]: [...wrong, ...right] })[file]
+    const all = [...wrong, ...right]
     // A line with two names of the list has two refusals
-    assert.deepEqual([...new Set(found.map(({ line }) => line))], wrong)
+    const lines = new Set(refusedLines({ [file]: all })[file].map(({ line }) => line))
+    // Biome gives the refusals of a file in no fixed order
+    assert.deepEqual(
+        all.filter(line => lines.has(line)),
+        wrong
+    )
 }
 
 test('a file name is in kebab-case, or in PascalCase for a component', () => {
@@ -128,12 +133,21 @@ test('a skip is only for an optional peer that is not there', () => {
             "describe(name, { 'skip': true }, run)",
             'it.skip.for([1])(name, run)',
             "t.test(name, { skip: 'why' }, run)",
+            't.skip()',
+            "context.skip('why')",
+            't.todo()',
+            'suite.skip(name, run)',
+            'test(name, { todo: true }, run)',
+            'it(name, { todo }, run)',
         ],
         [
             "test.skip(!isPackageLinked('drive'), 'needs drive')",
             "test.skip(!isPackageLinked('drive'))",
             "await member.skip('core:apps')",
             'await read(client, { skip: 10 }, deps)',
+            'await list.todo()',
+            'await read(client, { todo: 10 }, deps)',
+            'const first = cut.skip(2)',
         ]
     )
 })
