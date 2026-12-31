@@ -56,6 +56,23 @@ const emptyPackageModules = {
     load: (id: string) => (id.startsWith('\0') ? PACKAGE_MODULES.get(id.slice(1)) : undefined),
 }
 
+// The project of a feature's code leaves its test files out, so Vite gives such a file none of the `paths` of that project,
+// which name the peers. So an import of a test file resolves as one of the manifest of its package, which is in the project.
+const testImports = {
+    name: 'imports-of-a-feature-test',
+    enforce: 'pre' as const,
+    resolveId(
+        this: { resolve: (source: string, importer: string, options: object) => unknown },
+        source: string,
+        importer: string | undefined,
+        options: object
+    ) {
+        const [, dir] = /^(.*\/packages\/[^/]+)\/.*\.test\.tsx?$/.exec(importer ?? '') ?? []
+        if (!dir || source.startsWith('.')) return
+        return this.resolve(source, `${dir}/manifest.ts`, { ...options, skipSelf: true })
+    },
+}
+
 // Vite must read these, not Node: they import `react-native`, and files with no extension
 const UI_LIBRARIES = [
     /node_modules\/(@gluestack-ui|@jsamr|@react-native-aria|@react-navigation)\//,
@@ -129,6 +146,7 @@ function project(name: 'web' | 'native', files: TestFiles) {
     return {
         // `ferrobaseOptional` gives a `?optional` import the value that the build gives
         plugins: [
+            testImports,
             emptyPackageModules,
             ferrobaseOptional({ app: import.meta.dirname }),
             withoutSourceMaps,

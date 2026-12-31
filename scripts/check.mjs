@@ -22,6 +22,7 @@ import { parseArgs } from 'node:util'
 import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import {
+    featureProjects,
     runSteps,
     shardArgs,
     shardOutcome,
@@ -132,14 +133,14 @@ async function fixtureTypes() {
 
 function typesOf(names) {
     const outcomes = names.flatMap(name => {
-        const config = `packages/${name}/tsconfig.json`
-        if (!existsSync(join(APP_DIR, config))) {
-            const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
-            return [{ status: 'failed', output }]
+        const { missing, projects } = featureProjects(APP_DIR, name)
+        if (missing.length > 0) {
+            return missing.map(config => {
+                const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
+                return { status: 'failed', output }
+            })
         }
-        return [config, `packages/${name}/server/tsconfig.json`]
-            .filter(project => existsSync(join(APP_DIR, project)))
-            .map(project => bin('tsc', ['--noEmit', '-p', project]))
+        return projects.map(project => bin('tsc', ['--noEmit', '-p', project]))
     })
     const output = outcomes.flatMap(outcome => outcome.output ?? []).join('\n')
     const isFailed = outcomes.some(({ status }) => status === 'failed')

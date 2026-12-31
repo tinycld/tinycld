@@ -3968,7 +3968,7 @@ export { default } from '@tinycld/core/playwright-config'
 
 `@tinycld/core/vitest-config` is the same for Vitest. Do not merge it with options of your own: its projects have their own `include`, so an `include` of yours has no effect and no error. Start the e2e run in the root of the app: the test server takes its paths from there.
 
-**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. Write the new one of "Types of a feature".
+**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. Write the two of "Types of a feature".
 
 **Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it before you write the screen, and see it fail for the right reason.
 
@@ -4931,17 +4931,32 @@ A folder below a public one can be closed: `"./client/internal/*": { "types": ".
 
 ### Types of a feature
 
-Each feature has its own TypeScript project, because `ferrobase types` writes there which files its peers export. The project of the app has only the shell and core. Write `packages/<name>/tsconfig.json`, and commit it:
+Each feature has its own TypeScript projects, because `ferrobase types` writes there which files its peers export. The project of the app has only the shell and core. A feature has two projects: one for its code, with no types of Node, and one for its tests, specs and configs, which run in Node.
+
+Write `packages/<name>/tsconfig.json`, and commit it:
 
 ```json
 {
     "extends": ["../../tsconfig.json", "./tsconfig.ferrobase.json"],
     "include": [".", "../../*.d.ts", "../core/ferrobase-slots.ts"],
-    "exclude": ["node_modules", "**/dist"]
+    "exclude": ["node_modules", "**/dist", "tests", "**/*.test.ts", "**/*.test.tsx", "*.config.ts"]
+}
+```
+
+Write `packages/<name>/tests/tsconfig.json` too, also when the feature has no test, and commit it:
+
+```json
+{
+    "extends": ["../../../tsconfig.json", "../tsconfig.ferrobase.json"],
+    "compilerOptions": { "types": ["react", "vite/client", "node"] },
+    "include": ["..", "../../../*.d.ts", "../../core/ferrobase-slots.ts"],
+    "exclude": ["../node_modules", "../**/dist"]
 }
 ```
 
 - `include` has the types of the app that core needs: `className` of the components, and the slots of core. Set no `paths` here: they replace all others.
+- The second project reads all files of the feature. A test file can thus augment a module that only the code of the feature imports.
+- Put a spec and a helper of a spec in `tests/`, and a config in the root of the feature: the first project leaves these out. In the code of the feature, `process`, `Buffer` and `node:fs` are errors of `tsc`.
 
 `ferrobase types` writes these files, and their text depends on the packages that are present. Put them in the `.gitignore` of the feature, and commit it:
 
@@ -4954,9 +4969,10 @@ tsconfig.ferrobase.json
 ferrobase-optional.d.ts
 ```
 
-- **The step "files of the features" of `pnpm run check` reads the files of each feature** (`scripts/feature-files.mjs`). It refuses a `tsconfig.json` that is not the one above, and a `.gitignore` without a line above. In `dependencies`, `devDependencies` and `optionalDependencies` of the `package.json`, it refuses a library that the root `package.json` pins and a version that is not exact. It refuses a Go file, `pb-migrations/`, `pb-hooks/` and an import of `pbtsdb` or `pocketbase`.
+- **The step "files of the features" of `pnpm run check` reads the files of each feature** (`scripts/feature-files.mjs`). It refuses a `tsconfig.json` or a `tests/tsconfig.json` that is not the one above. It refuses a `.gitignore` without a line above, or with a later `!` line that takes one back, and a committed file of those lines. It refuses a Go file, `pb-migrations/`, `pb-hooks/` and an import of `pbtsdb` or `pocketbase`. A Go file in `cli/` is permitted: the command line of a feature can stay in Go until G34.
+- **Libraries in the `package.json` of a feature.** Do not name a library that the root `package.json` pins in `dependencies`, `devDependencies` or `optionalDependencies`. In `peerDependencies`, give it `"*"`. Give each other library an exact version, in all four fields: `1.2.3`, `npm:name@1.2.3` or `github:owner/repo#<commit of 40 characters>`. A `@tinycld/*` name is a member of the workspace, and has no such rule.
 - **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
-- `pnpm run check` runs `tsc` for each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`.
+- `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
 
 ## Imports of core
