@@ -2,9 +2,13 @@ import type { BackupSet } from '@ferrobase/client/operator'
 import { timeText } from '@tinycld/core/client/internal/components/settings/audit/log-parts'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
-import { useOperatorRead } from '@tinycld/core/client/internal/lib/operator/use-operator'
+import {
+    useOperatorRead,
+    useRefreshOperator,
+} from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { formatBytes } from '@tinycld/core/shared/lib/format-utils'
+import { useFocusEffect } from 'one'
 import { Text, View } from 'react-native'
 
 const KINDS: Readonly<Record<string, string>> = {
@@ -15,8 +19,7 @@ const KINDS: Readonly<Record<string, string>> = {
 
 /** The refusals of a list that another try does not change. */
 const REFUSALS: Readonly<Record<string, string>> = {
-    backup_not_ready:
-        'The S3 place needs the backup key or the S3 secret. Until the server has both, the app cannot show this list.',
+    backup_not_ready: 'This list needs the backup key and a correct S3 secret, and a restart.',
     unavailable_here: 'This server cannot show this list in the app.',
 }
 
@@ -33,6 +36,11 @@ function useBackupSets() {
     const sets = reads.flatMap(read => read.data?.sets ?? [])
     sets.sort((a, b) => b.at - a.at)
     const failed = reads.find(read => read.isError)
+    const refresh = useRefreshOperator()
+    // On native the screen stays below the next one, and the server makes sets meanwhile
+    useFocusEffect(() => {
+        void refresh()
+    }, [refresh])
     return {
         sets,
         isWhole: reads.every(read => read.data !== undefined),

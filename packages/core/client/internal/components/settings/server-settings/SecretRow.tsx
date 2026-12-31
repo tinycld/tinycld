@@ -111,7 +111,11 @@ export function SecretRow({
                 onClose={removal.cancel}
                 onConfirm={removal.remove}
                 title={`Remove the ${field.label.toLowerCase()}?`}
-                message="The server deletes the stored value."
+                message={
+                    entry.appliesAt === 'now'
+                        ? 'The server deletes the stored value, and the removal applies at once.'
+                        : 'The server deletes the stored value at once. It uses the change after a restart.'
+                }
                 confirmLabel="Remove"
                 confirmTestID={`${testID}-remove-confirm`}
                 isSubmitting={removal.isPending}

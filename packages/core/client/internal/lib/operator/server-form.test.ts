@@ -23,12 +23,12 @@ const FIELDS: readonly ServerField[] = [
     { name: 'from', key: 'mail.from', label: 'Sender', kind: 'text', rule: text },
     {
         ...{ name: 'host', key: 'mail.smtp.host', label: 'Server', kind: 'text', rule: text },
-        pairedWith: 'mail.smtp.security',
+        pairedWith: ['mail.smtp.security'],
     },
     { name: 'port', key: 'mail.smtp.port', label: 'Port', kind: 'number', rule: text },
     {
         ...{ name: 'security', key: 'mail.smtp.security', label: 'Security', kind: 'choice' },
-        ...{ fallback: 'starttls', pairedWith: 'mail.smtp.host' },
+        ...{ fallback: 'starttls', pairedWith: ['mail.smtp.host'] },
         options: [
             { value: 'starttls', label: 'STARTTLS' },
             { value: 'none', label: 'None' },
@@ -82,15 +82,27 @@ describe('the value of a setting', () => {
         expect(storedValueOf(removed)).toBeUndefined()
     })
 
-    test('is the value in use for a locked key and for a stored value that the start left out', () => {
+    test('is the value in use for a locked key', () => {
         const locked = entry('mail.from', { value: 'env@example.org', lock: 'deployment' })
         expect(storedValueOf(locked)).toBe('env@example.org')
-        const ignored = entry('mail.from', {
+    })
+
+    const ignored = (over: Partial<OperatorSetting> = {}) =>
+        entry('mail.from', {
             value: 'used@example.org',
             source: 'packageJson',
             stored: { value: 'bad', updatedAt: 1, updatedBy: 'u', ignored: true },
+            ...over,
         })
-        expect(storedValueOf(ignored)).toBe('used@example.org')
+
+    test('is the stored one when the start left it out, for a user who can change it', () => {
+        expect(storedValueOf(ignored())).toBe('bad')
+        expect(storedValueOf(ignored({ writable: false }))).toBe('used@example.org')
+    })
+
+    test('is compared with the stored row, so the value in use can be stored', () => {
+        const writes = planWrites(FIELDS, all(ignored()), { from: 'used@example.org' })
+        expect(keysOf(writes)).toEqual(['set mail.from'])
     })
 
     test('shows a default in a choice and a switch, and no default in an input', () => {
@@ -127,6 +139,24 @@ describe('the rules of the inputs', () => {
             ...{ port: '70000' },
         }
         expect(issuesOf(bad, EMPTY)).toEqual(['from', 'replyTo', 'host', 'port'])
+    })
+
+    test.each([
+        'Müller GmbH <info@example.org>',
+        'Crew, the (best) <info@example.org>',
+        'info@example.org',
+    ])('take the sender %s', from => {
+        expect(issuesOf({ ...EMPTY, from }, EMPTY)).toEqual([])
+    })
+
+    test.each([
+        'info@müller.example.org',
+        'Crew  two <info@example.org>',
+        'Crew "A" <info@example.org>',
+        'Crew\u200b <info@example.org>',
+        `${'ü'.repeat(65)} <info@example.org>`,
+    ])('refuse the sender %s', from => {
+        expect(issuesOf({ ...EMPTY, from }, EMPTY)).toEqual(['from'])
     })
 
     test('keep a value that the form did not change', () => {

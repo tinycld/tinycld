@@ -6,6 +6,7 @@ import {
     type Schedule,
     scheduleOf,
 } from '@tinycld/core/client/internal/lib/operator/backup-schedule'
+import { NECESSARY_TEXT } from '@tinycld/core/client/internal/lib/operator/setting-errors'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 export type FormValue = string | boolean
@@ -22,8 +23,11 @@ interface FieldBase {
     key: string
     label: string
     hint?: string
-    /** The key of another field that the server checks together with this one. */
-    pairedWith?: string
+    /**
+     * Keys that the server checks together with this one. With one of them in the same save,
+     * the server cannot check this value before the writes.
+     */
+    pairedWith?: readonly string[]
 }
 
 export type ServerField = FieldBase &
@@ -40,7 +44,14 @@ export type ServerField = FieldBase &
               order?: Readonly<Record<string, number>>
           }
         /** A choice of two values. `isPlain` is for one that needs no other value when it is on. */
-        | { kind: 'switch'; on: string | boolean; off: string | boolean; isPlain?: boolean }
+        | {
+              kind: 'switch'
+              on: string | boolean
+              off: string | boolean
+              isPlain?: boolean
+              /** By the value that is written; a higher number goes later among the values. */
+              order?: Readonly<Record<string, number>>
+          }
         /** The hours of a backup: a cron text with inputs for how often, a time and a day. */
         | { kind: 'schedule'; timeName: string; dayName: string }
     )
@@ -66,7 +77,10 @@ export interface PlannedWrite {
 export function storedValueOf(entry: OperatorSetting | undefined): unknown {
     if (entry === undefined) return undefined
     if (entry.lock !== null) return entry.value
-    if (entry.stored) return entry.stored.ignored ? entry.value : entry.stored.value
+    // Also a row that the last start left out: the server checks each write with it. A user who
+    // cannot change it sees the value in use
+    if (entry.stored)
+        return entry.stored.ignored && !entry.writable ? entry.value : entry.stored.value
     // The source is the one of the start: a value that was removed since then
     if (entry.source === 'database' || entry.source === 'default') return undefined
     return entry.value
@@ -147,6 +161,18 @@ export function serverFormSchema(
     })
 }
 
+/** The inputs of the secrets. `missing` names those that the values need and the server lacks. */
+export function secretFormSchema(missing: readonly string[]) {
+    return z
+        .record(z.string(), z.union([z.string(), z.boolean()]))
+        .superRefine((values, context) => {
+            for (const name of missing) {
+                if (values[name]) continue
+                context.addIssue({ code: 'custom', path: [name], message: NECESSARY_TEXT })
+            }
+        })
+}
+
 const SECRET_RANK = 1
 const VALUE_RANK = 2
 const OFF_RANK = 0
@@ -198,7 +224,8 @@ function placeOf(field: ServerField, write: PlannedWrite): [number, number] {
     const onValue = onValueOf(field)
     // What turns something off goes first: the server then does not need the values that the save removes
     if (onValue !== undefined) return [write.value === onValue ? ON_RANK : OFF_RANK, 0]
-    const order = field.kind === 'choice' ? field.order?.[String(write.value)] : undefined
+    const isOrdered = field.kind === 'choice' || field.kind === 'switch'
+    const order = isOrdered ? field.order?.[String(write.value)] : undefined
     return [VALUE_RANK, order ?? 0]
 }
 
@@ -223,6 +250,45 @@ export function planWrites(
             write.action === 'set' &&
             field.kind !== 'schedule' &&
             onValueOf(field) === undefined &&
-            !(field.pairedWith && keys.has(field.pairedWith)),
+            !field.pairedWith?.some(key => keys.has(key)),
     }))
+}
+
+/** The changes of the user that a save leaves out, since the app cannot change their keys now. */
+export function droppedChanges(
+    fields: readonly ServerField[],
+    entries: readonly OperatorSetting[],
+    changes: FormValues
+): string[] {
+    return fields
+        .filter(field => {
+            if (!namesOf(field).some(name => Object.hasOwn(changes, name))) return false
+            const entry = entries.find(({ key }) => key === field.key)
+            if (entry?.writable) return false
+            return !entry || writeOf(field, entry, changes) !== undefined
+        })
+        .map(field => field.label)
+}
+
+/** What must go before what, when values go away: the hours, what turns something on, the rest. */
+const removalRank = (field: ServerField) => {
+    if (field.kind === 'schedule') return 0
+    return onValueOf(field) === undefined ? 2 : 1
+}
+
+/** The removals of the stored values that the last start of the server left out, in order. */
+export function planRemovals(
+    fields: readonly ServerField[],
+    entries: readonly OperatorSetting[]
+): PlannedWrite[] {
+    return fields
+        .filter(field => {
+            const entry = entries.find(({ key }) => key === field.key)
+            return !!entry?.writable && !!entry.stored?.ignored
+        })
+        .sort((a, b) => removalRank(a) - removalRank(b))
+        .map(({ name, key, label }) => ({
+            ...{ name, key, label, action: 'remove' as const },
+            isCheckable: false,
+        }))
 }

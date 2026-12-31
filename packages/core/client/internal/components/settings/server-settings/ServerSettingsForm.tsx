@@ -1,6 +1,7 @@
 import type { OperatorSetting } from '@ferrobase/client/operator'
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { FieldRow } from '@tinycld/core/client/internal/components/settings/server-settings/FieldRow'
+import { UnusedValues } from '@tinycld/core/client/internal/components/settings/server-settings/UnusedValues'
 import {
     type ServerSettingsFormOptions,
     useServerSettingsForm,
@@ -50,6 +51,15 @@ export function ServerSettingsForm(props: ServerSettingsFormProps) {
             <Note isVisible={present.some(entry => entry.pending)} text={pendingText} />
             <Refusal message={form.refusal} />
             <Refusal message={form.report} />
+            {form.notes.map(note => (
+                <Refusal key={note} message={note} />
+            ))}
+            <UnusedValues
+                name={name}
+                fields={fields}
+                entries={present}
+                onSettled={props.onSettled}
+            />
             {actions?.(form) ?? (
                 <SaveButton
                     isVisible={present.some(entry => entry.writable)}

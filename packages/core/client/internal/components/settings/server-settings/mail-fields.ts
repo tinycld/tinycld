@@ -5,8 +5,71 @@ import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 const ADDRESS = '[!-;=?A-~]+@[!-;=?A-~]+'
 const ONE_ADDRESS = new RegExp(`^${ADDRESS}$`)
-const SENDER = new RegExp(`^(${ADDRESS}|[ -;=?-~]*<${ADDRESS}>)$`)
+const NAMED = /^(.*?) <(.*)>$/s
+const MAX_NAME_BYTES = 128
 const MAX_USERNAME_BYTES = 255
+
+// The characters that the server refuses in a header: they hide, reorder or fake text
+const HIDDEN: readonly (readonly [number, number])[] = [
+    ...([
+        [0xad, 0xad],
+        [0x34f, 0x34f],
+        [0x600, 0x605],
+        [0x61c, 0x61c],
+        [0x6dd, 0x6dd],
+    ] as const),
+    ...([
+        [0x70f, 0x70f],
+        [0x890, 0x891],
+        [0x8e2, 0x8e2],
+        [0x115f, 0x1160],
+    ] as const),
+    ...([
+        [0x180e, 0x180e],
+        [0x200b, 0x200f],
+        [0x2028, 0x202e],
+        [0x2060, 0x2064],
+    ] as const),
+    ...([
+        [0x2066, 0x206f],
+        [0x2800, 0x2800],
+        [0x3164, 0x3164],
+        [0xfe00, 0xfe0f],
+    ] as const),
+    ...([
+        [0xfeff, 0xfeff],
+        [0xfff9, 0xfffb],
+        [0x110bd, 0x110bd],
+        [0x110cd, 0x110cd],
+    ] as const),
+    ...([
+        [0x13430, 0x1343f],
+        [0x1bca0, 0x1bca3],
+        [0x1d173, 0x1d17a],
+    ] as const),
+    ...([
+        [0xe0000, 0xe007f],
+        [0xe0100, 0xe01ef],
+    ] as const),
+]
+
+const isHidden = (char: string) => {
+    const code = char.codePointAt(0) ?? 0
+    return /\p{Cc}/u.test(char) || HIDDEN.some(([first, last]) => code >= first && code <= last)
+}
+
+/** The rule of the server for the name of a sender. */
+const isName = (name: string) =>
+    name !== '' &&
+    new TextEncoder().encode(name).length <= MAX_NAME_BYTES &&
+    ![...name].some(char => isHidden(char) || '"<>'.includes(char)) &&
+    !/^\s|\s$|\s\s/.test(name)
+
+function isSender(text: string) {
+    const [, name, address] = NAMED.exec(text) ?? []
+    if (name === undefined || address === undefined) return ONE_ADDRESS.test(text)
+    return isName(name) && ONE_ADDRESS.test(address)
+}
 
 const optional = (isGood: (text: string) => boolean, message: string) =>
     z.string().refine(value => value.trim() === '' || isGood(value.trim()), message)
@@ -31,7 +94,7 @@ export const MAIL_FIELDS: readonly ServerField[] = [
         hint: 'An address, or a name and an address: Crew <crew@example.org>',
         kind: 'text',
         rule: optional(
-            text => SENDER.test(text),
+            isSender,
             'Write an address, such as crew@example.org or Crew <crew@example.org>.'
         ),
     },
@@ -49,7 +112,7 @@ export const MAIL_FIELDS: readonly ServerField[] = [
         hint: 'The SMTP server, such as smtp.example.org',
         kind: 'text',
         rule: optional(text => !/[\s/@]/.test(text), 'Write a host name or an IP address.'),
-        pairedWith: 'mail.smtp.security',
+        pairedWith: ['mail.smtp.security'],
     },
     {
         name: 'port',
@@ -73,7 +136,7 @@ export const MAIL_FIELDS: readonly ServerField[] = [
         ],
         // "None" needs the server on this machine first, and each other choice must be there before another server
         order: { starttls: -1, tls: -1, none: 1 },
-        pairedWith: 'mail.smtp.host',
+        pairedWith: ['mail.smtp.host'],
     },
     {
         name: 'username',

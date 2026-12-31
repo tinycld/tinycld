@@ -20,7 +20,9 @@ While sending is off, no mail goes out. Invitations and links show in the app, a
 7. Select **Save**. The app can ask for your password.
 8. Restart the server.
 
-The server uses a new password at once. It uses the other new values only after a restart.
+The server uses a new password at once. It uses the other new values only after a restart. So when you change the mail server and its password together, restart the server at once: until then, the new password goes to the old mail server, and mail fails.
+
+When the server cannot use a stored value at a start, the page says so. Save a correct value, or select **Remove the values that are not in use**.
 
 The app sends no test message. To see that mail works, invite a person after the restart.
 

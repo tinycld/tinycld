@@ -4,6 +4,7 @@ import {
     lockTextOf,
     PENDING_TEXT,
     settingStateOf,
+    UNUSED_TEXT,
 } from '@tinycld/core/client/internal/lib/operator/setting-state'
 import { Text, View } from 'react-native'
 
@@ -19,7 +20,8 @@ interface SettingNotesProps {
 export function SettingNotes({ entry, isNoteAtTop, isPendingAtEnd = false }: SettingNotesProps) {
     const lock = isNoteAtTop ? null : lockTextOf(settingStateOf(entry))
     const pending = entry.pending && !isPendingAtEnd ? PENDING_TEXT : null
-    const notes = [lock, pending].filter(note => note !== null)
+    const unused = entry.stored?.ignored ? UNUSED_TEXT : null
+    const notes = [lock, unused, pending].filter(note => note !== null)
     return notes.map(note => (
         <Text key={note} className="mb-3 text-sm text-muted-foreground">
             {note}

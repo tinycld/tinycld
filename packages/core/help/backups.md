@@ -33,6 +33,10 @@ With no other choice, the sets are on the disk of the server, with no encryption
 3. In **Settings → Backups**, choose **S3 storage** and write the address, the bucket, the access key ID and the secret access key.
 4. Select **Save**, then restart the server.
 
+The server uses a new secret access key at once, and the other new values only after a restart. So when you change the S3 place and its secret together, restart the server at once: until then, the new secret goes to the old place.
+
+When the server cannot use a stored value at a start, for example after a wrong key, the page says so. Save a correct value, or select **Remove the values that are not in use**.
+
 Each server needs its own bucket or folder. After a restore, choose a new folder.
 
 ## Commands on the server

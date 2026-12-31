@@ -4,6 +4,7 @@ import { BackupSets } from '@tinycld/core/client/internal/components/settings/se
 import {
     BACKUP_FIELDS,
     backupCheck,
+    backupSecrets,
 } from '@tinycld/core/client/internal/components/settings/server-settings/backup-fields'
 import { ServerSettingsGroup } from '@tinycld/core/client/internal/components/settings/server-settings/ServerSettingsGroup'
 import { holdsGroup } from '@tinycld/core/client/internal/lib/operator/setting-state'
@@ -55,6 +56,7 @@ function BackupSettings() {
             name="backup"
             fields={BACKUP_FIELDS}
             check={backupCheck}
+            neededSecrets={backupSecrets}
         />
     )
 }

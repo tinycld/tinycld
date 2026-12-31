@@ -1,7 +1,12 @@
 import { FerrobaseError } from '@ferrobase/client'
 import type { OperatorSetting } from '@ferrobase/client/operator'
 import type { ServerField } from '@tinycld/core/client/internal/lib/operator/server-form'
-import { createServerSave, reportOf } from '@tinycld/core/client/internal/lib/operator/server-save'
+import {
+    createServerSave,
+    removeStored,
+    removeUnused,
+    reportOf,
+} from '@tinycld/core/client/internal/lib/operator/server-save'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 import { describe, expect, test } from 'vitest'
 
@@ -41,6 +46,8 @@ function server() {
         checks,
         isReadable: true,
         fails: undefined as Failure | undefined,
+        locked: new Set<string>(),
+        ignored: new Set<string>(),
     }
     let clock = 0
     const entry = ({ key, kind }: ServerField): OperatorSetting => {
@@ -48,11 +55,15 @@ function server() {
         const secret = kind === 'secret'
         const value = secret ? null : (found?.value ?? null)
         return {
-            ...{ key, secret, value, set: found !== undefined, writable: true, lock: null },
+            ...{ key, secret, value, set: found !== undefined, writable: !state.locked.has(key) },
+            lock: state.locked.has(key) ? 'deployment' : null,
             ...{ source: found === undefined ? 'default' : 'database', pending: false },
             appliesAt: secret ? 'now' : 'restart',
             stored: found
-                ? { value, updatedAt: found.updatedAt, updatedBy: 'u', ignored: false }
+                ? {
+                      ...{ value, updatedAt: found.updatedAt, updatedBy: 'u' },
+                      ignored: state.ignored.has(key),
+                  }
                 : null,
         }
     }
@@ -77,7 +88,7 @@ function server() {
     }
     const saveOf = (changes: Record<string, string | boolean> = CHANGES) =>
         createServerSave(access, { fields: FIELDS, changes })
-    return { state, saveOf }
+    return { state, saveOf, access }
 }
 
 /** What the page says after a failed run, with a read after it. */
@@ -104,6 +115,7 @@ describe('a save of server settings', () => {
             stored: ['Password', 'Sender'],
             missing: ['Server', 'Send mail'],
             inUse: ['Password'],
+            unknown: [],
         })
     })
 
@@ -139,7 +151,7 @@ describe('a save of server settings', () => {
         expect(reportOf(attempt, attempt.after)).toBe('unknown')
     })
 
-    test('a second run after a proof writes the rest, and no secret a second time', async () => {
+    test('a second run after a proof writes the rest, and the secret again', async () => {
         const { state, saveOf } = server()
         const save = saveOf()
         state.fails = {
@@ -149,11 +161,48 @@ describe('a save of server settings', () => {
         await expect(save.run()).rejects.toThrow('a proof')
         state.fails = undefined
         await save.run()
+        // Only a write of this save proves that the stored secret is the one of this user
         expect(state.writes).toEqual([
-            ...['mail.smtp.password', 'mail.from', 'mail.smtp.host', 'mail.transport'],
+            ...['mail.smtp.password', 'mail.smtp.password'],
+            ...['mail.from', 'mail.smtp.host', 'mail.transport'],
         ])
         const attempt = await save.attempt()
         expect(reportOf(attempt, attempt.after)).toBe('done')
+    })
+
+    test('a secret of another device during the proof is replaced', async () => {
+        const { state, saveOf } = server()
+        const save = saveOf()
+        state.fails = {
+            write: 'mail.smtp.password',
+            error: new FerrobaseError('reauth_required', 'a proof'),
+        }
+        await expect(save.run()).rejects.toThrow('a proof')
+        state.held.set('mail.smtp.password', { value: 'of-another', updatedAt: 100 })
+        state.fails = undefined
+        await save.run()
+        expect(state.held.get('mail.smtp.password')?.value).toBe('the-secret')
+    })
+
+    test('after a lost answer, the state of a secret is not known', async () => {
+        const { state, saveOf } = server()
+        state.fails = { write: 'mail.smtp.password', isLost: true }
+        expect(await failedRun(saveOf({ password: 'the-secret' }))).toEqual({
+            ...{ stored: [], missing: [], inUse: [] },
+            unknown: ['Password'],
+        })
+    })
+
+    test('says which secrets that need no restart it wrote', async () => {
+        const { saveOf } = server()
+        expect(await saveOf().run()).toEqual({ skipped: [], secretsInUse: ['Password'] })
+    })
+
+    test('says which changes it did not write, for a key that is locked now', async () => {
+        const { state, saveOf } = server()
+        state.locked.add('mail.from')
+        expect(await saveOf().run()).toEqual({ skipped: ['Sender'], secretsInUse: ['Password'] })
+        expect(state.writes).not.toContain('mail.from')
     })
 
     test('after a cancelled proof, says what was stored before the dialog', async () => {
@@ -184,5 +233,56 @@ describe('a save of server settings', () => {
         const save = saveOf()
         await expect(save.run()).rejects.toThrow()
         expect(JSON.stringify(await save.attempt())).not.toContain('the-secret')
+    })
+})
+
+describe('the removal of the values that are not in use', () => {
+    const holding = (...keys: string[]) => {
+        const found = server()
+        for (const key of keys) found.state.held.set(key, { value: 'x', updatedAt: 1 })
+        return found
+    }
+
+    test('removes what turns sending on first, and no value that is in use', async () => {
+        const all = ['mail.from', 'mail.smtp.host', 'mail.smtp.password', 'mail.transport']
+        const { state, access } = holding(...all)
+        for (const key of ['mail.from', 'mail.smtp.password', 'mail.transport']) {
+            state.ignored.add(key)
+        }
+        await removeUnused(access, FIELDS)
+        expect(state.writes).toEqual(['mail.transport', 'mail.from', 'mail.smtp.password'])
+        expect([...state.held.keys()]).toEqual(['mail.smtp.host'])
+    })
+
+    test('leaves a key that the app cannot change', async () => {
+        const { state, access } = holding('mail.from')
+        state.ignored.add('mail.from')
+        state.locked.add('mail.from')
+        await removeUnused(access, FIELDS)
+        expect(state.writes).toEqual([])
+    })
+})
+
+describe('the removal of one stored secret', () => {
+    const KEY = 'mail.smtp.password'
+    const holding = () => {
+        const found = server()
+        found.state.held.set(KEY, { value: 'x', updatedAt: 1 })
+        return found
+    }
+
+    test('is done when the answer is lost and the server has no value', async () => {
+        const { state, access } = holding()
+        state.fails = { write: KEY, isLost: true }
+        await expect(removeStored(access, KEY)).resolves.toBeUndefined()
+    })
+
+    test('fails when the value is still there, or nobody knows', async () => {
+        const { state, access } = holding()
+        state.fails = { write: KEY, error: new Error('refused') }
+        await expect(removeStored(access, KEY)).rejects.toThrow('refused')
+        state.fails = { write: KEY, isLost: true }
+        state.isReadable = false
+        await expect(removeStored(access, KEY)).rejects.toThrow('the write failed')
     })
 })

@@ -13,7 +13,7 @@ import {
     PHONE,
     TEST_USER_PASSWORD,
 } from './helpers'
-import { SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
+import { changeSettings, SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
 
 const PENDING = 'Restart the server to use the new value.'
 const DEPLOYMENT = 'The configuration of the server sets this value. Change it there.'
@@ -56,14 +56,22 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await save(page).click()
         await expect(page.getByText('Write a time from 00:00 to 23:59.')).toBeVisible()
         expect(writes).toEqual([])
+        // The form moves the focus to the wrong input in a timer, so the test waits for it
+        await expect(input(page, 'time')).toBeFocused()
         await input(page, 'time').fill('02:30')
         await input(page, 'keep').fill('30')
         await choose(page, 'target', 's3')
         await save(page).click()
         await expect(page.getByText('Write the address of the S3 service.')).toBeVisible()
+        await expect(input(page, 'endpoint')).toBeFocused()
         await input(page, 'endpoint').fill('https://s3.example.org')
         await input(page, 'bucket').fill('crew-backups')
         await input(page, 'accessKeyId').fill('AKEXAMPLE')
+        // S3 with hours needs the secret, and nothing is written without it
+        await save(page).click()
+        await expect(page.getByText('This value is necessary for another setting.')).toBeVisible()
+        expect(writes).toEqual([])
+        await expect(input(page, 'secretAccessKey')).toBeFocused()
         await input(page, 'secretAccessKey').fill('secret-of-the-test')
         await askForProof(page, `${SETTINGS_ROUTE}/*`)
         await save(page).click()
@@ -116,6 +124,47 @@ test('a value of the configuration of the server shows, and cannot be changed', 
     await expect(page.getByTestId('backup-keep-value')).toHaveText('3')
     await expect(page.getByText(DEPLOYMENT)).toBeVisible()
     await expect(input(page, 'keep')).toHaveCount(0)
+})
+
+const UNUSED = 'The server did not use the stored value at its last start.'
+
+test('the owner removes the stored values that the server does not use', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    // Only a restart leaves a value out, and a test server has none. `server-restart.test.ts`
+    // does the same with a real restart
+    await changeSettings(page, setting =>
+        setting.key === 'backup.keep' && setting.stored
+            ? { ...setting, value: 7, stored: { ...setting.stored, ignored: true } }
+            : setting
+    )
+    await login(page, { startAt: server.url })
+    await openSettingsItem(page, 'Backups')
+    const removeUnused = page.getByTestId('backup-remove-unused')
+    await expect(save(page)).toBeDisabled()
+    await expect(removeUnused).toHaveCount(0)
+
+    await input(page, 'keep').fill('30')
+    await save(page).click()
+    await saved(page)
+    await expect(input(page, 'keep')).toHaveValue('30')
+    await expect(page.getByText(UNUSED)).toBeVisible()
+    await removeUnused.click()
+    await page.getByTestId('backup-remove-unused-confirm').click()
+    await expect(removeUnused).toHaveCount(0)
+    await expect(input(page, 'keep')).toHaveValue('')
+    await expect(page.getByText(UNUSED)).toHaveCount(0)
+})
+
+test('a value that the app cannot change shows the default in use', async ({ page }) => {
+    await noSets(page)
+    await changeSettings(page, setting => ({ ...setting, writable: false }))
+    await login(page)
+    await openSettingsItem(page, 'Backups')
+    await expect(input(page, 'target-value')).toHaveText('On the disk of the server')
+    await expect(input(page, 'pathStyle-value')).toHaveText('Off')
 })
 
 test('an admin sees the backups, and no setting', async ({ page, newMember }) => {
@@ -171,7 +220,11 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
 }
 
 for (const [code, status, text] of [
-    ['backup_not_ready', 409, 'The S3 place needs the backup key or the S3 secret.'],
+    [
+        'backup_not_ready',
+        409,
+        'This list needs the backup key and a correct S3 secret, and a restart.',
+    ],
     ['unavailable_here', 503, 'This server cannot show this list in the app.'],
 ] as const) {
     test(`a list that answers ${code} says why`, async ({ page }) => {

@@ -49,8 +49,10 @@ export function FieldRow(props: FieldRowProps) {
 
 /** A value that the app cannot change. A key with a hidden value can be set all the same. */
 function fixedText(field: ServerField, entry: OperatorSetting): string {
-    if (!entry.set) return 'Not set'
-    if (entry.value === null) return 'Set'
+    // A choice and a switch have a default in use when nothing sets them
+    const hasDefault = field.kind === 'choice' || field.kind === 'switch'
+    if (entry.value === null) return entry.set ? 'Set' : 'Not set'
+    if (!entry.set && !hasDefault) return 'Not set'
     const value = formValuesOf([field], [entry])[field.name]
     // The cron text says more than how often
     if (field.kind === 'schedule') return String(entry.value)

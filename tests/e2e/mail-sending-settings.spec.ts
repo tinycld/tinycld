@@ -3,6 +3,7 @@
 // server.
 import type { Page } from '@playwright/test'
 import { askForProof } from './ask-for-proof'
+import { loseAnswerOf } from './changed-answers'
 import { withSettings } from './harness/operator-settings'
 import { expect, test } from './harness/test'
 import {
@@ -13,8 +14,10 @@ import {
     PHONE,
     TEST_USER_PASSWORD,
 } from './helpers'
-import { SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
+import { changeSettings, SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
 
+const PASSWORD_AHEAD =
+    'The new password is in use already. Restart the server now, so that the other new values are in use too.'
 const PENDING = 'Restart the server to use the new value.'
 const DEPLOYMENT = 'The configuration of the server sets this value. Change it there.'
 const OFF_TEXT = 'While sending is off, no mail goes out. Invitations and links show in the app.'
@@ -73,6 +76,8 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(page.getByText('Sending mail needs a sender.')).toBeVisible()
         await expect(page.getByText('Sending mail needs a mail server.')).toBeVisible()
         expect(writes).toEqual([])
+        // The form moves the focus to the first wrong input in a timer, so the test waits for it
+        await expect(input(page, 'from')).toBeFocused()
         await sending(page).click()
 
         await fillServer(page)
@@ -100,6 +105,8 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
             'mail.transport',
         ])
         await expect(page.getByText(PENDING)).toBeVisible()
+        // The password applies at the next send, and the other values only after the restart
+        await expect(page.getByText(PASSWORD_AHEAD)).toBeVisible()
         await expect(input(page, 'password')).toHaveValue('')
         await expect(state(page)).toHaveText('Set')
         expect(await keptByTheBrowser(page)).not.toContain(PASSWORD)
@@ -132,7 +139,8 @@ test('a value that the server refuses shows on its input, and writes nothing', a
     const server = await startSecondServer()
     const writes = watchSettingWrites(page)
     await open(page, server.url)
-    // The rules of the form are those of the server, so the refusal is made up
+    // The server refuses values that the form takes, and this test cannot write one of them: the
+    // refusal is made up
     await page.route(`**${SETTINGS_ROUTE}/mail.from`, route => {
         const message = 'the setting mail.from does not pass its check: mail.from not_valid'
         const error = { code: 'invalid_value', message }
@@ -199,9 +207,59 @@ test('the owner removes the password', async ({ page, startSecondServer }) => {
     await saved(page)
     await expect(state(page)).toHaveText('Set')
     await page.getByTestId('mail-password-remove').click()
+    await expect(
+        page.getByText('The server deletes the stored value, and the removal applies at once.')
+    ).toBeVisible()
+    // The server removes the value, and the page gets no answer
+    await loseAnswerOf(page, `${SETTINGS_ROUTE}/mail.smtp.password`)
     await page.getByTestId('mail-password-remove-confirm').click()
     await expect(state(page)).toHaveText('Not set')
     await expect(page.getByTestId('mail-password-remove')).toHaveCount(0)
+    await expect(page.getByText('The server did not answer. Try again.')).toHaveCount(0)
+})
+
+test('after a lost answer, the page does not know whether the password is stored', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await open(page, server.url)
+    await input(page, 'password').fill(PASSWORD)
+    await loseAnswerOf(page, `${SETTINGS_ROUTE}/mail.smtp.password`)
+    await save(page).click()
+    await expect(
+        page.getByText('It is not known whether the new password is stored. Save again.')
+    ).toBeVisible()
+    await expect(input(page, 'password')).toHaveValue(PASSWORD)
+
+    await page.unroute(`**${SETTINGS_ROUTE}/mail.smtp.password`)
+    await save(page).click()
+    await saved(page)
+    await expect(input(page, 'password')).toHaveValue('')
+    await expect(page.getByText('It is not known whether')).toHaveCount(0)
+})
+
+test('a change of a key that is locked now is said to be not saved', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    let isLocked = false
+    await changeSettings(page, setting =>
+        isLocked && setting.key === 'mail.from'
+            ? { ...setting, writable: false, lock: 'deployment' }
+            : setting
+    )
+    const writes = watchSettingWrites(page)
+    await open(page, server.url)
+    await input(page, 'from').fill('crew@example.org')
+    await input(page, 'username').fill('crew')
+    isLocked = true
+    await save(page).click()
+    await expect(
+        page.getByText('Not saved, because the app cannot change these now: Sender.')
+    ).toBeVisible()
+    expect(writes).toEqual(['mail.smtp.username'])
 })
 
 test('a password that the user did not save is gone after they leave', async ({ page }) => {

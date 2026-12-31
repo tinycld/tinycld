@@ -1,5 +1,9 @@
 import { FerrobaseError } from '@ferrobase/client'
 import type { ServerField } from '@tinycld/core/client/internal/lib/operator/server-form'
+import {
+    operatorAccess,
+    removeStored,
+} from '@tinycld/core/client/internal/lib/operator/server-save'
 import { settingErrorText } from '@tinycld/core/client/internal/lib/operator/setting-errors'
 import {
     useOperatorWrite,
@@ -13,7 +17,7 @@ import { useState } from 'react'
 
 const NEEDED_TEXT = 'The server needs this value for another setting. Change that one first.'
 
-function refusalOf(error: unknown): string | undefined {
+export function refusalOf(error: unknown): string | undefined {
     // The user closed the password dialog
     if (error instanceof FerrobaseError && error.code === 'reauth_cancelled') return undefined
     if (!(error instanceof SignInError)) return 'The server did not answer. Try again.'
@@ -32,7 +36,7 @@ export function useRemoveSecret({ key, name }: ServerField, onSettled?: () => vo
     const removal = useMutation({
         mutationFn: async () => {
             try {
-                await withProof(() => write(operator => operator.removeSetting(key)))
+                await withProof(() => removeStored(operatorAccess(write), key))
             } finally {
                 await refresh()
                 onSettled?.()

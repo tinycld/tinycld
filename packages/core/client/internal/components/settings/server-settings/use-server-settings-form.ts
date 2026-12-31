@@ -5,6 +5,7 @@ import {
     type FormValues,
     formValuesOf,
     type ServerField,
+    secretFormSchema,
     serverFormSchema,
 } from '@tinycld/core/client/internal/lib/operator/server-form'
 import {
@@ -13,8 +14,10 @@ import {
     operatorAccess,
     type Report,
     reportOf,
+    type Saved,
 } from '@tinycld/core/client/internal/lib/operator/server-save'
 import { settingErrorText } from '@tinycld/core/client/internal/lib/operator/setting-errors'
+import { inSentence } from '@tinycld/core/client/internal/lib/operator/setting-state'
 import {
     useOperatorWrite,
     useRefreshOperator,
@@ -23,11 +26,14 @@ import { SignInError } from '@tinycld/core/client/lib/auth'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
 import { UserError } from '@tinycld/core/client/lib/user-error'
-import { useForm } from '@tinycld/core/client/ui/form'
+import { useForm, zodResolver } from '@tinycld/core/client/ui/form'
 import { useLiveForm } from '@tinycld/core/client/ui/forms'
 import { useFocusEffect } from 'one'
 import { useState } from 'react'
 import { useFormState, useWatch } from 'react-hook-form'
+
+const keyOf = (fields: readonly ServerField[], name: string) =>
+    fields.find(field => field.name === name)?.key
 
 /** The key that the check of a section names in its refusal. The server has no other field for it. */
 const faultKeyOf = (message: string) => / (\S+) (?:not_valid|needs_other_key)$/.exec(message)?.[1]
@@ -52,8 +58,32 @@ const UNKNOWN_TEXT = 'The server does not answer. Some of these values can be st
 function reportText(report: Report | 'done' | 'unknown' | null): string | undefined {
     if (report === null || report === 'done') return undefined
     if (report === 'unknown') return UNKNOWN_TEXT
-    const inUse = report.inUse.map(label => ` The new ${label.toLowerCase()} is in use now.`)
-    return `Stored: ${report.stored.join(', ')}. Not stored: ${report.missing.join(', ')}.${inUse.join('')}`
+    const lines: string[] = []
+    if (report.stored.length > 0) lines.push(`Stored: ${report.stored.join(', ')}.`)
+    if (report.missing.length > 0) lines.push(`Not stored: ${report.missing.join(', ')}.`)
+    for (const label of report.inUse) lines.push(`The new ${inSentence(label)} is in use now.`)
+    for (const label of report.unknown) {
+        lines.push(`It is not known whether the new ${inSentence(label)} is stored. Save again.`)
+    }
+    return lines.join(' ')
+}
+
+/** What a save that is done did, which the form does not show by itself. */
+function savedTexts(saved: Saved | undefined, isPending: boolean) {
+    if (!saved) return []
+    const skipped =
+        saved.skipped.length > 0
+            ? [`Not saved, because the app cannot change these now: ${saved.skipped.join(', ')}.`]
+            : []
+    // The secret applies at once, and until the restart it goes with the old values
+    const ahead = isPending ? saved.secretsInUse : []
+    return [
+        ...skipped,
+        ...ahead.map(
+            label =>
+                `The new ${inSentence(label)} is in use already. Restart the server now, so that the other new values are in use too.`
+        ),
+    ]
 }
 
 export interface ServerSettingsFormOptions {
@@ -64,6 +94,8 @@ export interface ServerSettingsFormOptions {
     /** When the server gave `entries`. */
     readAt: number
     check?: FormCheck
+    /** The names of the secrets that these values need. */
+    neededSecrets?: (values: FormValues) => readonly string[]
     onSaved?: () => void
     /** After each change of the server, also one that failed, for a value that another part reads. */
     onSettled?: () => void
@@ -79,6 +111,7 @@ export function useServerSettingsForm({
     entries,
     readAt,
     check,
+    neededSecrets,
     onSaved,
     onSettled,
 }: ServerSettingsFormOptions) {
@@ -97,9 +130,15 @@ export function useServerSettingsForm({
     })
     const { control } = live.form
     const { errors } = useFormState({ control })
+    const shown = useWatch({ control }) as FormValues
+    const missing = (neededSecrets?.(shown) ?? []).filter(
+        needed => !entries.find(({ key }) => key === keyOf(fields, needed))?.set
+    )
     const secrets = useForm<FormValues>({
+        resolver: zodResolver(secretFormSchema(missing)),
         defaultValues: Object.fromEntries(secretNames.map(secret => [secret, ''])),
     })
+    const [saved, setSaved] = useState<Saved>()
     const typed = useWatch({ control: secrets.control })
     const hasSecret = secretNames.some(secret => !!typed[secret])
     // On native the screen stays below the next one, and a secret that was not saved must not stay in it
@@ -116,16 +155,18 @@ export function useServerSettingsForm({
                 fields,
                 changes: { ...(changes as FormValues), ...Object.fromEntries(filled) },
             })
+            setSaved(undefined)
             try {
-                await withProof(one.run)
+                const done = await withProof(one.run)
                 secrets.reset()
+                return done
             } catch (error) {
                 const attempt = await one.attempt()
                 const found = reportOf(attempt, attempt.after)
                 // The answer of the last write was lost, and the server has each value
                 if (found === 'done') {
                     secrets.reset()
-                    return
+                    return undefined
                 }
                 setFailed(found === null ? undefined : { attempt, at: Date.now() })
                 // A secret that the server has leaves its input. Each other one stays for the next save
@@ -140,17 +181,20 @@ export function useServerSettingsForm({
                 onSettled?.()
             }
         },
-        onSuccess: (_saved, changes) => {
+        onSuccess: (done, changes) => {
             setFailed(undefined)
+            setSaved(done)
             live.markSaved(changes)
-            onSaved?.()
+            // A step that goes on would take the text about a value that is not saved with it
+            if (!done?.skipped.length) onSaved?.()
         },
         onError: live.onError,
     })
     const canSave = (live.isDirty || hasSecret) && !save.isPending && !live.isReading
     const saveChanges = async () => {
         const changes = await live.changes()
-        if (changes) save.mutate(changes)
+        // A secret that is necessary and empty stops the save here, before the first write
+        if (changes) await secrets.handleSubmit(() => save.mutate(changes))()
     }
 
     return {
@@ -159,6 +203,10 @@ export function useServerSettingsForm({
         proofDialog: dialog,
         refusal: errors.root?.message,
         report,
+        notes: savedTexts(
+            saved,
+            fields.some(field => entries.find(({ key }) => key === field.key)?.pending)
+        ),
         canSave,
         isDirty: live.isDirty || hasSecret,
         isSaving: save.isPending,

@@ -10,6 +10,7 @@ import {
 import {
     createServerSave,
     operatorAccess,
+    removeUnused,
 } from '@tinycld/core/client/internal/lib/operator/server-save'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -128,6 +129,50 @@ describe('backups on a real server', () => {
         expect((await entryOf('backup.s3.bucket'))?.stored).toBeNull()
         await operator.removeSetting('backup.s3.secretAccessKey')
         expect(await entryOf('backup.s3.secretAccessKey')).toMatchObject({ set: false })
+    })
+
+    test('refuses hours for S3 with no secret, and names the absent key', async () => {
+        await saveBackup({ ...S3, schedule: 'never', secretAccessKey: '' })
+        const refusal = await operator.setSetting('backup.schedule', '0 3 * * *').then(
+            () => undefined,
+            (error: Error) => error.message
+        )
+        expect(refusal).toMatch(/ backup\.s3\.secretAccessKey needs_other_key$/)
+    })
+
+    const stored = async (key: string) => (await entryOf(`backup.s3.${key}`))?.stored?.value
+
+    test('turns the path style on with a dotted bucket, and off with another', async () => {
+        await saveBackup({ bucket: 'crew.backups', pathStyle: true })
+        expect(await stored('bucket')).toBe('crew.backups')
+        await saveBackup({ bucket: 'crew-backups', pathStyle: false })
+        expect(await stored('pathStyle')).toBe(false)
+        await saveBackup({ endpoint: 'https://10.0.0.1:9000', pathStyle: true })
+        expect(await stored('endpoint')).toBe('https://10.0.0.1:9000')
+        await saveBackup({ endpoint: 'https://s3.example.org', pathStyle: false })
+        expect(await stored('pathStyle')).toBe(false)
+    })
+
+    test('takes a value that only the disk permits, in the save that leaves S3', async () => {
+        await saveBackup({ target: 'local', bucket: 'crew.backups' })
+        expect((await entryOf('backup.target'))?.stored?.value).toBe('local')
+        expect(await stored('bucket')).toBe('crew.backups')
+    })
+
+    // The rows here are in use, so the server checks each removal: a wrong order is a refusal.
+    // `server-restart.test.ts` has the rows that a start left out
+    test('takes the removals in their order while the section passes its check', async () => {
+        await saveBackup({ ...S3, bucket: 'crew-backups' })
+        const access = operatorAccess(work => work(operator))
+        const marked = async () =>
+            (await access.read()).map(found =>
+                found.stored ? { ...found, stored: { ...found.stored, ignored: true } } : found
+            )
+        await removeUnused({ ...access, read: marked }, BACKUP_FIELDS)
+        const left = (await operator.settings()).keys.filter(
+            ({ key, stored }) => key.startsWith('backup.') && stored !== null
+        )
+        expect(left).toEqual([])
     })
 
     // So each browser test of the list gives the answer in place of the server

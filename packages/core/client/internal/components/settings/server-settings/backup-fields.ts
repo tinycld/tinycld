@@ -1,5 +1,9 @@
 import { TIME } from '@tinycld/core/client/internal/lib/operator/backup-schedule'
-import type { FormCheck, ServerField } from '@tinycld/core/client/internal/lib/operator/server-form'
+import type {
+    FormCheck,
+    FormValues,
+    ServerField,
+} from '@tinycld/core/client/internal/lib/operator/server-form'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 const MAX_PREFIX_BYTES = 256
@@ -9,6 +13,35 @@ const optional = (isGood: (text: string) => boolean, message: string) =>
     z.string().refine(value => value.trim() === '' || isGood(value.trim()), message)
 
 const matches = (rule: RegExp) => (text: string) => rule.test(text)
+
+// The rules of the S3 place are those of the server
+const ENDPOINT = /^(https?):\/\/(\[[\da-f:.]+\]|[^\s/?#@:[\]]+)(:\d{1,5})?(\/[^\s?#]*)?$/i
+const BUCKET = /^(?!.*\.\.)(?!(\d+\.){3}\d+$)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/
+const SEGMENT = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/
+const ACCESS_KEY_ID = /^[A-Za-z0-9_+=/.-]{1,128}$/
+
+const hostOf = (endpoint: string) => ENDPOINT.exec(endpoint)?.[2]?.toLowerCase() ?? ''
+
+const isThisMachine = (host: string) =>
+    host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host)
+
+const isIpAddress = (host: string) => host.startsWith('[') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)
+
+function isEndpoint(text: string) {
+    const [, scheme] = ENDPOINT.exec(text) ?? []
+    if (scheme === undefined) return false
+    return scheme.toLowerCase() === 'https' || isThisMachine(hostOf(text))
+}
+
+const isPrefix = (text: string) =>
+    new TextEncoder().encode(text).length <= MAX_PREFIX_BYTES &&
+    text.split('/').every(segment => SEGMENT.test(segment))
+
+const ADDRESS_KEYS = {
+    endpoint: 'backup.s3.endpoint',
+    bucket: 'backup.s3.bucket',
+    pathStyle: 'backup.s3.pathStyle',
+}
 
 export const BACKUP_FIELDS: readonly ServerField[] = [
     {
@@ -48,9 +81,10 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
         label: 'S3 address',
         kind: 'text',
         rule: optional(
-            matches(/^https?:\/\/[^\s/]+/),
-            'Write a full address, such as https://s3.example.org.'
+            isEndpoint,
+            'Write a full address, such as https://s3.example.org. “http” is only for this machine.'
         ),
+        pairedWith: [ADDRESS_KEYS.bucket, ADDRESS_KEYS.pathStyle, 'backup.target'],
     },
     {
         name: 'region',
@@ -66,9 +100,10 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
         label: 'S3 bucket',
         kind: 'text',
         rule: optional(
-            text => text.length >= 3 && text.length <= 63,
-            'Write a name of 3 to 63 characters.'
+            matches(BUCKET),
+            'Write 3 to 63 small letters, digits, dots or hyphens, with a letter or a digit at each end.'
         ),
+        pairedWith: [ADDRESS_KEYS.endpoint, ADDRESS_KEYS.pathStyle, 'backup.target'],
     },
     {
         name: 'prefix',
@@ -77,8 +112,8 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
         hint: 'The path in the bucket. It can be empty.',
         kind: 'text',
         rule: optional(
-            text => new TextEncoder().encode(text).length <= MAX_PREFIX_BYTES,
-            'Write a shorter path.'
+            isPrefix,
+            'Write names of letters, digits, dots, “_” or “-”, with “/” between them only.'
         ),
     },
     {
@@ -89,13 +124,19 @@ export const BACKUP_FIELDS: readonly ServerField[] = [
         on: true,
         off: false,
         isPlain: true,
+        // A dot in the bucket and an IP address need it: it is on before them and off after them
+        order: { true: -1, false: 1 },
+        pairedWith: [ADDRESS_KEYS.endpoint, ADDRESS_KEYS.bucket, 'backup.target'],
     },
     {
         name: 'accessKeyId',
         key: 'backup.s3.accessKeyId',
         label: 'S3 access key ID',
         kind: 'text',
-        rule: optional(text => text.length <= 128, 'Write 128 characters or less.'),
+        rule: optional(
+            matches(ACCESS_KEY_ID),
+            'Write 1 to 128 letters, digits or the signs _ + = / . -'
+        ),
     },
     {
         name: 'secretAccessKey',
@@ -112,11 +153,26 @@ const S3_NEEDS = [
     ['accessKeyId', 'Write the access key ID.'],
 ] as const
 
+/** The secrets without which the server refuses these values. */
+export const backupSecrets = (values: FormValues) =>
+    values.target === 's3' && values.schedule !== 'never' ? ['secretAccessKey'] : []
+
+function checkPathStyle(values: FormValues, refuse: Parameters<FormCheck>[1]) {
+    if (values.pathStyle === true) return
+    if (String(values.bucket).includes('.')) {
+        refuse('bucket', 'A name with a dot needs the bucket in the path of the address.')
+    }
+    if (isIpAddress(hostOf(String(values.endpoint).trim()))) {
+        refuse('pathStyle', 'An IP address needs the bucket in the path of the address.')
+    }
+}
+
 export const backupCheck: FormCheck = (values, refuse) => {
     if (values.target === 's3') {
         for (const [name, message] of S3_NEEDS) {
             if (String(values[name]).trim() === '') refuse(name, message)
         }
+        checkPathStyle(values, refuse)
     }
     const hasHours = values.schedule === 'day' || values.schedule === 'week'
     if (hasHours && !TIME.test(String(values.time).trim())) {

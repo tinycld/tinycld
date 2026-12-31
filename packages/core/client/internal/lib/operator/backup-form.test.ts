@@ -2,12 +2,14 @@ import type { OperatorSetting } from '@ferrobase/client/operator'
 import {
     BACKUP_FIELDS,
     backupCheck,
+    backupSecrets,
 } from '@tinycld/core/client/internal/components/settings/server-settings/backup-fields'
 import { cronOf, scheduleOf } from '@tinycld/core/client/internal/lib/operator/backup-schedule'
 import {
     type FormValues,
     formValuesOf,
     planWrites,
+    secretFormSchema,
     serverFormSchema,
 } from '@tinycld/core/client/internal/lib/operator/server-form'
 import { describe, expect, test } from 'vitest'
@@ -104,8 +106,8 @@ describe('the writes of the backup form', () => {
 
     test('write the path style as a boolean, with no place of a value that turns on', () => {
         expect(plan({}, { pathStyle: true, keep: '10' })).toEqual([
-            ['backup.keep', 'set', 10],
             ['backup.s3.pathStyle', 'set', true],
+            ['backup.keep', 'set', 10],
         ])
     })
 })
@@ -129,5 +131,99 @@ describe('the rules of the backup form', () => {
 
     test.each(['0', '1001', '2.5', 'ten'])('refuse to keep %s sets', keep => {
         expect(issuesOf({ keep })).toEqual(['keep'])
+    })
+
+    test.each([
+        ['endpoint', 'http://s3.example.org'],
+        ['endpoint', 'https://user@s3.example.org'],
+        ['endpoint', 'https://s3.example.org?a=1'],
+        ['endpoint', 'ftp://s3.example.org'],
+        ['bucket', 'My_Bucket'],
+        ['bucket', '-crew'],
+        ['bucket', 'crew..backups'],
+        ['bucket', '10.0.0.1'],
+        ['prefix', '/a'],
+        ['prefix', 'a/'],
+        ['prefix', 'a//b'],
+        ['prefix', 'a/../b'],
+        ['accessKeyId', 'AK EY'],
+    ])('refuse the %s "%s"', (name, value) => {
+        expect(issuesOf({ [name]: value })).toEqual([name])
+    })
+
+    test.each([
+        ['endpoint', 'http://localhost:9000'],
+        ['endpoint', 'http://127.0.0.1:9000'],
+        ['endpoint', 'http://[::1]:9000'],
+        ['endpoint', 'https://s3.example.org/store'],
+        ['prefix', 'a/b.c/d_e-f'],
+        ['accessKeyId', 'AK+=/.-_1'],
+    ])('take the %s "%s"', (name, value) => {
+        expect(issuesOf({ [name]: value })).toEqual([])
+    })
+
+    test('need the path style for a dot in the bucket and for an IP address', () => {
+        const dotted = { ...S3, bucket: 'crew.backups' }
+        expect(issuesOf(dotted)).toEqual(['bucket'])
+        expect(issuesOf({ ...dotted, pathStyle: true })).toEqual([])
+        const numeric = { ...S3, endpoint: 'https://10.0.0.1:9000' }
+        expect(issuesOf(numeric)).toEqual(['pathStyle'])
+        expect(issuesOf({ ...numeric, pathStyle: true })).toEqual([])
+    })
+})
+
+describe('the secrets that the backup form needs', () => {
+    test('is the S3 secret for S3 with hours', () => {
+        expect(backupSecrets({ target: 's3', schedule: 'day' })).toEqual(['secretAccessKey'])
+        expect(backupSecrets({ target: 's3', schedule: 'other' })).toEqual(['secretAccessKey'])
+        expect(backupSecrets({ target: 's3', schedule: 'never' })).toEqual([])
+        expect(backupSecrets({ target: 'local', schedule: 'day' })).toEqual([])
+    })
+
+    const issuesOf = (missing: string[], secretAccessKey: string) =>
+        secretFormSchema(missing)
+            .safeParse({ secretAccessKey })
+            .error?.issues.map(({ path, message }) => [path[0], message]) ?? []
+
+    test('refuses an empty input of a secret that is not set', () => {
+        expect(issuesOf(['secretAccessKey'], '')).toEqual([
+            ['secretAccessKey', 'This value is necessary for another setting.'],
+        ])
+        expect(issuesOf(['secretAccessKey'], 'typed')).toEqual([])
+        expect(issuesOf([], '')).toEqual([])
+    })
+})
+
+describe('the order of the path style', () => {
+    const keys = (stored: Record<string, unknown>, changes: FormValues) =>
+        planWrites(BACKUP_FIELDS, entries(stored), changes).map(({ key }) => key)
+    const ON = {
+        'backup.target': 's3',
+        'backup.s3.endpoint': 'https://s3.example.org',
+        'backup.s3.bucket': 'backups',
+    }
+    const checked = (stored: Record<string, unknown>, changes: FormValues) =>
+        planWrites(BACKUP_FIELDS, entries(stored), changes)
+            .filter(({ isCheckable }) => isCheckable)
+            .map(({ key }) => key)
+
+    test('is on before the address and the bucket, and off after them', () => {
+        const on = { bucket: 'a.b', endpoint: 'https://10.0.0.1', pathStyle: true }
+        expect(keys(ON, on)).toEqual([
+            'backup.s3.pathStyle',
+            'backup.s3.endpoint',
+            'backup.s3.bucket',
+        ])
+        const stored = { ...ON, 'backup.s3.bucket': 'a.b', 'backup.s3.pathStyle': true }
+        expect(keys(stored, { bucket: 'ab-c', pathStyle: false })).toEqual([
+            'backup.s3.bucket',
+            'backup.s3.pathStyle',
+        ])
+    })
+
+    test('has no dry run when more than one of these keys or the target changes', () => {
+        expect(checked(ON, { bucket: 'other' })).toEqual(['backup.s3.bucket'])
+        expect(checked(ON, { bucket: 'a.b', pathStyle: true })).toEqual([])
+        expect(checked(ON, { bucket: 'a.b', target: 'local' })).toEqual([])
     })
 })
