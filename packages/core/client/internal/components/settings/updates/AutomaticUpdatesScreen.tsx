@@ -47,7 +47,7 @@ export function AutomaticUpdatesScreen() {
 }
 
 function Updates() {
-    const { settings, isError, retry } = useUpdateSettings()
+    const { settings, readAt, isError, retry } = useUpdateSettings()
     const refresh = useRefreshOperator()
     // On native the screen stays below the next one, and another device can change a value or an update can run
     useFocusEffect(() => {
@@ -65,7 +65,7 @@ function Updates() {
     }
     return (
         <>
-            <UpdateForm settings={settings} />
+            <UpdateForm settings={settings} readAt={readAt} />
             <LastUpdate />
         </>
     )
@@ -76,9 +76,11 @@ function isAllFixed(settings: UpdateSettings) {
     return present.every(entry => settingStateOf(entry) === 'fixed')
 }
 
-function UpdateForm({ settings }: { settings: UpdateSettings }) {
-    const { control, proofDialog, refusal, leftOff, canSave, isSaving, save } =
-        useUpdateForm(settings)
+function UpdateForm({ settings, readAt }: { settings: UpdateSettings; readAt: number }) {
+    const { control, proofDialog, refusal, leftOff, canSave, isSaving, save } = useUpdateForm(
+        settings,
+        { readAt }
+    )
     const isNoteAtTop = isAllFixed(settings)
     const canWrite = Object.values(settings).some(entry => entry?.writable)
     return (

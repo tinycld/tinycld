@@ -91,6 +91,13 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
 
 const LEFT_OFF = 'Automatic updates are off until you save again.'
 
+/** The page reads its values again when the user comes back to it. */
+async function readAgain(page: Page): Promise<void> {
+    const answer = page.waitForResponse(response => response.url().endsWith(SETTINGS_ROUTE))
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await answer
+}
+
 /** Updates on, with the zone of London. */
 async function turnOn(page: Page, url: string): Promise<void> {
     await login(page, { startAt: url })
@@ -232,6 +239,9 @@ test('a cancelled password in the middle of the writes says that the updates are
     await zone(page).fill('Europe/Paris')
     await save(page).click()
     await page.getByTestId('reauth-password').waitFor()
+    // The user comes back from another tab, and the page reads the settings while the updates are off
+    await readAgain(page)
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
     await page.keyboard.press('Escape')
     await expect(page.getByText(LEFT_OFF)).toBeVisible()
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
@@ -242,6 +252,43 @@ test('a cancelled password in the middle of the writes says that the updates are
     await expect(page.getByText(LEFT_OFF)).toHaveCount(0)
     expect(writes).toEqual(['upgrades.window', 'upgrades.timeZone', 'upgrades.auto'])
     await page.reload()
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+})
+
+test('the text goes when another device turns the updates on', async ({
+    page,
+    startSecondServer,
+    browser,
+}) => {
+    const server = await startSecondServer()
+    await turnOn(page, server.url)
+    // The page keeps its old value: the read after the failure does not come
+    let isCut = false
+    await page.route(`**${SETTINGS_ROUTE}/upgrades.window`, route => {
+        if (isDryRun(route.request())) return route.continue()
+        isCut = true
+        return route.abort()
+    })
+    await page.route(`**${SETTINGS_ROUTE}`, route => (isCut ? route.abort() : route.continue()))
+    await end(page).fill('06:00')
+    await zone(page).fill('Europe/Paris')
+    await save(page).click()
+    const canBeOff = page.getByText('Automatic updates can be off now. Save again.')
+    await expect(canBeOff).toBeVisible()
+
+    const context = await browser.newContext()
+    const other = await context.newPage()
+    await login(other, { startAt: server.url })
+    await openSettingsItem(other, 'Automatic updates')
+    await expect(autoSwitch(other)).toHaveAttribute('aria-checked', 'false')
+    await autoSwitch(other).click()
+    await save(other).click()
+    await saved(other)
+    await context.close()
+
+    await page.unrouteAll()
+    await readAgain(page)
+    await expect(canBeOff).toHaveCount(0)
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 })
 

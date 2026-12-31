@@ -3,7 +3,7 @@ import { useOperatorRead } from '@tinycld/core/client/internal/lib/operator/use-
 
 /** The settings of the automatic updates, for the screen of the settings and for the question of the setup. */
 export function useUpdateSettings({ isEnabled = true }: { isEnabled?: boolean } = {}) {
-    const { data, isError, refetch } = useOperatorRead(
+    const { data, dataUpdatedAt, isError, refetch } = useOperatorRead(
         'settings',
         async operator => {
             const { keys } = await operator.settings()
@@ -13,6 +13,7 @@ export function useUpdateSettings({ isEnabled = true }: { isEnabled?: boolean } 
     )
     return {
         settings: data === undefined ? undefined : updateSettingsOf(data),
+        readAt: dataUpdatedAt,
         isError,
         retry: () => void refetch(),
     }

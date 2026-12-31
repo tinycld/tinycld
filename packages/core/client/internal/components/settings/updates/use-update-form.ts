@@ -66,12 +66,14 @@ interface UpdateFormOptions {
     /** Off where no input shows the window and the zone: a value of the server there must not stop the save. */
     checksTimes?: boolean
     onSaved?: () => void
+    /** When the server gave `settings`. A screen with no input for the times never has `leftOff` and needs no `readAt`. */
+    readAt?: number
 }
 
 /** The form of the automatic updates, and its save. */
 export function useUpdateForm(
     settings: UpdateSettings,
-    { checksTimes = true, onSaved }: UpdateFormOptions = {}
+    { checksTimes = true, onSaved, readAt = 0 }: UpdateFormOptions = {}
 ) {
     const write = useOperatorWrite()
     const refresh = useRefreshOperator()
@@ -98,24 +100,25 @@ export function useUpdateForm(
     const { control } = live.form
     const { errors } = useFormState({ control })
 
-    const [leftOff, setLeftOff] = useState<LeftOff>()
-    const isOffSeen = useRef(false)
+    const [leftOff, setLeftOff] = useState<{ state: LeftOff; at: number }>()
+    const seenLeftOff = useRef(leftOff)
     const isAutoChosen = useWatch({ control, name: 'auto' })
 
-    // The server has the updates off, and the user chose them on: the switch keeps that choice as a change, so that the
+    // The server has the updates off, and the user wants them on: the switch keeps that choice as a change, so that the
     // next save writes it. An effect, because the form takes the new value of the server in an effect before this one,
-    // and `isAutoChosen` is then still the choice of the user. When the updates are on again, another device did it, and
-    // the form follows the server as before.
+    // and `isAutoChosen` is then still the choice of the user. Not so just after the failure: a read during the save can
+    // have moved the switch to off before.
     useEffect(() => {
-        if (leftOff === undefined) {
-            isOffSeen.current = false
-        } else if (!values.auto) {
-            isOffSeen.current = true
-            if (isAutoChosen) live.form.setValue('auto', true, { shouldDirty: true })
-        } else if (isOffSeen.current) {
+        const isNew = seenLeftOff.current !== leftOff
+        seenLeftOff.current = leftOff
+        if (leftOff === undefined) return
+        if (!values.auto) {
+            if (isNew || isAutoChosen) live.form.setValue('auto', true, { shouldDirty: true })
+        } else if (readAt > leftOff.at) {
+            // Another device turned them on, or the write with the lost answer came late
             setLeftOff(undefined)
         }
-    }, [leftOff, values.auto, isAutoChosen, live.form.setValue])
+    }, [leftOff, values.auto, readAt, isAutoChosen, live.form.setValue])
 
     const showFailure = (error: unknown, changes: Partial<UpdateValues>) => {
         live.onError(shownError(error, lastWrite.current, checksTimes), changes)
@@ -128,7 +131,7 @@ export function useUpdateForm(
         mutationFn: async (changes: Partial<UpdateValues>) => {
             const one = createUpdateSave(server, {
                 changes,
-                leftBefore: leftOff,
+                leftBefore: leftOff?.state,
                 shownAuto: live.form.getValues('auto'),
                 deviceZone: readerTimeZone(),
             })
@@ -137,7 +140,8 @@ export function useUpdateForm(
             } catch (error) {
                 lastWrite.current = one.lastWrite()
                 // Before the refresh: the switch must keep the choice of the user when the new value comes
-                setLeftOff(await one.leftOff())
+                const state = await one.leftOff()
+                setLeftOff(state && { state, at: Date.now() })
                 throw error
             } finally {
                 // Also after a failure: the writes before it are there, and a refusal can say that a value is fixed now
@@ -166,7 +170,8 @@ export function useUpdateForm(
         canSave,
         isDirty: live.isDirty,
         /** A failed save left the updates off, and the switch still shows the choice of the user. */
-        leftOff: leftOff && isAutoChosen ? LEFT_OFF[values.auto ? leftOff : 'off'] : undefined,
+        leftOff:
+            leftOff && isAutoChosen ? LEFT_OFF[values.auto ? leftOff.state : 'off'] : undefined,
         isSaving: save.isPending,
         // The button disables itself. This also stops the Enter key.
         save: () => {

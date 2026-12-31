@@ -58,11 +58,11 @@ export function createUpdateSave(server: UpdateServer, input: UpdateSaveInput) {
         lastWrite: () => last,
         /** After a failure: whether the updates are off although the user did not turn them off. */
         leftOff: async (): Promise<LeftOff | undefined> => {
-            if (!canBeOff) return undefined
             const isWanted = wanted?.auto ?? shownAuto
+            if (!canBeOff || !isWanted) return undefined
             try {
                 const { auto } = await server.read()
-                return isWanted && auto?.value !== 'on' ? 'off' : undefined
+                return auto?.value === 'on' ? undefined : 'off'
             } catch {
                 // The failure of the save itself is the one that the user sees
                 return 'unknown'
