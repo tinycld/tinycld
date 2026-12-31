@@ -46,12 +46,12 @@ Plugins also hold rules of the app. The message of each says what to use.
 | `users-read.grit` | `ferrobaseSchema.users`: use `useUsers()` |
 | `raw-colors.grit` | In UI code, a color value (`#…`, `rgb()`, `hsl()`, or a named color in a prop) and a class of the Tailwind palette, such as `bg-white`: use a token or `useThemeColor` |
 | `sideways-scroll.grit` | `horizontal` on a `ScrollView` or a list, and a class `overflow-x-auto` or `overflow-x-scroll`. A table never scrolls sideways; the list in the plugin has the two places that are no table |
-| `jsx-return.grit` | In the returned JSX: a `.map()`, `cond && <X />`, and a ternary whose arm is a fragment, an element with elements in it, or a component of ours. Make the list above the return, and give the component an `isVisible` prop |
+| `jsx-return.grit` | In the returned JSX: a `.map()`, a child `cond && <X />`, a ternary child whose arm is a fragment, an element with elements in it, or a component of ours, and such a ternary as a prop whose other arm is `null` or `undefined`. Make the list above the return, and give the component an `isVisible` prop |
 | `own-mocks.grit` | `vi.mock` of a module of TinyCld: a relative path, `~/` or `@tinycld/`. The list in the plugin has the test files that still do it. It only gets shorter |
 | `spec-skips.grit` | A skipped test. Only `test.skip(!isPackageLinked(…), …)`, for an optional peer, is permitted |
 | `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template, a `find` of server code with no `limit` or no `fields` (a read that must give every row and fail above the limit of Ferrobase has `// No limit: <reason>` in its options); in an e2e spec, a sleep, `networkidle`, `waitForURL`, a longer limit, a retry, a serial run, a worker fixture or a server of the spec |
 
-**File names:** components `CustomerList.tsx`, hook files `use-thing.ts`, other modules in kebab-case. The rule `useFilenamingConvention` of Biome refuses another form.
+**File names:** components `CustomerList.tsx`, hook files `use-thing.ts`, other modules in kebab-case. The rule `useFilenamingConvention` of Biome refuses a name that is neither kebab-case nor PascalCase. It does not see a hook file with a PascalCase name.
 
 `scripts/gap-numbers.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a comment with "interim" and no gap number, and a gap number with no row in `FERROBASE-GAPS.md`.
 

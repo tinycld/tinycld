@@ -51,6 +51,13 @@ const heightOfRows = (page: Page) =>
         return box.scrollHeight
     })
 
+/** The height to compare with a later one. It waits for a row: a height of 0 would prove nothing. */
+async function heightNow(page: Page) {
+    let height = 0
+    await expect.poll(async () => (height = await heightOfRows(page))).toBeGreaterThan(0)
+    return height
+}
+
 async function addShared(page: Page, name: string) {
     await button(page, 'New label').click()
     await nameInput(page).fill(name)
@@ -213,7 +220,7 @@ test('the late row of a new label leaves the focus where the person moved it', a
     await page.keyboard.press('Tab')
     const chosen = button(page, 'Edit label Label 001')
     await expect(chosen).toBeFocused()
-    const height = await heightOfRows(page)
+    const height = await heightNow(page)
     sendRow()
     await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
     // The scroll to a row and its focus take some frames
@@ -363,7 +370,7 @@ test('a label that comes in above does not move the rows on the screen', async (
 
     const watched = row(page, 'Label 060')
     await scrollTo(page, watched, 300)
-    const [{ y }, height] = [await boxOf(watched), await heightOfRows(page)]
+    const [{ y }, height] = [await boxOf(watched), await heightNow(page)]
     await addShared(other, 'A second')
     await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
     await expect.poll(async () => Math.abs((await boxOf(watched)).y - y)).toBeLessThan(2)
