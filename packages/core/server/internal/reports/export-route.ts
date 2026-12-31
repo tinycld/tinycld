@@ -17,7 +17,7 @@ import type {
     ExportWriter,
 } from '@tinycld/core/server/internal/reports/export/sheet'
 import { createXlsxWriter, xlsxBytes } from '@tinycld/core/server/internal/reports/export/xlsx'
-import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
+import { TooLarge, TooManyChildRows } from '@tinycld/core/server/internal/reports/packed'
 import {
     type ExportBody,
     exportBodySchema,
@@ -194,6 +194,9 @@ const notMade = (cause: unknown) => {
 function refusedExport(error: unknown, format: ExportFormat, isGone: boolean): unknown {
     if (error instanceof PastRows) {
         return new RouteRefused(422, 'too_many_rows', LIMITS[format].message)
+    }
+    if (error instanceof TooManyChildRows) {
+        return new RouteRefused(422, 'too_large', error.message)
     }
     if (error instanceof TooLarge) {
         return new RouteRefused(422, 'too_large', LIMITS[format].tooLarge)
