@@ -161,7 +161,7 @@ test('after a lost answer, Continue turns the updates on again', async ({
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 })
 
-test('Skip writes nothing',async ({ page, startSecondServer }) => {
+test('Skip writes nothing', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     const writes = watchSettingWrites(page)
     await openAppsStep(page, server)
