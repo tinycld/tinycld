@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { Selection, type Transaction } from '@tiptap/pm/state'
+import type { Transaction } from '@tiptap/pm/state'
 
 interface Place {
     from: number
@@ -18,6 +18,26 @@ function typeText(editor: Editor, text: string) {
         if (i > 0) pressEnter(editor)
         if (line) editor.view.dispatch(editor.state.tr.insertText(line).scrollIntoView())
     }
+}
+
+/**
+ * A place that can have text. A selected line or image, and a caret between two blocks, are at no text: a paragraph then
+ * takes the place of what was selected, and of nothing else.
+ */
+function placeInText(editor: Editor, place: Place): Place {
+    const { doc, schema, selection, tr } = editor.state
+    const { from, to } = place
+    const [$from, $to] = [doc.resolve(from), doc.resolve(to)]
+    if ($from.parent.inlineContent) return place
+    const inside = { from: from + 1, to: from + 1 }
+    // A key of the page that took the place of a selected line made this paragraph
+    if (from === to && $from.nodeAfter?.isTextblock) return inside
+    const { paragraph } = schema.nodes
+    const canHaveText =
+        $from.sameParent($to) && $from.parent.canReplaceWith($from.index(), $to.index(), paragraph)
+    if (!canHaveText) return { from: selection.from, to: selection.to }
+    editor.view.dispatch(tr.replaceWith(from, to, paragraph.create()))
+    return inside
 }
 
 /**
@@ -73,16 +93,13 @@ export function createEarlyKeys(editor: Editor) {
         insert(text: string) {
             // The text can be locked in the meantime
             if (!editor.isEditable) return
-            const { selection, doc } = editor.state
+            const { selection } = editor.state
             let end: number
             if (!place || (place.from === selection.from && place.to === selection.to)) {
                 typeText(editor, text)
                 end = editor.state.selection.to
             } else {
-                const $from = doc.resolve(place.from)
-                // A key that took the place of a selected line made a paragraph, and this place is before it
-                const isBetween = place.from === place.to && !$from.parent.inlineContent
-                end = typeBefore(isBetween ? Selection.near($from) : place, text)
+                end = typeBefore(placeInText(editor, place), text)
             }
             // The app can send the rest later
             place = { from: end, to: end }

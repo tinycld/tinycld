@@ -2,6 +2,7 @@
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { encodeUpdate, YJS_UPDATE } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import type { PageConfig, PageContent } from './messages'
@@ -151,6 +152,43 @@ test('early keys stay with the key of the page that took the place of a selected
     send('typed', 'x\ny')
     press(editor, '!')
     expect(editor.getHTML()).toBe('<p>one</p><p>x</p><p>yk!</p><p>two</p>')
+})
+
+test('early keys after a Backspace on a selected line keep the next line', () => {
+    const editor = start('one\n\n---\n\n---\n\ntwo')
+    editor.commands.setNodeSelection(5)
+    send('focus', 'keep')
+    editor.commands.deleteSelection()
+    send('typed', 'x')
+    expect(editor.getHTML()).toBe('<p>one</p><p>x</p><hr><p>two</p>')
+})
+
+test.each([
+    ['a line', '---\n\ntwo', '<hr>'],
+    ['a table', '| a |\n| --- |\n| b |\n\ntwo', '<table'],
+])('early keys before %s come before it, also when the user touched another place', (_, text, next) => {
+    const editor = start(text)
+    const { state, view } = editor
+    view.dispatch(state.tr.setSelection(new GapCursor(state.doc.resolve(0))))
+    send('focus', 'keep')
+    editor.commands.setTextSelection(state.doc.content.size - 1)
+    send('typed', 'x')
+    send('typed', 'y\nz')
+    press(editor, '!')
+    expect(editor.getHTML().startsWith(`<p>xy</p><p>z</p>${next}`)).toBe(true)
+    expect(editor.getHTML()).toContain('<p>two!</p>')
+})
+
+test.each([
+    ['one line', 'y', '<p>one!</p><p>xy</p><p>two</p>'],
+    ['two lines', 'y\nz', '<p>one!</p><p>xy</p><p>z</p><p>two</p>'],
+])('early keys for a selected line stay there after a touch at another place: %s', (_, rest, html) => {
+    const editor = startOnLine()
+    editor.commands.setTextSelection(4)
+    send('typed', 'x')
+    send('typed', rest)
+    press(editor, '!')
+    expect(editor.getHTML()).toBe(html)
 })
 
 test('bold goes on after an Enter', () => {
