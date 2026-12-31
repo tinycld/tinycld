@@ -6,6 +6,7 @@ import {
     CircleUserRound,
     LockKeyhole,
     Mail,
+    Package,
     RefreshCw,
     ScrollText,
     ShieldCheck,
@@ -99,5 +100,13 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         icon: Archive,
         group: 'Organization',
         operatorGroups: ['backups'],
+    },
+    {
+        id: 'system-packages',
+        path: 'installed-apps',
+        label: 'Installed apps',
+        icon: Package,
+        group: 'System',
+        operatorGroups: ['packages'],
     },
 ]

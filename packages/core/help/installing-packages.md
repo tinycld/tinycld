@@ -41,6 +41,10 @@ An owner, an admin and a member can use a new app at once. A guest cannot. To ch
 
 To see the installed packages and their versions, open **Settings**, then **About**.
 
+## To see the apps and their history
+
+An owner opens **Settings → Installed apps**. For each package the page shows its version, where it is from and its permissions. **History** shows each operation on the packages, the newest first: what it did, when, and how it ended. **Show older** gets the next ones. You cannot change anything on this page.
+
 ## An app with terms
 
 Some apps come with terms. Such an app stays closed for each person until an owner agrees to them. An owner does this in **Settings**, then **App terms**: see [App terms](help://core:package-terms).

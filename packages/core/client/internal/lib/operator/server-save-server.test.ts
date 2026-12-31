@@ -136,6 +136,16 @@ describe('backups on a real server', () => {
     })
 })
 
+describe('installed apps on a real server', () => {
+    test('an owner reads the packages and a page of the history', async () => {
+        const { packages, server: found } = await operator.packages()
+        expect(found.version).toMatch(/^\d+\./)
+        expect(packages.map(({ name }) => name)).toContain('core')
+        expect(packages[0]?.grants.granted).toMatchObject({ sql: expect.any(Boolean) })
+        expect(await operator.packageOps({ limit: 2 })).toMatchObject({ ops: [] })
+    })
+})
+
 describe('mail sending on a real server', () => {
     test('each key of the screen is writable for an owner', async () => {
         for (const { key } of MAIL_FIELDS) {
