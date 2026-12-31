@@ -34,7 +34,8 @@ The share links of a guest do not work. When you make the person a member again,
 they work again.
 
 A person who manages the server cannot be a guest. To make this person a guest,
-remove that right first.
+remove that right first. You cannot do this in the app: the right to manage the
+server is changed only on the server.
 
 You can change only a person whose role is below your own, and not your own role.
 

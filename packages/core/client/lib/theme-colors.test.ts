@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     TOAST_ACTION_COLOR,
@@ -169,11 +169,11 @@ function drawnValuesOf(mode: string, name: string): string[] {
     const [, plain] = value.match(/^rgb\(var\(--([a-z-]+)\)\)$/) ?? []
     if (plain) return valuesOf(mode, plain)
     const mix =
-        /^color-mix\(in oklab, rgb\(var\(--([a-z-]+)\)\) (\d+)%, rgb\(var\(--([a-z-]+)\)\)\)$/
+        /^color-mix\(in oklab, rgb\(var\(--([a-z-]+)\)\) (\d+)%, (?:rgb\(var\(--([a-z-]+)\)\)|black)\)$/
     const [, one, percent, other] = value.match(mix) ?? []
     if (!one) throw new Error(`cannot read --color-${name}: ${value}`)
     return valuesOf(mode, one).flatMap(first =>
-        valuesOf(mode, other).flatMap(second =>
+        (other ? valuesOf(mode, other) : ['0 0 0']).flatMap(second =>
             [mixOnWeb, mixOnNative].map(mixed => mixed(first, second, Number(percent) / 100))
         )
     )
@@ -259,6 +259,50 @@ describe('theme colors', () => {
             token => valuesOf(part.mode, token)[part.theme]
         )
         expect(contrast(text, fill), `${text} on ${fill}`).toBeGreaterThanOrEqual(4.5)
+    })
+
+    // The same text stays on the button under a pointer and while it is pressed
+    it.each(
+        ['light', 'dark'].flatMap(mode => ['hover', 'active'].map(state => ({ mode, state })))
+    )('keeps a primary button at a contrast of 4.5 on $state in $mode mode', part => {
+        const button = readFileSync(join(import.meta.dirname, '../ui/button/index.tsx'), 'utf8')
+        const state = new RegExp(
+            `default:\\s*'bg-primary .*?data-\\[${part.state}=true\\]:bg-([^ ']+)`
+        )
+        const [color = '', percent] = (button.match(state)?.[1] ?? '').split('/')
+        const fills = drawnValuesOf(part.mode, color)
+        // A mix gives more than one value for each theme
+        const perTheme = fills.length / COLOR_THEMES.length
+        for (const [index, fill] of fills.entries()) {
+            const theme = Math.floor(index / perTheme)
+            const text = valuesOf(part.mode, 'primary-foreground')[theme]
+            // A share of the color lets the surface below through
+            const drawn = percent
+                ? ['background', 'surface', 'card'].map(surface =>
+                      blend(
+                          channels(fill),
+                          channels(valuesOf(part.mode, surface)[0]),
+                          Number(percent) / 100
+                      )
+                          .map(Math.round)
+                          .join(' ')
+                  )
+                : [fill]
+            for (const under of drawn) {
+                expect(contrast(text, under), `${text} on ${under}`).toBeGreaterThanOrEqual(4.5)
+            }
+        }
+    })
+
+    // --primary is a fill. On a dark surface a text in it is below 4.5, so a text takes `text-link`
+    it('gives no text of core the primary color', () => {
+        const client = join(import.meta.dirname, '..')
+        const found = readdirSync(client, { recursive: true, encoding: 'utf8' })
+            .filter(file => /(?<!\.test)\.tsx?$/.test(file))
+            .filter(file =>
+                /\btext-primary(?!-foreground)/.test(readFileSync(join(client, file), 'utf8'))
+            )
+        expect(found.sort()).toEqual([])
     })
 
     // Native takes the themes from color-themes.ts, and the web from global.css

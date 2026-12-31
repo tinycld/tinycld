@@ -29,6 +29,26 @@ test('a wrong password shows one message and keeps the email', async ({ page }) 
     await expect(appShell(page)).toBeVisible()
 })
 
+test('the spinner of the sign-in button has the color of its text', async ({ page }) => {
+    const held = Promise.withResolvers<void>()
+    await page.route('**/api/auth/sign-in', async route => {
+        await held.promise
+        await route.continue()
+    })
+    await page.goto('/')
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    const button = page.getByTestId('login-submit')
+    const text = await button
+        .getByText('Sign in', { exact: true })
+        .evaluate(element => getComputedStyle(element).color)
+    await expect(button.getByRole('progressbar').locator('circle').first()).toHaveCSS(
+        'stroke',
+        text
+    )
+    held.resolve()
+    await expect(appShell(page)).toBeVisible()
+})
+
 test('an empty form names the fields and sends nothing', async ({ page }) => {
     const requests: string[] = []
     page.on('request', request => {

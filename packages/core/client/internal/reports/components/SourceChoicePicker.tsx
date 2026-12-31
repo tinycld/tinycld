@@ -56,7 +56,7 @@ function AllOfGroup({
 }) {
     if (!isVisible) return null
     const tone = isPicked ? 'border-primary bg-primary' : 'border-border bg-transparent'
-    const textTone = isPicked ? 'text-primary-foreground' : 'text-primary'
+    const textTone = isPicked ? 'text-primary-foreground' : 'text-link'
     return (
         <PressableChoice
             testID={`report-filter-group-${value}`}

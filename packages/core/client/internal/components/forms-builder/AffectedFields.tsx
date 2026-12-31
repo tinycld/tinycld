@@ -22,7 +22,7 @@ export interface AffectedFieldsProps {
 const DESIGN_CONTEXT: EvalContext = { today: '1970-01-01', userId: '' }
 
 function RuleBadge({ text }: { text: string }) {
-    return <Text className="text-xs text-primary bg-muted rounded px-1.5 ml-2">{text}</Text>
+    return <Text className="text-xs text-link bg-muted rounded px-1.5 ml-2">{text}</Text>
 }
 
 /** "when" on each field the rule reads; the action's verb on each field it changes, or every field of a page it changes. */

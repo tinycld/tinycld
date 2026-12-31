@@ -289,6 +289,8 @@
    field-background, success-foreground). `static` forces inclusion. */
 @theme static {
     --color-primary: rgb(var(--primary));
+    /* A primary button under a pointer, and while it is pressed */
+    --color-primary-hover: color-mix(in oklab, rgb(var(--primary)) 90%, black);
     --color-primary-foreground: rgb(var(--primary-foreground));
     --color-card: rgb(var(--card));
     --color-secondary: rgb(var(--secondary));
@@ -399,6 +401,7 @@
 .light,
 .dark {
     --color-primary: rgb(var(--primary));
+    --color-primary-hover: color-mix(in oklab, rgb(var(--primary)) 90%, black);
     --color-primary-foreground: rgb(var(--primary-foreground));
     --color-card: rgb(var(--card));
     --color-secondary: rgb(var(--secondary));
