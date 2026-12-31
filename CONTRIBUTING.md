@@ -41,7 +41,7 @@ Plugins also hold rules of the app. The message of each says what to use.
 | Plugin | It refuses |
 |---|---|
 | `banned-imports.grit` | An import that core replaces (`Image`, `Modal` and `KeyboardAvoidingView` of `react-native`, `useMutation` of TanStack Query, `zustand`, `useYjsDocument`, `test` and `expect` of Playwright in a spec), and each Expo module |
-| `users-read.grit` | `ferrobaseSchema.users` outside `use-users.ts`: use `useUsers()` |
+| `users-read.grit` | `ferrobaseSchema.users`: use `useUsers()` |
 | `spec-skips.grit` | A skipped test. Only `test.skip(!isPackageLinked(…), …)`, for an optional peer, is permitted |
 | `ferrobase/` | The generic usage rules of Ferrobase, until `ferrobase lint` ships them (G184): the clock of the machine in a seed, an inner, right or full join in a live query, a schema rule that refuses a role by name, SQL text that is no tagged template |
 

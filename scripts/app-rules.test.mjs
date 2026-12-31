@@ -54,7 +54,6 @@ test('a file that must use the library may', () => {
         'packages/core/client/lib/mutations.ts': [
             "import { useMutation } from '@tanstack/react-query'",
         ],
-        'packages/core/client/lib/use-users.ts': ['const users = ferrobaseSchema.users'],
     }
     for (const found of Object.values(refusedLines(files))) assert.deepEqual(found, [])
 })
@@ -107,6 +106,12 @@ test('a skip is only for an optional peer that is not there', () => {
             'base.skip(isSlow)',
             'testInfo.skip()',
             'it.skipIf(isSlow)(name, run)',
+            'test.describe.serial.fixme(name, run)',
+            'it.skip.each([1])(name, run)',
+            'test.concurrent.skip(name, run)',
+            'it.todo(name)',
+            'test(name, { skip: true }, run)',
+            "test.skip(!isPackageLinked('a') || isSlow, 'why')",
         ],
         ["test.skip(!isPackageLinked('drive'), 'needs drive')", "await member.skip('core:apps')"]
     )
