@@ -405,8 +405,8 @@ export class Assembly {
                 ...this.#openingLabel(level, group.opening.label),
                 cells: this.#openingCells(level, origin),
             }
-            const own = { cells: shape.levels[level]?.opening ?? [], origin }
-            yield this.#entry(opening, own, { trail, isPast })
+            const openingValues = { cells: shape.levels[level]?.opening ?? [], origin }
+            yield this.#entry(opening, openingValues, { trail, isPast })
         }
         const inside = { key, depth: depth + 1, section: id, trail }
         if (expanded && level < shape.plan.groups.length) yield* this.#children(inside, level + 1)

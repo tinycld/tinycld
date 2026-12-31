@@ -286,7 +286,7 @@ export const groupKeyOf = (
     level: number,
     currencies: number
 ): CellValue[] => {
-    // With no list in between: a file makes a key for each of its groups some times
+    // With no list in between: a file makes a key for each of its groups several times
     const key: CellValue[] = []
     for (let i = 0; i < level; i++) key.push(row[keyName(i)] ?? null)
     for (let i = 0; i < currencies; i++) key.push(row[currencyName(i)] ?? null)

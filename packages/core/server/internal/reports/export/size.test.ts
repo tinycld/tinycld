@@ -22,7 +22,7 @@ const LINES = 48_000
 const ACCOUNTS = 107
 /** The lines of the posted entries of 2024. Each account has its row, its opening row and its subtotal. */
 const LEDGER_ROWS = 14_770 + 3 * ACCOUNTS + 1
-/** The entries with a larger amount than this one: with subtotals too, their rows are nearly the limit of a file. */
+/** `GROUPS` entries have a larger amount: with subtotals, a file cannot have many more groups. */
 const LEAST = 1624
 const GROUPS = 16_663
 /** The entries with a larger amount than 4430: with 12 texts, nearly the most memory that the groups may take. */

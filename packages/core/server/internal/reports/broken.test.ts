@@ -234,7 +234,10 @@ test('a report whose check ends the memory of the call is skipped until it is sa
 
 test('a call of the route lists at most 100 broken reports', async () => {
     await probe('many', { owner: member.id, title: 'Small', count: 101, parts: 0 })
+    // On a slow machine, the time of a part would end the call before its list is full
+    await probe('kv', { id: 'probe.part', value: 60_000 })
     const calls = await validateAll()
+    await probe('kv', { id: 'probe.part', value: null })
     expect(calls[0].broken).toHaveLength(100)
     expect(calls.reduce((sum, call) => sum + call.checked, 0)).toBe((await allReports()).length)
 })
