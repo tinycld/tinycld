@@ -4579,6 +4579,10 @@ export const widgetFiles = collection(
 
 ## Available at this pin
 
+**The pin `5ce0e86db`: delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`, and there is no upgrade path. Do the steps of the next paragraph.
+
+At this pin, a refresh of a session keeps the session after a lost answer (G114), the client keeps the last value of a token (G153), and a late close of an old socket ends no newer session (G163). On web, a sign-in, a sign-out and `adoptSession` wait for a refresh that runs. The interims of these three are still in core: lane 1g removes them. An app screen can write settings, secrets and `requireMfa` with `@ferrobase/client/operator` (G16), and `serve` can upgrade operator packages on a schedule (G15).
+
 **The pin `fb8af7eb`: delete the data directory of each clone.** The server does not start on a data directory of an older pin (code `storage`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. Delete `../<clone>-build` too: `ferrobase build` refuses the format of an older pin. Then run `../ferrobase/ferrobase types --app .`.
 
 **At this pin, a read of server code has bounds** (G123). A `db.find` with no `limit` fails with `too_many_rows` when more than 10,000 rows match: it never gives a part. Each `db.get` and `db.find` fails with `result_too_large` above a quarter of the memory of the call: 4 MiB in a job or a route, 32 MiB in a hook. So a read of many rows has a `limit` and pages by an `orderBy` cursor, and a read of large rows names its `fields`. The full rules are in "db.find" of the `README.md` of Ferrobase.
