@@ -31,6 +31,8 @@ export default defineSchema({
             notes: text(),
             // A day with no time, as `YYYY-MM-DD`
             due: text(),
+            // The column of a built-in Person field
+            lead: relation('users', { onDelete: 'setNull' }),
             ...formColumns(),
         },
         rules: forEachButGuests,
@@ -93,6 +95,8 @@ export default defineSchema({
             qty: real(),
             rate: real(),
             amount: real(),
+            // A Person column: core does not check a row of this collection, the relation does
+            who: relation('users', { onDelete: 'setNull' }),
         },
         indexes: [{ fields: ['parent'] }],
         rules: forEachButGuests,

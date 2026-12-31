@@ -10,11 +10,12 @@ export const widgetHost: FormHostDefInput = {
     collection: 'formsstub/widgets',
     formColumn: 'form',
     fieldsColumn: 'fields',
-    columns: ['id', 'name', 'notes', 'due', 'form', 'fields'],
+    columns: ['id', 'name', 'notes', 'due', 'lead', 'form', 'fields'],
     builtin: [
         { key: 'name', label: 'Name', kind: 'text', storage: 'column', required: true },
         { key: 'notes', label: 'Notes', kind: 'textarea', storage: 'column' },
         { key: 'due', label: 'Due', kind: 'date', storage: 'column' },
+        { key: 'lead', label: 'Lead', kind: 'user', storage: 'column' },
     ],
     files: {
         collection: 'formsstub/widget_files',
@@ -68,6 +69,7 @@ export const orderHost: FormHostDefInput = {
                     expression: { mul: [{ var: 'qty' }, { var: 'rate' }] },
                 },
                 { key: 'note', label: 'Note', kind: 'text' },
+                { key: 'who', label: 'Who', kind: 'user', minWidth: 140, flex: 0.5 },
             ],
             // An item line, and a line of text across the whole row
             rowKinds: [
@@ -85,6 +87,14 @@ export const orderHost: FormHostDefInput = {
                     required: ['note'],
                     span: true,
                     shortcut: 'Alt+t',
+                },
+                // A person has a kind of row of its own: an item line has no room for one more column
+                {
+                    key: 'person',
+                    label: 'Person',
+                    addLabel: 'Person line',
+                    columns: ['who'],
+                    span: true,
                 },
             ],
         },
