@@ -197,7 +197,8 @@ export async function offboardReports(context: Context) {
             deadline.check()
         }
         const lost = ofLeaver.flatMap(({ report }) => report ?? [])
-        await afterSharesRemoved(lost, actor?.id ?? null)
+        // Ferrobase refuses a removal in a session of a token or of an impersonation, so there is no `via`
+        await afterSharesRemoved(lost, { actor: actor?.id ?? null, via: null })
         const removal = { user: user.id, actor: actor?.id ?? null, drafts, deadline }
         await startDraftRemoval(db, removal)
         deadline.check()

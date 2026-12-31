@@ -1,3 +1,4 @@
+import { LEFT_FORM_TITLE, showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import {
     isOpenSession,
     isSaving,
@@ -7,6 +8,8 @@ import {
     sessionOfSaves,
     subscribeSessionOfSaves,
 } from '@tinycld/core/client/internal/lib/forms/record-saves'
+import { onAppHide } from '@tinycld/core/client/internal/lib/on-app-hide'
+import { guardUnload } from '@tinycld/core/client/internal/lib/unload-guard'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { PatchResult, useFormEdit } from './use-form-edit'
@@ -24,6 +27,7 @@ type Edit = Pick<
     | 'lostSource'
     | 'isLostFieldGone'
     | 'keepLostMessage'
+    | 'recheck'
 >
 type Save = (split: Omit<PatchResult, 'written'>) => Promise<void>
 
@@ -46,6 +50,22 @@ function watchRecord(
     /** The last save, when it was refused, with the edit that it came from. */
     let refused: { edit: Edit; error: unknown } | undefined
     let canResend = true
+    /** The user left this visit of the record, so no field can show an error. */
+    let isLeft = false
+
+    const sayWrong = (labels: string[], problem?: string) => {
+        // With no save: the change stays in the form
+        hasUnsent = true
+        if (!isLeft || !isOpenSession(session)) return
+        showErrorNotice({
+            title: LEFT_FORM_TITLE,
+            body:
+                labels.length > 0
+                    ? `These fields have wrong values and were not saved: ${labels.join(', ')}.`
+                    : `Your changes were not saved: ${problem}`,
+            operation: 'forms.auto-patch',
+        })
+    }
 
     const write = async () => {
         const { edit, save } = current()
@@ -54,7 +74,7 @@ function watchRecord(
             // Before `patch`: a change during it sets this again
             hasUnsent = false
             refused = undefined
-            const result = await edit.patch('form')
+            const result = await edit.patch('form', sayWrong)
             if (!result) {
                 hasUnsent = true
                 return
@@ -95,6 +115,13 @@ function watchRecord(
         if (timer) clearTimeout(timer)
         timer = null
     }
+    // A save on its way is guarded by `record-saves`
+    const unguard = guardUnload(() => hasUnsent && isDirty)
+    // The app or the tab can end with no further moment, so the timer must not wait
+    const stopOnHide = onAppHide(() => {
+        stopTimer()
+        run()
+    })
     // A save that waits since the visit before knows only the record of that time
     replaceWaitingSave(recordKey, draftOfNow(), write)
     const unsubscribe = form.subscribe({
@@ -104,13 +131,17 @@ function watchRecord(
             if (state.name) hasUnsent = canResend = true
             // A change of the user has the name of its field. One of another person has none, and must not start
             // a save: a save that the server refuses would start itself again for each change that comes in.
-            if (!isDirty || !state.name) return
+            if (!state.name) return
+            if (!isDirty) return current().edit.recheck()
             stopTimer()
             timer = setTimeout(run, delayMs)
         },
     })
     const stop = () => {
+        isLeft = true
         unsubscribe()
+        stopOnHide()
+        unguard()
         stopTimer()
         // Also with no timer: a refused save left its changes in the form
         run()
@@ -128,6 +159,9 @@ function watchRecord(
  * came back, or closed the screen and opened it again. A change that lands while
  * a save is in flight waits for it, and the next save has the newest values. A
  * form that opens while a save runs or waits starts with its changes.
+ *
+ * A wrong field does not stop the save of the others. It stays changed, with its error, and a message names it when
+ * the user leaves the record with it.
  *
  * `save` may throw: the error is logged, the keys stay dirty, and the next
  * change (or unmount) tries again. After the refusal of a value whose field left

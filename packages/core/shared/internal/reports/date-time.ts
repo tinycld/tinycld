@@ -119,11 +119,6 @@ export function hour24(text: string): number {
     return (hour % 12) + (/^p/i.test(period) ? 12 : 0)
 }
 
-/** The day ("2026-11-13") of an instant on the zone's wall clock. */
-export function dayInZone(instant: Date, timeZone: string): string {
-    return isoDay(wallClock(instant, timeZone))
-}
-
 function isoDay({ year, month, day }: { year: number; month: number; day: number }): string {
     return `${year}-${pad(month)}-${pad(day)}`
 }

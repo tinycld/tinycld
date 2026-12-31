@@ -51,7 +51,7 @@ export interface ReportSource {
     links: readonly SourceLink[]
     /** The present key for each old key of a field or a link, so a saved report still works after a change of the name. */
     aliases?: Readonly<Record<string, string>>
-    /** The collections that `heading`, `currency` and `fiscalStartMonth` read. A change in one runs an open report again. */
+    /** The collections that `admit`, `heading`, `currency` and `fiscalStartMonth` read. A change in one runs an open report again. */
     watch?: readonly string[]
     /** The source is too large to read again at each change. An open report runs again only when the person asks. */
     notLive?: boolean
@@ -60,6 +60,7 @@ export interface ReportSource {
     /**
      * The columns of this source that have a read rule of their own, by their name in the collection. A condition on one of them
      * uses no index. The server cannot read the schema, so without this list a report with such a condition fails.
+     * An interim for G152 of FERROBASE-GAPS.md.
      */
     maskedColumns?: readonly string[]
     /** Throws a `ReaderRefused` for a reader whom the package cannot serve. It runs before the report reads a row. */

@@ -92,7 +92,7 @@ describe('which formulas the editor shows', () => {
         expect(isEditableNode(asOf, PARAMS)).toBe(false)
         expect(isEditableNode(IN_PERIOD, CTX.params)).toBe(false)
     })
-    // A link's `with` keeps or drops rows without the link (bind.go hopPlan.required);
+    // A link's `with` keeps or drops rows without the link;
     // `mode` belongs to a column's to-many link, which a value path refuses.
     it('edits a link that keeps only rows with it, and keeps read-only a hop key it does not write', () => {
         const required = { path: [{ link: 'team', with: 'required' as const }, { field: 'name' }] }

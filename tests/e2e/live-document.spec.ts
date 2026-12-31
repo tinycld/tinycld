@@ -27,6 +27,22 @@ async function typeAtEnd(page: Page, text: string): Promise<void> {
     await page.keyboard.type(text)
 }
 
+/**
+ * Waits until the page has all of `text` and nothing else. `toHaveText` drops a space at the end, and each key can come
+ * alone. A key that comes after the other person typed at the same place can go behind what they typed.
+ */
+async function expectAllOf(page: Page, text: string): Promise<void> {
+    const textWithoutCarets = () =>
+        body(page).evaluate(element => {
+            const copy = element.cloneNode(true) as Element
+            for (const caret of copy.querySelectorAll('.collaboration-carets__caret')) {
+                caret.remove()
+            }
+            return copy.textContent
+        })
+    await expect.poll(textWithoutCarets).toBe(text)
+}
+
 /** Signs in as `owner`, makes a page on the list and opens it. The result is the address of the page. */
 async function newPage(page: Page, owner: NewMember, startAt: string = LIST): Promise<string> {
     await loginAs(page, owner.email, owner.password, { startAt })
@@ -135,7 +151,7 @@ test('text of an outage is not saved until the connection is back, and then arri
         outage = await realtimeOutage(second)
     })
     await typeAtEnd(page, 'One. ')
-    await expect(body(other.page)).toContainText('One.')
+    await expectAllOf(other.page, 'One. ')
 
     outage?.begin()
     await expect(statusOf(other.page)).toHaveText('Offline')
@@ -302,7 +318,7 @@ test('changes that wait while the right to edit is gone can be saved as a copy',
         outage = await realtimeOutage(second)
     })
     await typeAtEnd(page, 'Of Ann. ')
-    await expect(body(other.page)).toContainText('Of Ann.')
+    await expectAllOf(other.page, 'Of Ann. ')
 
     outage?.begin()
     await expect(statusOf(other.page)).toHaveText('Offline')

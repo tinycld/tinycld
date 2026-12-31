@@ -9,7 +9,7 @@ import type { Catalog } from './columns'
 import { onlyKeys } from './formula'
 
 // The report builder's formula parts (OQ2): every operator the engine compiles
-// (core/server/reports/formula.go), each named by a part id. The parts the forms
+// (core/server/internal/reports/engine), each named by a part id. The parts the forms
 // editor also has keep its ids (number, field, add, sub, mul, div, round, min, max),
 // so their test ids stay (R16). A formula draft is the spec's own { op, args } tree
 // (R17). Three parts are an operator in one shape: smallest and largest are min and
@@ -100,7 +100,7 @@ export const OP_OF: Partial<Record<ReportPart, string>> = {
 
 export const INF = Number.POSITIVE_INFINITY
 type Arity = readonly [number, number]
-// How many operands each operator takes (formula.go operatorExpr's argc).
+// How many operands each operator takes (as the engine checks).
 export const ARITY: Readonly<Record<string, Arity>> = {
     add: [2, INF],
     sub: [2, 2],
@@ -218,7 +218,7 @@ export const PART_LABELS: Record<ReportPart, string> = {
 }
 
 export type LookupPick = 'min' | 'max' | 'sum' | 'count'
-/** Which match a lookup takes (lookup.go lookupIn): one value, or all of them added up or counted. */
+/** Which match a lookup takes: one value, or all of them added up or counted. */
 export const LOOKUP_PICKS: readonly { value: LookupPick; label: string }[] = [
     { value: 'min', label: 'Smallest' },
     { value: 'max', label: 'Largest' },
@@ -247,7 +247,7 @@ export interface ReportFormulaContext {
     /** The source a {path} reads from; null where no path is read. */
     source: string | null
     /**
-     * The report's source: what an {outer} path reads (lookup.go lookupCtx.outerPath).
+     * The report's source: what an {outer} path reads.
      * null where there is no report row, a layout computed row.
      */
     rowSource: string | null
@@ -256,7 +256,7 @@ export interface ReportFormulaContext {
     totals: boolean
     windows: boolean
     lookups: boolean
-    /** The layout's sections: what a Percent of a section's total divides by (layout.go). */
+    /** The layout's sections: what a Percent of a section's total divides by. */
     sections: readonly { id: string; title: string }[]
     /** Inside a Percent of a section's total (set by contextAt): only a number or amount column. */
     onlyColumns?: boolean
@@ -267,11 +267,11 @@ export interface ReportFormulaContext {
 export const isReportPart = (part: string): part is ReportPart =>
     (REPORT_PARTS as readonly string[]).includes(part)
 
-// A date range param is read only by between (formula.go between); every other
+// A date range param is read only by between; every other
 // operator refuses it.
 export const isRangeParam = (param: Pick<ParamDef, 'type'>) => param.type === 'dateRange'
 
-/** The first and last day of each date range param (params.go paramExpr bound). */
+/** The first and last day of each date range param. */
 export function boundChoices(params: readonly FormulaParam[]) {
     return params.filter(isRangeParam).flatMap(p => {
         const name = p.label ?? p.id

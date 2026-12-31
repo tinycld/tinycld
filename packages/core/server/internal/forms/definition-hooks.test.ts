@@ -1,4 +1,4 @@
-import { connect, newId, type Row } from '@ferrobase/client'
+import { newId, type Row } from '@ferrobase/client'
 import {
     insert,
     remove,
@@ -7,13 +7,8 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import {
-    startCoreServer,
-    syncUrl,
-    type TestServer,
-    untilPasses,
-} from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest'
+import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const HOST = 'core:web_form'
 
@@ -74,29 +69,6 @@ const formOf = async (id: string) => (await forms()).find(form => form.id === id
 
 const refused = (reason: string, field: string) => ({ code: 'rejected', reason, field })
 
-/**
- * A client of an admin whose `answers` has each answer of the server to a write. The client sends a write that was too
- * slow (`hook_timeout`) again, for about 30 s, so only the socket shows the first answer.
- */
-async function watchedClient() {
-    const { token } = await server.signIn({ role: 'admin' })
-    const answers: unknown[] = []
-    const connection = connect({
-        url: syncUrl(server),
-        auth: () => token,
-        webSocketFactory: url => {
-            const socket = new WebSocket(url)
-            socket.addEventListener('message', ({ data }) => {
-                const message = JSON.parse(String(data))
-                if (message.t === 'writeResult') answers.push(message)
-            })
-            return socket
-        },
-    })
-    onTestFinished(() => connection.close())
-    return { client: { id: '', connection }, answers }
-}
-
 describe('the checks of a form', () => {
     test('refuses a host that no package provides', async () => {
         await expect(create({ host: 'x:y' })).rejects.toMatchObject(refused('unknown_host', 'host'))
@@ -133,23 +105,30 @@ describe('the checks of a form', () => {
         expect(stored).toEqual(definitionOf(textField('message')))
     })
 
-    // The check of so many wrong values can take more than the time of a hook. The client sends such a write again for
-    // about 30 s, so the test reads the first answer of the server from the socket, and ends the connection
     test('refuses 16,000 wrong fields, not with a server error', async () => {
         const before = await forms()
-        const { client, answers } = await watchedClient()
         // Almost the most that the column of a definition takes, so the hook gets each of them
         const row = newForm({ definition: { fields: new Array(16_000).fill(0) } })
-        // The write ends with `closed` when the test ends the connection
-        const write = insert(client, 'core/forms', row).catch(error => error)
+        // The hook answers within its limit: a `hook_timeout` here says that the check became too slow
+        await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject(
+            refused('invalid_definition', 'definition')
+        )
+        expect(await forms()).toEqual(before)
+    })
 
-        await untilPasses(() => expect(answers).not.toEqual([]))
-        expect(answers[0]).toMatchObject({
-            ok: false,
-            error: { code: expect.stringMatching(/^(rejected|hook_timeout)$/) },
-        })
-        client.connection.close()
-        await write
+    test('refuses 16,000 wrong options of one field, not with a server error', async () => {
+        const before = await forms()
+        const select = {
+            key: 'choice',
+            kind: 'select',
+            page: 'main',
+            label: 'Choice',
+            options: new Array(15_900).fill(0),
+        }
+        const row = newForm({ definition: definitionOf(select) })
+        await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject(
+            refused('invalid_definition', 'definition')
+        )
         expect(await forms()).toEqual(before)
     })
 
@@ -298,9 +277,7 @@ describe('the default form of a host', () => {
     })
 })
 
-// The server can answer a write of a large form with `hook_timeout`, and the client then sends it again. One version for
-// each save shows that a refused attempt stored nothing. A normal run has no such answer, so the test does not show
-// that case. `docs/v1/forms-speed.md` has the times of such a save
+// `docs/v1/forms-speed.md` has the times of such a save
 test('stores a large form as it was sent, with one version for each save', async () => {
     const columns = Array.from({ length: 20 }, (_, i) => ({
         key: `c${i}`,

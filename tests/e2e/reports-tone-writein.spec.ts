@@ -15,7 +15,7 @@ import {
 /**
  * A cell tone, a view param that leaves columns out (showWhen), a write-in column,
  * and the natural order key (the formula function `natural`), on the
- * stub's published "Stub stock count" (register.go.txt `salesstub.stock_count`):
+ * stub's published "Stub stock count" (`salesstub.stock_count`):
  * - params: `period` (a date range), `view` (Stock status `status`, the default;
  *   Count sheet `count`) and `order` (As text `text`, the default; Natural `natural`).
  * The run returns the choices of the fixed params, so their pickers ask no route.
@@ -26,10 +26,10 @@ import {
  * - sort: the customer, or its natural key when order is `natural`;
  * - a mobile layout of 2 tracks: customer on line 1, amount and cost on line 2,
  *   counted on line 3.
- * The stub's published "Stub natural order" (register.go.txt `salesstub.natural_order`)
+ * The stub's published "Stub natural order" (`salesstub.natural_order`)
  * has a natural column (`customer`, `natural: true`) and a natural option list (the
  * `teams` param, `optionsFrom.natural: true`); its own sort is by amount.
- * The stub's published "Stub blank bin" (register.go.txt `salesstub.blank_bin`) has a
+ * The stub's published "Stub blank bin" (`salesstub.blank_bin`) has a
  * natural column `bin` with the blank text "No bin": the customer for a sale with a
  * quantity, NULL for a sale of quantity 0; its own sort is by amount; a mobile layout
  * of 2 tracks: customer on line 1, bin alone on line 2, amount on line 3.

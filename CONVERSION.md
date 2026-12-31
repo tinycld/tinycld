@@ -1407,6 +1407,8 @@ A key must name the work exactly, or a run again skips other work with no error.
       resourceId: order.id,
       label: order.title,
       actor: userId,
+      // `viaOf(ctx.session)` in a route
+      via: viaOf(user?.session ?? null),
       metadata: { format: 'csv' },
   })
   ```
@@ -1423,7 +1425,9 @@ A key must name the work exactly, or a run again skips other work with no error.
               resourceType: 'widgets/orders',
               resourceId: order.id,
               label: order.title,
-              actor: null,
+              actor: payload.actor,
+              // A job has no session: the code that made it put `viaOf` of its session in the payload
+              via: payload.via,
           })
       },
       { key: `close-order-${order.id}` }
@@ -1433,7 +1437,7 @@ A key must name the work exactly, or a run again skips other work with no error.
 - When the `actor` of an `auditEvent` does not exist, the entry has no actor, and its `actor_name` is an empty text. The screen shows "Unknown person". With `actor: null` the name is null too, and the screen shows "System".
 - The screen (**Settings**, **Audit log**) shows the address of a collection and a verb in plain words: `widgets/parts` as "Widgets: parts", `backup.created` as "Backup created". So choose names that a person can read. When the words of an address are not clear, give `typeName`: `auditCollection({ hooks }, 'widgets/part_uses', { typeName: 'Use of a part' })`. The filters have each verb and type that is in the log (`core.auditFacets`), and need no list.
 - **A record of two ids has no name of its own.** Give `labelRecords`, which gets all records of one write and reads the names of the users and the groups with `findNamed`. The example is `group_members` in `packages/core/server/internal/org/audit.ts`. Read each collection one time for all records, and never one time for each record. Each manager reads the label, and it stays as it was at the time of the write.
-- The field `via` is `api_token` or `impersonation` when the user did not write in a session of their own. The screen says it. It is null for each other entry, also for one of `auditEvent`.
+- The field `via` is `api_token`, `impersonation` or `package` when the user did not act in a session of their own. The screen says it. It is null for each other entry. `auditEvent` requires it: a route gives `viaOf(ctx.session)`, a hook `viaOf(user?.session ?? null)`, and a job takes it from its payload, because a job has no session. `null` is for an event that no session started.
 - **A write with an app password has no `via`.** That is Basic auth, as DAV and mail use it. Its session has the kind `server`, which does not say how the person signed in (`crates/ferrobase-auth/src/basic.rs`). So the entry looks like a change that the person made in the app. The first package with DAV or mail must look at this case.
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. The log alone uses this much CPU time for a write of `core/labels`: 45 to 50 ms for 500 inserts, 55 to 60 ms for 500 updates, 90 to 100 ms for 1,000 inserts, and 100 to 110 ms for 1,000 updates. So a write of 1,000 updates can get `hook_timeout`, and 1,000 inserts are at the limit. These are the smallest limits at which 5 of 5 writes passed (measured on 2026-12-24 at `6fcd7676`, Apple Silicon, 14 cores, load 8 to 13, while another lane had the other slot for heavy runs). It is not measured on a slow server. A write of 200 records uses 30 ms or less, which leaves time for a slower server and for your hooks. That is measured in the same way (load 23 to 26) for inserts of `core/labels` and `core/org_pkg_access`, and for inserts and deletes of `group_members` in 200 groups, whose labels read the names. All records were of one person: the names of 200 persons need one more read. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts. The example is `packages/core/server/internal/org/delete-group.ts`: before the first part, it makes the whole delete and takes it back, so that a refusal loses no child.
@@ -2156,6 +2160,7 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 - Give back the same `written` object. It names the save and its record. The form ignores an object that it does not know, a copy also.
 - The variables of the mutation are the result of `patch()`, with the id of its record. `edit.onError` gets them from TanStack Query, and finds the save by them. Without them, it takes each open save of the record as refused.
 - **Another record in the same form:** the form drops the edits that nobody sent. `useAutoPatch` sends a change that waits to the `save` of its own record. A screen with a Save button asks the user first. An answer for the record before changes nothing in the new one, and its error is a message.
+- **A wrong field does not stop `useAutoPatch`:** it saves the other fields. A field that a rule makes wrong together with another one is not sent either. When the user leaves the record with a wrong field, a message names it. A closed tab or a reload asks first while a change is not saved, and the app sends at once when it goes to the background.
 - **`useAutoPatch(edit, save)`** runs one save at a time for a record, also when the user leaves the record and comes back, or closes the screen and opens it again. The form then starts with the changes that still wait. So `save` must always end.
 - **A refused save after the user left the record:** no form is there to show it, and the edits are gone. So `save` itself tells the user. Call the `mutateAsync` of a `useMutation` with no `onError`, as in `useOrderAutoSave`: that shows a message.
 - **`save` must `await` the `mutateAsync`.** Without the `await` (or with `mutate`), the form takes the save as done before the server answered. Then a refused change is no longer an edit, so the form does not send it again, and two saves of one record can run at the same time. `save` gives nothing back, so `useAutoPatch(edit, save.mutateAsync)` does not compile.
@@ -2164,7 +2169,8 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 - Write an update with `updatedFieldsOf`, never with `toRecord` of the whole row: that sets back what another person wrote in the other cells.
 - A checklist with `storage: 'rows'` also has its plan in `tableWrites`. Write that plan, and not the items in `rows`: these have the items of other people too, and a compare with your live rows can insert a saved item again.
 - **Positions:** a plan numbers the rows 0, 1, 2. Two people who save at the same moment can leave a gap, or one position two times. The next save of the table puts that right, because it compares with the stored positions of `storedRowsOf`. The rows are in the order of their positions and then of their ids, so each client shows the same order. A screen that only reads uses `tableRowsOf`.
-- The JSON column is written whole. Two people who save different custom fields at the same moment still overwrite each other.
+- The JSON column is written whole, with the values that the client last got. So the older copy wins: a save sets back a custom field that another person saved since then, also after a time with no connection. No message shows. G179 corrects it.
+- **The limits of a form:** a definition has at most 32 KB (`DEFINITION_MAX_BYTES`) and 2,000 entries (`MAX_ENTRIES`): its pages, fields, columns, options, rules, conditions, actions, values and parts of formulas together. The server refuses a larger one, also from a seed. See `docs/v1/forms-speed.md`.
 
 ## Package access
 
@@ -2362,7 +2368,7 @@ routes.get(
 - All clients that send the same value of the request share this count. So one client can use it up, and then the route is closed to all clients until the window ends. A second limit, for each client, comes before it: its key is `ctx.client.network`, the network of the client (one IPv4 address, or a /64 of IPv6). `ctx.client` is null when the server does not know the address: then use one fixed key. Not `ctx.client.address`: one client has many IPv6 addresses.
 - Do not use a key that a client can change at will. Each new key starts a new count.
 - The window starts with the first request that counts. `limit` is a whole number from 1 to 1,000,000, and a window has at most 30 days.
-- A request can take more than 1 of the limit, such as its bytes: `{ ...UPLOAD_BYTES, cost: bytes }`. Give a `cost` with each request of a rule or with none. The windows of a rule with a cost start at fixed times and not with the first request.
+- A request can take more than 1 of the limit: `{ ...UPLOAD_BYTES, cost }`. A `cost` is a whole number from 0 to 1,000,000. So a limit of bytes counts in units, such as 4 KiB, rounded up.
 - Call it outside `db.transaction`: a transaction that fails takes the count back.
 - To test a limit for each client, start the server with `startServer({ …, trustProxy: true })` and send with `server.fetchFrom('203.0.113.7', path, init)`.
 
@@ -2971,24 +2977,12 @@ provideShippedReport({
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 | `registerReportRoutes`, `registerReportQuery`, `registerOpenTarget` in the client | One entry of the slot of data `core.reportHost` (below) |
 
-**What the client of a package tells core about its reports.** No code of a package runs at the start of the app, so no `register…` function is there. Give one entry of the slot, a small module with no screen code: `client: { slots: { 'core.reportHost': 'report-host' } }` in the manifest, and as its default export:
+The manifest of the package needs `peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' }`.
 
-```ts
-import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
+**What the client of a package tells core about its reports.** No code of a package runs at the start of the app, so no `register…` function is there. A package gives one entry of the slot `core.reportHost`. A package that draws its reports on its own routes also needs some route files. The entry, `routes.hosts`, the route files and the states while the entry is not there: "Drawing a report on a package's own route" and "What a package tells core about its reports" in `docs/packages.md`.
 
-export default {
-    // For a package that draws its reports on its own routes: the hub leaves them out, and core's address moves there
-    routes: {
-        report: id => `widgets/reports/${id}`,
-        newReport: source => `widgets/reports/new?source=${source}`,
-    },
-    // Each call of a report has these params, and `scope(query)` of the source reads them
-    query: () => ({ branch: currentBranch() }),
-    openTarget: path => `${path}?branch=${currentBranch()}`,
-} satisfies ReportHostContribution
-```
-
-The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
+- **A source can also have `notLive`,** when it is too large to read again at each change: an open report then runs again only when the person asks. A shipped report with `live: true` is live also then, while it has the shipped definition.
+- **`watch` of a source** names the collections that `admit`, `heading`, `currency` and `fiscalStartMonth` read. A change in one runs an open report again.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
 - **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, with at most 50,000 cells. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
@@ -2999,7 +2993,7 @@ The entry is about the sources of its own package, and all properties are option
 - **A field with a `read` rule can be in a source.** It is null for a person who may not read it.
 - **A source with an error is left out,** with each source that links to it, and the log has the reason (`reports.sources`). The other sources stay. `pnpm run check` finds the same errors. It also finds what the server cannot see: a collection, a field or a relation that the schema does not have, a field with the name of a table such as `users`, and a key that starts with the name of another package. Only a key that is not `<package>.<name>`, a key that is there two times and a call after the load stop the load.
 - **An amount of a summary and an amount of its lines** are in one currency for the engine only when the currency field of one has `sameCurrencyAs: '<source>.<field>'`.
-- **A shipped report is in the database after a job** (`core-reports-build`), which starts when the hub opens, and at most a minute after a start. It belongs to the oldest owner, or else the oldest admin. With neither, nothing ships.
+- **A shipped report is in the database after a job** (`core-reports-build`), which the build hook of core enqueues at a new build. A read of the reports enqueues it too, when the hook could not: before the hook ends, in `ferrobase dev` (one build id for all code), and after a first start. A report belongs to the oldest owner, or else the oldest admin. With neither, nothing ships.
 - **A higher `revision` replaces the title, the description and the definition,** also what a person changed. The owner, the publishing and the shares stay. With no higher revision, a change of the package has no effect.
 - **A report that the server would refuse is left out,** with a line in the log (`reports.shipped`). `pnpm run check` finds it.
 - **A shipped report cannot be deleted while it can run.** The same job marks each saved report that cannot run (`broken`), also a shipped one whose package is gone, and then it can be deleted. A change of the check of a definition needs a higher `CHECK_VERSION` in `internal/reports/build-hash.ts`, so that the job looks at each report again. A report whose check ends the memory of the call gets no mark: a note in `kv` makes each later check pass it, until a save gives it another version.
@@ -3136,6 +3130,8 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 - **The list of Settings → Storage** comes from the function `core.storageUseByUser`, in pages of 50 users. The place of the last user (bytes, name, id) starts the next page. The answer is not live. One queue in the hook starts each read, so a next page and a change never stop each other. The open pages are read again when the total of a package changes, when a user changes, and when the screen gets the focus. At least 2 s are between two reads after such changes. A new owner of a file changes no total, so it shows only after the focus. Each call is one SQL read with the rules of the caller. It reads all counters and all users, and only the page goes to JavaScript, so the number of users has no limit of its own. A call has 10 s. With 3 counters for each user, on a busy development machine, the median of 20 calls was 48 ms with 10,000 users, 61 ms with 20,000 and 149 ms with 100,000. The slowest call took 192 ms. A late page costs the same as the first one. Ten calls at one time with 100,000 users took 1.3 s.
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
+
+- **Core has its own source:** the files of web forms (`core/form_submission_files`, with no owner). Core has one `registerStorageSources` call, in `server/internal/quota/index.ts`, and a new file collection of core goes into its list. A public route that stores such a file gives its own text for `storage_full`: the text of the limit names the use of the organization.
 
 ## Seats
 
@@ -5360,7 +5356,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 |---|---|
 | At most 20 rules that are on for one web form (`MOST_ON_FOR_FORM` in `packages/core/server/internal/forms/web/rules.ts`): until run plans hold no copy of the answers | Lane 1b removes it when lane 1d stores the values of an event one time |
 | An upload of a web form with a progress callback goes by `XMLHttpRequest`, and on web it carries the cookie of our own origin, also with `credentials: 'omit'`. No harm now: a public route never reads it | Lane 1b |
-| The form of a group (`GroupFormDialog.tsx`) uses the shared pattern for a form that edits a live record. Today it has its own code: it sends only the fields that the user changed, and it does not show a change of another manager while it is open | Lane 1a, after lane 1b has the shared pattern |
 | **BLOCKS** the first lane that puts `LazyEditor` on a screen. On native, the rich text editor can lose keys when it moves or when the user presses on another text, and on Android it could put them in another text input (G22 in `FERROBASE-GAPS.md`). Core has a correction for the other input. On the emulator, no key went into the other input in 8 runs of three moves, and with the old code it got the focus in 3 of 3. Since 2026-12-31, the keys that the hidden input gets go into the text: good on the emulator after a press on a text; during a move with unit tests only. On iOS the keys during a move are still lost. With a press on another text while keys come, the other input got keys in 2 of 2 runs with the old code, and in 0 of 3 now. **Not good:** "New group" with an open reply box leaves the keyboard open, because the blur of the kit comes after its field is gone (lane 1a). In the first edit after a start of the app, a field above the text got the first 5 to 7 letters after the press, 5 of 5. The last form of the correction has unit tests only. Good on the emulator: a press in an open edit, and TalkBack in an open edit (Task 4j is closed: the test caused the stop). Not run yet: that correction, the arrow keys at the end of the text, "New group" with the corrected kit, and iOS (`docs/v1/native-trial.md`). The block ends when G22 is merged, or when these runs are good (lane 1e, Task 4h). **For the owner:** on Android, in the first edit after a start of the app, the letters that a fast typist with a hardware keyboard types in the first 0.8 to 2.1 s after the press could go into another field. With the correction of 2026-12-31 they go into the text, 2 of 2 on the emulator with the first key 0.35 s after the press. When another field already has the focus at the press, it can still get letters until the app handles the press | Before lane 1b, Task 15 (`RichTextField` of a form, which has other inputs beside it), then `boards`, `mail` and `books` |
 | The kit, on Android with a hardware keyboard: a button can get the focus after a field goes away, and Space or Enter presses it. Seen on the emulator with a plain input in a dialog that closes by Enter, 2 of 2 (`docs/v1/native-trial.md`). **For the owner:** with a hardware keyboard on Android, Space or Enter after a field goes away can press a button | Lane 1a |
 | Clear the picture cache of the device at a sign-out. The owner approved the delay | A later lane |
@@ -5410,6 +5405,14 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
 | The security checks of the old stack | Before the switch. See "Open before the switch" in `docs/v1/README.md` |
+| Forms have no Person, Rich text and Markdown field (Task 15 of lane 1b). No custom field has these kinds, and a built-in of these kinds shows "This field is not available yet.". So a package cannot put these fields in a form | Lane 1b builds the Person field before the switch (owner decision, 2026-12-31). Rich text and Markdown wait for G22 |
+| Two answers of `files.put` of the upload route of a web form have no test: `too_large` for the limit of the server, and `limit_exceeded` (`upload-route.ts`) | Lane 1b, when a test server applies `files.maxUploadMb` to `files.put` |
+| The builder of a form: when another admin deletes the form, the draft goes, with no text about the changes that are lost | Lane 1b |
+| The builder of a form: after the notice that the form changed elsewhere, "Save" writes the whole definition over the changes of the other admin | Lane 1b |
+| The column `ip_hash` of `core/form_submissions` stays empty: no code stores an address of a visitor | Nobody: it stays empty, and `address-limits.test.ts` requires that |
+| The number field shows a point in a region with a decimal comma, and "1.234" alone stays 1.234 | The owner of the UI kit |
+| The schema of a form host takes any text as a shortcut (`insertShortcuts` of `packages/core/shared/lib/forms/host.ts`) | Lane 1b |
+| `useBlocker` of `one` 2.24.0 is faulty on web: it calls `go(1)` also for Forward, the event still reaches the router, and `proceed` calls `pushState` with no render. Core has its own guard (`packages/core/client/lib/use-leave-guard.web.ts`). The fault is not sent to the `one` project yet | The owner files it |
 | **The owner wants this limit gone:** a rule has at most 100 actions, 1,500 values and 65,536 characters (`RULE_LIMITS`). The `before` hook of a rule has 100 ms of CPU time, and the work of our own hook is most of the time of a write. Measured at `661dfb358` on a Mac (2026-12-31): an empty `before` hook on a row as large as the largest rule passes with a limit of 1 ms. All 25 tests of `largest-rule.test.ts` pass with a limit of 12 ms while the machine is not busy (4 of 4 runs). At a load of 55 to 290 they need 17 ms (4 of 4 runs), and 12 ms is too little. A save with 100 new secrets takes about 5.5 ms in our hook, and about 2.7 ms of that is the write of the secrets, one row for each action | A slow machine needs much more time, so the limits stay. To raise them, store the secrets of a rule in one row: measured, that write then takes 1.0 ms and not 2.7 ms. It needs a migration |
 | A new order of many rules is one write, and it can fail with `hook_timeout`: nothing changes, the app says so, and the client does not send the write again. Measured at `661dfb358` on a Mac, one write, the largest number of rules that passed and a number that failed. Rules with 5 actions: 500 and 1,000; with a third of the CPU limits 200 and 350; with a sixth 100 and 200. Largest rules: 200 and 350; with a third 50 and 100; with a sixth, fewer than 50 failed | Open. It stays one write: with half of an order, rules run in an order that nobody chose |
 

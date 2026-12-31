@@ -1,13 +1,10 @@
 import { asyncStorage, create, persist } from '@tinycld/core/client/lib/store'
+import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 
-// When this device last ran each saved report, per reader (the hub's "Last run").
-// The run endpoint writes nothing, so the record stays on the device (R12).
+// When this device last ran each saved report (the hub's "Last run"). The run endpoint writes nothing, so the record
+// stays on the device (R12). It goes with the user who made it.
 
 export const RECENT_CAP = 200
-
-export function recentKey(userId: string, reportId: string): string {
-    return `${userId}:${reportId}`
-}
 
 /** The map with one run recorded; past `cap` entries the oldest runs are dropped. */
 export function withRun(
@@ -25,17 +22,15 @@ export function withRun(
 
 interface RecentState {
     lastRun: Record<string, string>
-    markRun: (userId: string, reportId: string, at: string) => void
+    markRun: (reportId: string, at: string) => void
 }
 
 export const useReportRecentStore = create<RecentState>()(
     persist(
         set => ({
             lastRun: {},
-            markRun: (userId, reportId, at) =>
-                set(state => ({
-                    lastRun: withRun(state.lastRun, recentKey(userId, reportId), at),
-                })),
+            markRun: (reportId, at) =>
+                set(state => ({ lastRun: withRun(state.lastRun, reportId, at) })),
         }),
         {
             name: 'tinycld_report_recent',
@@ -44,3 +39,4 @@ export const useReportRecentStore = create<RecentState>()(
         }
     )
 )
+resetOnUserChange(useReportRecentStore)

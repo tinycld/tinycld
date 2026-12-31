@@ -19,20 +19,3 @@ export const listRows = (values: readonly (string | number)[]): Stored =>
 
 /** A select with nothing in it can be null or an empty text. */
 export const selectValue = (column: Name | Stored): Stored => storedSql`NULLIF(${column}, '')`
-
-/**
- * A select is equal to one of its options. The first test gives the value of the condition: false for an empty select. No
- * index serves it, so the second test names the column alone. It never changes the value.
- */
-export const selectEquals = (column: Name | Stored, option: string): Stored =>
-    storedSql`(${selectValue(column)} IS ${option} AND ${column} = ${option})`
-
-/**
- * A select is one of these options. The second test is for the index, as in `selectEquals`. The NULL at its end keeps the
- * condition unknown for an empty select, as the first test does.
- */
-export function selectIn(column: Name | Stored, options: readonly string[]): Stored {
-    const values = [...new Set(options)].map(option => storedSql`${option}`)
-    const list = storedSql.join([...values, storedSql`NULL`], ', ')
-    return storedSql`(${selectValue(column)} IN ${listRows(options)} AND ${column} IN (${list}))`
-}

@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-record'
 import { asFormHost, gizmos } from '@tinycld/core/shared/internal/lib/forms/fixtures/tables'
 import { widgetHost } from '@tinycld/core/shared/internal/lib/forms/fixtures/widget'
+import { lostChangeText } from '@tinycld/core/shared/internal/lib/forms/messages'
 import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { HostSchemas } from '@tinycld/core/shared/lib/forms/values'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { FormChoices } from './form-choices'
 import { useCreateFromChoices } from './use-form-create'
@@ -242,6 +244,71 @@ describe('useFormCreate', () => {
         expect(result.current.form.getValues('name')).toBe('Typed first')
         act(() => result.current.switchForm(bug.id))
         expect(result.current.form.getValues('name')).toBe('Typed first')
+    })
+})
+
+/** `bug` with a file field, which only it has. */
+const withFile = {
+    id: 'f5',
+    definition: definitionSchema.parse({
+        ...bug.definition,
+        fields: [
+            ...bug.definition.fields,
+            { key: 'shot', kind: 'file', page: 'main', label: 'Shot' },
+        ],
+    }),
+}
+const lostNotices: ErrorNotice[] = []
+
+describe('useFormCreate, a change of the form drops nothing with no message', () => {
+    let stop = () => {}
+    beforeEach(() => {
+        lostNotices.length = 0
+        stop = onErrorNotice(notice => lostNotices.push(notice))
+    })
+    afterEach(() => stop())
+
+    const two = { forms: [plain, withFile], defaultForm: plain, isReady: true }
+
+    it('gives the values back at the return to their form, also a picked file', () => {
+        const { result } = renderCreate('f5', undefined, gizmos, two)
+        act(() => result.current.form.setValue('shot', 'local-1'))
+        act(() => result.current.switchForm('f1'))
+        act(() => result.current.switchForm('f5'))
+        expect(result.current.form.getValues('shot')).toBe('local-1')
+        expect(lostNotices).toEqual([])
+    })
+
+    it('names at the submit what the chosen form does not store', async () => {
+        const { result } = renderCreate('f5', { name: 'N' }, gizmos, two)
+        act(() => result.current.form.setValue('shot', 'local-1'))
+        act(() => result.current.switchForm('f1'))
+        await act(async () => {
+            await result.current.submit()
+        })
+        expect(lostNotices.map(n => n.body)).toEqual([lostChangeText('Shot')])
+    })
+
+    it('keeps the typed text when another form becomes the default', () => {
+        const { result, rerender } = renderCreate(undefined, undefined, gizmos, loading)
+        rerender(two)
+        act(() => result.current.form.setValue('name', 'typed'))
+        rerender({ ...two, defaultForm: withFile })
+        expect(result.current.formId).toBe('f1')
+        expect(result.current.form.getValues('name')).toBe('typed')
+    })
+
+    it('says so when the selected form is gone at the submit', async () => {
+        const { result, rerender } = renderCreate('f5', { name: 'N' }, gizmos, two)
+        rerender({ ...two, forms: [plain] })
+        let split: unknown
+        await act(async () => {
+            split = await result.current.submit()
+        })
+        expect(split).toBeNull()
+        expect(result.current.form.getFieldState('root').error?.message).toBe(
+            'This form is no longer available. Select another form.'
+        )
     })
 })
 

@@ -174,7 +174,7 @@ describe('measureColumns', () => {
         expect(measure([closed]).account.natural).toBe(labelNeed(closed, DEFAULT_DISPLAY))
     })
 
-    // spec.go Column.BlankText: a NULL cell with its `<id>@blank` text shows the text,
+    // Blank text: a NULL cell with its `<id>@blank` text shows the text,
     // so the label does not span it, and the row sizes the label column.
     it('counts a non-detail row whose first other cell shows its blank text: it spans nothing', () => {
         const blank = item(
@@ -717,8 +717,8 @@ describe('a column that is blank above a group level', () => {
         expect(run(cost, undefined, parens).min).toBe(worst(parens))
     })
 
-    // A money column whose currency is a row cell (assemble.go currencyOfColumn:
-    // `<id>@currency`), as a package's money columns come out: no fixed `currency`.
+    // A money column whose currency is a row cell
+    // (`<id>@currency`), as a package's money columns come out: no fixed `currency`.
     const rowCost: ResultColumn = {
         id: 'cost',
         label: 'Cost',

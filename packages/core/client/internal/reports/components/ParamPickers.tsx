@@ -5,6 +5,7 @@ import {
     useWatch,
     zodResolver,
 } from '@tinycld/core/client/ui/form'
+import { numberKeyboardType } from '@tinycld/core/client/ui/form/number-input-text'
 import { Popover } from '@tinycld/core/client/ui/popover'
 import { textFromCents } from '@tinycld/core/shared/internal/reports/money'
 import {
@@ -17,7 +18,7 @@ import {
     textValueSchema,
 } from '@tinycld/core/shared/internal/reports/param-forms'
 import type { ReactElement } from 'react'
-import { ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 import type { OptionsSource } from '../hooks/useParamOptions'
 import { ApplyButton, type BodyProps, LIST_STYLE, OptionRow } from './ParamPickerParts'
 import { SourceChoiceBody } from './SourceChoicePicker'
@@ -143,7 +144,8 @@ function AmountBody({ def, value, onApply }: BodyProps) {
                 name="amount"
                 control={form.control}
                 label={def.label ?? 'Amount'}
-                keyboardType="decimal-pad"
+                // A filter takes an amount under 0 too, and the decimal pad of a phone has no minus key
+                keyboardType={numberKeyboardType({ allowDecimal: true }, Platform.OS)}
                 testID="report-filter-value"
                 onSubmitEditing={apply}
             />

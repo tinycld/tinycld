@@ -1,5 +1,5 @@
 // What the destinations of a web form did with its submissions. A live query cannot give it: the row of a run that is not
-// finished has all its values, up to 900 KB, and a subscription gives each client all of them. So this gives the newest
+// finished has all its values, up to 1 MiB, and a subscription gives each client all of them. So this gives the newest
 // run of each destination in a few short values.
 import { type CallerDb, reject, rpc } from 'ferrobase:server'
 import type {

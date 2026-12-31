@@ -90,7 +90,7 @@ function draft(): BuilderDraft {
 }
 
 // Two levels, by status then by team, over columns with and without a value on a
-// group row (levels.go readsRowValue), and two running values.
+// group row, and two running values.
 function levelsDraft(): BuilderDraft {
     const base = draft()
     const common = {
@@ -196,7 +196,7 @@ describe('what a group row has', () => {
         expect(keys(rowsTotalColumns(choices, d.columns))).toEqual(['amount', 'qty', 'total'])
     })
 
-    // bind.go: child rows keep their own order; run.go notASortKey: a running value
+    // Child rows keep their own order; a running value
     // or a percent is not a sort key. The menu offers neither.
     it('sorts by no child rows column and no running value', () => {
         const teams = CATALOG.get(TEAMS_KEY)
@@ -279,7 +279,7 @@ describe('what a formula reads where it is edited', () => {
         }
     })
 
-    // A computed row is worked out once per column (layout.go); one amount column
+    // A computed row is worked out once per column; one amount column
     // makes its subtotals amounts, so a division of one keeps whole cents.
     it('a layout row reads the items before it, as amounts when a column is one', () => {
         const ctx = formulaContext(draft(), CATALOG, { kind: 'layout', index: 1 })
@@ -299,7 +299,7 @@ describe('what a formula reads where it is edited', () => {
         expect(counted.values).toEqual([{ key: 'open', label: 'Open', type: 'number' }])
     })
 
-    // A row inside a section adds to it, so it cannot read it (layout.go subtotal).
+    // A row inside a section adds to it, so it cannot read it.
     it('a row inside a section is not offered that section', () => {
         const inside = draft()
         inside.layout = inside.layout.map(item =>
@@ -308,14 +308,14 @@ describe('what a formula reads where it is edited', () => {
         expect(formulaContext(inside, CATALOG, { kind: 'layout', index: 1 }).values).toEqual([])
     })
 
-    // Ruling 7: a computed row's formula and its cells read params (layout.go param).
+    // Ruling 7: a computed row's formula and its cells read params.
     it('a layout row reads the params', () => {
         const ctx = formulaContext(draft(), CATALOG, { kind: 'layout', index: 1 })
         expect(ctx.params.map(p => p.id)).toEqual(['period'])
     })
 
     // F16 / R21: a computed row may look a value up; the lookup reads params
-    // (lookup.go lookupCtx.param).
+    // (the engine's rule).
     it('a layout row looks values up, and its lookups read the params', () => {
         const ctx = formulaContext(draft(), CATALOG, { kind: 'layout', index: 1 })
         expect(ctx.lookups).toBe(true)
@@ -366,7 +366,7 @@ describe('the type of a column', () => {
     })
 })
 
-// alias.go targetOf / nodeTarget: the compiler gives a formula of a link the
+// The compiler gives a formula of a link the
 // record it points at, so the builder reads the same target (R2).
 describe('the record a column points at', () => {
     const common = {
@@ -467,7 +467,7 @@ describe('the record a column points at', () => {
             { group: 'byChosen', label: 'chosen', source: TEAMS_KEY },
         ])
         expect(groupTarget(d, CATALOG, { col: 'chosen', bucket: '' })?.key).toBe(TEAMS_KEY)
-        // A bucketed date has no record (alias.go findTargets).
+        // A bucketed date has no record.
         expect(groupTarget(d, CATALOG, { col: 'day', bucket: 'month' })).toBeUndefined()
         const scope = levelScope(d, CATALOG, 0)
         expect(scope.columns.find(c => c.key === 'chosen')?.target?.key).toBe(TEAMS_KEY)
@@ -490,7 +490,7 @@ describe('the record a column points at', () => {
         expect(linkTarget(d, CATALOG, column([{ field: 'id' }]))?.key).toBe(SALES_KEY)
         expect(linkTarget(d, CATALOG, column([{ field: 'customer' }]))).toBeUndefined()
         expect(linkTarget(d, CATALOG, column([{ link: 'team' }], 'count'))).toBeUndefined()
-        // Through a to-many hop a cell is many records, not one (alias.go pathTarget).
+        // Through a to-many hop a cell is many records, not one.
         expect(
             linkTarget(d, CATALOG, column([{ link: 'team' }, { link: 'sales' }, { field: 'id' }]))
         ).toBeUndefined()

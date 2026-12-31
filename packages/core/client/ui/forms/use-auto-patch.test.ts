@@ -30,6 +30,7 @@ const w1 = {
     lostSource: { definition: undefined, stored: null },
     isLostFieldGone: () => false,
     keepLostMessage: () => {},
+    recheck: () => {},
 }
 
 function setUp(patchResult: PatchResult | null) {

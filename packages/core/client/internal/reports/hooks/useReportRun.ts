@@ -53,6 +53,8 @@ export interface ReportRun extends Omit<RunView, 'topics' | 'heldRows'> {
      * Retry. Optional, because a hand-built ReportRun (a mockup) loads no pages.
      */
     loadMoreFailed?: boolean
+    /** A run again failed: the figures shown are those of the run before. Optional, as `refresh`. */
+    isRefreshFailed?: boolean
     /** Asks again for the next page that failed. Optional, as `loadMoreFailed`. */
     retryLoadMore?(): void
     retry(): void
@@ -89,13 +91,7 @@ const rowIdAt = (result: RunResult, index: number | undefined) =>
 // Runs a report through the run route of its package (R9). Every report pages by keyset; a
 // grouped one pages its group, opening, detail and subtotal rows in document order
 // (J1a; mergePages joins the pages).
-export function useReportRun({
-    body,
-    userId,
-}: {
-    body: RunBody | null
-    userId: string
-}): ReportRun {
+export function useReportRun({ body }: { body: RunBody | null }): ReportRun {
     const serverFetch = useServerFetch()
     const queryClient = useQueryClient()
     // Read by the query function when a new run starts, so it is the pages that
@@ -155,9 +151,7 @@ export function useReportRun({
             // marks only the next page failed (R8).
             if (outcome.kind !== 'ok' && pageParam !== '') throw new LoadMoreRefused(outcome)
             if (outcome.kind === 'ok' && pageParam === '' && 'reportId' in body) {
-                useReportRecentStore
-                    .getState()
-                    .markRun(userId, body.reportId, new Date().toISOString())
+                useReportRecentStore.getState().markRun(body.reportId, new Date().toISOString())
             }
             return { ...outcome, rowsKey: rowsKeyOf(body), foldKey: foldKeyOf(body) }
         },
@@ -258,6 +252,7 @@ export function useReportRun({
         loadMore,
         loadMoreFailed: isLoadMoreError && !isLoadingMore,
         retryLoadMore: startNextPage,
+        isRefreshFailed: query.isRefetchError && !isLoadMoreError && view.result !== undefined,
         retry: () => void query.refetch(),
         refresh,
         isRefreshing,

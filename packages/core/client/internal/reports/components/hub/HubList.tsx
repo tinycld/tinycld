@@ -1,4 +1,3 @@
-import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
@@ -6,7 +5,7 @@ import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { HubRow, ReportsHubModel } from '../../hooks/useReportsHub'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
-import { recentKey, useReportRecentStore } from '../../stores/report-recent-store'
+import { useReportRecentStore } from '../../stores/report-recent-store'
 
 function OwnerName({ userId, size = 'text-sm' }: { userId: string; size?: string }) {
     const { record } = useRecord(useUsers(), userId)
@@ -30,8 +29,7 @@ function BrokenBadge({ isVisible, reportId }: { isVisible: boolean; reportId: st
 }
 
 function useLastRun(reportId: string): string {
-    const { user } = useAuth()
-    const at = useReportRecentStore(s => s.lastRun[recentKey(user.id, reportId)])
+    const at = useReportRecentStore(s => s.lastRun[reportId])
     return at ? formatTimeAgo(Date.parse(at)) : 'Never'
 }
 

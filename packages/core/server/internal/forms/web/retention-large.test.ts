@@ -13,7 +13,7 @@ import {
 } from '@tinycld/core/server/internal/test-web-forms'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
-// The delete of old submissions whose rows are large. A run of the job has 16 MiB, and a row can be 900 KB.
+// The delete of old submissions whose rows are large. A run of the job has 16 MiB, and a row has up to 1 MiB.
 const DAY = 24 * 60 * 60 * 1000
 const field = { page: 'main', width: 'full', required: false, hidden: false }
 

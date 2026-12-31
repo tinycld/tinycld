@@ -192,7 +192,7 @@ function ValueLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
 }
 
 // The asked values that fit the slot: a Period takes a date range, Is any of a
-// multiple choice, any other slot a single value (params.go paramExpr).
+// multiple choice, any other slot a single value.
 function ParamLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'param') return null
     const here = contextAt(ctx, root, path)
@@ -214,7 +214,7 @@ function ParamLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     )
 }
 
-// The first or last day of a date range param (params.go paramExpr bound).
+// The first or last day of a date range param.
 function BoundLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'bound') return null
     const here = contextAt(ctx, root, path)
@@ -238,7 +238,7 @@ function BoundLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     )
 }
 
-// The section whose total a Percent of a section's total divides by (layout.go):
+// The section whose total a Percent of a section's total divides by:
 // it sits at the top of a column formula, so the column's context holds the sections.
 function SectionLeaf({ ctx, expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'percentOfSection') return null
@@ -281,7 +281,7 @@ function PlacesChoice({ isVisible, ...props }: PlacesChoiceProps) {
 }
 
 // An amount divided by a number, or an average of amounts, keeps whole cents
-// (formula.go div, checkAggregate): its places are not the author's to pick.
+// (as the engine rules): its places are not the author's to pick.
 function PlacesLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     if (!SCALED_PARTS.has(partOf(expr))) return null
     const forced = forcedScaleAt(ctx, root, path)
@@ -343,7 +343,7 @@ function LookupLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
 }
 
 // Has related / Has no related, inside a lookup: the link to the looked-up rows'
-// related rows (lookup.go lookupCtx.exists).
+// related rows.
 function ExistsLeaf({ ctx, root, path, expr, set, id, where }: LeafProps) {
     const part = partOf(expr)
     if (part !== 'exists' && part !== 'notExists') return null
@@ -394,7 +394,7 @@ function SmallButton({ isVisible, text, label, onPress, testID }: SmallButtonPro
     )
 }
 
-// A First match gives empty when nothing matches, or its Otherwise (formula.go case).
+// A First match gives empty when nothing matches, or its Otherwise.
 function OtherwiseLeaf({ expr, set, id, where }: LeafProps) {
     if (partOf(expr) !== 'case') return null
     const has = hasOtherwise(expr)

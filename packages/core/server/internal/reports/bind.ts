@@ -20,9 +20,6 @@ const bound = new WeakSet<ReportServer['routes']>()
 
 const ROUTES: readonly ReportRoute[] = ['run', 'param-options', 'export']
 
-// An address with no handler is there, and what it does is not built yet
-const notBuilt = async () => new Response(null, { status: 501 })
-
 /**
  * Makes the addresses `/api/<package>/reports/…` of a package. Only a route of the package can read its collections, so
  * each report of a source runs at the address of the package of the source.
@@ -34,7 +31,9 @@ export function bindReportRoutes({ routes }: ReportServer): void {
         routes.post(
             `/reports/${name}`,
             (request, ctx) => {
-                const handler = handlers.get(name) ?? notBuilt
+                // The entry of core gives each handler at its load, before the first request
+                const handler = handlers.get(name)
+                if (!handler) throw new Error(`core has no handler for the report address ${name}`)
                 return handler(request, ctx)
             },
             // A large file and a slow client need more time than the 10 s of another call
