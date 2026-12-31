@@ -162,6 +162,21 @@ test('the focus goes to the web view and to the page, when the page has a place'
     expect(posted().at(-1)).toEqual({ namespace: 'app', type: 'focus', payload: 'end' })
 })
 
+test('what the user typed before the page had the focus goes to the page after the focus', () => {
+    const { hook, start, show } = mount()
+    start()
+    show()
+    act(() => hook.result.current.editor.focus())
+    focusInput.noteFocus(true)
+    focusInput.noteText('he')
+    vi.advanceTimersByTime(1000)
+    act(() => focusInput.noteFocus(false))
+    expect(posted().slice(-2)).toEqual([
+        { namespace: 'app', type: 'focus', payload: 'end' },
+        { namespace: 'app', type: 'typed', payload: 'he' },
+    ])
+})
+
 test('the focus goes to the page again when the web view gets its place late', () => {
     const { hook, start, show, key } = mount()
     start()

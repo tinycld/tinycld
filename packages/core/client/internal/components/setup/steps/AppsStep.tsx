@@ -73,10 +73,10 @@ function AppChoices({ isVisible }: { isVisible: boolean }) {
 
 /** The question about automatic updates when the owner can answer it, and the Continue of the step. */
 function StepEnd({ hasApps, next }: { hasApps: boolean; next: () => void }) {
-    const { settings, isError, retry } = useUpdateSettings()
+    const { settings, readAt, isError, retry } = useUpdateSettings()
     const isLate = useIsAfter(LATE_MS)
     if (settings?.auto?.writable) {
-        return <UpdatesQuestion settings={settings} hasLead={hasApps} next={next} />
+        return <UpdatesQuestion settings={settings} readAt={readAt} hasLead={hasApps} next={next} />
     }
     const isUnread = settings === undefined
     return (

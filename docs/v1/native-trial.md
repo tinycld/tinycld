@@ -977,7 +977,7 @@ In that last plain edit, the page got its focus a second time 2 ms after it said
 - **When it can take the focus** (`focus-input.ts`, `page-focus.ts`). From the request for the focus until the page says that it lost it. During a move and after a press on another text, it stays until the page says that it has the focus at its new place. Only events end this time, and no timer: the end of the edit, the loss of the page, the app in the background, or a press on another input while the hidden input has the focus. An open edit with no focus is not in this time: a page pushed over the edit, a dialog over it, or a reply box that waits. The first code had a limit of 0.5 s in place of the events, and that was too short for a slow phone. The form with events ran on the emulator in the second table.
 - **`editable` does it.** An input that is not `editable` is not enabled, and Android gives it no focus. When it has the focus at the change, Android takes the focus away and closes the keyboard. `focusable` has no effect on an input of React Native on Android.
 - **The page gets the focus only when the input is enabled on the device.** React Native runs a command such as `focus()` before the changes of the same frame. So the app waits for the second frame after the change.
-- **Its text is always empty**, Enter does not take the focus away, and a screen reader must not see it.
+- **It keeps its text for the page** since 2026-12-31 (see "The live documents run of 2026-12-31"), Enter does not take the focus away, and a screen reader must not see it.
 - **An editor that waits outside the screen is not drawn** (`display: none`, `BootedEditor.tsx`), from the time that its page is ready. Its web view could take the focus: on 2026-12-24, "New group" in the settings was saved after an edit, the web view got the focus, and the keyboard stayed open. The code before this correction did it too.
 
 The runs on the emulator, 2026-12-24, at a machine load of 80 to 145. "Old" is `e9358969`, "new" is `97158a5a` or its code during the work. The first dialog rows ran before the waiting editor was hidden:
@@ -1195,7 +1195,7 @@ Owed on Android: **More**, **Bold** and a link with a selected word; the buttons
 
 **The arrow keys.** On Android, a web view gives an arrow key that its page does not use to the next view on that side. So the page now stops each arrow key with no modifier that has no place to go: at the start, at the end, at a selected image or line there, and on the other side in a text from right to left. A script pressed each arrow key at each place of small documents in Chromium on a Mac: 107 of 1608 presses had no use and were not stopped before the change, and 0 of 1756 after it. In a text from right to left, 4 presses beside a line or in a table are stopped although Chromium would move the caret. The end of the text and right to left did not run on a device.
 
-No screen of core uses `LazyEditor` now. The keys that are lost before the first focus are a known limit, with no correction planned. The hidden input could take these keys and give them to the page, but it would cut a word in work of the keyboard, and Backspace and Enter are no text.
+No screen of core uses `LazyEditor` now. Since 2026-12-31, the hidden input gives the keys that come before the first focus to the page: see "The live documents run of 2026-12-31".
 
 **Open defect: a start of the app can come up signed out.** It was seen one time on Android, at a very high load. No log of that start is there, so nobody knows which of these ways it was. Each one was forced on 2026-12-24:
 
@@ -2082,3 +2082,34 @@ Faults. The corrections ran on the simulator and on an Android emulator (API 37)
 | **Members and the audit log:** a search with the keyboard open does not scroll to its last rows | The list did not make room for the keyboard | passed on both |
 
 Only a real phone can prove: the speech and the cursor of VoiceOver, the offer of a password manager, an authenticator app on the same phone, a push, the airplane mode, and how the drag feels.
+
+## The live documents run of 2026-12-31
+
+The iOS simulator and an Android emulator, debug binaries, `ferrobase dev`, and a browser as the second user. The page is the one of the package `livestub` of `tests/fixtures/packages/`, which was linked into `packages/` for the run. A TCP proxy between the devices and the server made the outage.
+
+| Step | Android | iOS |
+|---|---|---|
+| Open the page. The avatar of the other person shows | passed | passed |
+| The edits of the browser, of the device and of the other device come to all three, with the carets and the names | passed, see the second fault | passed, see the second fault |
+| The app in the background: the browser shows no avatar and no caret. It types, and the app comes back | passed. The text, the avatar and the caret are there | passed |
+| An outage: type on the device and in the browser | "Offline. Not saved yet". After the reconnect both texts are there one time, and the line is empty | passed |
+| An edit that the server refuses | "Your changes are not saved" with **Save a copy** and **Open again** | passed |
+| **Save a copy** opens the share sheet with `Shared.md`. Cancel it | passed. The notice stays, and the button works again | passed |
+| **Open again** asks first, and then opens the text of the server. The user can type again | passed | passed |
+| Leave the page: the notice of the shell, with **Save a copy** and **Dismiss** | passed. **Dismiss** asks first | the notice, the share sheet and the question passed. The last press of **Dismiss** did not run |
+| What a screen reader gets | the accessibility events of the system: "Offline", "Offline. Not saved yet", "Not saved yet", "Your changes are not saved. The server did not accept your changes.", and the one of the shell | the app gives the last two texts to iOS. The simulator has no VoiceOver, so nobody heard them |
+
+Faults, both corrected and proved on a device:
+
+| Fault | Cause and correction | Proof |
+|---|---|---|
+| **Android: the first keys after a press on a text are lost.** With a keyboard that is open, or a hardware keyboard, a person can meet it | The hidden input had the focus and dropped each key until the page had the focus: 0.13 to 0.19 s, and about 1.7 s in the first edit after a start. In that edit, the load of the editor also kept JS busy before the hidden input got the focus. Now it gets the focus first, also with no other input, so the keyboard opens sooner. It keeps the keys, and the page puts them before the keys that it got itself (`early-keys.ts`) | Letters, spaces and Enter from 0.35 s after the press: complete in the first edit 2 of 2, in the next edit and from a text field 1 of 1 each. The on-screen keyboard, with a load that was held for 14 s: a word in work, Enter and Backspace, 1 of 1. After that run, `early-keys.ts` changed: an Enter is now the one of the editor (a new item in a list), and an edit of another person in the same moment does not send the keys to the start of the text. Proved again after the change, with an Enter in the text: the first edit and the next one 1 of 1 each, and iOS 1 of 1 with one line. While another person typed in the same paragraph: 3 of 3, and no letter of the two was lost. The places with a selected line, image or list item have unit tests only. The first letter can still be lost when the start is slow: 1 of 8 first edits, where the hidden input had the focus after 0.5 s. With keys that adb sends without a pause, an Enter can change places with the letter beside it. A plain text field of React Native does the same, so it does not come from the editor. When that edit comes between a key of the page and the early keys, the early keys go after that key |
+| **The name above the caret of another person is cut** on the first line, on the web too | The view that scrolls, and the web view, cut what is above the text. Now a shared text has 22 px above its first line | seen on both and in the browser |
+
+Limits that stay:
+
+- A key that comes before the hidden input has the focus, 0.1 to 0.3 s after the press in a debug app, goes into the field that had the focus, or nowhere.
+- Backspace before the page has the focus deletes only early keys, and not the text that was there before.
+- The keyboard writes no capital at the start of these early keys, because it does not see the text of the page.
+- A name near the right side of the text is cut there.
+- On iOS, the software keyboard opens only with the focus of the page, and "hello quick fox" in the first edit was complete, 1 of 1. A hardware keyboard did not run.

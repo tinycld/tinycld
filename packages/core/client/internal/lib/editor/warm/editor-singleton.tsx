@@ -113,6 +113,8 @@ function useBoot(onLoad: (update: () => Booted) => void) {
         async (isAwaited: () => boolean) => {
             isLoading.current = true
             try {
+                // The load keeps a phone busy for a second, and the user can type from the press on
+                await focusInput.afterPress()
                 const loaded = await loadBootedEditor()
                 onLoad(() => loaded)
             } catch (error) {

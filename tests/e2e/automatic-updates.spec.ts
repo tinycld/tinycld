@@ -55,11 +55,15 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(page.getByText('The time must be 60 minutes or more.')).toBeVisible()
         expect(writes).toEqual([])
 
-        await start(page).fill('23:30')
+        // The form moves the focus to the wrong field just after its text, so that field comes first: a text for another
+        // one would go into it
+        await expect(end(page)).toBeFocused()
         await end(page).fill('01:00')
+        await start(page).fill('23:30')
+        await expect(end(page)).toHaveValue('01:00')
         await autoSwitch(page).click()
         // The server asks for the password again, and the save then goes on
-        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
+        await askForProof(page, `${SETTINGS_ROUTE}/*`)
         await save(page).click()
         await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
         await page.getByTestId('reauth-submit').click()
@@ -234,7 +238,7 @@ test('a cancelled password in the middle of the writes says that the updates are
     const writes = watchSettingWrites(page)
     await turnOn(page, server.url)
     writes.length = 0
-    await askForProof(page, `${SETTINGS_ROUTE}/upgrades.window`, { ofWrite: true })
+    await askForProof(page, `${SETTINGS_ROUTE}/upgrades.window`)
     await end(page).fill('06:00')
     await zone(page).fill('Europe/Paris')
     await save(page).click()

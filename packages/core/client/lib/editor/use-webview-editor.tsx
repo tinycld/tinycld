@@ -36,6 +36,7 @@ import { type EditorMessage, makeMessage, readEditorMessage } from './message-bu
 import {
     APP_FOCUS,
     APP_INIT,
+    APP_TYPED,
     EDITOR_READY,
     FORMAT_SET_EDITABLE,
     STATE_UPDATE,
@@ -183,6 +184,9 @@ export function useWebViewEditor(options: UseWebViewEditorOptions): EditorResult
             give: (position, isFirst) => {
                 editorPages.focus(key, isFirst)
                 post(makeMessage('app', APP_FOCUS, position))
+            },
+            giveEarly: text => {
+                post(makeMessage('app', APP_TYPED, text))
             },
         })
     )

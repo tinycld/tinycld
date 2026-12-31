@@ -66,14 +66,13 @@ interface UpdateFormOptions {
     /** Off where no input shows the window and the zone: a value of the server there must not stop the save. */
     checksTimes?: boolean
     onSaved?: () => void
-    /** When the server gave `settings`. A screen with no input for the times never has `leftOff` and needs no `readAt`. */
-    readAt?: number
 }
 
-/** The form of the automatic updates, and its save. */
+/** The form of the automatic updates, and its save. `readAt` is the time when the server gave `settings`. */
 export function useUpdateForm(
     settings: UpdateSettings,
-    { checksTimes = true, onSaved, readAt = 0 }: UpdateFormOptions = {}
+    readAt: number,
+    { checksTimes = true, onSaved }: UpdateFormOptions = {}
 ) {
     const write = useOperatorWrite()
     const refresh = useRefreshOperator()
@@ -160,7 +159,8 @@ export function useUpdateForm(
         onError: showFailure,
     })
     // With old values the form can have no change, and a save is still the way to correct the server
-    const canSave = (live.isDirty || isOld) && !save.isPending && !live.isReading
+    const needsSave = live.isDirty || isOld
+    const canSave = needsSave && !save.isPending && !live.isReading
     const saveChanges = async () => {
         const changes = await live.changes()
         if (changes) save.mutate(changes)
@@ -171,7 +171,7 @@ export function useUpdateForm(
         proofDialog: dialog,
         refusal: errors.root?.message,
         canSave,
-        isDirty: live.isDirty,
+        needsSave,
         /** A failed save left the updates off, and the switch still shows the choice of the user. */
         leftOff: leftOff && isAutoChosen ? LEFT_OFF[isOld ? leftOff.state : 'off'] : undefined,
         isSaving: save.isPending,

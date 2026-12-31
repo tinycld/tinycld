@@ -79,7 +79,7 @@ function isAllFixed(settings: UpdateSettings) {
 function UpdateForm({ settings, readAt }: { settings: UpdateSettings; readAt: number }) {
     const { control, proofDialog, refusal, leftOff, canSave, isSaving, save } = useUpdateForm(
         settings,
-        { readAt }
+        readAt
     )
     const isNoteAtTop = isAllFixed(settings)
     const canWrite = Object.values(settings).some(entry => entry?.writable)
