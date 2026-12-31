@@ -1,4 +1,5 @@
 import type { OperatorSetting } from '@ferrobase/client/operator'
+import { ScheduleInputs } from '@tinycld/core/client/internal/components/settings/server-settings/ScheduleInputs'
 import { SecretRow } from '@tinycld/core/client/internal/components/settings/server-settings/SecretRow'
 import {
     FixedValue,
@@ -51,6 +52,8 @@ function fixedText(field: ServerField, entry: OperatorSetting): string {
     if (!entry.set) return 'Not set'
     if (entry.value === null) return 'Set'
     const value = formValuesOf([field], [entry])[field.name]
+    // The cron text says more than how often
+    if (field.kind === 'schedule') return String(entry.value)
     if (field.kind === 'switch') return value === true ? 'On' : 'Off'
     if (field.kind === 'choice') {
         return field.options.find(option => option.value === value)?.label ?? String(value)
@@ -72,6 +75,9 @@ function FieldValue({ field, entry, control, testID, onSubmit }: FieldValueProps
         return (
             <FixedValue label={label} value={fixedText(field, entry)} testID={`${testID}-value`} />
         )
+    }
+    if (field.kind === 'schedule') {
+        return <ScheduleInputs field={field} {...{ entry, control, testID, onSubmit }} />
     }
     if (field.kind === 'switch') {
         return <Toggle control={control} name={name} label={label} hint={hint} testID={testID} />

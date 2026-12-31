@@ -1,6 +1,7 @@
 // The order of the writes of the screens of the server, against a real server: it checks each write with the stored
 // values of its section, so a wrong order is a refusal.
 import { createOperator, type Operator } from '@ferrobase/client/operator'
+import { BACKUP_FIELDS } from '@tinycld/core/client/internal/components/settings/server-settings/backup-fields'
 import { MAIL_FIELDS } from '@tinycld/core/client/internal/components/settings/server-settings/mail-fields'
 import {
     type FormValues,
@@ -11,17 +12,22 @@ import {
     operatorAccess,
 } from '@tinycld/core/client/internal/lib/operator/server-save'
 import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 let server: TestServer
 let operator: Operator
 
 beforeAll(async () => {
+    // The backup key is a value of the environment only, and S3 with hours needs it. The server is a child process
+    vi.stubEnv('FERROBASE_BACKUP_KEY', Buffer.alloc(32, 7).toString('base64url'))
     server = await startCoreServer()
     const { fetch } = await server.signIn({ role: 'owner' })
     operator = createOperator({ fetch })
 })
-afterAll(() => server?.stop())
+afterAll(() => {
+    vi.unstubAllEnvs()
+    return server?.stop()
+})
 
 const entryOf = async (key: string) =>
     (await operator.settings()).keys.find(found => found.key === key)
@@ -62,6 +68,71 @@ describe('settings of core on a real server', () => {
         await operator.setSetting(key, 'second')
         await operator.removeSetting(key)
         expect(await entryOf(key)).toMatchObject({ set: false })
+    })
+})
+
+describe('backups on a real server', () => {
+    const saveBackup = (changes: FormValues) =>
+        createServerSave(
+            operatorAccess(work => work(operator)),
+            {
+                fields: BACKUP_FIELDS,
+                changes,
+            }
+        ).run()
+    const S3 = {
+        schedule: 'day',
+        time: '02:30',
+        target: 's3',
+        endpoint: 'https://s3.example.org',
+        bucket: 'crew-backups',
+        accessKeyId: 'AKEXAMPLE',
+        secretAccessKey: 'first-secret',
+    }
+
+    test('each key of the screen is writable for an owner', async () => {
+        for (const { key } of BACKUP_FIELDS) {
+            expect(await entryOf(key), key).toMatchObject({ writable: true, lock: null })
+        }
+    })
+
+    test('the server refuses S3 with nothing else', async () => {
+        expect(await codeOf(operator.setSetting('backup.target', 's3'))).toBe('invalid_value')
+    })
+
+    test('turns S3 with hours on, with all values in one save', async () => {
+        await saveBackup(S3)
+        expect((await entryOf('backup.schedule'))?.stored?.value).toBe('30 2 * * *')
+        expect((await entryOf('backup.target'))?.stored?.value).toBe('s3')
+        expect(await entryOf('backup.s3.secretAccessKey')).toMatchObject({ set: true })
+    })
+
+    test('refuses to remove the S3 secret while hours use it', async () => {
+        const removal = operator.removeSetting('backup.s3.secretAccessKey')
+        expect(await codeOf(removal)).toBe('invalid_value')
+    })
+
+    test('changes the hours, the count and the path style', async () => {
+        await saveBackup({ schedule: 'week', day: '6', keep: '30', pathStyle: true })
+        expect((await entryOf('backup.schedule'))?.stored?.value).toBe('30 2 * * 6')
+        expect((await entryOf('backup.keep'))?.stored?.value).toBe(30)
+        expect((await entryOf('backup.s3.pathStyle'))?.stored?.value).toBe(true)
+    })
+
+    test('turns off and empties the values in one save', async () => {
+        await saveBackup({
+            ...{ schedule: 'never', target: 'local', endpoint: '', bucket: '' },
+            ...{ accessKeyId: '', keep: '', pathStyle: false },
+        })
+        expect((await entryOf('backup.schedule'))?.stored).toBeNull()
+        expect((await entryOf('backup.s3.bucket'))?.stored).toBeNull()
+        await operator.removeSetting('backup.s3.secretAccessKey')
+        expect(await entryOf('backup.s3.secretAccessKey')).toMatchObject({ set: false })
+    })
+
+    // So each browser test of the list gives the answer in place of the server
+    test('a test server does not give the list of the sets', async () => {
+        expect(await codeOf(operator.backups('target'))).toBe('unavailable_here')
     })
 })
 

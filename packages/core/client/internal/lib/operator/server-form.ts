@@ -1,6 +1,11 @@
 // A form of settings of the server: what each input shows, and the writes that a save makes. Each write applies at once
 // and the server checks it with the stored values of its section, so the order of the writes counts.
 import type { OperatorSetting } from '@ferrobase/client/operator'
+import {
+    cronOf,
+    type Schedule,
+    scheduleOf,
+} from '@tinycld/core/client/internal/lib/operator/backup-schedule'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
 
 export type FormValue = string | boolean
@@ -34,9 +39,15 @@ export type ServerField = FieldBase &
               /** A higher number goes later among the values. */
               order?: Readonly<Record<string, number>>
           }
-        /** A choice of two values. */
-        | { kind: 'switch'; on: string; off: string }
+        /** A choice of two values. `isPlain` is for one that needs no other value when it is on. */
+        | { kind: 'switch'; on: string | boolean; off: string | boolean; isPlain?: boolean }
+        /** The hours of a backup: a cron text with inputs for how often, a time and a day. */
+        | { kind: 'schedule'; timeName: string; dayName: string }
     )
+
+/** The inputs of one field. */
+const namesOf = (field: ServerField) =>
+    field.kind === 'schedule' ? [field.name, field.timeName, field.dayName] : [field.name]
 
 export interface PlannedWrite {
     name: string
@@ -90,6 +101,15 @@ export function formValuesOf(
     const values: FormValues = {}
     for (const field of fields) {
         const entry = entries.find(({ key }) => key === field.key)
+        if (field.kind === 'schedule') {
+            const { frequency, time, day } = scheduleOf(storedValueOf(entry) ?? shownValue(entry))
+            Object.assign(values, {
+                [field.name]: frequency,
+                [field.timeName]: time,
+                [field.dayName]: day,
+            })
+            continue
+        }
         const isInput = field.kind === 'text' || field.kind === 'number'
         values[field.name] = inputValue(field, isInput ? storedValueOf(entry) : shownValue(entry))
     }
@@ -112,7 +132,7 @@ export function serverFormSchema(
     check?: FormCheck
 ) {
     const shape = Object.fromEntries(
-        fields.map(({ name }) => [name, z.union([z.string(), z.boolean()])])
+        fields.flatMap(namesOf).map(name => [name, z.union([z.string(), z.boolean()])])
     )
     return z.object(shape).superRefine((values, context) => {
         const refuse = (name: string, message: string) =>
@@ -133,12 +153,27 @@ const OFF_RANK = 0
 const ON_RANK = 3
 
 const onValueOf = (field: ServerField) => {
-    if (field.kind === 'switch') return field.on
+    if (field.kind === 'switch') return field.isPlain ? undefined : field.on
     return field.kind === 'choice' ? field.onValue : undefined
 }
 
-function writeOf(field: ServerField, entry: OperatorSetting, value: FormValue) {
-    const next = serverValue(field, value)
+/** The hours as the server has them after this save. A cron text of another form stays as it is. */
+function nextSchedule(
+    field: Extract<ServerField, { kind: 'schedule' }>,
+    entry: OperatorSetting,
+    changes: FormValues
+) {
+    const values = { ...formValuesOf([field], [entry]), ...changes }
+    const frequency = values[field.name] as Schedule['frequency']
+    if (frequency === 'other') return storedValueOf(entry)
+    const time = String(values[field.timeName])
+    return cronOf({ frequency, time, day: String(values[field.dayName]) })
+}
+
+function writeOf(field: ServerField, entry: OperatorSetting, changes: FormValues) {
+    const value = changes[field.name] ?? ''
+    const next =
+        field.kind === 'schedule' ? nextSchedule(field, entry, changes) : serverValue(field, value)
     const base = { name: field.name, key: field.key, label: field.label, isCheckable: false }
     if (field.kind === 'secret') {
         return next === '' ? undefined : { ...base, action: 'secret' as const, value: next }
@@ -146,7 +181,7 @@ function writeOf(field: ServerField, entry: OperatorSetting, value: FormValue) {
     const current = storedValueOf(entry)
     if (next === current) return undefined
     // The default is not written over nothing
-    if (current === undefined) {
+    if (current === undefined && field.kind !== 'schedule') {
         const shown = inputValue(field, shownValue(entry))
         if (next === serverValue(field, shown)) return undefined
     }
@@ -156,6 +191,10 @@ function writeOf(field: ServerField, entry: OperatorSetting, value: FormValue) {
 
 function placeOf(field: ServerField, write: PlannedWrite): [number, number] {
     if (write.action === 'secret') return [SECRET_RANK, 0]
+    // With hours, the server needs each value of the target and its key: they stop first and start last
+    if (field.kind === 'schedule') {
+        return write.action === 'remove' ? [OFF_RANK, -1] : [ON_RANK, 1]
+    }
     const onValue = onValueOf(field)
     // What turns something off goes first: the server then does not need the values that the save removes
     if (onValue !== undefined) return [write.value === onValue ? ON_RANK : OFF_RANK, 0]
@@ -171,8 +210,9 @@ export function planWrites(
 ): PlannedWrite[] {
     const planned = fields.flatMap(field => {
         const entry = entries.find(({ key }) => key === field.key)
-        if (!entry?.writable || !Object.hasOwn(changes, field.name)) return []
-        const write = writeOf(field, entry, changes[field.name] ?? '')
+        const isChanged = namesOf(field).some(name => Object.hasOwn(changes, name))
+        if (!entry?.writable || !isChanged) return []
+        const write = writeOf(field, entry, changes)
         return write ? [{ field, write, place: placeOf(field, write) }] : []
     })
     planned.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1])
@@ -181,6 +221,7 @@ export function planWrites(
         ...write,
         isCheckable:
             write.action === 'set' &&
+            field.kind !== 'schedule' &&
             onValueOf(field) === undefined &&
             !(field.pairedWith && keys.has(field.pairedWith)),
     }))

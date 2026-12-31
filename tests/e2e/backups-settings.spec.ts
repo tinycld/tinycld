@@ -1,0 +1,181 @@
+// Settings → Backups. A test that writes has a server of its own. A test server does not give the list of the sets (it
+// answers `unavailable_here`) and makes no set. So each test of the list gives the answer in the browser in place of the
+// server: it covers only the screen, and no test here proves the list of a real server.
+import type { Page } from '@playwright/test'
+import { askForProof } from './ask-for-proof'
+import { withSettings } from './harness/operator-settings'
+import { expect, test } from './harness/test'
+import {
+    login,
+    loginAs,
+    openSettings,
+    openSettingsItem,
+    PHONE,
+    TEST_USER_PASSWORD,
+} from './helpers'
+import { SETTINGS_ROUTE, watchSettingWrites } from './operator-writes'
+
+const PENDING = 'Restart the server to use the new value.'
+const DEPLOYMENT = 'The configuration of the server sets this value. Change it there.'
+const BACKUPS_ROUTE = '**/api/ferrobase/v1/operator/backups*'
+
+const input = (page: Page, name: string) => page.getByTestId(`backup-${name}`)
+const save = (page: Page) => page.getByTestId('backup-save')
+
+const noSets = (page: Page) =>
+    page.route(BACKUPS_ROUTE, route => route.fulfill({ json: { sets: [] } }))
+
+async function choose(page: Page, name: string, value: string): Promise<void> {
+    await input(page, name).click()
+    await page.getByTestId(`backup-${name}-${value}`).click()
+}
+
+async function saved(page: Page): Promise<void> {
+    await expect(save(page)).toBeDisabled()
+    await expect(save(page)).toHaveText('Save')
+}
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    test(`the owner sets the hours and an S3 place, at ${viewport.width} px`, async ({
+        page,
+        startSecondServer,
+    }) => {
+        const key = Buffer.alloc(32, 7).toString('base64url')
+        const server = await withSettings({ FERROBASE_BACKUP_KEY: key }, () => startSecondServer())
+        const writes = watchSettingWrites(page)
+        await noSets(page)
+        await page.setViewportSize(viewport)
+        await login(page, { startAt: server.url })
+        await openSettingsItem(page, 'Backups')
+        await expect(page.getByText('No backup yet.')).toBeVisible()
+        await expect(save(page)).toBeDisabled()
+
+        await choose(page, 'schedule', 'week')
+        await choose(page, 'day', '6')
+        await input(page, 'time').fill('25:00')
+        await save(page).click()
+        await expect(page.getByText('Write a time from 00:00 to 23:59.')).toBeVisible()
+        expect(writes).toEqual([])
+        await input(page, 'time').fill('02:30')
+        await input(page, 'keep').fill('30')
+        await choose(page, 'target', 's3')
+        await save(page).click()
+        await expect(page.getByText('Write the address of the S3 service.')).toBeVisible()
+        await input(page, 'endpoint').fill('https://s3.example.org')
+        await input(page, 'bucket').fill('crew-backups')
+        await input(page, 'accessKeyId').fill('AKEXAMPLE')
+        await input(page, 'secretAccessKey').fill('secret-of-the-test')
+        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
+        await save(page).click()
+        await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
+        await page.getByTestId('reauth-submit').click()
+        await saved(page)
+        await expect(page.getByText(PENDING)).toBeVisible()
+
+        await page.reload()
+        await expect(input(page, 'time')).toHaveValue('02:30')
+        await expect(input(page, 'bucket')).toHaveValue('crew-backups')
+        await expect(input(page, 'secretAccessKey')).toHaveValue('')
+        await expect(input(page, 'secretAccessKey-state')).toHaveText('Set')
+        const width = await page.evaluate(() => document.documentElement.scrollWidth)
+        expect(width).toBe(viewport.width)
+
+        await choose(page, 'schedule', 'never')
+        await choose(page, 'target', 'local')
+        await save(page).click()
+        await saved(page)
+        await page.reload()
+        await expect(input(page, 'time')).toHaveCount(0)
+        await expect(input(page, 'schedule')).toContainText('Never')
+    })
+}
+
+test('a refused value shows on its input', async ({ page }) => {
+    await page.route(`**${SETTINGS_ROUTE}/backup.s3.bucket`, route => {
+        const message =
+            'the setting backup.s3.bucket does not pass its check: backup.s3.bucket not_valid'
+        return route.fulfill({
+            status: 400,
+            json: { error: { code: 'invalid_value', message } },
+        })
+    })
+    await login(page, { startAt: '/a/settings/backups' })
+    await input(page, 'bucket').fill('crew-backups')
+    await save(page).click()
+    await expect(page.getByText('The server does not accept this value.')).toBeVisible()
+    await expect(input(page, 'bucket')).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('a value of the configuration of the server shows, and cannot be changed', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await withSettings({ FERROBASE_BACKUP_KEEP: '3' }, () => startSecondServer())
+    await login(page, { startAt: server.url })
+    await openSettingsItem(page, 'Backups')
+    await expect(page.getByTestId('backup-keep-value')).toHaveText('3')
+    await expect(page.getByText(DEPLOYMENT)).toBeVisible()
+    await expect(input(page, 'keep')).toHaveCount(0)
+})
+
+test('an admin sees the backups, and no setting', async ({ page, newMember }) => {
+    const { email, password } = await newMember('admin')
+    await noSets(page)
+    await loginAs(page, email, password)
+    await openSettings(page)
+    await expect(page.getByTestId('settings-link-system-mail')).toHaveCount(0)
+    await openSettingsItem(page, 'Backups')
+    await expect(page.getByText('No backup yet.')).toBeVisible()
+    await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
+    await expect(input(page, 'schedule')).toHaveCount(0)
+    await expect(save(page)).toHaveCount(0)
+})
+
+const SETS = {
+    target: [
+        { id: 'a', kind: 'scheduled', at: Date.UTC(2026, 11, 14, 12), bytes: 1536, blobs: 2 },
+        { id: 'b', kind: 'manual', at: Date.UTC(2026, 11, 15, 12), bytes: 2048, blobs: 1 },
+    ],
+    'pre-migration': [
+        { id: 'c', kind: 'pre-migration', at: Date.UTC(2026, 11, 13, 12), bytes: 1024, blobs: 0 },
+    ],
+}
+
+for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    test(`lists each set with its time, size and kind, at ${viewport.width} px`, async ({
+        page,
+    }) => {
+        await page.route(BACKUPS_ROUTE, route => {
+            const from = new URL(route.request().url()).searchParams.get('from')
+            const sets = from === 'pre-migration' ? SETS['pre-migration'] : SETS.target
+            return route.fulfill({ json: { sets } })
+        })
+        await login(page)
+        await openSettingsItem(page, 'Backups')
+        await page.setViewportSize(viewport)
+        const rows = page.getByTestId('backup-set')
+        await expect(rows).toHaveCount(3)
+        await expect(rows.nth(0)).toContainText('By hand')
+        await expect(rows.nth(0)).toContainText('2.0 KB')
+        await expect(rows.nth(0)).toContainText('2026')
+        await expect(rows.nth(1)).toContainText('Scheduled')
+        await expect(rows.nth(2)).toContainText('Before a change of the database')
+        const width = await page.evaluate(() => document.documentElement.scrollWidth)
+        expect(width).toBe(viewport.width)
+    })
+}
+
+for (const [code, status, text] of [
+    ['backup_not_ready', 409, 'The S3 place needs the backup key or the S3 secret.'],
+    ['unavailable_here', 503, 'This server cannot show this list in the app.'],
+] as const) {
+    test(`a list that answers ${code} says why`, async ({ page }) => {
+        await page.route(BACKUPS_ROUTE, route =>
+            route.fulfill({ status, json: { error: { code, message: 'secret-detail-7' } } })
+        )
+        await login(page)
+        await openSettingsItem(page, 'Backups')
+        await expect(page.getByText(text).first()).toBeVisible()
+        await expect(page.getByText('secret-detail-7')).toHaveCount(0)
+    })
+}
