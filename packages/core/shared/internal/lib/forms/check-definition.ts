@@ -1,3 +1,4 @@
+import { excessOf } from '@tinycld/core/shared/internal/lib/forms/definition-counts'
 import {
     actionSchemas,
     type CheckedDefinition,
@@ -357,6 +358,11 @@ export function definitionProblems(raw: unknown, host: FormHostDef): DefinitionC
     const refused = () => ({ definition: null, problems: problems.all() })
     if (isDeeperThan(raw, MAX_DEPTH)) {
         problems.add([], 'The definition is nested too deeply')
+        return refused()
+    }
+    const excess = excessOf(raw)
+    if (excess) {
+        problems.add(excess.path, excess.message)
         return refused()
     }
     const parsed = parseWhole(raw)

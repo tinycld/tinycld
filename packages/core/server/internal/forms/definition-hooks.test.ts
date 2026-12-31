@@ -110,7 +110,25 @@ describe('the checks of a form', () => {
         // Almost the most that the column of a definition takes, so the hook gets each of them
         const row = newForm({ definition: { fields: new Array(16_000).fill(0) } })
         // The hook answers within its limit: a `hook_timeout` here says that the check became too slow
-        await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject({ code: 'rejected' })
+        await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject(
+            refused('invalid_definition', 'definition.fields')
+        )
+        expect(await forms()).toEqual(before)
+    })
+
+    test('refuses 16,000 wrong options of one field, not with a server error', async () => {
+        const before = await forms()
+        const select = {
+            key: 'choice',
+            kind: 'select',
+            page: 'main',
+            label: 'Choice',
+            options: new Array(15_900).fill(0),
+        }
+        const row = newForm({ definition: definitionOf(select) })
+        await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject(
+            refused('invalid_definition', 'definition.fields.0.options')
+        )
         expect(await forms()).toEqual(before)
     })
 

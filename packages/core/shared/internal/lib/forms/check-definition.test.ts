@@ -2,6 +2,7 @@ import { definitionSchema } from '@tinycld/core/shared/lib/forms/definition'
 import { defaultDefinitionFor, hostDefSchema } from '@tinycld/core/shared/lib/forms/host'
 import { describe, expect, it } from 'vitest'
 import { definitionProblems } from './check-definition'
+import { DEFINITION_MAX_BYTES, isDefinitionTooLarge } from './definition-size'
 import { widgetHost } from './fixtures/widget'
 
 const main = { key: 'main', title: 'Main' }
@@ -386,10 +387,148 @@ describe('definitionProblems', () => {
         for (const key of Object.keys(problems)) expect(key).toMatch(/^definition(\.|$)/)
     })
 
+    const named = (i: number) => `k${i.toString(36)}`
+    const each = <T>(length: number, item: (key: string) => T) =>
+        Array.from({ length }, (_, index) => item(named(index)))
+    const select = (options: unknown) => custom('s', { kind: 'select', options })
+    const rule = (key: string, when: unknown[], actions: unknown[]) => ({ key, when, actions })
+    const filled = { field: 's', op: 'not_empty' }
+    const show = { action: 'show', page: 'main' }
+    const withSelect = (rules: unknown[], rest: Record<string, unknown> = {}) =>
+        definitionWith([select([{ value: 'v', label: 'V' }])], { rules, ...rest })
+    const table = (columns: unknown) => definitionWith([custom('t', { kind: 'table', columns })])
+
+    /** The definition with the most entries that a definition within the size limit can have. */
+    function largest(build: (length: number) => unknown) {
+        const fits = (length: number) =>
+            !isDefinitionTooLarge(JSON.stringify(definitionSchema.parse(build(length))))
+        let low = 1
+        let high = DEFINITION_MAX_BYTES
+        while (low < high) {
+            const middle = Math.ceil((low + high) / 2)
+            if (fits(middle)) low = middle
+            else high = middle - 1
+        }
+        return build(low)
+    }
+
+    it.each([
+        [
+            'pages',
+            (n: number) =>
+                definitionWith([], { pages: [main, ...each(n, key => ({ key, title: 'a' }))] }),
+        ],
+        ['fields', (n: number) => definitionWith(each(n, key => custom(key, { label: 'a' })))],
+        ['columns', (n: number) => table(each(n, key => ({ key, label: 'a', kind: 'date' })))],
+        [
+            'options',
+            (n: number) => definitionWith([select(each(n, value => ({ value, label: 'a' })))]),
+        ],
+        ['rules', (n: number) => withSelect(each(n, key => rule(key, [filled], [show])))],
+        ['conditions', (n: number) => withSelect([rule('r', new Array(n).fill(filled), [show])])],
+        ['actions', (n: number) => withSelect([rule('r', [filled], new Array(n).fill(show))])],
+        [
+            'required fields',
+            (n: number) => withSelect([], { submit: { required: new Array(n).fill('s') } }),
+        ],
+    ])('takes the most %s that fit into a definition', (_kind, build) => {
+        expect(problemsOf(largest(build))).toEqual({})
+    })
+
+    it.each([
+        ['pages', 'definition.pages', { ...definitionWith(), pages: new Array(2000).fill(0) }],
+        ['fields', 'definition.fields', definitionWith(new Array(2000).fill(0))],
+        ['columns', `definition.fields.${at}.columns`, table(new Array(2000).fill(0))],
+        [
+            'options',
+            `definition.fields.${at + 1}.options`,
+            definitionWith([
+                select(new Array(1000).fill(0)),
+                custom('u', { kind: 'select', options: new Array(1000).fill(0) }),
+            ]),
+        ],
+        ['rules', 'definition.rules', definitionWith([], { rules: new Array(2000).fill(0) })],
+        [
+            'conditions',
+            'definition.rules.0.when',
+            definitionWith([], { rules: [rule('r', new Array(2000).fill(0), [])] }),
+        ],
+        [
+            'actions',
+            'definition.rules.0.actions',
+            definitionWith([], { rules: [rule('r', [], new Array(2000).fill(0))] }),
+        ],
+    ])('refuses too many %s before it reads them', (kind, path, raw) => {
+        expect(problemsOf(raw)).toEqual({
+            [path]: expect.stringContaining(`too many ${kind}`),
+        })
+    })
+
+    const wrong = new Array(30).fill(0)
+
+    it.each([
+        [
+            'a formula',
+            `definition.fields.${at}.expression`,
+            definitionWith([
+                custom('t', { kind: 'computed', expression: { add: wrong.map(String) } }),
+            ]),
+        ],
+        [
+            'the file types',
+            `definition.fields.${at}.accept`,
+            definitionWith([custom('f', { kind: 'file', accept: wrong })]),
+        ],
+        ['a default list', 'definition.defaults.s', withSelect([], { defaults: { s: wrong } })],
+        [
+            'the values of a condition',
+            'definition.rules.0.when.0.value',
+            withSelect([rule('r', [{ ...filled, value: wrong }], [show])]),
+        ],
+        [
+            'the required keys',
+            'definition.submit.required',
+            withSelect([], { submit: { required: wrong } }),
+        ],
+    ])('gives one problem for many wrong entries in %s', (_name, path, raw) => {
+        expect(problemsOf(raw)).toEqual({ [path]: expect.stringContaining('too many wrong') })
+    })
+
+    it('refuses more defaults than a definition can have fields', () => {
+        const defaults = Object.fromEntries(each(400, key => [key, 0]))
+        expect(problemsOf(withSelect([], { defaults }))).toEqual({
+            'definition.defaults': expect.stringContaining('too many defaults'),
+        })
+    })
+
+    it('takes a formula with every operation', () => {
+        const table = custom('t', {
+            kind: 'table',
+            columns: [{ key: 'c', label: 'C', kind: 'number' }],
+        })
+        const rows = { var: 't' }
+        const parts = [
+            { sub: [1, { var: 'n' }] },
+            { mul: [1, 2] },
+            { div: [1, 2] },
+            { round: [1, 2] },
+            { min: [1] },
+            { max: [1] },
+            { sumOf: [rows, 'c'] },
+            { count: [rows] },
+        ]
+        const expression = { add: Array.from({ length: 30 }, (_, i) => parts[i % parts.length]) }
+        const raw = definitionWith([
+            table,
+            custom('n', { kind: 'number' }),
+            custom('total', { kind: 'computed', expression }),
+        ])
+        expect(problemsOf(raw)).toEqual({})
+    })
+
     const many = <T>(item: (index: number) => T) =>
         Array.from({ length: 200_000 }, (_, index) => item(index))
     const hole = () => new Array(1)
-    const table = (columns: unknown) => definitionWith([custom('t', { kind: 'table', columns })])
     const computedOf = (expression: unknown) =>
         definitionWith([custom('t', { kind: 'computed', expression })])
 
