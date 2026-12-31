@@ -1,6 +1,7 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ChevronDown } from 'lucide-react-native'
+import { useState } from 'react'
 import { Pressable, Text } from 'react-native'
 
 export interface PickItem {
@@ -41,6 +42,7 @@ export function PickMenu({
     isDisabled = false,
 }: PickMenuProps) {
     const muted = useThemeColor('muted-foreground')
+    const [isOpen, setOpen] = useState(false)
     // The disabled Pressable drops its press and, on web, its Tab stop (tabIndex -1).
     const className = isDisabled ? `${SIZE_CLASS[size]} opacity-50` : SIZE_CLASS[size]
     const rows = items.map(item => (
@@ -57,7 +59,10 @@ export function PickMenu({
         <Pressable
             className={className}
             style={size === 'touch' ? { minHeight: 44 } : undefined}
+            accessibilityRole="button"
             accessibilityLabel={`${purpose}: ${label}`}
+            aria-haspopup="menu"
+            aria-expanded={isOpen}
             disabled={isDisabled}
             aria-disabled={isDisabled || undefined}
             accessibilityState={{ disabled: isDisabled }}
@@ -68,7 +73,7 @@ export function PickMenu({
         </Pressable>
     )
     return (
-        <Menu presentation="popover" trigger={trigger}>
+        <Menu presentation="popover" trigger={trigger} onOpenChange={setOpen}>
             {rows}
         </Menu>
     )

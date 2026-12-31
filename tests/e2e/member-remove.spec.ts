@@ -139,6 +139,7 @@ for (const { layout, viewport } of [
         await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
         await expect(confirmButton(page)).toBeEnabled()
         await page.getByRole('button', { name: 'Choose another person', exact: true }).click()
+        await expect(find).toBeFocused()
 
         await find.fill(TEST_USER_EMAIL)
         await page.getByTestId(`heir-${TEST_USER_EMAIL}`).click()

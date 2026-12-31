@@ -1,6 +1,7 @@
 import { log } from '@tinycld/core/client/lib/logger'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Platform } from 'react-native'
+import { watchNewFrontLayer } from './front-layer'
 import { useBlurOnOpen } from './hold-native-focus'
 import { pagePath } from './page-path'
 
@@ -176,10 +177,12 @@ export function useLayerFocus({
         return () => {
             isOpenRef.current = false
             if (!restoreRef.current) return
+            const isCovered = watchNewFrontLayer()
             nextFrame(() => {
                 // The heading of the new page got the cursor before this, and the opener is on the page that was left.
-                // With a path that changes later, the heading comes after the opener, and wins
-                if (pagePath() !== openedAt) return
+                // With a path that changes later, the heading comes after the opener, and wins. A layer that opened
+                // meanwhile has the cursor, and the opener is below it
+                if (pagePath() !== openedAt || isCovered()) return
                 const latest = onRestoreFocusRef.current
                 if (latest && !isOpenRef.current) callRestoreFocus(latest)
             })
