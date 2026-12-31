@@ -362,6 +362,28 @@ test('a thread that another browser resolves stays while its field is open', asy
     await other.close()
 })
 
+test('a reply to a kept resolved thread leaves the focus in the drawer', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const ann = await newMember()
+    await startNote(page, ann)
+    await addComment(page, 'A point')
+    const other = await openSecond(browser, ann)
+    await threadButton(other.page, 'Reply to').click()
+    await replyField(other.page).fill('Too late')
+    await openComments(page)
+    await threadButton(page, 'Resolve').click()
+    await expect(threadButton(other.page, 'Reopen')).toBeVisible()
+
+    await replyField(other.page).press('ControlOrMeta+Enter')
+    // The thread goes to its chip, and the field with it
+    await expect(comments(other.page)).toHaveCount(0)
+    await expect(filter(other.page, /^Open/)).toBeFocused()
+    await other.close()
+})
+
 test('a field with no text does not keep a resolved thread after the drawer closed', async ({
     page,
     browser,

@@ -95,6 +95,9 @@ function JumpButton({
     )
 }
 
+/** A field of this thread closed. It calls `focusBack`, unless the thread leaves the chip with that close. */
+export type OnFieldClosed = (threadId: string, focusBack: () => void) => void
+
 /** Gives the focus back to the button that a field took the place of. */
 function useFocusBack() {
     const isWaiting = useRef(false)
@@ -117,6 +120,7 @@ interface CommentItemProps {
     onAskDelete: (row: RowOf<'comment'>) => void
     /** The document and the chip, for a field that the user opens here. */
     place: DraftPlace
+    onFieldClosed: OnFieldClosed
 }
 
 /** The left line keeps a thread together, and the thread that the user came for has a stronger one. */
@@ -124,7 +128,7 @@ export const threadFrame = (isFocused: boolean) =>
     `border-l-2 pl-3 ${isFocused ? 'border-primary bg-foreground/5' : 'border-border'}`
 
 export function CommentItem(props: CommentItemProps) {
-    const { row, isOwn, isFocused, onEdit, onAskDelete, place } = props
+    const { row, isOwn, isFocused, onEdit, onAskDelete, place, onFieldClosed } = props
     const { comment, isRoot } = row
     const isEditing = useCommentDraftStore(({ drafts }) => editKey(comment.id) in drafts)
     const edit = useFocusBack()
@@ -154,7 +158,7 @@ export function CommentItem(props: CommentItemProps) {
                     comment={comment}
                     isEditing={isOwn && isEditing}
                     onEdit={onEdit}
-                    onDone={edit.ask}
+                    onDone={() => onFieldClosed(row.threadId, edit.ask)}
                 />
             </View>
         </View>
@@ -231,10 +235,11 @@ interface ThreadFooterProps {
     isReadOnly: boolean
     actions: CommentActions
     place: DraftPlace
+    onFieldClosed: OnFieldClosed
 }
 
 export function ThreadFooter(props: ThreadFooterProps) {
-    const { isFocused, isReadOnly, actions, place } = props
+    const { isFocused, isReadOnly, actions, place, onFieldClosed } = props
     const { group, thread } = props.row
     const { id, author, author_name } = thread.root
     const isReplying = useCommentDraftStore(({ drafts }) => replyKey(id) in drafts)
@@ -253,7 +258,7 @@ export function ThreadFooter(props: ThreadFooterProps) {
                 threadId={id}
                 label={`Reply to ${name}`}
                 onSubmit={written => actions.onReply(group, id, written)}
-                onDone={reply.ask}
+                onDone={() => onFieldClosed(id, reply.ask)}
             />
             <View className="flex-row gap-2">
                 <ReplyButton

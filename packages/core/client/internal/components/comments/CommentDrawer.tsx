@@ -6,6 +6,7 @@ import {
     type CommentActions,
     CommentItem,
     GroupHeader,
+    type OnFieldClosed,
     ThreadFooter,
 } from '@tinycld/core/client/internal/components/comments/CommentThread'
 import { HiddenDrafts } from '@tinycld/core/client/internal/components/comments/HiddenDrafts'
@@ -117,15 +118,25 @@ function useCommentFilter(
 
 type CommentRow = Extract<DrawerRow, { kind: 'comment' }>
 
+/** A thread stays in the chip where the user opened a field of it. */
+const keptInOf =
+    (pins: ReadonlyMap<string, CommentFilter | undefined>): KeptIn =>
+    ({ root, replies }) =>
+        [replyKey(root.id), ...[root, ...replies].map(({ id }) => editKey(id))]
+            .map(key => pins.get(key))
+            .find(filter => filter !== undefined)
+
+/** The same at the time of the call, before the next render. */
+function keptInNow(): KeptIn {
+    const { drafts } = useCommentDraftStore.getState()
+    return keptInOf(new Map(Object.entries(drafts).map(([key, { filter }]) => [key, filter])))
+}
+
 /** The drafts of the document: which threads they keep in a chip, and which texts no field shows. */
 function useDrafts(props: ContentProps) {
     const { documentId, groups, isLoading, isError, isReadOnly = false } = props
     const drafts = useDraftsOfDocument(documentId)
-    const pins = new Map(drafts.map(({ key, filter }) => [key, filter]))
-    const keptIn: KeptIn = ({ root, replies }) =>
-        [replyKey(root.id), ...[root, ...replies].map(({ id }) => editKey(id))]
-            .map(key => pins.get(key))
-            .find(filter => filter !== undefined)
+    const keptIn = keptInOf(new Map(drafts.map(({ key, filter }) => [key, filter])))
     // A field that the user left with no text keeps its thread only while the drawer is open
     useEffect(() => () => useCommentDraftStore.getState().unpinUntyped(documentId), [documentId])
     const hidden = hiddenDrafts({ drafts, groups, isReady: !isLoading && !isError, isReadOnly })
@@ -157,6 +168,11 @@ function Content(props: ContentProps) {
         move(threadId)
         focusChip()
     }
+    /** A thread that leaves the chip takes its buttons with it. */
+    const onFieldClosed: OnFieldClosed = (threadId, focusBack) => {
+        if (filterOfThread(groups, threadId, keptInNow()) === filter) focusBack()
+        else focusChip()
+    }
     const confirmDelete = () => {
         if (deleting) onDelete(deleting.comment.id)
         setDeleting(null)
@@ -181,6 +197,7 @@ function Content(props: ContentProps) {
                 filter={filter}
                 keptIn={keptIn}
                 onAskDelete={setDeleting}
+                onFieldClosed={onFieldClosed}
                 onResolve={moveThread(props.onResolve)}
                 onReopen={moveThread(props.onReopen)}
             />
@@ -332,6 +349,7 @@ interface CommentListProps extends ContentProps {
     filter: CommentFilter
     keptIn: KeptIn
     onAskDelete: (row: CommentRow) => void
+    onFieldClosed: OnFieldClosed
 }
 
 function emptyText(groups: readonly CommentDrawerGroup[], filter: CommentFilter): string {
@@ -418,7 +436,7 @@ interface RowProps
 
 function Row(rowProps: RowProps) {
     const { row, focusedThreadId, currentUserId, isReadOnly = false, ...rest } = rowProps
-    const { documentId, filter, ...actions } = rest
+    const { documentId, filter, onFieldClosed, ...actions } = rest
     const place = { document: documentId, filter }
     if (row.kind === 'group') return <GroupHeader group={row.group} onJump={actions.onJump} />
     if (row.kind === 'footer')
@@ -429,6 +447,7 @@ function Row(rowProps: RowProps) {
                 isReadOnly={isReadOnly}
                 actions={actions}
                 place={place}
+                onFieldClosed={onFieldClosed}
             />
         )
     return (
@@ -439,6 +458,7 @@ function Row(rowProps: RowProps) {
             onEdit={actions.onEdit}
             onAskDelete={actions.onAskDelete}
             place={place}
+            onFieldClosed={onFieldClosed}
         />
     )
 }
