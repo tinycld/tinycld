@@ -729,10 +729,19 @@ describe('the size of the custom fields', () => {
         const full = (letter: string) => {
             const items = Array.from({ length: count }, (_, i) => {
                 const text = letter.repeat(inCells ? 58 : 55)
-                const who = inCells ? { who: helpers[i % helpers.length] } : {}
-                return { id: `${i}`, a: text, b: text, c: text, d: text, ...who }
+                const row: Record<string, string> = {
+                    id: `${i}`,
+                    a: text,
+                    b: text,
+                    c: text,
+                    d: text,
+                }
+                if (inCells) row.who = helpers[i % helpers.length]
+                return row
             })
-            return inCells ? { items } : { items, helpers }
+            const values: Record<string, Record<string, string>[] | string[]> = { items }
+            if (!inCells) values.helpers = helpers
+            return values
         }
         expect(count).toBeGreaterThanOrEqual(helpers.length)
         const bytes = JSON.stringify(full('a')).length
