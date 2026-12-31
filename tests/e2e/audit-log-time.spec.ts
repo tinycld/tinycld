@@ -2,9 +2,14 @@
 // packages/core/server/internal/org/old-audit.test.ts.
 //
 // The tests that change the time have a server of their own: the specs of a worker share one, and its audit log.
+//
+// Two setups are raw writes of the owner: another owner who sets the time while a question is open, and the row that the
+// test of a value that is not valid needs, whose subject is what the screen shows.
+import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
-import { expect, test } from './harness/test'
+import { newUserId, ownerOf } from './harness/accounts'
+import { expect, type TestServer, test } from './harness/test'
 import {
     login,
     loginAs,
@@ -23,17 +28,61 @@ const change = (page: Page) => page.getByTestId('audit-time')
 const question = (page: Page) =>
     page.getByRole('dialog', { name: 'Keep changes for a shorter time' })
 const olderThan = (time: string) =>
-    `The app deletes the changes that are older than ${time}. You cannot get them back.`
+    `Within a day, the app deletes the changes that are older than ${time}. You cannot get them back.`
 
 async function openAuditLog(page: Page) {
     await openSettingsItem(page, 'Audit log')
     await expect(page.getByRole('textbox', { name: 'Search the changes' })).toBeVisible()
 }
 
+async function openOwnLog(page: Page, server: TestServer) {
+    await loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, { startAt: server.url })
+    await openAuditLog(page)
+}
+
 async function choose(page: Page, time: 90 | 365 | 1095 | 'never') {
     await change(page).click()
     await page.getByTestId(`audit-time-${time}`).click()
 }
+
+/** A request to the data API of the server, as the seeded owner. */
+async function askAsOwner(server: TestServer, path: 'query' | 'write', body: unknown) {
+    const auth = await ownerOf(server)
+    const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+        body: JSON.stringify(body),
+    })
+    const text = await response.text()
+    expect(response.status, text).toBe(200)
+    return JSON.parse(text)
+}
+
+async function storedRow(server: TestServer): Promise<{ id: string; value: unknown } | undefined> {
+    const { records } = await askAsOwner(server, 'query', {
+        collection: 'core/settings',
+        where: { app: { _eq: 'core' }, name: { _eq: 'audit_log_days' } },
+    })
+    return records[0]
+}
+
+/** The line changes before the server has the value, so a reload has to wait for it. */
+async function expectSaved(page: Page, server: TestServer, value: number, time: string) {
+    await expect.poll(async () => (await storedRow(server))?.value).toBe(value)
+    await page.reload()
+    await expect(line(page)).toHaveText(KEEPS(time))
+}
+
+const makeRow = (server: TestServer, value: number) =>
+    askAsOwner(server, 'write', {
+        ops: [
+            {
+                op: 'insert',
+                collection: 'core/settings',
+                row: { id: newUserId(), app: 'core', name: 'audit_log_days', value },
+            },
+        ],
+    })
 
 /** Changes the value of the row of the time in each answer, to one that no client and no hook can store. */
 function spoiled(value: unknown): unknown {
@@ -49,8 +98,7 @@ test('an owner sets the time, and a shorter one asks first', async ({
     startSecondServer,
 }) => {
     const second = await startSecondServer()
-    await loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, { startAt: second.url })
-    await openAuditLog(page)
+    await openOwnLog(page, second)
     await expect(line(page)).toHaveText(KEEPS('90 days'))
 
     await choose(page, 365)
@@ -71,7 +119,9 @@ test('an owner sets the time, and a shorter one asks first', async ({
     await expect(change(page)).toBeFocused()
     await expect(line(page)).toHaveText(KEEPS('90 days'))
 
-    await choose(page, 'never')
+    await change(page).click()
+    await expect(page.getByTestId('audit-time-never')).toHaveText('Never delete')
+    await page.getByTestId('audit-time-never').click()
     await expect(line(page)).toHaveText(KEEPS_ALL)
     await expect(question(page)).toHaveCount(0)
 
@@ -79,13 +129,46 @@ test('an owner sets the time, and a shorter one asks first', async ({
     await expect(question(page)).toContainText(olderThan('3 years'))
     await question(page).getByRole('button', { name: 'Delete older changes' }).click()
     await expect(line(page)).toHaveText(KEEPS('3 years'))
+    await expectSaved(page, second, 1095, '3 years')
+})
 
-    // The server has it, not only this page. A value that is not valid deletes nothing, so each time with an end asks
+test('the question goes away when another owner makes the time as short', async ({
+    page,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer()
+    await openOwnLog(page, second)
+    await choose(page, 1095)
+    await expect.poll(async () => (await storedRow(second))?.value).toBe(1095)
+    await choose(page, 365)
+    await expect(question(page)).toBeVisible()
+
+    await askAsOwner(second, 'write', {
+        ops: [
+            {
+                op: 'update',
+                collection: 'core/settings',
+                id: (await storedRow(second))?.id,
+                set: { value: 90 },
+            },
+        ],
+    })
+    // To keep for 1 year is now longer, and "Delete older changes" would not be true
+    await expect(question(page)).toHaveCount(0)
+    await expect(line(page)).toHaveText(KEEPS('90 days'))
+})
+
+test('a stored time that is not valid says it, and each time with an end asks', async ({
+    page,
+    startSecondServer,
+}) => {
+    const second = await startSecondServer()
+    await makeRow(second, 365)
     await changeAnswers(page, {
         refuse: () => undefined,
         change: answer => spoiled(answer) as typeof answer,
     })
-    await page.reload()
+    await openOwnLog(page, second)
     await expect(line(page)).toHaveText(NOT_VALID)
     await choose(page, 1095)
     await expect(question(page)).toContainText(olderThan('3 years'))
@@ -96,8 +179,7 @@ test.describe('on a phone, with a finger', () => {
 
     test('an owner sets a shorter time', async ({ page, startSecondServer }) => {
         const second = await startSecondServer()
-        await loginAs(page, TEST_USER_EMAIL, TEST_USER_PASSWORD, { startAt: second.url })
-        await openAuditLog(page)
+        await openOwnLog(page, second)
         await choose(page, 365)
         await expect(line(page)).toHaveText(KEEPS('1 year'))
         const box = await change(page).boundingBox()
@@ -112,6 +194,7 @@ test.describe('on a phone, with a finger', () => {
         await page.getByTestId('audit-time-90').tap()
         await question(page).getByRole('button', { name: 'Delete older changes' }).tap()
         await expect(line(page)).toHaveText(KEEPS('90 days'))
+        await expectSaved(page, second, 90, '90 days')
     })
 })
 

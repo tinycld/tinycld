@@ -43,7 +43,7 @@ export function AuditTime() {
                 onClose={audit.closeQuestion}
                 onConfirm={audit.confirm}
                 title="Keep changes for a shorter time"
-                message={`The app deletes the changes that are older than ${AUDIT_TIME_LABELS[question.time]}. You cannot get them back.`}
+                message={`Within a day, the app deletes the changes that are older than ${AUDIT_TIME_LABELS[question.time]}. You cannot get them back.`}
                 confirmLabel="Delete older changes"
                 isDestructive
             />

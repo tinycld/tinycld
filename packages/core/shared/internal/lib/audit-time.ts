@@ -16,7 +16,8 @@ export const AUDIT_TIME_LABELS: Readonly<Record<AuditTime, string>> = {
     90: '90 days',
     365: '1 year',
     1095: '3 years',
-    never: 'Never',
+    // Not "Never" alone: below "Change" it can be read as "keep never"
+    never: 'Never delete',
 }
 
 const auditTimeSchema = z.literal(AUDIT_TIMES)

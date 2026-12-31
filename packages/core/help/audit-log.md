@@ -37,7 +37,7 @@ To set the time, an owner opens **Settings**, then **Audit log**, and selects **
 - **90 days.** The log has this time until an owner chooses another one.
 - **1 year**
 - **3 years**
-- **Never.** The log keeps all changes.
+- **Never delete.** The log keeps all changes.
 
 The line above the list tells each owner and admin the time that applies. Only an owner can change it.
 

@@ -2,7 +2,8 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type JsonValue, newId, type Row } from '@ferrobase/client'
+import { connect, type JsonValue, newId, type Row } from '@ferrobase/client'
+import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import { startServer } from '@ferrobase/client/testing'
 import { ROUND_WAITS } from '@tinycld/core/server/internal/delete-parts'
 import { deleteOldEntries } from '@tinycld/core/server/internal/org/old-audit'
@@ -19,10 +20,11 @@ import {
     isLoggedLimitOfTime,
     settleJobs,
     startWithJobs,
+    syncUrl,
     type TestServer,
     withDatabase,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 // No client writes an entry
 const PROBE = `
@@ -106,6 +108,43 @@ describe('who changes how long the log keeps an entry', () => {
         return clients.signInAgain(person)
     }
 
+    /**
+     * A person who manages the server, with the role admin, who works as the owner. The server of this file is its own, so
+     * the account of the seed can get that right and that role.
+     */
+    async function actingAsOwner() {
+        const root = await server.signInAs('admin@tinycld.org')
+        const owner = await server.signInAs('user@tinycld.org')
+        const auth = createAuth({
+            url: server.url,
+            storage: memoryStorage(),
+            plainStorage: memoryStorage(),
+        })
+        await auth.signIn('collaborator@tinycld.org', 'TestUser1234!')
+        const me = await (await auth.fetch('/api/auth/me')).json()
+        const answer = await root.fetch(`/api/auth/admin/users/${me.user.id}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ role: 'admin', superuser: true }),
+        })
+        expect(answer.status, await answer.clone().text()).toBe(200)
+        // The change of the role ended the session
+        await auth.signIn('collaborator@tinycld.org', 'TestUser1234!')
+        await auth.reauth({ password: 'TestUser1234!' })
+        await auth.impersonate(owner.id)
+        const connection = connect({ url: syncUrl(server), auth })
+        onTestFinished(() => connection.close())
+        return { id: owner.id, connection }
+    }
+
+    test('a person who manages the server does not make the row as an owner', async () => {
+        const acting = await actingAsOwner()
+        await expect(insert(acting, 'core/settings', timeRow(365))).rejects.toMatchObject(
+            ONLY_AN_OWNER
+        )
+        expect(await storedRow(await clients.signIn('owner'))).toBeUndefined()
+    })
+
     test('an admin and a person who manages the server do not make the row', async () => {
         for (const client of [await clients.signIn('admin'), await serverManager()]) {
             await expect(insert(client, 'core/settings', timeRow(365))).rejects.toMatchObject(
@@ -144,6 +183,16 @@ describe('who changes how long the log keeps an entry', () => {
                 )
             }
         }
+        expect(await storedRow(owner)).toEqual(before)
+    })
+
+    test('a person who manages the server does not change the row as an owner', async () => {
+        const owner = await clients.signIn('owner')
+        const before = await storedRow(owner)
+        const acting = await actingAsOwner()
+        await expect(
+            update(acting, 'core/settings', String(before?.id), { value: 'never' })
+        ).rejects.toMatchObject(ONLY_AN_OWNER)
         expect(await storedRow(owner)).toEqual(before)
     })
 

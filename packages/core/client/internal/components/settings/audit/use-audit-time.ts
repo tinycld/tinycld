@@ -49,7 +49,11 @@ export function useAuditTime() {
         reload,
         canChange: available,
         choose,
-        question,
+        // Another owner can make the time as short while the question is open, and then it asks nothing
+        question: {
+            time: question.time,
+            isOpen: question.isOpen && isShorterAuditTime(question.time, time),
+        },
         closeQuestion,
         confirm,
     }

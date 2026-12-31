@@ -548,6 +548,22 @@ routes.post('/add', async (request, { admin: { db } }) => {
         expect(await groupsOf(owner, id)).toEqual([])
     })
 
+    test('a late attempt keeps a new membership whose id has a time of the future', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        const before = await makeGroup(owner, id)
+        await update(owner, 'user_groups', before, { description: 'locked' })
+        await giveRole(id, 'guest', false)
+        await giveRole(id, 'member', false)
+        // The entry of the new row is later than the role change, by the clock of the server
+        await server.clock.advance(1_000)
+        const later = await makeGroup(owner)
+        await insert(owner, 'group_members', { ...seat(later, id), id: `7${newId().slice(1)}` })
+        await update(owner, 'user_groups', before, { description: null })
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+        expect(await groupsOf(owner, id)).toEqual([later])
+    })
+
     test('a late attempt goes on after the parts that the first one deleted', async () => {
         const { id } = await server.signIn({ role: 'member' })
         const groups = Array.from({ length: 201 }, () => ({ id: newId(), name: newId() }))
