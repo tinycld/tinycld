@@ -38,7 +38,8 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The largest rule that a save takes, with the real limit of time of a hook. The test proves no margin for a machine that
-// is slower than the one that runs it (G120). A rule above the limits comes only from raw SQL.
+// is slower than the one that runs it: most of the time is in our own hook. A rule above the limits comes only from raw
+// SQL.
 
 // Each action with params that it declares: a save refuses each other one
 const PARAMS = Array.from({ length: 21 }, (_, index) => `p${index}`)

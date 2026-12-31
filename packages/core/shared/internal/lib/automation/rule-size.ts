@@ -52,12 +52,10 @@ export const sizeOfRule = (rule: RuleParts): number => sizeOf(rule.name, ...valu
  * The most that a save takes, in the builder and on the server. A rule with the most conditions and with 6 params in
  * each of 100 actions has 1,466 values.
  *
- * Each write of a rule copies all its values some times, and its `before` hook has 100 ms of CPU time. Measured on a
- * Mac at Ferrobase `661dfb358` with the tests of `largest-rule.test.ts`: they passed with a limit of 20 ms, and some
- * failed with 14 ms. A save that is too slow fails with `hook_timeout`, and the client does not send it again.
- *
- * These numbers are interim. The pin has only a part of G120, a `before` hook that does not copy the full record. What
- * is left of the copy is open at Ferrobase. They rise or go when it is gone.
+ * The `before` hook of a rule has 100 ms of CPU time, and our own checks take most of the time of a write. Measured on
+ * a Mac at Ferrobase `661dfb358` (2026-12-31): the largest rule needs 12 to 17 ms. The limits stay because a slow
+ * machine needs much more. The copy of the row by the server is no longer the main cost, so a change of Ferrobase does
+ * not remove them. A save that is too slow fails with `hook_timeout`, and the client does not send it again.
  */
 export const RULE_LIMITS = {
     actions: 100,
