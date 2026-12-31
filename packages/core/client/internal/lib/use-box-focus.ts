@@ -11,9 +11,10 @@ export function useBoxFocus(name: string) {
     const box = useRef<ViewInstance>(null)
     const textRef = useRef<TextInstance>(null)
     const isWeb = Platform.OS === 'web'
-    const focus = () => {
+    /** `isStillWanted` is that of `moveFocus`. */
+    const focus = (isStillWanted?: () => boolean) => {
         const target = isWeb ? box.current : textRef.current
-        if (target) moveFocus(target)
+        if (target) moveFocus(target, isStillWanted)
     }
     const boxProps = isWeb
         ? { ref: box, tabIndex: -1 as const, accessibilityLabel: name }

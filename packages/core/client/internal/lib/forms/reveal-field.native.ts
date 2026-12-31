@@ -1,3 +1,4 @@
+import { noteFieldScroll } from '@tinycld/core/client/internal/lib/show-in-scroll'
 import type { RefObject } from 'react'
 import type { ScrollViewInstance, ViewInstance } from 'react-native'
 
@@ -9,5 +10,8 @@ export function revealField(cell: ViewInstance, scroll?: RefObject<ScrollViewIns
     const view = scroll?.current
     const content = view?.getInnerViewRef()
     if (!view || !content) return
-    cell.measureLayout(content, (_x, y) => view.scrollTo({ y: Math.max(0, y - ABOVE) }))
+    cell.measureLayout(content, (_x, y) => {
+        noteFieldScroll()
+        view.scrollTo({ y: Math.max(0, y - ABOVE) })
+    })
 }

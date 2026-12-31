@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react'
-import { Platform, StyleSheet, TextInput, View } from 'react-native'
+import { type RefObject, useEffect, useRef, useState } from 'react'
+import {
+    Keyboard,
+    Platform,
+    StyleSheet,
+    TextInput,
+    type TextInputInstance,
+    View,
+} from 'react-native'
 import { useIsAbandoned } from './covered'
 import { afterBlur } from './hold-native-focus'
 import { markAsNoUserField } from './user-field'
@@ -26,6 +33,51 @@ function useOnUntilBlur(isOn: boolean): boolean {
 }
 
 /**
+ * When the user starts the app again from its icon, Android opens the keyboard for any text input that has the focus, and
+ * does not look at `showSoftInputOnFocus`. That is only for a new window focus, so the input can take the focus back.
+ */
+function useNoKeyboard(isShown: boolean, input: RefObject<TextInputInstance | null>): void {
+    useEffect(() => {
+        if (!isShown) return
+        let cancel = () => {}
+        const shows = Keyboard.addListener('keyboardDidShow', () => {
+            if (!input.current?.isFocused()) return
+            Keyboard.dismiss()
+            cancel = afterBlur(() => {
+                if (TextInput.State.currentlyFocusedInput() == null) input.current?.focus()
+            })
+        })
+        return () => {
+            cancel()
+            shows.remove()
+        }
+    }, [isShown, input])
+}
+
+/** The holders of the open layers, the front one last. */
+const holders: (() => void)[] = []
+
+/**
+ * Gives the focus back to the holder of the front layer. Call it on native when the field with the focus is gone and
+ * another view gets the cursor of the screen reader. React Native makes each text that changes focusable for a moment.
+ * While no view has the focus, Android gives it to such a text, and TalkBack goes there.
+ */
+export function holdLayerFocus(): void {
+    holders.at(-1)?.()
+}
+
+function useAsHolder(isShown: boolean, input: RefObject<TextInputInstance | null>): void {
+    useEffect(() => {
+        if (!isShown) return
+        const hold = () => input.current?.focus()
+        holders.push(hold)
+        return () => {
+            holders.splice(holders.indexOf(hold), 1)
+        }
+    }, [isShown, input])
+}
+
+/**
  * Holds the focus in a layer that has no field with `autoFocus`. The first child of the surface: Android attaches the
  * views in their order, so such a field takes the focus after this.
  *
@@ -35,12 +87,18 @@ function useOnUntilBlur(isOn: boolean): boolean {
 export function LayerFocusHolder({ isActive = true }: { isActive?: boolean }) {
     const isAbandoned = useIsAbandoned()
     const isShown = useOnUntilBlur(canHold() && isActive && !isAbandoned)
+    const input = useRef<TextInputInstance>(null)
+    useNoKeyboard(isShown, input)
+    useAsHolder(isShown, input)
     if (!isShown) return null
     return (
         <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no">
             <TextInput
                 // It takes the focus before the field with `autoFocus`, and must not take the place of that field
-                ref={markAsNoUserField}
+                ref={node => {
+                    markAsNoUserField(node)
+                    input.current = node
+                }}
                 testID="layer-focus-holder"
                 autoFocus
                 showSoftInputOnFocus={false}

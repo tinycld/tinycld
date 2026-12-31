@@ -74,6 +74,17 @@ export const useIsPageCovered = () => useLayers(({ layers }) => layers.length > 
 
 export const isPageCovered = (): boolean => useLayers.getState().layers.length > 0
 
+/** Calls `listener` one time, when the front layer of now is no more in front. Gives the function that ends the wait. */
+export function onFrontLayerChange(listener: () => void): () => void {
+    const id = frontOf(useLayers.getState())?.id
+    const stop = useLayers.subscribe(state => {
+        if (frontOf(state)?.id === id) return
+        stop()
+        listener()
+    })
+    return stop
+}
+
 /** Calls `listener` one frame after the last layer goes: the page is hidden from a screen reader until then. */
 export function onPageUncovered(listener: () => void): () => void {
     return useLayers.subscribe(({ layers }, before) => {

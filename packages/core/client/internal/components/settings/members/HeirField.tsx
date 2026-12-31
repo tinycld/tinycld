@@ -1,11 +1,12 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { afterKeyboard } from '@tinycld/core/client/internal/lib/after-keyboard'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
-import { type Ref, useRef, useState } from 'react'
+import { type Ref, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, type TextInputInstance, type TextInstance, View } from 'react-native'
 
 const nameOf = ({ name, email }: Person) => name || email || 'No name'
@@ -15,6 +16,29 @@ const spokenNameOf = (person: Person) => `${nameOf(person)}${person.isGuest ? ',
 
 /** So few that the rest of the dialog stays on the screen. The search finds the others. */
 const MOST_SHOWN = 5
+
+/**
+ * Moves the focus to the row of the chosen person: the search field had it, and goes with the choice. The move starts in
+ * the commit that shows the row, and on web it also ends there. The choice sends a request, and its answer can open the
+ * question for a proof: with a later move, the row would take the focus from that question.
+ */
+function useFocusAfterChoice(
+    chosen: Person | undefined,
+    focus: ReturnType<typeof useBoxFocus>['focus']
+) {
+    const isOwed = useRef(false)
+    const cancel = useRef(() => {})
+    useEffect(() => {
+        if (chosen === undefined || !isOwed.current) return
+        isOwed.current = false
+        cancel.current = afterKeyboard(focus)
+    })
+    useEffect(() => () => cancel.current(), [])
+    return () => {
+        cancel.current()
+        isOwed.current = true
+    }
+}
 
 function findPersons(persons: Person[], query: string) {
     const text = query.trim().toLowerCase()
@@ -51,6 +75,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const input = useRef<TextInputInstance>(null)
     const chosenName = chosen ? `The new owner is ${spokenNameOf(chosen)}` : ''
     const chosenRow = useBoxFocus(chosenName)
+    const oweFocus = useFocusAfterChoice(chosen, chosenRow.focus)
     if (isError) return <PersonsFailure onRetry={retry} />
     if (!isReady) {
         return <Text className="text-sm text-muted-foreground">Loading the persons…</Text>
@@ -72,9 +97,9 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
         )
     }
     const choose = (person: Person) => {
+        // The pressed row goes away
+        oweFocus()
         onChange(person.id)
-        // The pressed row is gone
-        requestAnimationFrame(chosenRow.focus)
     }
     const found = findPersons(heirs, query)
     const rows = found
