@@ -73,6 +73,7 @@ test('server code reads rows with a limit and named fields', () => {
             "server.db.as(actor).find('widgets/orders', { where, orderBy })",
             "db.find('widgets/orders', { where, fields, limitless })",
             "db.find('widgets/orders', { where }) // No limit: outside the options",
+            "ctx.db\n    .find('widgets/orders')",
         ],
         [
             "db.find('widgets/orders', { where, fields: ['id'], limit: 1 })",
@@ -144,6 +145,8 @@ test('an e2e spec has no longer limit, no retry and no serial run', () => {
             'test.describe.configure({ retries: 2 })',
             'await expect(a).toBeVisible({ timeout: 5_001 })',
             'await expect(a).toBeVisible({ timeout: 10000 })',
+            'await expect(a).toBeVisible({ timeout: 60 * 1000 })',
+            'await expect(a).toBeVisible({ timeout: 6e4 })',
         ],
         [
             'await expect(a).toBeVisible({ timeout: 5_000 })',

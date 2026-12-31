@@ -36,7 +36,7 @@ pattern block() {
 or {
     // A function between the call and the JSX has its own return, as a handler or a row renderer has
     JsCallExpression(callee = $callee) as $call where {
-        $callee <: r"(?s).*\.(?:map|flatMap)",
+        $callee <: r"(?s)(?:.*\.(?:map|flatMap)|Array\.from)",
         $call <: within or { JsxExpressionChild(), JsxExpressionAttributeValue() } as $box,
         $box <: contains $call until or { JsArrowFunctionExpression(), JsFunctionExpression() },
         register_diagnostic(
@@ -45,13 +45,26 @@ or {
             severity = "error"
         )
     },
-    JsxExpressionChild(expression = $expression) where {
-        or {
-            $expression <: `$_ && $right` where { $right <: element() },
-            $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
-                or { $yes <: block(), $no <: block() }
+    // A child, or a prop such as `footer` that a condition can leave empty. A default for a prop, with `??` or with
+    // another element in the second arm, hides nothing
+    or {
+        JsxExpressionChild(expression = $expression) where {
+            or {
+                $expression <: `$_ && $right` where { $right <: element() },
+                $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
+                    or { $yes <: block(), $no <: block() }
+                }
             }
         },
+        JsxExpressionAttributeValue(expression = $expression) where {
+            $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
+                or {
+                    and { $yes <: block(), $no <: r"null|undefined" },
+                    and { $no <: block(), $yes <: r"null|undefined" }
+                }
+            }
+        }
+    } where {
         register_diagnostic(
             span = $expression,
             message = "Do not show a part with a condition in the JSX: give the component an isVisible prop and return null from it.",

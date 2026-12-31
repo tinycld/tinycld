@@ -84,6 +84,7 @@ test('the returned JSX has no .map()', () => {
             'const c = <View>{open ? items.map(toRow) : null}</View>',
             "const d = <Text>{items.map(toName).join(', ')}</Text>",
             'const e = <View>{items.flatMap(toRows)}</View>',
+            'const o = <View>{Array.from(rows, row => <Row key={row} />)}</View>',
         ],
         [
             'const rows = items.map(item => <Row key={item} />)',
@@ -105,9 +106,11 @@ test('a part that a condition shows gets isVisible', () => {
             'const e = <View>{open ? <View><Text>a</Text></View> : null}</View>',
             'const f = <View>{open ? <><Text /></> : null}</View>',
             'const g = <View>{open ? name : <SetupPages />}</View>',
+            'const m = <Panel footer={open ? <Footer /> : null} />',
         ],
         [
-            'const h = <View>{open ? <Text>{label}</Text> : null}</View>',
+            'const n = <View>{custom ?? <Fallback />}</View>',
+            'const h =<View>{open ? <Text>{label}</Text> : null}</View>',
             'const i = <View>{dot ? <View style={style} /> : icon}</View>',
             'const j = <Panel icon={open && <Dot />} />',
             'const k = <View>{open && name}</View>',

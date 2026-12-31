@@ -261,9 +261,11 @@ test('with no answer from the server the user can choose another one, and the ap
     await page.getByTestId('connect-back').click()
     await expect(page.getByTestId('server-unreachable')).toBeVisible()
 
+    // Before the route goes, so that the first answer is not missed
+    const answered = page.waitForResponse('**/api/auth/refresh')
     await page.unroute('**/api/auth/refresh')
     // The app asks again after 1, 2, 4 and 8 s, and then each 15 s: the answer says when it did
-    await page.waitForResponse('**/api/auth/refresh')
+    await answered
     await expect(appShell(page)).toBeVisible()
 })
 

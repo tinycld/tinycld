@@ -328,8 +328,13 @@ async function changeListCalls(page: Page) {
     const state: { reason?: string; isHeld?: boolean; onlyNext?: boolean } = {}
     let release = () => {}
     let count = 0
+    const unanswered = new Set<string>()
     await page.routeWebSocket('**/ws', socket => {
         const server = socket.connectToServer()
+        server.onMessage(message => {
+            unanswered.delete(JSON.parse(String(message)).id)
+            socket.send(message)
+        })
         socket.onMessage(message => {
             const { t, id, name, args } = JSON.parse(String(message))
             const isOfList = t === 'call' && name === 'core.storageUseByUser'
@@ -339,11 +344,15 @@ async function changeListCalls(page: Page) {
                 const error = { code: 'rejected', message: 'text', reason: state.reason }
                 socket.send(JSON.stringify({ t: 'callResult', id, ok: false, error }))
             } else if (isMeant && state.isHeld) release = () => server.send(message)
-            else server.send(message)
+            else {
+                if (isOfList) unanswered.add(id)
+                server.send(message)
+            }
         })
     })
     return {
         count: () => count,
+        unanswered: () => unanswered.size,
         start: (next: typeof state) => Object.assign(state, next),
         stop() {
             state.reason = undefined
@@ -455,6 +464,7 @@ test('the list is read again when the user comes back to the screen', async ({ p
         const before = calls.count()
         await page.clock.runFor(3_000)
         expect(calls.count()).toBe(before)
+        expect(calls.unanswered()).toBe(0)
     }).toPass()
     await openSettingsItem(page, 'Labels')
     await expect(limit(page)).toBeHidden()

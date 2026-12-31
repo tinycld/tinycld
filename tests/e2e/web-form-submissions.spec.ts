@@ -258,6 +258,8 @@ test('the list stays when another admin adds a text field', async ({ page, brows
     await expect(rows(page)).toHaveText([/Stays 1/])
     await expect.poll(() => calls.length).toBe(2)
     await expect(rows(page)).toHaveText([/Stays 1/])
+    // After the round trips of the change: one read at the start and one for the change, and no other
+    expect(calls).toHaveLength(2)
 })
 
 test('a delete by another admin, and the focus after a delete', async ({ page, browser }) => {
