@@ -39,8 +39,6 @@ const PROBLEMS: Readonly<Record<string, string>> = {
     sessions_not_ended: 'The change is done, but some users of an app are still signed in to it.',
     stop_failed: 'The server could not close the database after the change.',
     backup_failed: 'The server could not make a backup, so it changed nothing.',
-    release_failed: 'The server could not send the new version to mobile devices.',
-    native_line_retire_failed: 'The server could not stop the old updates of mobile devices.',
     downgrade_diverged: 'The older version does not fit the data.',
     no_down: 'The change of the data cannot be undone.',
     irreversible_migration: 'The change of the data cannot be undone.',
@@ -56,6 +54,24 @@ const PROBLEMS: Readonly<Record<string, string>> = {
     interrupted_after_commit: 'The server stopped after it stored the change.',
     prebuilt_native_stale: 'Some mobile devices get no new data until the app is built again.',
 }
+
+/** The publish of the app updates stores the code of what failed, and each of these can be it. */
+const OTA_CODES: ReadonlySet<string> = new Set([
+    'release_failed',
+    'native_line_retire_failed',
+    'ota_bundle_invalid',
+    'ota_no_fingerprint',
+    'ota_unknown_update',
+    'ota_unknown_line',
+    'ota_limit',
+    'ota_store_invalid',
+    'plain_js_refused',
+    'ios_link_set_missing',
+    'ios_link_set_invalid',
+    'ios_group_not_linked',
+    'io_error',
+])
+const OTA_PROBLEM = 'The server could not update the apps on mobile devices.'
 
 const UNKNOWN_PROBLEM = 'The operation had an error.'
 /** The fetch of the files of an app has a code for each reason, and each starts so. */
@@ -94,6 +110,7 @@ function problemOf(error: unknown): string | undefined {
     if (error === null || error === undefined) return undefined
     const code = errorSchema.safeParse(error).data?.code ?? ''
     if (code.startsWith('npm_')) return NPM_PROBLEM
+    if (OTA_CODES.has(code)) return OTA_PROBLEM
     return PROBLEMS[code] ?? UNKNOWN_PROBLEM
 }
 

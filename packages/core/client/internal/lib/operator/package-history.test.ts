@@ -76,6 +76,20 @@ describe('the text of an operation', () => {
         )
     })
 
+    // The codes that the publish step of the app updates stores: those of `OtaError::code` in
+    // ota/store.rs that an import, a release or a retire of an operation gives, and two of
+    // operation/live.rs
+    test.each([
+        ...['ota_bundle_invalid', 'ota_no_fingerprint', 'plain_js_refused', 'ota_unknown_update'],
+        ...['ota_limit', 'ota_store_invalid', 'ota_unknown_line'],
+        ...['ios_link_set_missing', 'ios_link_set_invalid', 'ios_group_not_linked', 'io_error'],
+        ...['release_failed', 'native_line_retire_failed'],
+    ])('has the text of the app updates for the code %s', code => {
+        expect(operationText(op({ error: { code } })).problem).toBe(
+            'The server could not update the apps on mobile devices.'
+        )
+    })
+
     test('stands with a plan of a form that this app does not know', () => {
         const found = operationText(op({ plan: 'text', actor: 'u123', endedAt: null }))
         expect(found).toMatchObject({ changes: [], at: 10, actor: undefined })
