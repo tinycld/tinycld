@@ -157,6 +157,23 @@ describe('the Excel file', () => {
         expect(refused).toEqual([])
     })
 
+    // Each one alone: a text with none of them has a short way
+    it.each([
+        ['&', '&amp;'],
+        ['<', '&lt;'],
+        ['>', '&gt;'],
+        ['"', '&quot;'],
+        ['\r', '&#13;'],
+        ['\u0001', '_x0001_'],
+        ['\ufffe', '_xFFFE_'],
+        ['\ud800', '\ufffd'],
+        ['_x000A_', '_x005F_x000A_'],
+        ['\t\n🦁ע', '\t\n🦁ע'],
+    ])('writes a text with %j', (text, xml) => {
+        const sheet = writtenSheet(createXlsxWriter(sheetOf()), [[row('1', 'detail', `a${text}b`)]])
+        expect(sheet.xml).toContain(`<t xml:space="preserve">a${xml}b</t>`)
+    })
+
     it.each([
         [`a/b\\c?d*e[f]g:${'x'.repeat(26)}`, `abcdefg${'x'.repeat(24)}`],
         ['History', 'Report'],

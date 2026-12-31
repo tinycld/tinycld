@@ -22,7 +22,7 @@ const LINES = 48_000
 const ACCOUNTS = 107
 /** The lines of the posted entries of 2024. Each account has its row, its opening row and its subtotal. */
 const LEDGER_ROWS = 14_770 + 3 * ACCOUNTS + 1
-/** The entries with a larger amount than this one: three rows for each of them are nearly the limit of a file. */
+/** `GROUPS` entries have a larger amount: with subtotals, a file cannot have many more groups. */
 const LEAST = 1624
 const GROUPS = 16_663
 /** The entries with a larger amount than 4430: with 12 texts, nearly the most memory that the groups may take. */
@@ -203,7 +203,7 @@ const SPECS = {
     rows: lines({ columns: flat, sort: [{ col: 'date' }] }),
     // `rows` proves that a row leaves the memory. This one proves it for the cells: all of these do not fit in a call
     wide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(3030) }),
-    groups: byEntry(flat, LEAST),
+    groups: { ...byEntry([debit], LEAST), groups: [{ id: 'byEntry', col: 'entry' }] },
     largeGroups: byEntry([...flat, ...labels(12)], 4430),
     tooManyGroups: byEntry([...flat, ...labels(12)], 4300),
     ledger: ledgerSpec,
@@ -271,8 +271,8 @@ const FLAT = [
 // The engine takes the same memory for both formats, and the Excel writer takes more than the CSV one. The long turns of
 // the groups come before the writer. So only the Excel file has these cases
 const GROUPED = [
-    // A group row, its line and its subtotal. On a slow machine they take more than the second that a call has with no wait
-    ['groups', 3 * GROUPS + 1],
+    // A group row and its line. `file.test.ts` proves that so many groups take more than one turn
+    ['groups', 2 * GROUPS + 1],
     ['largeGroups', 3 * LARGE_GROUPS + 1],
     ['ledger', LEDGER_ROWS],
     // An entry has two lines

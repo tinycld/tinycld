@@ -285,7 +285,10 @@ export const groupKeyOf = (
     row: Readonly<Record<string, CellValue>>,
     level: number,
     currencies: number
-): CellValue[] => [
-    ...Array.from({ length: level }, (_, i) => row[keyName(i)] ?? null),
-    ...Array.from({ length: currencies }, (_, i) => row[currencyName(i)] ?? null),
-]
+): CellValue[] => {
+    // With no list in between: a file makes a key for each of its groups several times
+    const key: CellValue[] = []
+    for (let i = 0; i < level; i++) key.push(row[keyName(i)] ?? null)
+    for (let i = 0; i < currencies; i++) key.push(row[currencyName(i)] ?? null)
+    return key
+}

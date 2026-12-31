@@ -14,7 +14,7 @@ import {
 import { TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import type { ReportReader, ReportSource } from '@tinycld/core/server/internal/reports/source-types'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // How the report for a file reads: one statement for its groups, one for its detail rows, and a part of them in memory. The
 // corpus test compares the rows of each recorded report.
@@ -158,6 +158,25 @@ describe('the statements of a file', () => {
         // The id, the currency of the totals, the place of the group, the note, and the cost with its currency
         expect(names.at(-1)).toEqual(['rid', 'cur0', 'leaf', 'd0', 'd1', 'k1'])
     })
+})
+
+// Many groups take more than the second that a call has with no wait
+test('each slow group gets a new turn, before the first row and in the rows', async () => {
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => {
+        now += 60
+        return now
+    })
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    try {
+        const file = await openReport(inputOf(byNote), BY_NOTE)
+        const before = timers.mock.calls.length
+        expect(before).toBeGreaterThan(MEALS)
+        for await (const rows of file.rows()) expect(rows).toBeDefined()
+        expect(timers.mock.calls.length - before).toBeGreaterThan(MEALS)
+    } finally {
+        vi.restoreAllMocks()
+    }
 })
 
 describe('the most rows of a file', () => {
