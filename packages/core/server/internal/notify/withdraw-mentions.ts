@@ -8,7 +8,7 @@
 
 import type { AggregateGroup, Db, Rec, Tx } from 'ferrobase:server'
 import type { NotifyServer } from '@tinycld/core/server/internal/notify/bind'
-import { type AskIds, idsOf, keysOfRows } from '@tinycld/core/server/internal/notify/bounded-ids'
+import { type AskIds, idsOf } from '@tinycld/core/server/internal/notify/bounded-ids'
 import { notificationsOf } from '@tinycld/core/server/internal/notify/bounded-reads'
 import type { RecordRef } from '@tinycld/core/server/internal/notify/kinds'
 import { MENTIONS, mentionKey } from '@tinycld/core/server/internal/notify/mention-rows'
@@ -47,8 +47,6 @@ export const withdrawMentionsJob = (pkg: string) => `${pkg}.notify.withdraw-ment
 const PAGE = 100
 /** Half of the 10 s that one run has. */
 const RUN_BUDGET_MS = 5000
-
-const keyOfLost = keysOfRows('lost-mentions')
 
 export async function enqueueWithdrawMentions(
     { collection, type, target }: LostMentions,
@@ -127,7 +125,6 @@ async function deleteLost(
 /** The place where the run stopped, or null at the end. */
 async function withdrawInTime(
     payload: WithdrawMentionsPayload,
-    attempt: number,
     db: JobDb,
     pkg: string
 ): Promise<string | null> {
@@ -136,13 +133,7 @@ async function withdrawInTime(
     while (Date.now() < end) {
         const mentions = await mentionsAfter(db, payload, after)
         const lost = await lostOf(db as CommentIds, payload.collection, mentions)
-        if (lost.length > 0) {
-            // With the attempt: the transaction keeps the mention of a comment that is back, and that comment can go again
-            // before the next attempt, which then has the same ids and must look again
-            const ids = lost.map(({ id }) => id)
-            const key = await keyOfLost(ids, attempt)
-            await db.transaction(tx => deleteLost(tx, lost, payload, pkg), { key })
-        }
+        if (lost.length > 0) await db.transaction(tx => deleteLost(tx, lost, payload, pkg))
         if (mentions.length < PAGE) return null
         after = mentions[mentions.length - 1].id
     }
@@ -157,7 +148,7 @@ export async function withdrawMentions(
     { jobs, log }: Pick<NotifyServer, 'jobs' | 'log'>
 ): Promise<void> {
     try {
-        const after = await withdrawInTime(payload, attempt, db, pkg)
+        const after = await withdrawInTime(payload, db, pkg)
         if (after === null) return
         const { collection, type, target } = payload
         // With the place in it: a run that waits at another place must not swallow this one

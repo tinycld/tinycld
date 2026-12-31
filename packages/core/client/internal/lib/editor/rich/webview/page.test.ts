@@ -389,6 +389,12 @@ test('a Markdown that the page cannot read says why, and stays as it is', () => 
     expect(read(1, ['markdown', 'start-markdown'])).toEqual({ texts: [text, text] })
 })
 
+test('a Markdown that the web can read can be too much for the page of a phone', () => {
+    // About 1.6e9 units of work: each open mark makes the parser read the rest. The web stops at 3e9
+    start(1, markdown('*a '.repeat(6000)))
+    expect(onError.mock.calls).toEqual([['Markdown: cost', expect.any(Error)]])
+})
+
 test('an error says what the page did, and not what the text is', () => {
     start(1, markdown('a'))
     Object.defineProperty(editorNow(), 'commands', {
@@ -604,6 +610,11 @@ test('Bold from a menu with no selection counts for the next letter', () => {
  * the window gets its `blur`. ProseMirror hears of the caret by an event of its own, so before or after the `blur`.
  */
 describe('a selection that the web view ends when it loses the focus', () => {
+    // A command that throws changes nothing, and that is what many tests here expect
+    afterEach(() => {
+        expect(onError).not.toHaveBeenCalled()
+    })
+
     const blur = () => window.dispatchEvent(new Event('blur'))
     const collapse = () => {
         const { state, view } = editorNow()

@@ -205,6 +205,7 @@ function NoteDrawer({ note, isOpen, isReadOnly }: CommentsOfNoteProps & { note: 
             isError={isError}
             onRetry={() => void retry()}
             isReadOnly={isReadOnly}
+            documentId={note}
             currentUserId={user.id}
             focusedThreadId={focusedThreadId}
             onReply={(group, threadId, written) =>

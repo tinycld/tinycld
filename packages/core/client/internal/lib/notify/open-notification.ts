@@ -4,7 +4,8 @@ import { safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
 /**
  * The address of now of a page of a package. The server has no list of the mounts, so a package writes `/a/<package>`
- * there, and the row keeps it. The build can have the package at another address: today at `/<package>` (G33).
+ * there, and the row keeps it. The build can have the package at another address: today at `/<package>`. The pin can
+ * set the mount (G33), and the app does not do it yet.
  */
 function atMount(path: string): string {
     for (const { name, mount } of packages) {

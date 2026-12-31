@@ -49,8 +49,14 @@ export function switchToServer(address: string): void {
  */
 export async function connectToServer(address: string): Promise<void> {
     const origin = requireAddress(address)
-    if (canSwitchInPlace()) await probeServer(origin)
-    else addServer(origin)
+    if (canSwitchInPlace()) {
+        const before = getResolvedAddress()
+        await probeServer(origin)
+        // The answer can take seconds. Another server that the user chose meanwhile is the newer wish.
+        if (getResolvedAddress() !== before) return
+    } else {
+        addServer(origin)
+    }
     switchToServer(origin)
 }
 

@@ -35,11 +35,8 @@ async function fitted(toolbar: Locator): Promise<void> {
     await expect.poll(() => row.evaluate(isForThisWidth)).toBe(true)
 }
 
-/** The names of the rows of the menu that is open. */
-const menuNames = async (page: Page) => {
-    await expect(page.getByRole('menuitem').first()).toBeVisible()
-    return (await page.getByRole('menuitem').allInnerTexts()).map(text => text.trim())
-}
+/** The rows of the menu that is open. */
+const menuRows = (page: Page) => page.getByRole('menuitem')
 
 async function namesInRow(toolbar: Locator, names: string[]): Promise<string[]> {
     const shown: string[] = []
@@ -75,10 +72,12 @@ test('a wide toolbar shows each button, and a narrow one has the rest in its men
     }
     const inRow = await namesInRow(toolbar, FORMAT)
     await moreOf(toolbar).click()
-    const inMenu = await menuNames(page)
-    expect([...inRow, ...inMenu]).toEqual(FORMAT)
+    // Each button that is not in the row, in the order of the toolbar
+    expect(inRow).toEqual(FORMAT.slice(0, inRow.length))
+    const inMenu = FORMAT.slice(inRow.length)
     expect(inMenu).toContain('Code')
     expect(inMenu).toContain('Heading')
+    await expect(menuRows(page)).toHaveText(inMenu)
 
     // The menu takes the focus, and the selection of the editor stays
     await page.keyboard.press('Escape')
@@ -98,6 +97,30 @@ test('a wide toolbar shows each button, and a narrow one has the rest in its men
     await expect(moreOf(toolbar)).toHaveCount(0)
 })
 
+test.describe('with a finger on a phone', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+
+    test('each format button is large enough, and the page does not scroll sideways', async ({
+        page,
+        newMember,
+    }) => {
+        await openNote(page, await newMember())
+        await editBody(page)
+        const toolbar = toolbarOf(page.getByTestId('note-body'))
+        await fitted(toolbar)
+        await expect(moreOf(toolbar)).toBeVisible()
+        const inRow = await namesInRow(toolbar, FORMAT)
+        expect(inRow).toContain('Bold')
+        for (const name of inRow) {
+            const button = toolbar.getByRole('button', { name, exact: true })
+            const { width, height } = await layoutSizeOf(button)
+            expect(Math.min(width, height), name).toBeGreaterThanOrEqual(44)
+        }
+        const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
+        expect(await pageWidth()).toBeLessThanOrEqual(PHONE.width)
+    })
+})
+
 test('a title stays in its row, and the menu has its own rows below the folded ones', async ({
     page,
     newMember,
@@ -111,7 +134,7 @@ test('a title stays in its row, and the menu has its own rows below the folded o
         await expect(toolbar.getByRole('button', { name, exact: true })).toBeVisible()
     }
     await moreOf(toolbar).click()
-    expect(await menuNames(page)).toEqual(['Archive'])
+    await expect(menuRows(page)).toHaveText(['Archive'])
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menuitem')).toHaveCount(0)
 
@@ -126,7 +149,7 @@ test('a title stays in its row, and the menu has its own rows below the folded o
     await moreOf(toolbar).click()
     const folded = ACTIONS.filter(name => !inRow.includes(name))
     // The rows of the folded Export are rows of this menu, and not of a menu in it
-    expect(await menuNames(page)).toEqual([...folded, 'Download PDF', 'Download CSV', 'Archive'])
+    await expect(menuRows(page)).toHaveText([...folded, 'Download PDF', 'Download CSV', 'Archive'])
     await page.getByRole('menuitem', { name: 'Download CSV', exact: true }).click()
     await expect(page.getByTestId('note-action')).toHaveText('Download CSV')
 })

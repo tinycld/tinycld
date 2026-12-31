@@ -31,37 +31,51 @@ const filterOf = (group: CommentDrawerGroup, { resolvedAt }: Thread): CommentFil
     return group.isOrphaned ? 'orphaned' : 'open'
 }
 
+/**
+ * The chip that a thread stays in while the user writes in it, whatever its state is now. Undefined for a thread that is
+ * in the chip of its state.
+ */
+export type KeptIn = (thread: Thread) => CommentFilter | undefined
+
+const notKept: KeptIn = () => undefined
+
+/** The one chip that shows and counts the thread. */
+const chipOf = (group: CommentDrawerGroup, thread: Thread, keptIn: KeptIn) =>
+    keptIn(thread) ?? filterOf(group, thread)
+
 /** How many threads each chip has. */
-export function countThreads(groups: readonly CommentDrawerGroup[]): Record<CommentFilter, number> {
+export function countThreads(
+    groups: readonly CommentDrawerGroup[],
+    keptIn: KeptIn = notKept
+): Record<CommentFilter, number> {
     const counts = { open: 0, resolved: 0, orphaned: 0 }
     for (const group of groups)
-        for (const thread of group.threads) counts[filterOf(group, thread)] += 1
+        for (const thread of group.threads) counts[chipOf(group, thread, keptIn)] += 1
     return counts
 }
 
 /** The chip that has the thread, or null while the thread is not there. */
 export function filterOfThread(
     groups: readonly CommentDrawerGroup[],
-    threadId: string | null
+    threadId: string | null,
+    keptIn: KeptIn = notKept
 ): CommentFilter | null {
     for (const group of groups) {
         const thread = group.threads.find(({ root }) => root.id === threadId)
-        if (thread) return filterOf(group, thread)
+        if (thread) return chipOf(group, thread, keptIn)
     }
     return null
 }
 
-export const threadIdsOf = (groups: readonly CommentDrawerGroup[]): string[] =>
-    groups.flatMap(({ threads }) => threads.map(({ root }) => root.id))
-
 /** One row for each comment, so that a long thread is also a list of which only a part is on the screen. */
 export function drawerRows(
     groups: readonly CommentDrawerGroup[],
-    filter: CommentFilter
+    filter: CommentFilter,
+    keptIn: KeptIn = notKept
 ): DrawerRow[] {
     const rows: DrawerRow[] = []
     for (const group of groups) {
-        const threads = group.threads.filter(thread => filterOf(group, thread) === filter)
+        const threads = group.threads.filter(thread => chipOf(group, thread, keptIn) === filter)
         if (threads.length === 0) continue
         rows.push({ kind: 'group', key: `group:${group.key}`, group })
         for (const thread of threads) {

@@ -8,8 +8,7 @@ export interface NotificationGroup extends NotificationTypes {
 
 /**
  * The types of core, and the one that the packages share. `core.notification.delivery_failed` is not here: it tells the
- * administrators that a message was lost, and nobody can switch it off. `core.web_form.delivery_failed` is not here
- * because nothing sends it yet: the code that does adds its switch, with `isForAdministrators`.
+ * administrators that a message was lost, and nobody can switch it off.
  */
 export const CORE_NOTIFICATIONS: NotificationGroup = {
     package: 'core',
@@ -26,6 +25,12 @@ export const CORE_NOTIFICATIONS: NotificationGroup = {
             type: 'core.web_form.retention_failed',
             label: 'Old form submissions that stay',
             description: 'When the server cannot delete or check the old submissions of a form.',
+            isForAdministrators: true,
+        },
+        {
+            type: 'core.web_form.delivery_failed',
+            label: 'Form destinations that fail',
+            description: 'When a form cannot give a submission to one of its destinations.',
             isForAdministrators: true,
         },
     ],

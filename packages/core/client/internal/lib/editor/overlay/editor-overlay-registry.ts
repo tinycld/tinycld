@@ -1,11 +1,11 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { type RefObject, useCallback, useSyncExternalStore } from 'react'
 
 /** What a popover needs of the native editor that it belongs to. */
 export interface EditorOverlayHandle {
     /** Gets the answers. It has the commands of the WebView, and it cannot measure. */
-    webViewRef: unknown
+    webViewRef: RefObject<unknown> | null
     /** The view around the WebView, which gives the place on the screen. Without it no popover shows. */
-    measureRef?: unknown
+    measureRef?: RefObject<unknown> | null
     editorInstanceId: string
 }
 
@@ -43,10 +43,4 @@ function subscribe(listener: () => void): () => void {
 export function useEditorOverlay(key: string | undefined): EditorOverlayHandle | null {
     const getSnapshot = useCallback(() => (key ? (handles.get(key) ?? null) : null), [key])
     return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-}
-
-/** Only for tests. */
-export function resetEditorOverlayRegistry(): void {
-    handles.clear()
-    listeners.clear()
 }

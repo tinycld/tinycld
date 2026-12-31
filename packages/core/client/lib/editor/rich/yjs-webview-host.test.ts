@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { createPageSharedDocument } from '@tinycld/core/client/internal/lib/editor/rich/webview/page-shared-document'
+import { log } from '@tinycld/core/client/lib/logger'
+import { describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { type EditorMessage, makeMessage } from '../message-bus/types'
 import { decodeUpdate, encodeUpdate, YJS_UPDATE, type YjsUpdatePayload } from './webview/protocol'
@@ -106,6 +108,32 @@ describe('YjsWebViewHost', () => {
         // Consumed either way, so nothing downstream tries to parse it as a
         // format action.
         expect(host.handleMessage(makeMessage('yjs', YJS_UPDATE, { update: '' }))).toBe(true)
+    })
+
+    it('gets a change that it could not read from the page again', () => {
+        const logged = vi.spyOn(log, 'error').mockImplementation(() => {})
+        const hostDoc = new Y.Doc()
+        const { host, sent } = makeHost(hostDoc)
+        const answers: EditorMessage[] = []
+        const state = host.encodeState()
+        const page = createPageSharedDocument({ is: 'shared', field: FIELD, state }, message =>
+            answers.push(message as EditorMessage)
+        )
+        page.collab.document.getXmlFragment(FIELD).insert(0, [new Y.XmlText('typed')])
+
+        // The change comes broken
+        answers.length = 0
+        host.handleMessage(makeMessage('yjs', YJS_UPDATE, { update: 'not-a-real-update' }))
+        host.handleMessage(makeMessage('yjs', YJS_UPDATE, { update: 'not-a-real-update' }))
+        expect(sent).toHaveLength(1)
+        for (const message of sent) page.receive(message)
+        for (const message of answers) host.handleMessage(message)
+
+        expect(hostDoc.getXmlFragment(FIELD).toString()).toContain('typed')
+        expect(logged).toHaveBeenCalledTimes(2)
+        expect(JSON.stringify(logged.mock.calls)).not.toContain('typed')
+        logged.mockRestore()
+        page.destroy()
     })
 
     it('ignores messages from other namespaces', () => {
