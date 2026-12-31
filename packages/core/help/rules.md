@@ -60,7 +60,7 @@ The signing secret of a webhook is not shown again after you save it. To change 
 
 **My rules** has your own rules. Only you see them, and they work on what you can see. A personal rule sees only the fields that you can read.
 
-**Organization** has rules that work for everyone. Each member sees them. Only an owner or an admin can make, change or remove them.
+**Organization** has rules that work for everyone. Each member sees their names and what starts them. Only an owner or an admin sees what they do, such as the addresses that they send to, and can make, change or remove them.
 
 A rule of the organization acts with the access of the owner or admin who last changed what it does. A new name, another place in the list, or the switch does not change that. The rule sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
 

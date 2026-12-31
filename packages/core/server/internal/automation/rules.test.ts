@@ -165,6 +165,25 @@ describe('rules', () => {
         await expect(remove(as.member, 'core/rules', id)).rejects.toMatchObject(denied)
     })
 
+    test('only a person who can change a rule reads its actions', async () => {
+        // The path of the address is often the only key of the other server
+        const params = { url: 'https://example.com/hook/token-of-the-address' }
+        const actions = [{ uid: 'a', ref: 'core:post-webhook', params }]
+        const shared = await make(as.owner, 'core/rules', { ...orgRule(as.owner.id), actions })
+        const mine = await make(as.member, 'core/rules', {
+            ...personalRule(as.member.id),
+            actions,
+        })
+        const seen = await rowOf(as.member, 'core/rules', shared)
+        expect(seen).toMatchObject({ name: 'r', trigger_ref: 'core:manual' })
+        expect(JSON.stringify(seen)).not.toContain('example.com')
+        expect(JSON.stringify(await rows(as.guest, 'core/rules'))).not.toContain('example.com')
+        for (const client of [as.owner, as.admin]) {
+            expect(await rowOf(client, 'core/rules', shared)).toMatchObject({ actions })
+        }
+        expect(await rowOf(as.member, 'core/rules', mine)).toMatchObject({ actions })
+    })
+
     test('an owner and an admin change and delete an organization rule of another user', async () => {
         const id = await make(as.owner, 'core/rules', orgRule(as.owner.id))
         await update(as.admin, 'core/rules', id, { name: 'by the admin' })
