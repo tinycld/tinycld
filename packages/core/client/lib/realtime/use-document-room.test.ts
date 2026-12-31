@@ -467,8 +467,11 @@ test('an edit that stays unsaved stays so while the room sends it again', async 
 
     // The server is busy: the provider asks for the state again, and sends both edits in one update
     refuseUpdate(body, 'server_busy', 1)
-    // The room sent them again, so each change of its state for this round was made
     await until(() => expect(sent.lostUpdates).toBe(3))
+    // The next round, of the update that went out third. After its send, the state that the answer of the third send
+    // can change is past
+    refuseUpdate(body, 'server_busy', 3)
+    await until(() => expect(sent.lostUpdates).toBe(4))
 
     expect(part.room().status).toBe('synced')
     expect(part.renders.slice(before).filter(({ room }) => !room.isUnsaved)).toEqual([])
