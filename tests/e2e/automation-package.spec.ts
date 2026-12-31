@@ -343,6 +343,40 @@ test.describe('the labels of the classifier', () => {
         await expectNames(page, ['Tiny', 'Huge', 'Broken'])
     })
 
+    test('asks before it lets go of typed labels', async ({ page, newMember }) => {
+        await openLabels(page, await newMember())
+        await addLabel(page).click()
+        await fillRow(page, 0, 'Heavy')
+        const question = page.getByRole('dialog').filter({ hasText: 'Discard changes?' })
+        const keep = async () => {
+            await button(page, 'Keep editing').click()
+            await expect(question).toHaveCount(0)
+            await expect(whenOf(page, 0)).toHaveValue('It is Heavy.')
+        }
+
+        await page.getByTestId('settings-back').click()
+        await expect(question).toBeVisible()
+        await keep()
+
+        // The Back of the browser
+        await page.evaluate(() => window.history.back())
+        await expect(question).toBeVisible()
+        await keep()
+
+        await page.getByTestId('settings-back').click()
+        await button(page, 'Discard').click()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+
+        // Nothing of it was saved, and after a save there is no question
+        await settingsLink(page, ...LABELS).click()
+        await expectNames(page, [])
+        await chooseSizes(page)
+        await saveAll(page)
+        await page.getByTestId('settings-back').click()
+        await expect(page.getByTestId('settings-index')).toBeVisible()
+        await expect(question).toHaveCount(0)
+    })
+
     test('a row that is removed here while another device changes it goes away', async ({
         page,
         newMember,
