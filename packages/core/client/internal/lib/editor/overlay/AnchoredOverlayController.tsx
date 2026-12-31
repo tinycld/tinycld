@@ -8,6 +8,7 @@ import {
     Platform,
     ScrollView,
     StyleSheet,
+    useWindowDimensions,
     View,
     type ViewInstance,
 } from 'react-native'
@@ -214,14 +215,18 @@ function ScreenOverlayLayer({ children }: { children: React.ReactNode }) {
     return <ParentLayer>{children}</ParentLayer>
 }
 
-/** A layer over the parent, in which a place has the coordinates of the window. The parent can start below a header. */
+/**
+ * A layer over the parent, in which a place has the coordinates of the window. The parent can start below a header, and
+ * it can end above a tab bar.
+ */
 function ParentLayer({ children }: { children: React.ReactNode }) {
     const layer = useRef<ViewInstance | null>(null)
     const [origin, setOrigin] = useState<{ left: number; top: number } | null>(null)
+    const { width, height } = useWindowDimensions()
     const measure = () =>
         layer.current?.measureInWindow((x, y) => setOrigin({ left: 0 - x, top: 0 - y }))
     const contents = origin ? (
-        <View style={[StyleSheet.absoluteFill, origin]} pointerEvents="box-none">
+        <View style={{ position: 'absolute', ...origin, width, height }} pointerEvents="box-none">
             {children}
         </View>
     ) : null
