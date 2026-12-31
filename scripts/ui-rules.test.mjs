@@ -110,6 +110,7 @@ test('a part that a condition shows gets isVisible', () => {
         ],
         [
             'const n = <View>{custom ?? <Fallback />}</View>',
+            "const p = <Text>{Array.from(names).join(', ')}</Text>",
             'const h =<View>{open ? <Text>{label}</Text> : null}</View>',
             'const i = <View>{dot ? <View style={style} /> : icon}</View>',
             'const j = <Panel icon={open && <Dot />} />',

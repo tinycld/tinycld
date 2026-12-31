@@ -35,18 +35,19 @@ async function boxOf(locator: Locator) {
     return box
 }
 
-/** The height of all rows: a row outside the screen is not in the page. */
+/**
+ * The height of all rows: a row outside the screen is not in the page. It finds the row and reads in one task of the
+ * page: the list takes a row away while it draws again, and a row that is gone has no box around it.
+ */
 const heightOfRows = (page: Page) =>
-    rows(page)
-        .first()
-        .evaluate(element => {
-            let box = element.parentElement
-            while (box !== null && box.scrollHeight <= box.clientHeight + 1_000) {
-                box = box.parentElement
-            }
-            if (box === null) throw new Error('the list does not scroll')
-            return box.scrollHeight
-        })
+    rows(page).evaluateAll(([element]) => {
+        let box = element?.parentElement ?? null
+        while (box !== null && box.scrollHeight <= box.clientHeight + 1_000) {
+            box = box.parentElement
+        }
+        if (box === null) throw new Error('the list does not scroll')
+        return box.scrollHeight
+    })
 
 async function addShared(page: Page, name: string) {
     await button(page, 'New label').click()

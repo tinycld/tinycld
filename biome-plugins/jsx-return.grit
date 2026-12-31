@@ -36,7 +36,11 @@ pattern block() {
 or {
     // A function between the call and the JSX has its own return, as a handler or a row renderer has
     JsCallExpression(callee = $callee) as $call where {
-        $callee <: r"(?s)(?:.*\.(?:map|flatMap)|Array\.from)",
+        // `Array.from` makes a list of parts only with a second argument, the function
+        or {
+            $callee <: r"(?s).*\.(?:map|flatMap)",
+            and { $callee <: r"Array\.from", $call <: r"(?s).*=>.*" }
+        },
         $call <: within or { JsxExpressionChild(), JsxExpressionAttributeValue() } as $box,
         $box <: contains $call until or { JsArrowFunctionExpression(), JsFunctionExpression() },
         register_diagnostic(

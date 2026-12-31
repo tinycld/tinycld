@@ -7,6 +7,8 @@ order: 1
 
 A new server has no user. The first person to set it up becomes the owner.
 
+Keep the clock of the server correct with a time service (NTP), because the app deletes old entries by the clock.
+
 ## To create the owner
 
 1. Start the server. It writes one line with a setup link to its log.
