@@ -103,7 +103,7 @@ export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync
 }
 
 /**
- * Parts of the errors of Ferrobase and of core when a try passes a limit of real time, or waits too long for a place. A busy machine
+ * Parts of the errors of Ferrobase when a try passes a limit of real time, or waits too long for a place. A busy machine
  * gives them. The codes are for a job that puts only the code of an error in its own error.
  */
 const LIMITS_OF_TIME = [
@@ -121,12 +121,23 @@ const LIMITS_OF_TIME = [
     'hook_timeout',
     'server_busy',
     'transaction_closed',
-    // `withinTime` of core: the function of a package gave no answer in its limit
-    'TimeoutError: The work took too long',
 ]
 
 /** Whether the text has an error that a busy machine gives, and a later try does not. */
 export const isLimitOfTime = (text: string) => LIMITS_OF_TIME.some(part => text.includes(part))
+
+/** The error of `withinTime`: the function of a package gave no answer in the limit of core. */
+const SLOW_PACKAGE = 'TimeoutError: The work took too long'
+
+/**
+ * The tries of a job that can end with `SLOW_PACKAGE`. A function that never answers must fail the test, and the last try
+ * does not show it: the job that starts rules has five tries, and in the last one it gives up with no error.
+ */
+const SLOW_TRIES = 2
+
+/** Whether a busy machine can be the cause of the failed try, so that the job gets its next one. */
+const isFromBusyMachine = ({ error, tries }: { error: string; tries: number }) =>
+    isLimitOfTime(error) || (error.includes(SLOW_PACKAGE) && tries <= SLOW_TRIES)
 
 const JOBS_COLUMNS = ['id', 'name', 'error', 'run_at', 'state', 'attempts']
 const JOBS_STATES = ['failed', 'replaced', 'running', 'waiting']
@@ -163,7 +174,7 @@ export function checkJobsTable(path: string): void {
  */
 function failedJobs(database: DatabaseSync) {
     const found = database.prepare(
-        `SELECT id, name, error, run_at, state FROM _jobs
+        `SELECT id, name, error, run_at, state, attempts FROM _jobs
         WHERE state = 'failed' OR (state = 'waiting' AND attempts > 0) ORDER BY run_at`
     )
     const all = found.all().map(row => ({
@@ -171,6 +182,7 @@ function failedJobs(database: DatabaseSync) {
         name: String(row.name),
         error: String(row.error),
         at: Number(row.run_at),
+        tries: Number(row.attempts),
         isWaiting: row.state === 'waiting',
     }))
     return {
@@ -248,7 +260,7 @@ export async function settleJobs(
             for (const { id } of lost) known.failed.add(id)
             const defect =
                 lost.find(({ error }) => !isExpected(error)) ??
-                waiting.find(({ error }) => !isLimitOfTime(error) && !isExpected(error))
+                waiting.find(job => !isFromBusyMachine(job) && !isExpected(job.error))
             if (defect !== undefined) {
                 const what = defect.isWaiting ? 'failed' : 'failed and has no more tries'
                 throw new Error(`${defect.name} ${what}: ${defect.error}`)

@@ -17,8 +17,10 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 const SERVER = `
 import { hooks, jobs, kv, routes } from 'ferrobase:server'
 
-jobs.define('widgets.work', async ({ payload: { name, failures, error }, job, db }) => {
+jobs.define('widgets.work', async ({ payload: { name, failures, error, slow }, job, db }) => {
     await kv.set(name, job.attempt)
+    // The error of the function withinTime of core
+    if (slow && job.attempt <= failures) throw new DOMException(slow, 'TimeoutError')
     if (job.attempt <= failures) throw new Error(error)
     if (name === 'parent') await jobs.enqueue('widgets.work', { name: 'child', failures: 1, error })
     if (name === 'endless') await jobs.enqueue('widgets.work', { name, failures, error })
@@ -144,17 +146,33 @@ test.each([
     expect(isLimitOfTime(text)).toBe(true)
 })
 
-test('the limit of core for the function of a package gets the next tries, and is a defect after the last', async () => {
-    const error = await withinTime(1, () => new Promise(() => {})).catch(String)
-    await start('slow package', { failures: 1, error })
+test('a function of a package can be slow two times, and one that never answers fails the test', async () => {
+    const slow = 'The work took too long.'
+    await expect(withinTime(1, () => new Promise(() => {}))).rejects.toMatchObject({
+        name: 'TimeoutError',
+        message: slow,
+    })
+    await start('slow package', { failures: 2, slow })
     await settleJobs(server)
-    expect(await runsOf('slow package')).toBe(2)
+    expect(await runsOf('slow package')).toBe(3)
 
-    await start('always slow package', { failures: 5, error })
+    // A job can give up well in its last try, so the test must not wait for that
+    await start('no answer', { failures: 4, slow })
     await expect(settleJobs(server)).rejects.toThrow(
-        /widgets\.work failed and has no more tries: .*The work took too long/
+        /widgets\.work failed: TimeoutError: The work took too long/
     )
-    expect(await runsOf('always slow package')).toBe(5)
+    expect(await runsOf('no answer')).toBe(3)
+    await settleJobs(server, { expected: slow })
+
+    await start('no more tries', { failures: 5, slow })
+    for (let tries = 1; tries <= 5; tries++) {
+        await server.jobs.idle()
+        expect(await runsOf('no more tries')).toBe(tries)
+        await server.clock.advance(5 * 60_000)
+    }
+    await expect(settleJobs(server)).rejects.toThrow(
+        /widgets\.work failed and has no more tries: TimeoutError/
+    )
 })
 
 const COLUMNS = 'id, name, error, run_at, attempts'
