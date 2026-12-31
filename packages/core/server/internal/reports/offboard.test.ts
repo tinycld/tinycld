@@ -808,21 +808,15 @@ describe('a seed that deletes a user with a shared draft report', () => {
 
     const RESTRICT = /seed_failed[\s\S]*onDelete restrict/
 
-    // Each run builds the server code again, which is most of the time here. So each test starts with the data of a run
-    // that all of them need
+    // Each run builds the server code again, which is most of the time here. So each test starts with kept data: that of
+    // the first run, or that of the first failed run
     let seeded: ReturnType<typeof seededApp>
     let afterMake: () => void
-    let afterFailure: () => void
 
     beforeAll(() => {
         seeded = seededApp(MAKE)
         seeded.run()
         afterMake = seeded.keep()
-        // The delete commits before the removal of the row, so the failed run leaves the user marked deleted
-        seeded.change(DELETE)
-        expect(seeded.run).toThrow(RESTRICT)
-        expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
-        afterFailure = seeded.keep()
     })
 
     afterAll(() => {
@@ -850,23 +844,43 @@ describe('a seed that deletes a user with a shared draft report', () => {
         expect(seeded.people()).toEqual([])
     })
 
-    test.each([
-        ['the same seed', DELETE],
-        // It must remove the old row first
-        ['a seed that makes the user again', MAKE],
-    ])('after it failed with a shared draft, %s fails too', (_name, body) => {
-        afterFailure()
-        seeded.change(body)
-        expect(seeded.run).toThrow(RESTRICT)
-        expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
-    })
+    describe('it fails with a shared draft', () => {
+        let afterFailure: () => void
 
-    test('after it failed with a shared draft, a seed that deletes the draft passes', () => {
-        afterFailure()
-        seeded.change(REPAIR)
-        seeded.run()
-        expect(seeded.reports()).toEqual([HANDED_ON])
-        expect(seeded.rowsOf('SELECT id FROM users WHERE deleted = 1')).toEqual([])
+        beforeAll(() => {
+            afterMake()
+            // The delete commits before the removal of the row, so the failed run leaves the user marked deleted
+            seeded.change(DELETE)
+            expect(seeded.run).toThrow(RESTRICT)
+            expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
+            afterFailure = seeded.keep()
+        })
+
+        const allRows = () =>
+            ['users', 'core_reports', 'core_report_shares'].map(table =>
+                seeded.rowsOf(`SELECT * FROM ${table} ORDER BY id`)
+            )
+
+        // Nothing changes, so a seed can repair it after any number of these runs
+        test.each([
+            ['the same seed', DELETE],
+            // It must remove the old row first
+            ['a seed that makes the user again', MAKE],
+        ])('%s then fails too, and changes nothing', (_name, body) => {
+            afterFailure()
+            const before = allRows()
+            seeded.change(body)
+            expect(seeded.run).toThrow(RESTRICT)
+            expect(allRows()).toEqual(before)
+        })
+
+        test('a seed that deletes the draft then passes', () => {
+            afterFailure()
+            seeded.change(REPAIR)
+            seeded.run()
+            expect(seeded.reports()).toEqual([HANDED_ON])
+            expect(seeded.rowsOf('SELECT id FROM users WHERE deleted = 1')).toEqual([])
+        })
     })
 })
 

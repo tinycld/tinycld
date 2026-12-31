@@ -202,7 +202,7 @@ const reader = { db: fillFarm(new DatabaseSync(':memory:'), farm), seen: seenOf(
 
 const totals = new Map<string, unknown>()
 
-/** The total of the other report. Many figures open it with the same params, so it runs one time for each of them. */
+/** The total of the other report. Many figures open it with the same params, so it runs one time for each set of params. */
 async function totalWith(params: unknown) {
     const key = JSON.stringify(params)
     if (!totals.has(key)) {
