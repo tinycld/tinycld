@@ -27,10 +27,17 @@ function monitor(first: Status = 'open') {
     let status = first
     let isActive = true
     const probe = vi.fn<() => Promise<void>>(() => Promise.resolve())
-    const stop = startConnectionMonitor({ status: () => status, probe, isActive: () => isActive })
+    const onServerBack = vi.fn<() => void>()
+    const stop = startConnectionMonitor({
+        status: () => status,
+        probe,
+        isActive: () => isActive,
+        onServerBack,
+    })
     onTestFinished(stop)
     return {
         probe,
+        onServerBack,
         stop,
         become: (next: Status) => {
             status = next
@@ -105,6 +112,31 @@ it('finds that the server is back, also when nothing else asks', async () => {
     await vi.advanceTimersByTimeAsync(2 * MONITOR_TICK_MS)
     expect(probe).toHaveBeenCalled()
     expect(isReachable()).toBe(true)
+})
+
+it('tells one time that the server is back, after a check that failed', async () => {
+    const { become, probe, onServerBack } = monitor()
+    probe.mockRejectedValueOnce(new Error('no answer'))
+    become('closed')
+    await vi.advanceTimersByTimeAsync(MONITOR_TICK_MS)
+    expect(onServerBack).not.toHaveBeenCalled()
+    // The next checks answer while the connection is still lost
+    await vi.advanceTimersByTimeAsync(3 * FIRST_PAUSE_MS)
+    expect(onServerBack).toHaveBeenCalledTimes(1)
+})
+
+it('tells that the server is back when a request had called it down', async () => {
+    const { onServerBack } = monitor()
+    useConnectivityStore.getState().setServerReachable(false)
+    await vi.advanceTimersByTimeAsync(2 * MONITOR_TICK_MS)
+    expect(onServerBack).toHaveBeenCalledTimes(1)
+})
+
+it('tells nothing of a server that never failed to answer', async () => {
+    const { become, onServerBack } = monitor()
+    become('connecting')
+    await vi.advanceTimersByTimeAsync(3 * FIRST_PAUSE_MS)
+    expect(onServerBack).not.toHaveBeenCalled()
 })
 
 it('asks nothing while the device has no network', async () => {

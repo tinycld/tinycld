@@ -18,6 +18,8 @@ interface MonitorOptions {
     probe: () => Promise<void>
     /** False while the app is in the background. It then asks nothing. */
     isActive: () => boolean
+    /** A health check got an answer after one that failed, or after a request called the server down. */
+    onServerBack: () => void
 }
 
 /** The server answered a health check. */
@@ -32,7 +34,12 @@ export function recordServerAnswer(): void {
  * While the connection is lost or the server is called down, it asks the server itself. Without that, a loss of the
  * connection alone tells the app nothing: a write waits up to 60 seconds for the connection, and no request fails.
  */
-export function startConnectionMonitor({ status, probe, isActive }: MonitorOptions): () => void {
+export function startConnectionMonitor({
+    status,
+    probe,
+    isActive,
+    onServerBack,
+}: MonitorOptions): () => void {
     const tracker = createConnectionTracker()
     let isStopped = false
     let isProbing = false
@@ -59,9 +66,11 @@ export function startConnectionMonitor({ status, probe, isActive }: MonitorOptio
         isProbing = false
         if (isStopped) return
         if (isAnswered) {
+            const isBack = failures > 0 || !useConnectivityStore.getState().isServerReachable
             failures = 0
             shortenPause()
             recordServerAnswer()
+            if (isBack) onServerBack()
             return
         }
         failures += 1

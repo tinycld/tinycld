@@ -147,6 +147,7 @@ function FirstOwnerForm(link: FirstOwnerLink) {
             <SubmitButton
                 testID="setup-submit"
                 label="Create the owner"
+                isSignIn
                 isBusy={isBusy}
                 onPress={submit}
             />

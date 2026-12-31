@@ -141,27 +141,27 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
     let problem: SessionProblem | null = null
     /** Of the last attempt. `problem` is the one that the app shows. */
     let failure: SessionProblem | null = null
-    // `start` can keep the failure of its first read of a store, and give it again at each call. `accessToken` asks the
-    // server again, so after a failure of a store each attempt takes it, also when a failure of the network came between
-    let hasStoreFailed = false
+    // Only the first attempt calls `start`. A later `start` is the "try again" of a person: it ends the wait that the
+    // client makes after failed renewals, and the server permits only some lost answers of one token. `start` can also
+    // keep the failure of its read of a store. `accessToken` asks the server again, and keeps the wait.
+    let hasStarted = false
     let loggedCode: string | null = null
     let isClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
 
     /** One attempt. The answer tells why the user is not known, when that is so after it. */
     async function attempt(): Promise<SessionProblem> {
+        const isFirst = !hasStarted
+        hasStarted = true
         try {
-            await (hasStoreFailed ? auth.accessToken() : auth.start())
+            await (isFirst ? auth.start() : auth.accessToken())
         } catch (error) {
             // Ferrobase takes each other error for the network
             if (!(error instanceof FerrobaseError)) return 'unreachable'
             // One line, not one for each attempt
             if (error.code !== loggedCode) log.error('core.session.start', error)
             loggedCode = error.code
-            if (error.code === 'storage') {
-                hasStoreFailed = true
-                return 'storage'
-            }
+            if (error.code === 'storage') return 'storage'
         }
         return 'unreachable'
     }

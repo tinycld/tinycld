@@ -180,6 +180,15 @@ test('two lost answers keep the user', async () => {
     expect(await session.auth.listSessions()).not.toEqual([])
 })
 
+// The server permits only some lost answers of one token, so the retries of the start must not end the waits of the client
+test('the retries of a start that gets no answer send nothing while the client waits', async () => {
+    const offline: Fate = () => Promise.reject(new TypeError('no network'))
+    const { seen } = await startWith(...Array<Fate>(20).fill(offline))
+    // Two requests at once, two after the first wait of 4 to 6 s, and the next after a wait of 12 to 18 s
+    await advance(18_000)
+    expect(seen.sent).toBe(4)
+})
+
 test('two answers that are cut at once keep the user, and the next request goes out after a wait', async () => {
     const { seen, session } = await startWith(answerCut, answerCut)
     await untilDone(seen, 2)

@@ -8,6 +8,7 @@ import {
     noticeLabel,
 } from '@tinycld/core/client/internal/lib/connection-indicator'
 import { recordServerAnswer } from '@tinycld/core/client/internal/lib/connection-monitor'
+import { renewSessionNow } from '@tinycld/core/client/internal/lib/renew-session'
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
 import {
@@ -124,6 +125,8 @@ function useConnectionOptions() {
         mutationFn: async () => {
             if (address !== null) await probeServer(address)
             recordServerAnswer()
+            // Not awaited: the server answered, and the client can first wait some seconds of its own
+            renewSessionNow()
         },
         onSuccess: closeOptions,
         // The dialog shows it
