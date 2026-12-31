@@ -49,6 +49,7 @@ const agreeInDialog = (page: Page) => termsDialog(page).getByTestId('pkg-terms-d
 const closeDialog = (page: Page) => termsDialog(page).getByTestId('pkg-terms-dialog-close')
 
 /** A new load at the start of the app. */
+// full load: the app asks for the terms one time for each load
 async function startAgain(page: Page, url = '') {
     await page.goto(`${url}/`)
     await expect(page.getByTestId(/^pkg-active-|^settings-package-terms$/).first()).toBeVisible()
@@ -106,6 +107,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             if (isPhone) await openUserMenu(page)
             await expect(stubNav(page)).toHaveCount(0)
 
+            // full load: the owner types the address, the app has no link to a declined package
             await page.goto(`${url}${TERMS_STUB.path}`)
             await expect(review.getByTestId('pkg-terms-declined')).toBeVisible()
             await expect(review.getByTestId('pkg-terms-decline')).toHaveCount(0)
@@ -196,6 +198,7 @@ test('the start asks one time for each load, and does not interrupt a link', asy
     await expect(termsList(page)).toBeVisible()
 
     // "Not now" on the page of the package is an answer too
+    // full load: a link to the package is one more load
     await page.goto(TERMS_STUB.path)
     await termsReview(page).getByTestId('pkg-terms-later').click()
     await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
@@ -210,6 +213,7 @@ test('only the owner has the list of the terms', async ({ page }) => {
     await openSettings(member.page)
     await expect(settingsLink(member.page, 'Rules')).toBeVisible()
     await expect(settingsLink(member.page, 'App terms')).toHaveCount(0)
+    // full load: the member types the address, the app has no link to it
     await member.page.goto('/a/settings/package-terms')
     await expect(member.page.getByText('Only the owner can change this.')).toBeVisible()
     await expect(termsList(member.page)).toHaveCount(0)
@@ -255,6 +259,7 @@ test('without the file of the terms the package stays closed, and "Try again" ge
     const seenTestIds = await recordTestIds(page)
     // The app waits between its tries for the file, and the test does not
     await page.clock.install()
+    // full load: the file of the terms comes with a load
     await page.goto(`${url}${TERMS_STUB.path}`)
     await expect.poll(() => refused).toBeGreaterThan(0)
     const failure = page.getByTestId('app-failure')
@@ -278,19 +283,27 @@ test('without the server the owner cannot agree and reads why, and can when it i
 }) => {
     const { url } = await startSecondServer()
     const down = await serverSwitch(page)
+    // The app waits longer between its tries at each failure, and the test does not
+    await page.clock.install()
     await login(page, { startAt: `${url}/`, landed: termsList(page) })
     await stubTerms(page).click()
     await expect(agreeInDialog(page)).toBeEnabled()
     const reason = termsDialog(page).getByText(/changes can't be saved right now/)
     await expect(reason).toHaveCount(0)
     await down.start()
-    // The app waits before it says that the server is not there
-    await expect(agreeInDialog(page)).toBeDisabled({ timeout: 10_000 })
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(agreeInDialog(page)).toBeDisabled({ timeout: 500 })
+    }).toPass()
     // One time, although the dialog has two buttons that need the server
     await expect(reason).toHaveCount(1)
     await expect(reason).toBeVisible()
     await down.stop()
-    await expect(agreeInDialog(page)).toBeEnabled({ timeout: 10_000 })
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(agreeInDialog(page)).toBeEnabled({ timeout: 500 })
+    }).toPass()
     await agreeInDialog(page).click()
     await expect(stubState(page)).toHaveText('Accepted')
 })
@@ -331,6 +344,7 @@ test('a decline that ends behind another app does not move the owner', async ({
     await openTermsList(page)
     await expect(stubState(page)).toHaveText('Declined')
     await page.goBack()
+    // the address is the subject: the decline left the history as it was
     await expect(page).toHaveURL(`${url}/a/settings`)
     await page.goBack()
     await expect(packageScreen(page, 'notestub')).toBeVisible()

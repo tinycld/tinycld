@@ -117,6 +117,7 @@ for (const [size, viewport] of [
 
         await page.keyboard.press('ControlOrMeta+s')
         await expect(builder(page)).toBeHidden()
+        // the address is the subject: the saved report has an address of its own
         await expect(page).toHaveURL(/\/a\/reports\/[0-9A-HJKMNP-TV-Z]{26}(\?|$)/)
     })
 }
@@ -143,7 +144,7 @@ test('a catalog that fails to load again keeps the draft', async ({ page, server
         window.dispatchEvent(new Event('visibilitychange'))
     })
     // The first request and its two retries
-    await expect.poll(() => refused, { timeout: 15_000 }).toBe(3)
+    await expect.poll(() => refused).toBe(3)
     await expect(titleInput(page)).toHaveValue('My unsaved work')
 })
 
@@ -182,6 +183,7 @@ test('a person who loses the right to edit keeps the draft and saves a copy', as
     await other.page.getByTestId('report-builder-save-as').click()
     await other.page.getByPlaceholder('Report title').press('Enter')
     await expect(builder(other.page)).toBeHidden()
+    // the address is the subject: the copy is another report
     await expect(other.page).not.toHaveURL(new RegExp(id))
     await other.close()
 })
@@ -220,7 +222,7 @@ test('a save asks when another person changed the report', async ({ page, contex
 
     const change = async (field: string) => {
         const other = await context.newPage()
-        // The context is signed in already
+        // full load: a second tab of the context, which is signed in
         await other.goto(`${HUB}/${id}?edit=1`)
         await addColumn(other, [field])
         await save(other).click()
@@ -252,6 +254,7 @@ test('a save asks when another person changed the report', async ({ page, contex
     await page.getByTestId('report-changed-copy').click()
     await page.getByPlaceholder('Report title').press('Enter')
     await expect(builder(page)).toBeHidden()
+    // the address is the subject: the copy is another report
     await expect(page).not.toHaveURL(new RegExp(id))
 })
 
@@ -267,6 +270,7 @@ test('a second save keeps the title that another person gave', async ({
 
     const theirs = uniqueName('Theirs')
     const other = await context.newPage()
+    // full load: a second tab of the context, which is signed in
     await other.goto(`${HUB}/${id}?edit=1`)
     await titleInput(other).fill(theirs)
     await save(other).click()

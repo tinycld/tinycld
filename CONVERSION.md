@@ -3955,6 +3955,8 @@ test('a setting of the server', async ({ page, startSecondServer }) => {
 - Make a worker fixture or start a server by yourself. Ferrobase will supply the fixture (G26), and the harness then changes in one place.
 - Use a fixed date for a row that must be "late", "open" or "recent".
 
+The lint and `scripts/spec-rules.mjs` refuse the first four. A case that is permitted has its reason in a comment: `// full load:`, `// the address is the subject:` or `// raw write:` (CONTRIBUTING.md has the forms).
+
 **Where a helper goes**
 
 - For the screens of one area or one feature: a file beside its specs, such as `tests/e2e/reports-helpers.ts` or `packages/<name>/tests/helpers.ts`. A helper is a function that takes `page`.

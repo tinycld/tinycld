@@ -380,6 +380,33 @@
         },
         {
             "includes": [
+                "tests/e2e/**/*.ts",
+                "packages/*/tests/**/*.ts",
+                "!tests/e2e/harness/**",
+                "!tests/e2e/frozen-page.spec.ts",
+                "!tests/e2e/public-form-helpers.ts",
+                "!tests/e2e/rendered-html.spec.ts",
+                "!tests/e2e/surface-shell.spec.ts",
+                "!tests/e2e/web-forms-confirmation.spec.ts"
+            ],
+            "plugins": ["./biome-plugins/ferrobase/e2e-waits.grit"]
+        },
+        {
+            "includes": [
+                "tests/e2e/**/*.ts",
+                "packages/*/tests/**/*.ts",
+                "!tests/e2e/harness/**",
+                "!tests/e2e/frozen-page.spec.ts",
+                "!tests/e2e/rendered-html.spec.ts"
+            ],
+            "plugins": ["./biome-plugins/ferrobase/e2e-limits.grit"]
+        },
+        {
+            "includes": ["tests/e2e/**/*.ts", "packages/*/tests/**/*.ts", "!tests/e2e/harness/**"],
+            "plugins": ["./biome-plugins/ferrobase/e2e-server.grit"]
+        },
+        {
+            "includes": [
                 "**/seed.ts",
                 "**/seed-*.ts",
                 "**/seed/**/*.ts",

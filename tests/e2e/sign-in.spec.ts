@@ -191,6 +191,7 @@ for (const { way, press } of [
         const server = await startSecondServer()
         const { email, password } = await newMemberOf(server)
         await requireMfa(server)
+        // full load: the first load of a second server
         await page.goto(server.url)
         await signInWith(page, email, password)
         await page.getByTestId('enroll-totp').click()
@@ -261,8 +262,9 @@ test('with no answer from the server the user can choose another one, and the ap
     await expect(page.getByTestId('server-unreachable')).toBeVisible()
 
     await page.unroute('**/api/auth/refresh')
-    // The app asks again after 1, 2, 4 and 8 s, and then each 15 s, so the next answer can take 15 s
-    await expect(appShell(page)).toBeVisible({ timeout: 20_000 })
+    // The app asks again after 1, 2, 4 and 8 s, and then each 15 s: the answer says when it did
+    await page.waitForResponse('**/api/auth/refresh')
+    await expect(appShell(page)).toBeVisible()
 })
 
 test.describe('on a phone', () => {

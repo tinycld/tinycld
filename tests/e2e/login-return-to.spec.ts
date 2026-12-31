@@ -6,13 +6,15 @@ test('signing in from a deep link lands on the attempted route', async ({ page }
 
     await expect(appShell(page)).toBeVisible()
     // The title comes from the page itself. The address is there before the page is.
-    await expect(page).toHaveTitle('TinyCld: Test Organization — Settings', { timeout: 20_000 })
+    await expect(page).toHaveTitle('TinyCld: Test Organization — Settings')
+    // the address is the subject: the sign-in keeps it
     await expect(page).toHaveURL(/\/a\/settings(?:[/?]|$)/)
 })
 
 test('signing in from a deep link to a settings screen lands on that screen', async ({ page }) => {
     await login(page, { startAt: '/a/settings/profile' })
     await expect(page.getByTestId('profile-name')).toBeVisible()
+    // the address is the subject: the sign-in keeps it
     await expect(page).toHaveURL(/\/a\/settings\/profile(?:[/?]|$)/)
 })
 
@@ -29,5 +31,6 @@ test('signing in at the root still lands on the default package', async ({ page 
     await login(page, { startAt: '/' })
 
     await expect(page.getByTestId('shortcutstub-landing')).toBeVisible()
+    // the address is the subject: the root leads to the address of the package
     await expect(page).toHaveURL(/\/shortcutstub$/)
 })

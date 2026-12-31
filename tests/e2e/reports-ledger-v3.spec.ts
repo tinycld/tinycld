@@ -381,7 +381,7 @@ test.describe('general-ledger: report engine v3', () => {
         try {
             const q = await other.newPage()
             await loginAsShippedOwner(q)
-            // Opening a pasted link is a full load by nature.
+            // full load: a pasted link opens with a load
             await q.goto(link)
             await expect(detailLabels(q)).toHaveText(['Cy', 'Bea', 'Ann', 'Dee'])
         } finally {
@@ -406,7 +406,7 @@ test.describe('general-ledger: report engine v3', () => {
         try {
             const q = await other.newPage()
             await loginAsShippedOwner(q)
-            // Opening a pasted link is a full load by nature.
+            // full load: a pasted link opens with a load
             await q.goto(link.toString())
             await expect(q.getByTestId('report-missing')).toContainText('nosuch')
             await q.getByTestId('report-clear-sort').click()

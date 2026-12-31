@@ -291,6 +291,14 @@ export const steps = [
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['SQL text of the reports', () => run(process.execPath, ['scripts/sql-text.mjs'])],
     [
+        'comments of the e2e specs',
+        () =>
+            run(process.execPath, [
+                'scripts/spec-rules.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
+    [
         'words and help links',
         () =>
             run(process.execPath, ['scripts/app-text.mjs', ...(only === undefined ? [] : [only])]),

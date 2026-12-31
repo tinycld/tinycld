@@ -120,7 +120,7 @@ test('a form in a frame of another site does not take the focus at its load', as
             body: `<button>Of the site</button><iframe title="Form" src="${url}" width="600" height="500"></iframe>`,
         })
     )
-    // The one legitimate goto: the first load of a new context
+    // full load: the first load of a page of another website
     await site.goto('http://localhost:4999/')
     const form = site.frameLocator('iframe[title="Form"]')
     await expect(form.getByRole('heading', { level: 2, name: FIRST })).toBeVisible()
