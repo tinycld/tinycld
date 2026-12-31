@@ -28,6 +28,12 @@ export const CORE_NOTIFICATIONS: NotificationGroup = {
             description: 'When the server cannot delete or check the old submissions of a form.',
             isForAdministrators: true,
         },
+        {
+            type: 'core.upgrade_result',
+            label: 'Automatic updates that fail',
+            description: 'When an automatic update of apps fails, or takes a change back.',
+            isForAdministrators: true,
+        },
     ],
 }
 

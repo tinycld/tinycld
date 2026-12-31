@@ -52,6 +52,7 @@ export const CORE_KINDS: readonly NotificationKind[] = [
         access: 'administrators',
         isMutable: true,
     },
+    { type: 'core.upgrade_result', package: 'core', access: 'administrators', isMutable: true },
     {
         type: 'core.web_form.delivery_failed',
         package: 'core',

@@ -50,6 +50,9 @@
                     "backups"
                 ]
             }
+        },
+        "upgrades": {
+            "resultJob": "core.upgrade-result"
         }
     },
     "dependencies": {
