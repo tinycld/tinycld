@@ -1,22 +1,13 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { afterKeyboard } from '@tinycld/core/client/internal/lib/after-keyboard'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { holdLayerFocus } from '@tinycld/core/client/ui/overlay/focus-holder'
-import { frontLayerId } from '@tinycld/core/client/ui/overlay/front-layer'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { type Ref, useEffect, useRef, useState } from 'react'
-import {
-    Keyboard,
-    Platform,
-    Pressable,
-    Text,
-    type TextInputInstance,
-    type TextInstance,
-    View,
-} from 'react-native'
+import { Pressable, Text, type TextInputInstance, type TextInstance, View } from 'react-native'
 
 const nameOf = ({ name, email }: Person) => name || email || 'No name'
 
@@ -27,39 +18,24 @@ const spokenNameOf = (person: Person) => `${nameOf(person)}${person.isGuest ? ',
 const MOST_SHOWN = 5
 
 /**
- * The search field goes with the choice, and it had the focus. On native the keyboard closes and the sheet moves, so the
- * cursor of the screen reader comes after that. The layer takes the focus first, or Android gives it to a text of the
- * dialog. A question that opened above the dialog in that time keeps both.
+ * Moves the focus to the row of the chosen person: the search field had it, and goes with the choice. The move starts in
+ * the commit that shows the row, and on web it also ends there. The choice sends a request, and its answer can open the
+ * question for a proof: with a later move, the row would take the focus from that question.
  */
-function afterKeyboard(run: () => void) {
-    if (Platform.OS === 'web') return run()
-    const layer = frontLayerId()
-    const land = () => {
-        if (frontLayerId() !== layer) return
-        holdLayerFocus()
-        requestAnimationFrame(run)
-    }
-    if (Keyboard.isVisible()) {
-        const subscription = Keyboard.addListener('keyboardDidHide', () => {
-            subscription.remove()
-            land()
-        })
-    } else requestAnimationFrame(land)
-    Keyboard.dismiss()
-}
-
-/**
- * Moves the focus to the row of the chosen person, in the commit that shows the row. The choice also sends a request, and
- * its answer can open the question for a proof. With a later move, the row would take the focus from that question.
- */
-function useFocusAfterChoice(chosen: Person | undefined, focus: () => void) {
+function useFocusAfterChoice(
+    chosen: Person | undefined,
+    focus: ReturnType<typeof useBoxFocus>['focus']
+) {
     const isOwed = useRef(false)
+    const cancel = useRef(() => {})
     useEffect(() => {
         if (chosen === undefined || !isOwed.current) return
         isOwed.current = false
-        afterKeyboard(focus)
+        cancel.current = afterKeyboard(focus)
     })
+    useEffect(() => () => cancel.current(), [])
     return () => {
+        cancel.current()
         isOwed.current = true
     }
 }
