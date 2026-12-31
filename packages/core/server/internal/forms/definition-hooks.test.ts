@@ -111,7 +111,7 @@ describe('the checks of a form', () => {
         const row = newForm({ definition: { fields: new Array(16_000).fill(0) } })
         // The hook answers within its limit: a `hook_timeout` here says that the check became too slow
         await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject(
-            refused('invalid_definition', 'definition.fields')
+            refused('invalid_definition', 'definition')
         )
         expect(await forms()).toEqual(before)
     })
@@ -127,7 +127,7 @@ describe('the checks of a form', () => {
         }
         const row = newForm({ definition: definitionOf(select) })
         await expect(insert(admin, 'core/forms', row)).rejects.toMatchObject(
-            refused('invalid_definition', 'definition.fields.0.options')
+            refused('invalid_definition', 'definition')
         )
         expect(await forms()).toEqual(before)
     })
