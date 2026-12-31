@@ -191,7 +191,7 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "5ce0e86db893f6d6214e01c9a787ff5133de2036" }
+{ "commit": "3b8d3f3635be14c12f4b3f8b23bc3e920ad54d21" }
 ```
 
 **At this pin, a data directory of an older pin does not start.** The start stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
