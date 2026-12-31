@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { login, PHONE } from './helpers'
 import { pickFile, publishDraft, RESUME, visitAnonymously } from './public-form-helpers'
+import { smallButtons } from './small-targets'
 import {
     addColumn,
     addField,
@@ -15,28 +16,6 @@ import {
 } from './web-forms-helpers'
 
 test.use({ hasTouch: true, isMobile: true })
-
-/** 44 pt, less what the layout rounds away. */
-const SMALLEST = 43.5
-
-/** The buttons under `root` that are smaller than a finger, each with what names it. */
-async function smallButtons(page: Page, root: string): Promise<string[]> {
-    const buttons = page.locator(root).locator('button:visible, [role="button"]:visible')
-    await expect(buttons.first()).toBeVisible()
-    return buttons.evaluateAll(
-        (els, smallest) =>
-            els.flatMap(el => {
-                const { width, height } = el.getBoundingClientRect()
-                if (width >= smallest && height >= smallest) return []
-                const name =
-                    el.getAttribute('data-testid') ??
-                    el.getAttribute('aria-label') ??
-                    el.textContent
-                return [`${name} ${Math.round(width)}x${Math.round(height)}`]
-            }),
-        SMALLEST
-    )
-}
 
 async function newForm(page: Page): Promise<string> {
     await login(page)

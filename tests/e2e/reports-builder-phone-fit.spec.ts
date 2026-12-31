@@ -1,7 +1,16 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './harness/test'
+import { PHONE } from './helpers'
 import { pressToolbar } from './report-view-helpers'
-import { loginAsShippedOwner, openTeamBalance } from './reports-helpers'
+import {
+    addColumn,
+    loginAsShippedOwner,
+    openReportsHub,
+    openTeamBalance,
+    SALES_SOURCE,
+    startReport,
+} from './reports-helpers'
+import { smallButtons } from './small-targets'
 
 /**
  * On a phone the report builder is a full-height sheet over the report. Its title
@@ -45,6 +54,68 @@ async function openPhoneReport(page: Page, size: Size) {
     await page.setViewportSize(size)
     await expect(page.getByTestId('toolbar-more-button')).toBeVisible()
 }
+
+const BUILDER = '[data-testid="report-builder"]'
+// The views of the arrangement are tabs, not buttons
+const CONTROLS = 'button:visible, [role="button"]:visible, [role="tab"]:visible'
+const INPUTS = 'input:visible:not([type="checkbox"])'
+
+async function pickIn(page: Page, trigger: string, key: string) {
+    await page.getByTestId(trigger).click()
+    await page.getByTestId('report-builder-picker').getByTestId(key).click()
+}
+
+test.describe('reports: the builder on a phone has targets for a finger', () => {
+    test.use({ hasTouch: true, isMobile: true })
+
+    test('with a condition, a sort, a group and a formula', async ({ page }) => {
+        await loginAsShippedOwner(page)
+        await openReportsHub(page)
+        await page.setViewportSize(PHONE)
+        await startReport(page, SALES_SOURCE)
+
+        await addColumn(page, ['amount'])
+        await page.getByTestId('report-builder-add-formula').click()
+        await page.getByTestId('report-builder-section-filter').click()
+        await pickIn(
+            page,
+            'report-builder-filter-add-condition',
+            'report-builder-pick-field-customer'
+        )
+        await page.getByTestId('report-builder-filter-add-group').click()
+        await page.getByTestId('report-builder-section-group').click()
+        await page.getByTestId('report-builder-group-add').click()
+        await page.getByTestId('report-builder-group-0-opening').click()
+        await page.getByTestId('report-builder-sort-add-menu').click()
+        await page.getByRole('menuitem').first().click()
+        await expect(page.getByTestId('report-builder-sort-0')).toBeVisible()
+
+        expect(await smallButtons(page, BUILDER, CONTROLS)).toEqual([])
+        expect(await smallButtons(page, BUILDER, INPUTS)).toEqual([])
+    })
+
+    test('in the share dialog', async ({ page }) => {
+        await loginAsShippedOwner(page)
+        await openTeamBalance(page)
+        await page.setViewportSize(PHONE)
+        await pressToolbar(page, 'report-share-open', 'Share')
+        const dialog = '[data-testid="report-share-dialog"]'
+        expect(await smallButtons(page, dialog, INPUTS)).toEqual([])
+    })
+
+    test('with a layout and its arrangement', async ({ page }) => {
+        await loginAsShippedOwner(page)
+        await openReportsHub(page)
+        await page.setViewportSize(PHONE)
+        await startReport(page, SALES_SOURCE)
+
+        await page.getByTestId('report-builder-section-layout').click()
+        await page.getByTestId('report-builder-layout-add-section').click()
+        await page.getByTestId('report-builder-section-arrange').click()
+        await expect(page.getByTestId('report-builder-arrange-width-mobile')).toBeVisible()
+        expect(await smallButtons(page, BUILDER, CONTROLS)).toEqual([])
+    })
+})
 
 test.describe('reports: the phone builder sheet fits its screen', () => {
     for (const phone of PHONES) {

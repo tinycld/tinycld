@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
@@ -818,6 +819,7 @@ export function ColumnsSection({
     const naturalIds = naturalColumns(choices, columns, detailLabel !== null)
     const addColumnShortcut = useBuilderShortcut('c')
     const addFormulaShortcut = useBuilderShortcut('f')
+    const target = useTouchTarget()
     const onPick = (path: SpecHop[]) => {
         const info = describePath(builder.catalog, builder.base.key, path)
         if (!info) return
@@ -897,6 +899,7 @@ export function ColumnsSection({
                     shortcut={addFormulaShortcut}
                     variant="outline"
                     size="sm"
+                    className={target}
                     onPress={onAddFormula}
                 />
             </View>

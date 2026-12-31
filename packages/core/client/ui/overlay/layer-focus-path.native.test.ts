@@ -72,6 +72,22 @@ it('gives no cursor back below a layer that opened in the commit of the close', 
     expect(restore).not.toHaveBeenCalled()
 })
 
+// A Sheet notes the open layers for its own focus and is one of them: its own entry is not a new layer. The entry stays
+// here. A Sheet takes it away in the commit of the close, and then the time of the note does not show.
+it('gives the cursor back at the close of a layer that is in front itself', () => {
+    const restore = vi.fn()
+    const { rerender } = renderHook(
+        ({ isOpen }) => {
+            useLayerFocus({ isActive: isOpen, container: null, onRestoreFocus: restore })
+            useFrontLayer(true, 'sheet')
+        },
+        { initialProps: { isOpen: true } }
+    )
+    rerender({ isOpen: false })
+    vi.advanceTimersByTime(100)
+    expect(restore).toHaveBeenCalledTimes(1)
+})
+
 it('gives the cursor back when a layer in front only goes before the frame', () => {
     const layer = openLayer()
     const over = openOver()
