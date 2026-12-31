@@ -1,5 +1,5 @@
 import { convert, files, log, type RouteContext } from 'ferrobase:server'
-import { auditEvent } from '@tinycld/core/server/audit'
+import { auditEvent, viaOf } from '@tinycld/core/server/audit'
 import { type Logo, loadBranding } from '@tinycld/core/server/branding'
 import { newTurn } from '@tinycld/core/server/internal/new-turn'
 import { RouteRefused, refusalOf } from '@tinycld/core/server/internal/reports/answers'
@@ -241,11 +241,11 @@ export async function exportRoute(request: Request, ctx: RouteContext): Promise<
     const end = new AbortController()
     const signal = AbortSignal.any([request.signal, end.signal])
     let file: OpenFile | undefined
-    let title = ''
+    let label: string | undefined
     try {
         file = await withinTime(EXPORT_MS, async () => {
             const definition = await readDefinition(request, ctx, body)
-            title = definition.title
+            label = definition.logLabel ?? undefined
             return openFile(body, definition, ctx, signal)
         })
         // Before the answer: nobody gets a file that the log does not have
@@ -254,8 +254,9 @@ export async function exportRoute(request: Request, ctx: RouteContext): Promise<
             verb: 'report.export',
             resourceType: 'core/reports',
             resourceId: reportId,
-            label: title,
+            label,
             actor: ctx.user.id,
+            via: viaOf(ctx.session),
             metadata: { format, rows: file.count },
         })
     } catch (error) {

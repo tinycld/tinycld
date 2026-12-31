@@ -48,6 +48,7 @@ test.each([
         resourceType: 'widgets/parts',
         resourceId: '1',
         actor: null,
+        via: null,
     }
     await expect(auditEvent(db, event)).rejects.toBe(error)
 })

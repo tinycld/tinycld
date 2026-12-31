@@ -1,5 +1,9 @@
 import { newId, type Row } from '@ferrobase/client'
 import {
+    apiTokens,
+    asImpersonator,
+} from '@tinycld/core/server/internal/reports/testing/route-world'
+import {
     type Client,
     insert,
     remove,
@@ -8,7 +12,12 @@ import {
     testClients,
     update,
 } from '@tinycld/core/server/internal/schema-client'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    settleJobs,
+    startCoreServer,
+    startWithJobs,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const REPORTS = 'core/reports'
@@ -23,7 +32,7 @@ let reader: SignedInClient
 let groups: string[]
 
 beforeAll(async () => {
-    server = await startCoreServer()
+    server = await startWithJobs(() => startCoreServer())
     clients = testClients(server)
     const boss = await clients.signIn('owner')
     author = await clients.signIn('member')
@@ -148,6 +157,87 @@ describe('at most 200 shares for each report', () => {
         const added = [...reports.map(report => share(report.id, target)), share(id, target)]
         await expect(author.connection.write(inserts(SHARES, added))).rejects.toMatchObject(tooMany)
         expect(await sharesOf(author, id)).toHaveLength(MOST)
+    })
+})
+
+// A job deletes the draft, and a job has no session: its entry must still say how the last share went
+describe('the entry of a kept draft that a job deletes', () => {
+    type Writer = Pick<SignedInClient, 'fetch'>
+
+    let boss: SignedInClient
+    let editor: Awaited<ReturnType<TestServer['signInAs']>>
+
+    beforeAll(async () => {
+        boss = await clients.signIn('owner')
+        editor = await server.signInAs('user@tinycld.org')
+    })
+
+    const write = async ({ fetch }: Writer, ops: object[]) => {
+        const answer = await fetch('/api/ferrobase/v1/records/write', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'Idempotency-Key': newId() },
+            body: JSON.stringify({ ops }),
+        })
+        expect(answer.status, await answer.text()).toBe(200)
+        await settleJobs(server)
+    }
+
+    /** A draft of a removed person, with an editor share of `editor`. */
+    async function keptDraft() {
+        const leaver = await clients.signIn('member')
+        const id = newId()
+        const shareId = newId()
+        await leaver.connection.write(
+            [
+                ...inserts(REPORTS, [{ ...reportRow(id), owner: leaver.id }]),
+                ...inserts(SHARES, [
+                    { id: shareId, report: id, user: editor.id, role: 'editor' as const },
+                ]),
+            ],
+            { jsonFields: new Set(['spec']) }
+        )
+        leaver.connection.close()
+        const removed = await boss.fetch(`/api/auth/admin/users/${leaver.id}`, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+        })
+        expect(removed.status, await removed.text()).toBe(200)
+        return { id, shareId }
+    }
+
+    const entriesOf = async (id: string) =>
+        (await rows(boss, 'core/audit_logs')).filter(
+            entry => entry.resource_id === id && entry.verb === 'deleted'
+        )
+
+    const unshare = (shareId: string) => ({ op: 'delete', collection: SHARES, id: shareId })
+    const publish = (id: string, published: boolean) => ({
+        op: 'update',
+        collection: REPORTS,
+        id,
+        set: { published },
+    })
+
+    const sessions: [string | null, () => Promise<Writer>][] = [
+        ['api_token', async () => (await apiTokens(server))(['read', 'write'])],
+        ['impersonation', () => asImpersonator(server)],
+        [null, async () => editor],
+    ]
+
+    test.each(sessions)('the last share goes by a session of %s', async (via, sessionOf) => {
+        const { id, shareId } = await keptDraft()
+        await write(await sessionOf(), [unshare(shareId)])
+        expect(await entriesOf(id)).toEqual([expect.objectContaining({ actor: editor.id, via })])
+    })
+
+    test.each(sessions)('a session of %s unpublishes it', async (via, sessionOf) => {
+        const { id, shareId } = await keptDraft()
+        await write(editor, [publish(id, true)])
+        await write(editor, [unshare(shareId)])
+        expect(await entriesOf(id)).toEqual([])
+        await write(await sessionOf(), [publish(id, false)])
+        expect(await entriesOf(id)).toEqual([expect.objectContaining({ actor: editor.id, via })])
     })
 })
 
