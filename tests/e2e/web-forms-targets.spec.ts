@@ -111,4 +111,6 @@ test('the rules and the publish tab of the builder', async ({ page }) => {
     await pick(page, 'form-action-target-0-0', 'note')
     await pick(page, 'form-action-kind-0-0', 'set_value')
     expect(await smallButtons(page, EDITOR)).toEqual([])
+    // The value that the action sets
+    expect(await smallButtons(page, EDITOR, 'input:visible:not([type="checkbox"])')).toEqual([])
 })

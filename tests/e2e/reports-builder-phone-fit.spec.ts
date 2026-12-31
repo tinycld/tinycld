@@ -4,6 +4,7 @@ import { PHONE } from './helpers'
 import { pressToolbar } from './report-view-helpers'
 import {
     addColumn,
+    chooseOption,
     loginAsShippedOwner,
     openReportsHub,
     openTeamBalance,
@@ -76,6 +77,15 @@ test.describe('reports: the builder on a phone has targets for a finger', () => 
 
         await addColumn(page, ['amount'])
         await page.getByTestId('report-builder-add-formula').click()
+        // A list value and a text value, each with an input of its own
+        const formula = 'report-builder-column-2-formula'
+        await chooseOption(page, `${formula}-root-part`, 'if')
+        await chooseOption(page, `${formula}-0-part`, 'in')
+        await chooseOption(page, `${formula}-0-0-part`, 'path')
+        await pickIn(page, `${formula}-0-0-path`, 'report-builder-pick-field-customer')
+        await chooseOption(page, `${formula}-1-part`, 'text')
+        await expect(page.getByTestId(`${formula}-0-1-list`)).toBeVisible()
+        await expect(page.getByTestId(`${formula}-1-text`)).toBeVisible()
         await page.getByTestId('report-builder-section-filter').click()
         await pickIn(
             page,
@@ -108,9 +118,19 @@ test.describe('reports: the builder on a phone has targets for a finger', () => 
         await openReportsHub(page)
         await page.setViewportSize(PHONE)
         await startReport(page, SALES_SOURCE)
+        // A computed row can have its own formula in a column of amounts
+        await addColumn(page, ['amount'])
 
         await page.getByTestId('report-builder-section-layout').click()
         await page.getByTestId('report-builder-layout-add-section').click()
+        await page.getByTestId('report-builder-layout-add-row').click()
+        await expect(page.getByTestId('report-builder-layout-1-cell-amount-add')).toBeVisible()
+        expect(await smallButtons(page, BUILDER, CONTROLS)).toEqual([])
+        // With a column formula, the row can drop its formula for the other columns
+        await page.getByTestId('report-builder-layout-1-cell-amount-add').click()
+        expect(await smallButtons(page, BUILDER, CONTROLS)).toEqual([])
+        await page.getByTestId('report-builder-layout-1-formula-remove').click()
+        await expect(page.getByTestId('report-builder-layout-1-formula-add')).toBeVisible()
         await page.getByTestId('report-builder-section-arrange').click()
         await expect(page.getByTestId('report-builder-arrange-width-mobile')).toBeVisible()
         expect(await smallButtons(page, BUILDER, CONTROLS)).toEqual([])
