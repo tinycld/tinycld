@@ -26,7 +26,7 @@ import {
 import { authorizationOf, deleteUser, type NewMember, renameElsewhere } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
-import { layoutSizeOf, navigateToPackage, PHONE } from './helpers'
+import { layoutSizeOf, navigateToPackage, openSettings, PHONE } from './helpers'
 import { addNotes, notesOf } from './note-stub'
 
 const bell = (page: Page) => page.getByTestId('notification-bell')
@@ -259,7 +259,7 @@ test('a change to a comment stays when another browser deletes the thread', asyn
     await other.close()
 })
 
-test('a reply stays when its thread is deleted while the drawer is closed, on a phone', async ({
+test('a reply stays when its thread is deleted while the person is elsewhere, on a phone', async ({
     page,
     browser,
     newMember,
@@ -267,18 +267,20 @@ test('a reply stays when its thread is deleted while the drawer is closed, on a 
     const ann = await newMember()
     await startNote(page, ann)
     await addComment(page, 'A point')
-    const other = await openAs(browser, ann)
-    await navigateToPackage(other.page, 'notestub')
-    await other.page.setViewportSize(PHONE)
-    await openComments(other.page)
+    const other = await openSecond(browser, ann)
     await threadButton(other.page, 'Reply to').click()
     await replyField(other.page).fill('Half an answer')
     await other.page.keyboard.press('Escape')
     await expect(drawer(other.page)).toHaveCount(0)
+    // The page of the notes goes away, and with it what the drawer knew
+    await openSettings(other.page)
+    await expect(notesOf(other.page)).toHaveCount(0)
 
     await openComments(page)
     await deleteThread(page)
 
+    await other.page.goBack()
+    await other.page.setViewportSize(PHONE)
     await openComments(other.page)
     await expect(other.page.getByTestId('lost-reply')).toContainText('Half an answer')
     await other.close()
