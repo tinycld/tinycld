@@ -11,13 +11,19 @@ import {
     settingStateOf,
 } from '@tinycld/core/client/internal/lib/operator/setting-state'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
 
-type ServerSettingsFormProps = ServerSettingsFormOptions
+interface ServerSettingsFormProps extends ServerSettingsFormOptions {
+    /** In place of the button "Save". */
+    actions?: (form: ReturnType<typeof useServerSettingsForm>) => ReactNode
+    /** In place of the general text about a restart. */
+    pendingText?: string
+}
 
 /** The inputs of a table of settings of the server, and one button that saves them. */
 export function ServerSettingsForm(props: ServerSettingsFormProps) {
-    const { name, fields, entries } = props
+    const { name, fields, entries, actions, pendingText = PENDING_TEXT } = props
     const form = useServerSettingsForm(props)
     const rows = fields.map(field => ({
         field,
@@ -40,16 +46,18 @@ export function ServerSettingsForm(props: ServerSettingsFormProps) {
                     onSubmit={form.save}
                 />
             ))}
-            <Note isVisible={present.some(entry => entry.pending)} text={PENDING_TEXT} />
+            <Note isVisible={present.some(entry => entry.pending)} text={pendingText} />
             <Refusal message={form.refusal} />
             <Refusal message={form.report} />
-            <SaveButton
-                isVisible={present.some(entry => entry.writable)}
-                testID={`${name}-save`}
-                isDisabled={!form.canSave}
-                isSaving={form.isSaving}
-                onPress={form.save}
-            />
+            {actions?.(form) ?? (
+                <SaveButton
+                    isVisible={present.some(entry => entry.writable)}
+                    testID={`${name}-save`}
+                    isDisabled={!form.canSave}
+                    isSaving={form.isSaving}
+                    onPress={form.save}
+                />
+            )}
             {form.proofDialog}
         </View>
     )
