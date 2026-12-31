@@ -1,6 +1,7 @@
 import type { Auth } from '@ferrobase/client/auth'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { getKeyValueStorage } from '@tinycld/core/client/internal/lib/key-value-storage'
+import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { tellAtSignIn } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
 import { whenPageShows } from '@tinycld/core/client/internal/lib/when-page-shows'
 import { useDb } from '@tinycld/core/client/lib/data-context'
@@ -33,29 +34,32 @@ let presses = 0
 const confirmed = new Map<string, number>()
 
 const ownerOf = ({ url, userId }: Press) => `${url} ${userId}`
-/** The store has the time of the last confirmed press, for the other tabs of the browser. */
-const storeKeyOf = (press: Press) => `tinycld_signed_out_everywhere ${ownerOf(press)}`
+/** The time of the last confirmed press of each user in another tab of the browser. */
+const confirmedElsewhere = new Map<string, number>()
+/** Only for the event in the other tabs: the key is removed at once, so no user id stays on the device. */
+const TOLD_KEY = 'tinycld_signed_out_everywhere'
+
+onOtherTabChange((key, value) => {
+    if (key !== TOLD_KEY || value === null) return
+    const [owner, at] = JSON.parse(value) as [string, number]
+    confirmedElsewhere.set(owner, Math.max(at, confirmedElsewhere.get(owner) ?? 0))
+})
 
 function noteConfirmed(press: Press): void {
     const owner = ownerOf(press)
     confirmed.set(owner, Math.max(press.number, confirmed.get(owner) ?? 0))
     try {
-        getKeyValueStorage().setItem(storeKeyOf(press), String(press.at))
+        getKeyValueStorage().setItem(TOLD_KEY, JSON.stringify([owner, press.at]))
+        getKeyValueStorage().removeItem(TOLD_KEY)
     } catch (error) {
         log.warn('core.session.sign-out', 'the other tabs do not learn of the sign-out', { error })
     }
 }
 
 /** Whether the server confirmed a press after this one, of this tab or of another one. */
-function isConfirmedSince(press: Press): boolean {
-    if ((confirmed.get(ownerOf(press)) ?? 0) > press.number) return true
-    try {
-        return Number(getKeyValueStorage().getItem(storeKeyOf(press))) > press.at
-    } catch (error) {
-        log.warn('core.session.sign-out', 'the sign-outs of other tabs are not known', { error })
-        return false
-    }
-}
+const isConfirmedSince = (press: Press) =>
+    (confirmed.get(ownerOf(press)) ?? 0) > press.number ||
+    (confirmedElsewhere.get(ownerOf(press)) ?? 0) > press.at
 
 const isShowing = ({ url, userId }: Press) =>
     currentSession()?.url === url && currentSession()?.auth.user?.id === userId

@@ -436,7 +436,11 @@ test('a later press of another tab that the server confirms takes the failure aw
     await showPage(page, 'visible')
     // A message would show before this page is open
     await openSettingsItem(page, 'Profile')
-    await expect(page.getByTestId('toast-card')).toHaveCount(0)
+    // One look, with no wait: a message goes away by itself after some seconds
+    expect(await page.getByTestId('toast-card').count()).toBe(0)
+    // Nothing of the user stays in the store of the browser for this
+    const keys = await page.evaluate(() => Object.keys(localStorage))
+    expect(keys.filter(key => key.startsWith('tinycld_signed_out_everywhere'))).toEqual([])
 })
 
 test('a user who is signed in again while the request is held reads the failure in the app', async ({
