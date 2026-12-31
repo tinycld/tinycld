@@ -54,7 +54,7 @@ function fileOf(specifier: string, from: string, read: Read, dirs: Packages): st
     // The build gives `undefined` for an optional peer that is not here, so it loads nothing
     const isOptional = text !== specifier
     const name = /^(?:@[^/]+\/)?[^/]+/.exec(text)?.[0] ?? ''
-    if (isOptional && !dirs.has(name)) return
+    if (isOptional && !text.startsWith('.') && !dirs.has(name)) return
     const path = pathOf(text, from, dirs)
     if (path === undefined) return
     const file = [path, `${path}.ts`, `${path}/index.ts`].find(
@@ -179,6 +179,8 @@ describe('the way to the engine', () => {
         '@tinycld/fruit-takeout/lib/none',
         '@tinycld/fruit-takeout/lib/none?optional',
         './none',
+        // A relative path is of no package, so the build does not take it as optional
+        './none?optional',
     ])('stops at %s, which is no file', text => {
         expect(() => fromEntry(`import '${text}'`)).toThrow('which is no file')
     })

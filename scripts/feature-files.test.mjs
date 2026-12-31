@@ -106,6 +106,13 @@ test('a peer that is a library of the root has "*", and another one has an exact
     assert.match(problems[1], /`fruit-parser` needs an exact version/)
 })
 
+test('a library of the root under another name is refused', () => {
+    for (const field of ['dependencies', 'peerDependencies']) {
+        const [problem] = problemsOf(manifest({ [field]: { 'my-react': 'npm:react@18.0.0' } }))
+        assert.match(problem, /`my-react` is `react` under another name/, field)
+    }
+})
+
 test('one commit of a GitHub repo and a version of another npm name are exact', () => {
     const commit = 'f7e2b60d003d87de6a6893d044200ed3f5d8afbe'
     const exact = {

@@ -115,7 +115,14 @@ export function gitProblems(dir, ignored) {
     return [...committed, ...takenBack]
 }
 
+/** The library under another name in `npm:<name>@<version>`, which is a copy of its own too. */
+const ALIASED = /^npm:((?:@[^/]+\/)?[^@]+)/
+
 function versionProblem(field, name, version, pinned) {
+    const aliased = ALIASED.exec(version)?.[1]
+    if (pinned.has(aliased)) {
+        return `package.json: \`${name}\` is \`${aliased}\` under another name, a library of the root package.json. A feature does not name it: a second version is a second copy`
+    }
     if (pinned.has(name)) {
         if (field !== PEERS) {
             return `package.json: \`${name}\` is a library of the root package.json. A feature does not name it: a second version is a second copy`
