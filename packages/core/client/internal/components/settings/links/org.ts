@@ -3,6 +3,7 @@ import {
     Building2,
     CircleUserRound,
     LockKeyhole,
+    RefreshCw,
     ScrollText,
     ShieldCheck,
     Tag,
@@ -63,5 +64,13 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         icon: LockKeyhole,
         group: 'System',
         operatorGroups: ['mfa'],
+    },
+    {
+        id: 'system-updates',
+        path: 'updates',
+        label: 'Automatic updates',
+        icon: RefreshCw,
+        group: 'System',
+        operatorGroups: ['packages', 'settings:upgrades'],
     },
 ]
