@@ -1,3 +1,4 @@
+import type { CommentFilter } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
 import { makeNewRecord, type RecordOfDraft } from '@tinycld/core/client/lib/new-record'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
@@ -10,12 +11,28 @@ interface CommentDraft {
     wantsFocus: boolean
     /** A save runs. It is here and not in the field, because the field can go away and come back before the answer. */
     isSending: boolean
+    /** The text that the field began with: the comment of an edit, else nothing. */
+    original: string
+    /** The document of a reply or an edit that the user started in a drawer. */
+    document?: string
+    /** The chip in which the user opened the field. The thread stays there until the draft ends. */
+    filter?: CommentFilter
+}
+
+/** Where the user opened the field of a reply or an edit. */
+export interface DraftPlace {
+    document: string
+    filter: CommentFilter
+    /** The text of the comment that an edit changes. */
+    body?: string
 }
 
 interface CommentDraftState {
     drafts: Readonly<Record<string, CommentDraft>>
     /** Shows the field of a reply or of an edit. It keeps a text that is there already. */
-    start: (key: string, body?: string) => void
+    start: (key: string, place: DraftPlace) => void
+    /** The threads of these drafts go to the chip of their state again. */
+    unpin: (keys: readonly string[]) => void
     write: (key: string, body: string) => void
     noteFocus: (key: string) => void
     noteSending: (key: string, isSending: boolean) => void
@@ -27,6 +44,7 @@ const fresh = (body: string, wantsFocus: boolean): CommentDraft => ({
     wantsFocus,
     record: makeNewRecord(),
     isSending: false,
+    original: '',
 })
 
 /**
@@ -44,8 +62,16 @@ export const useCommentDraftStore = create<CommentDraftState>()(set => {
         )
     return {
         drafts: {},
-        start: (key, body = '') =>
-            change(key, draft => (draft ? { ...draft, wantsFocus: true } : fresh(body, true))),
+        start: (key, { document, filter, body = '' }) =>
+            change(key, draft => ({
+                ...(draft ?? { ...fresh(body, true), original: body }),
+                wantsFocus: true,
+                document,
+                filter,
+            })),
+        unpin: keys => {
+            for (const key of keys) patch(key, { filter: undefined })
+        },
         write: (key, body) =>
             change(key, draft => (draft ? { ...draft, body } : fresh(body, false))),
         noteFocus: key => patch(key, { wantsFocus: false }),
@@ -62,17 +88,44 @@ const REPLY = 'reply:'
 export const replyKey = (threadId: string) => REPLY + threadId
 export const editKey = (commentId: string) => `edit:${commentId}`
 
-/** One text, because a selector that gives a new list each time would make its component render again without end. */
-const threadsWithReply = ({ drafts }: CommentDraftState) =>
-    Object.keys(drafts)
-        .filter(key => key.startsWith(REPLY))
-        .map(key => key.slice(REPLY.length))
-        .join(' ')
+export const isReplyKey = (key: string) => key.startsWith(REPLY)
+/** The comment or the thread that the key of a draft names. */
+export const idOfKey = (key: string) => key.slice(key.indexOf(':') + 1)
 
-/** The threads with an open field for a reply. */
-export function useThreadsWithReply(): string[] {
-    const ids = useCommentDraftStore(threadsWithReply)
-    return ids === '' ? [] : ids.split(' ')
+/**
+ * The drafts of a document, each as `key=chip=hasTypedText`. One text, because a selector that gives a new list each
+ * time would make its component render again without end, and this one must not change with each letter.
+ */
+const draftsOf =
+    (document: string) =>
+    ({ drafts }: CommentDraftState) =>
+        Object.entries(drafts)
+            .filter(([, draft]) => draft.document === document)
+            .map(([key, { body, original, filter }]) => {
+                const isTyped = body.trim() !== '' && body !== original
+                return `${key}=${filter ?? ''}=${isTyped ? '1' : ''}`
+            })
+            .join(' ')
+
+export interface OpenDraft {
+    key: string
+    filter?: CommentFilter
+    /** It has a text that is lost when nobody sees it. */
+    isTyped: boolean
+}
+
+/** The replies and edits that the user started in this document. */
+export function useDraftsOfDocument(document: string): OpenDraft[] {
+    const text = useCommentDraftStore(draftsOf(document))
+    if (text === '') return []
+    return text.split(' ').map(one => {
+        const [key, filter, isTyped] = one.split('=')
+        return {
+            key,
+            filter: (filter || undefined) as CommentFilter | undefined,
+            isTyped: !!isTyped,
+        }
+    })
 }
 
 /** Saves the text of a draft. The draft goes away only after a save that worked, and `watchSent` tells it. */

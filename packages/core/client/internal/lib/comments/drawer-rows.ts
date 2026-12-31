@@ -51,17 +51,20 @@ export function filterOfThread(
     return null
 }
 
-export const threadIdsOf = (groups: readonly CommentDrawerGroup[]): string[] =>
-    groups.flatMap(({ threads }) => threads.map(({ root }) => root.id))
-
-/** One row for each comment, so that a long thread is also a list of which only a part is on the screen. */
+/**
+ * One row for each comment, so that a long thread is also a list of which only a part is on the screen. `isKept` names
+ * the threads that stay in this chip while the user writes in them, whatever their state is now.
+ */
 export function drawerRows(
     groups: readonly CommentDrawerGroup[],
-    filter: CommentFilter
+    filter: CommentFilter,
+    isKept: (thread: Thread) => boolean = () => false
 ): DrawerRow[] {
     const rows: DrawerRow[] = []
     for (const group of groups) {
-        const threads = group.threads.filter(thread => filterOf(group, thread) === filter)
+        const threads = group.threads.filter(
+            thread => filterOf(group, thread) === filter || isKept(thread)
+        )
         if (threads.length === 0) continue
         rows.push({ kind: 'group', key: `group:${group.key}`, group })
         for (const thread of threads) {

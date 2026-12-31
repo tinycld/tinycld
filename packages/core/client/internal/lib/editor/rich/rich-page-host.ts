@@ -52,8 +52,8 @@ import {
 /** The page answers in some milliseconds. After this time it hangs, and the caller must be able to tell the user. */
 const ANSWER_LIMIT_MS = 3000
 /**
- * The same while the page reads a text. A Markdown just below the limits of the editor (`markdown-fallback.ts`) takes up
- * to 6 s on a fast computer, and the page answers nothing in that time. A phone is about three times slower.
+ * The same while the page reads a text, and answers nothing. The page takes no Markdown above `NATIVE_MAX_WORK` of
+ * `markdown-fallback.ts`, which is about 6 s on a phone by the estimate there.
  */
 const READING_LIMIT_MS = 20_000
 

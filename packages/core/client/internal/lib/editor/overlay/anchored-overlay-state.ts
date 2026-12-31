@@ -91,6 +91,20 @@ export interface ResolvePositionInput {
     popoverWidth: number
     popoverHeightEstimate: number
     gap: number
+    /** The height at the bottom of the screen that the keyboard covers: see `keyboardCover`. */
+    keyboardCover?: number
+}
+
+/**
+ * How much of a window of `windowHeight` the keyboard covers, from `Keyboard.metrics()`. On iOS the window keeps its
+ * height below the keyboard. On Android it can be smaller already, and then the answer is 0.
+ */
+export function keyboardCover(
+    windowHeight: number,
+    keyboard: { screenY: number } | null | undefined
+) {
+    if (!keyboard || keyboard.screenY <= 0) return 0
+    return Math.max(0, windowHeight - keyboard.screenY)
 }
 
 /** On the screen. It has `top` or `bottom`, never both: the edge that is next to the caret. */
@@ -115,13 +129,14 @@ export function resolvePopoverPosition({
     popoverWidth,
     popoverHeightEstimate,
     gap,
+    keyboardCover = 0,
 }: ResolvePositionInput): PopoverPosition {
     const caretTop = webViewOriginY + rect.top
     const caretBottom = caretTop + rect.height
     const lastLeft = Math.max(SCREEN_MARGIN_PX, viewportWidth - popoverWidth - SCREEN_MARGIN_PX)
     const left = Math.min(Math.max(SCREEN_MARGIN_PX, webViewOriginX + rect.left), lastLeft)
 
-    if (caretBottom + gap + popoverHeightEstimate <= viewportHeight) {
+    if (caretBottom + gap + popoverHeightEstimate <= viewportHeight - keyboardCover) {
         return { top: caretBottom + gap, left }
     }
     return { bottom: Math.max(SCREEN_MARGIN_PX, viewportHeight - (caretTop - gap)), left }

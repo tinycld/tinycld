@@ -1,13 +1,14 @@
 import { UI_POPOVER_RESULT } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Dimensions, Platform, StyleSheet, View, type ViewInstance } from 'react-native'
+import { Dimensions, Keyboard, Platform, StyleSheet, View, type ViewInstance } from 'react-native'
 import { FullWindowOverlay } from 'react-native-screens'
 import {
     type AnchoredOverlayResponseAction,
     anchoredOverlayReducer,
     decodeUiMessage,
     initialAnchoredOverlayState,
+    keyboardCover,
     type PopoverPosition,
     resolvePopoverPosition,
 } from './anchored-overlay-state'
@@ -156,6 +157,7 @@ export function AnchoredOverlayController({
                 popoverWidth: POPOVER_WIDTH_PX,
                 popoverHeightEstimate: POPOVER_HEIGHT_ESTIMATE_PX,
                 gap: POPOVER_GAP_PX,
+                keyboardCover: keyboardCover(viewportHeight, Keyboard.metrics()),
             })
             setPlace({ requestId, at })
         })

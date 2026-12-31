@@ -8,10 +8,16 @@ import {
     GroupHeader,
     ThreadFooter,
 } from '@tinycld/core/client/internal/components/comments/CommentThread'
-import { LostReplies } from '@tinycld/core/client/internal/components/comments/LostReplies'
+import { HiddenDrafts } from '@tinycld/core/client/internal/components/comments/HiddenDrafts'
 import { useListReveal } from '@tinycld/core/client/internal/components/comments/use-list-reveal'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import { LoadingOrFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
+import {
+    editKey,
+    replyKey,
+    useCommentDraftStore,
+    useDraftsOfDocument,
+} from '@tinycld/core/client/internal/lib/comments/draft-store'
 import {
     type CommentDrawerGroup,
     type CommentFilter,
@@ -20,7 +26,7 @@ import {
     drawerRows,
     filterOfThread,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
-import { useLostThreads } from '@tinycld/core/client/internal/lib/comments/use-lost-threads'
+import { hiddenDrafts } from '@tinycld/core/client/internal/lib/comments/hidden-drafts'
 import { CaretScrollContext } from '@tinycld/core/client/internal/lib/editor/native-host/caret-scroll'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
@@ -28,7 +34,7 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { Drawer, DrawerBackdrop, DrawerContent } from '@tinycld/core/client/ui/drawer'
 import { Sheet } from '@tinycld/core/client/ui/sheet'
-import type { BaseCommentRow } from '@tinycld/core/shared/lib/comments'
+import type { BaseCommentRow, Thread } from '@tinycld/core/shared/lib/comments'
 import { X } from 'lucide-react-native'
 import { type Ref, type RefObject, useEffect, useRef, useState } from 'react'
 import {
@@ -53,6 +59,8 @@ export interface CommentDrawerProps extends CommentActions {
     /** The comments did not load. With `onRetry`, it is the answer of `queryFailure`. */
     isError: boolean
     onRetry: () => void
+    /** The document of the comments. A text that the user writes here shows only with this id. */
+    documentId: string
     /** The author of a comment can edit and delete it. Null for a visitor with no account. */
     currentUserId: string | null
     /** The drawer scrolls to this thread and marks it. */
@@ -61,18 +69,11 @@ export interface CommentDrawerProps extends CommentActions {
     isReadOnly?: boolean
 }
 
-interface ContentProps extends Omit<CommentDrawerProps, 'isOpen'> {
-    /** The deleted threads with a reply of the user that is not sent. */
-    lostThreadIds: readonly string[]
-}
+type ContentProps = Omit<CommentDrawerProps, 'isOpen'>
 
 /** The threads of a document: a panel at the right, or a sheet on a phone. Give it a `key` with the id of the document. */
-export function CommentDrawer({ isOpen, ...props }: CommentDrawerProps) {
+export function CommentDrawer({ isOpen, ...content }: CommentDrawerProps) {
     const isPhone = useBreakpoint() === 'mobile'
-    const { groups, isLoading, isError } = props
-    // Here and not in `Content`, which goes away when the drawer closes
-    const lostThreadIds = useLostThreads({ groups, isReady: !isLoading && !isError })
-    const content = { ...props, lostThreadIds }
     if (isPhone)
         return (
             <Sheet isOpen={isOpen} onClose={content.onClose} label={TITLE} fillsHost>
@@ -111,9 +112,31 @@ function useCommentFilter(groups: readonly CommentDrawerGroup[], focusedThreadId
 
 type CommentRow = Extract<DrawerRow, { kind: 'comment' }>
 
+/** The drafts of the document: which threads they keep in the chip, and which texts no field shows. */
+function useDrafts(props: ContentProps, filter: CommentFilter) {
+    const { documentId, groups, isLoading, isError, isReadOnly = false } = props
+    const drafts = useDraftsOfDocument(documentId)
+    const pinned = new Set(drafts.filter(draft => draft.filter === filter).map(({ key }) => key))
+    const isKept = ({ root, replies }: Thread) =>
+        pinned.has(replyKey(root.id)) ||
+        [root, ...replies].some(({ id }) => pinned.has(editKey(id)))
+    const hidden = hiddenDrafts({ drafts, groups, isReady: !isLoading && !isError, isReadOnly })
+    /** After the user's own Resolve or Reopen, the thread goes to its chip, also with an open field. */
+    const unpin = (threadId: string) => {
+        const thread = groups
+            .flatMap(group => group.threads)
+            .find(({ root }) => root.id === threadId)
+        if (!thread) return
+        const edits = [thread.root, ...thread.replies].map(({ id }) => editKey(id))
+        useCommentDraftStore.getState().unpin([replyKey(threadId), ...edits])
+    }
+    return { isKept, hidden, unpin }
+}
+
 function Content(props: ContentProps) {
-    const { groups, isError, focusedThreadId, onClose, onDelete, lostThreadIds } = props
+    const { groups, isError, focusedThreadId, onClose, onDelete } = props
     const { filter, setFilter } = useCommentFilter(groups, focusedThreadId)
+    const { isKept, hidden, unpin } = useDrafts(props, filter)
     const [deleting, setDeleting] = useState<CommentRow | null>(null)
     const closeButton = useRef<ViewInstance>(null)
     const activeChip = useRef<ViewInstance>(null)
@@ -122,6 +145,7 @@ function Content(props: ContentProps) {
         if (activeChip.current) moveFocus(activeChip.current)
     }
     const moveThread = (move: (threadId: string) => void) => (threadId: string) => {
+        unpin(threadId)
         move(threadId)
         focusChip()
     }
@@ -142,10 +166,11 @@ function Content(props: ContentProps) {
                     onChange={setFilter}
                 />
             </View>
-            <LostReplies threadIds={lostThreadIds} onDiscard={focusChip} />
+            <HiddenDrafts drafts={hidden} onDiscard={focusChip} />
             <CommentList
                 {...props}
                 filter={filter}
+                isKept={isKept}
                 onAskDelete={setDeleting}
                 onResolve={moveThread(props.onResolve)}
                 onReopen={moveThread(props.onReopen)}
@@ -293,8 +318,9 @@ function Chip({ ref, text, isOn, onPress }: ChipProps) {
     )
 }
 
-interface CommentListProps extends Omit<ContentProps, 'lostThreadIds'> {
+interface CommentListProps extends ContentProps {
     filter: CommentFilter
+    isKept: (thread: Thread) => boolean
     onAskDelete: (row: CommentRow) => void
 }
 
@@ -306,8 +332,9 @@ function emptyText(groups: readonly CommentDrawerGroup[], filter: CommentFilter)
 
 /** Only the rows on the screen are in the page: a document can have hundreds of comments. */
 function CommentList(allProps: CommentListProps) {
-    const { isLoading, isError, onRetry, groups, filter, focusedThreadId, ...props } = allProps
-    const rows = drawerRows(groups, filter)
+    const { isLoading, isError, onRetry, groups, isKept, focusedThreadId, ...props } = allProps
+    const { filter } = props
+    const rows = drawerRows(groups, filter, isKept)
     const { list, onLoad } = useScrollToThread(rows, focusedThreadId)
     const hasList = !isLoading && !isError && rows.length > 0
     const reveal = useListReveal(
@@ -375,11 +402,14 @@ function useScrollToThread(rows: readonly DrawerRow[], threadId: string | null) 
 }
 
 interface RowProps
-    extends Omit<CommentListProps, 'isLoading' | 'isError' | 'onRetry' | 'groups' | 'filter'> {
+    extends Omit<CommentListProps, 'isLoading' | 'isError' | 'onRetry' | 'groups' | 'isKept'> {
     row: DrawerRow
 }
 
-function Row({ row, focusedThreadId, currentUserId, isReadOnly = false, ...actions }: RowProps) {
+function Row(rowProps: RowProps) {
+    const { row, focusedThreadId, currentUserId, isReadOnly = false, ...rest } = rowProps
+    const { documentId, filter, ...actions } = rest
+    const place = { document: documentId, filter }
     if (row.kind === 'group') return <GroupHeader group={row.group} onJump={actions.onJump} />
     if (row.kind === 'footer')
         return (
@@ -388,6 +418,7 @@ function Row({ row, focusedThreadId, currentUserId, isReadOnly = false, ...actio
                 isFocused={row.thread.root.id === focusedThreadId}
                 isReadOnly={isReadOnly}
                 actions={actions}
+                place={place}
             />
         )
     return (
@@ -397,6 +428,7 @@ function Row({ row, focusedThreadId, currentUserId, isReadOnly = false, ...actio
             isFocused={row.threadId === focusedThreadId}
             onEdit={actions.onEdit}
             onAskDelete={actions.onAskDelete}
+            place={place}
         />
     )
 }

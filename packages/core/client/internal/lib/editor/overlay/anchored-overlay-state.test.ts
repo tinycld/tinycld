@@ -5,6 +5,7 @@ import {
     anchoredOverlayReducer,
     decodeUiMessage,
     initialAnchoredOverlayState,
+    keyboardCover,
     resolvePopoverPosition,
 } from './anchored-overlay-state'
 
@@ -193,6 +194,21 @@ describe('resolvePopoverPosition', () => {
         expect(top).toBeUndefined()
         // Caret top is 674 + 1 = 675; 874 - (675 - 4) = 203.
         expect(bottom).toBe(203)
+    })
+
+    it('opens above a caret that has no room over the keyboard', () => {
+        const cover = keyboardCover(800, { screenY: 500 })
+        expect(cover).toBe(300)
+        const { top, bottom } = resolvePopoverPosition({ ...base, keyboardCover: cover })
+        expect(top).toBeUndefined()
+        // Still from the bottom of the window: 800 - (300 - 4)
+        expect(bottom).toBe(504)
+    })
+
+    it('takes no room for a keyboard that is away or that the window leaves out', () => {
+        expect(keyboardCover(800, undefined)).toBe(0)
+        expect(keyboardCover(800, { screenY: 0 })).toBe(0)
+        expect(keyboardCover(500, { screenY: 500 })).toBe(0)
     })
 
     it('never runs off the top when the caret is near it', () => {

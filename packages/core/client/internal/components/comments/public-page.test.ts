@@ -10,7 +10,8 @@ import { CommentComposer, CommentMarkdown, CommentText } from '@tinycld/core/cli
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../../../tests/element'
 
-// A visitor with no account has no `DataProvider`. No fixture package has such a page before G33, so these are unit tests.
+// A visitor with no account has no `DataProvider`. No fixture package has such a page: the pin can set the mount of the
+// public pages of a package (G33), and the app does not do it yet. So these are unit tests.
 
 afterEach(() => {
     cleanup()

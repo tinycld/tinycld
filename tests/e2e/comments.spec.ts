@@ -1,6 +1,6 @@
 // Comments, threads and mentions, with the notes of the fixture package `notestub`. `mentions.test.ts` of core has who gets a
 // notification, and `mention-edit.test.ts` has each change of the text in the field.
-import type { Page } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
 import {
     addComment,
@@ -23,7 +23,7 @@ import {
     threadButton,
     withName,
 } from './comment-steps'
-import { authorizationOf, deleteUser, renameElsewhere } from './harness/accounts'
+import { authorizationOf, deleteUser, type NewMember, renameElsewhere } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { holdWrites } from './held-writes'
 import { layoutSizeOf, navigateToPackage, PHONE } from './helpers'
@@ -221,6 +221,122 @@ test('a reply to a deleted thread stays until the user discards it', async ({
     await expect(lost).toHaveCount(0)
     await expect(filter(other.page, /^Open/)).toBeFocused()
     await other.close()
+})
+
+/** The same person in a second browser, at the comments of the note. */
+async function openSecond(browser: Browser, member: NewMember) {
+    const other = await openAs(browser, member)
+    await navigateToPackage(other.page, 'notestub')
+    await openComments(other.page)
+    return other
+}
+
+async function deleteThread(page: Page) {
+    await ownButton(drawer(page), 'Delete').first().click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect(comments(page)).toHaveCount(0)
+}
+
+test('a change to a comment stays when another browser deletes the thread', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const ann = await newMember()
+    await startNote(page, ann)
+    await addComment(page, 'A point')
+    const other = await openSecond(browser, ann)
+    await ownButton(drawer(other.page), 'Edit').click()
+    await field(other.page, 'Edit comment text').fill('A better point')
+    await openComments(page)
+    await deleteThread(page)
+
+    const lost = other.page.getByTestId('lost-edit')
+    await expect(lost).toContainText('This comment was deleted')
+    await expect(lost).toContainText('A better point')
+    await lost.getByRole('button', { name: 'Discard change', exact: true }).click()
+    await expect(lost).toHaveCount(0)
+    await other.close()
+})
+
+test('a reply stays when its thread is deleted while the drawer is closed, on a phone', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const ann = await newMember()
+    await startNote(page, ann)
+    await addComment(page, 'A point')
+    const other = await openAs(browser, ann)
+    await navigateToPackage(other.page, 'notestub')
+    await other.page.setViewportSize(PHONE)
+    await openComments(other.page)
+    await threadButton(other.page, 'Reply to').click()
+    await replyField(other.page).fill('Half an answer')
+    await other.page.keyboard.press('Escape')
+    await expect(drawer(other.page)).toHaveCount(0)
+
+    await openComments(page)
+    await deleteThread(page)
+
+    await openComments(other.page)
+    await expect(other.page.getByTestId('lost-reply')).toContainText('Half an answer')
+    await other.close()
+})
+
+test('a thread that another browser resolves stays while its field is open', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const ann = await newMember()
+    await startNote(page, ann)
+    await addComment(page, 'A point')
+    const other = await openSecond(browser, ann)
+    await threadButton(other.page, 'Reply to').click()
+    await replyField(other.page).fill('Half an ')
+    await openComments(page)
+    await threadButton(page, 'Resolve').click()
+
+    await expect(threadButton(other.page, 'Reopen')).toBeVisible()
+    await replyField(other.page).press('End')
+    await replyField(other.page).pressSequentially('answer')
+    await expect(replyField(other.page)).toHaveValue('Half an answer')
+    // Also after the drawer was closed
+    await other.page.keyboard.press('Escape')
+    await openComments(other.page)
+    await expect(replyField(other.page)).toHaveValue('Half an answer')
+
+    await inDrawer(other.page, 'Cancel').click()
+    await expect(comments(other.page)).toHaveCount(0)
+    await expect(filter(other.page, /^Open/)).toHaveAttribute('aria-pressed', 'true')
+    await other.close()
+})
+
+test('a text stays while the person cannot write, and its field comes back', async ({
+    page,
+    newMember,
+}) => {
+    await startNote(page, await newMember())
+    await addComment(page, 'A point')
+    await openComments(page)
+    await threadButton(page, 'Reply to').click()
+    await replyField(page).fill('Half an answer')
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Only read comments', exact: true }).click()
+    await openComments(page)
+    const lost = page.getByTestId('lost-reply')
+    await expect(lost).toContainText('You cannot write comments here now')
+    await expect(lost).toContainText('Half an answer')
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Write comments', exact: true }).click()
+    await openComments(page)
+    await expect(lost).toHaveCount(0)
+    await expect(replyField(page)).toHaveValue('Half an answer')
 })
 
 test('a person who can only read has no button that changes a comment', async ({
@@ -475,11 +591,11 @@ test('500 comments show only the rows of the screen, on a phone', async ({
     const note = await notesOf(page).getAttribute('id')
     const headers = await authorizationOf(server, member)
     // Parts, because one transaction has a limit
-    for (let first = 1; first <= 500; first += 50) {
+    for (let first = 1; first <= 500; first += 20) {
         const answer = await fetch(`${server.url}/api/notestub/many-comments`, {
             method: 'POST',
             headers,
-            body: JSON.stringify({ note, place: 'title', first, count: 50 }),
+            body: JSON.stringify({ note, place: 'title', first, count: 20 }),
         })
         expect(answer.status).toBe(200)
     }
@@ -494,6 +610,8 @@ test('500 comments show only the rows of the screen, on a phone', async ({
         await page.mouse.wheel(0, 20_000)
         await expect(commentWith(page, 'Comment 500')).toBeInViewport({ timeout: 200 })
     }).toPass()
+    // A list that jumps back after the wheel must make this red
+    await expect(commentWith(page, 'Comment 500')).toBeInViewport()
     expect(await comments(page).count()).toBeLessThan(60)
 })
 

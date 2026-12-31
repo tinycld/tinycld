@@ -33,7 +33,9 @@ You can change and delete only your own comments, with the two buttons beside yo
 
 The notifications of its mentions go away too. A message that a phone or a computer shows already can stay there.
 
-If another person deletes a thread while you write an answer, your text stays at the top of the comments. Copy what you need, then select **Discard reply**.
+While you write an answer or change a comment, another person can delete the thread or the comment. You can also lose the right to write comments. Your text then stays at the top of the comments. Copy what you need, then select **Discard reply** or **Discard change**. When you get the right again, the field comes back with your text.
+
+A thread that another person resolves while you write in it stays where it is until you send or cancel your text.
 
 ## When a person leaves the organization
 

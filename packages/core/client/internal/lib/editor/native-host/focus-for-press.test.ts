@@ -58,11 +58,14 @@ test.each([
     await waitFor(() => expect(focusInput.isReady()).toBe(false))
     const field = getByLabelText('Above')
     if (isBefore) field.focus()
+    let told = Promise.resolve()
     act(() => {
         focusInput.wantForPress()
+        // When the hidden input heard of the press, or the press ended
+        told = focusInput.afterPress()
     })
     if (!isBefore) field.focus()
-    await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+    await act(() => told)
     expect(document.activeElement === field).toBe(!isBefore)
     expect(focusInput.isWanted()).toBe(isBefore)
 })

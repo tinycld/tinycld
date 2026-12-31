@@ -59,6 +59,9 @@ for (const { layout, viewport } of [
         await expect(bodyOf(page)).toContainText('The first text')
         await expect(bodyOf(page)).not.toContainText('and more')
         await expect(storedOf(page)).toHaveText('The first text')
+        // A row comes late, from the copy on the device. A new load reads that copy before it shows the text
+        await page.reload()
+        await expect(bodyOf(page)).toContainText('The first text')
         await expect(page.getByTestId('editor-draft')).toHaveCount(0)
         await editBody(page)
         await expect(bodyField(page)).toHaveText('The first text')
@@ -93,10 +96,13 @@ for (const { kind, mark, enters } of [
             Promise.all(
                 texts.map(text => view.getByText(text, { exact: true }).evaluate(placeOfLetters))
             )
+        // A font that comes later moves the letters
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
         const read = await placesIn(bodyOf(page))
 
         await editBody(page)
-        expect(await placesIn(bodyField(page))).toEqual(read)
+        // The toolbar and the editor take their places some frames after the focus
+        await expect.poll(() => placesIn(bodyField(page))).toEqual(read)
     })
 }
 
@@ -177,6 +183,42 @@ test('⌘K makes a link of the selected text', async ({ page, newMember }) => {
     await saved(saves, '[the plan](https://example.com/plan)')
     await expect(storedOf(page)).toHaveText('[the plan](https://example.com/plan)')
     await expect(bodyOf(page).getByRole('link', { name: 'the plan' })).toBeVisible()
+})
+
+test('Apply keeps an address that did not change, and an empty one removes the link', async ({
+    page,
+    newMember,
+}) => {
+    await openNote(page, await newMember())
+    await editBody(page)
+    await page.keyboard.type('see plan')
+    for (let letter = 0; letter < 'plan'.length; letter += 1) {
+        await page.keyboard.press('Shift+ArrowLeft')
+    }
+    const dialog = page.getByRole('dialog', { name: 'Link', exact: true })
+    const apply = dialog.getByRole('button', { name: 'Apply', exact: true })
+    const links = bodyField(page).getByRole('link')
+    await page.keyboard.press('ControlOrMeta+k')
+    await dialog.getByRole('textbox').fill('https://example.com/plan')
+    await apply.click()
+    await expect(links).toHaveText(['plan'])
+    // The dialog gives the focus back when it is gone
+    await expect(dialog).toHaveCount(0)
+    await expect(bodyField(page)).toBeFocused()
+
+    // A selection that is only in part the link: its address is in the dialog
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(dialog.getByRole('textbox')).toHaveValue('https://example.com/plan')
+    await apply.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(links).toHaveText(['plan'])
+    await expect(bodyField(page)).toBeFocused()
+
+    await page.keyboard.press('ControlOrMeta+k')
+    await dialog.getByRole('textbox').fill('')
+    await apply.click()
+    await expect(links).toHaveCount(0)
 })
 
 /** Pastes a PNG that the page draws, as a browser gives a copied picture. */
