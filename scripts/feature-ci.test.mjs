@@ -36,7 +36,8 @@ test('the workflow builds the bundle of the app with the feature for iOS and And
 // A new clone of a feature has no `tsconfig.ferrobase.json`, and then `ferrobase types` stops (G99)
 test('each job that writes the type files of a new clone does it with the script of core', t => {
     assert.doesNotMatch(workflow, /ferrobase\/ferrobase types/)
-    for (const job of ['native', 'e2e']) assert.match(jobs[job], /run: node scripts\/type-files\.mjs/)
+    for (const job of ['native', 'e2e'])
+        assert.match(jobs[job], /run: node scripts\/type-files\.mjs/)
 
     const scratch = mkdtempSync(join(tmpdir(), 'tinycld-feature-ci-'))
     t.after(() => rmSync(scratch, { recursive: true, force: true }))

@@ -257,7 +257,11 @@ for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}"; do
 done
 ```
 
-A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies. It was not run.
+A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies.
+
+Its job `check` runs `pnpm run check --package <name>`. This also runs the unit tests of core that read all packages (`APP_WIDE_TESTS` of `scripts/check-run.mjs`), and reads the files of the feature repo (`scripts/feature-files.mjs`). Its job `native` builds the iOS and Android bundles of the app with the feature, with Hermes bytecode.
+
+**It did not run on GitHub.** On 2026-12-31, on macOS, a script ran the `run` commands of each job for a small feature with a page, a collection, a migration, a help topic, a unit test, a server test and one spec, with no peer. The actions of GitHub did not run: a local clone replaced each checkout, the app was the commit of the branch and not the one of `v1`, and the Ferrobase build of the pin was in the cache. So these are not proven: the cache and the build of Ferrobase, the install of the build tools and of Chromium on Linux, the clone of a peer, and a feature with `HAS_E2E: 'false'`.
 
 ### The isolation check in the CI of core
 
@@ -421,10 +425,10 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 
 ## Not verified
 
-- A real feature repo in this layout. The real `tinycld` repo with no feature works in it.
-- The native build with a feature clone, and the refused imports in a native build. The app with no feature runs on both platforms (`native-trial.md`).
+- A real feature repo in this layout. The real `tinycld` repo with no feature works in it, and so does the small feature of "The CI of a feature repo".
+- The app with a feature clone on a device, and the refused imports in a native build. The bundles with a feature clone build for both platforms, and the app with no feature runs on both (`native-trial.md`).
 - Biome in a clone that the parent repo ignores.
-- `feature-ci.yml` in a feature repo. The CI of `tinycld`, `scripts/get-ferrobase.mjs` and the build of Ferrobase from source are proven: they passed on the pull request of the base lane (2026-12-22).
+- `feature-ci.yml` on GitHub, in a feature repo. The CI of `tinycld`, `scripts/get-ferrobase.mjs` and the build of Ferrobase from source are proven: they passed on the pull request of the base lane (2026-12-22).
 - Rows 1 to 7 of "Evidence" on Node 26. They ran on Node 24.11.1, which is older than the `>=26` that the client and `tinycld` need. Only row 8 ran on both.
 
 ## Work for other lanes
