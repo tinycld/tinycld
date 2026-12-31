@@ -95,6 +95,16 @@ async function holdRequest(
     return resolve
 }
 
+/** The page is shown or hidden for the app, as after a change of the tab. */
+const showPage = (page: Page, state: DocumentVisibilityState) =>
+    page.evaluate(state => {
+        Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            get: () => state,
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+
 /** The page hears of the changes of another tab only after `releaseTabEvents`. */
 const holdTabEvents = (page: Page) =>
     page.addInitScript(() => {
@@ -305,14 +315,18 @@ test.describe('a sign-out in another tab while the dialog is open', () => {
         const tab = await openDialogAndTab(page, member)
         const onItsWay = Promise.withResolvers<void>()
         const ended = Promise.withResolvers<boolean>()
+        const isHeld = Promise.withResolvers<void>()
         // The press stops the request of the tab (gap G186), so a request that is already on its way to the server is
-        // the one that can end the session first: the test sends it itself
+        // the one that can end the session first: the test sends it itself, with `route.fetch()`
         await tab.route(SIGN_OUT, async route => {
+            isHeld.resolve()
             await onItsWay.promise
-            ended.resolve((await route.fetch()).ok())
+            ended.resolve(route.fetch().then(answer => answer.ok()))
         })
         const sendPress = await holdRequest(page, 'continue')
         await signOut(tab)
+        // A press that comes while the tab still renews its token would stop the sign-out before it goes out
+        await isHeld.promise
         await confirm(page).click()
         await expect(notice(page)).toHaveText(WAITING)
         onItsWay.resolve()
@@ -370,9 +384,15 @@ test('a sign-in in another tab while the request is held leaves the failure in t
     await button(page).click()
     await confirm(page).click()
     await expect(notice(page)).toHaveText(WAITING)
+    // The person goes to the other tab. A browser of a test hides no tab, so the page says it itself
+    await showPage(page, 'hidden')
     await signInWith(tab, email, password)
     await expect(appShell(tab)).toBeVisible()
+    await expect(appShell(page)).toBeVisible()
     const toast = page.getByTestId('toast-card')
+    // A message in a hidden tab would end before anyone reads it
+    await expect(toast).toHaveCount(0)
+    await showPage(page, 'visible')
     await expect(toast).toContainText(
         'The server did not confirm that your other devices are signed out'
     )

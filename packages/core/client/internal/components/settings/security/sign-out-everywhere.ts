@@ -1,6 +1,7 @@
 import type { Auth } from '@ferrobase/client/auth'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { tellAtSignIn } from '@tinycld/core/client/internal/lib/tell-at-sign-in'
+import { whenPageShows } from '@tinycld/core/client/internal/lib/when-page-shows'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
@@ -34,6 +35,23 @@ function noteConfirmed(press: Press): void {
     confirmed.set(owner, Math.max(press.number, confirmed.get(owner) ?? 0))
 }
 
+/** The message in the app, when it is still true and the screen is still of the user of `press`. */
+function showFailure(press: Press): void {
+    const session = currentSession()
+    if (session?.url !== press.url || session.auth.user?.id !== press.userId) return
+    // Here and not before: the server can confirm a later press while this one waits for the sign-in or for the page
+    if ((confirmed.get(ownerOf(press)) ?? 0) > press.number) return
+    showErrorNotice({
+        title: 'The server did not confirm that your other devices are signed out',
+        body: 'Look at Signed-in devices.',
+        operation: 'core.session.sign-out',
+        action: {
+            label: 'Open Signed-in devices',
+            onPress: () => openPage(appHref('settings/security')),
+        },
+    })
+}
+
 /** Tells the user of `press` in the app, now or after the next sign-in. After the sign-in of another user it is too late. */
 function tellInApp(press: Press): void {
     let isDone = false
@@ -42,18 +60,8 @@ function tellInApp(press: Press): void {
         if (isDone || url !== press.url || signedInId === null) return
         isDone = true
         stop()
-        if (signedInId !== press.userId || currentSession()?.url !== url) return
-        // Here and not before: the server can confirm a later press while this one waits for the sign-in
-        if ((confirmed.get(ownerOf(press)) ?? 0) > press.number) return
-        showErrorNotice({
-            title: 'The server did not confirm that your other devices are signed out',
-            body: 'Look at Signed-in devices.',
-            operation: 'core.session.sign-out',
-            action: {
-                label: 'Open Signed-in devices',
-                onPress: () => openPage(appHref('settings/security')),
-            },
-        })
+        if (signedInId !== press.userId) return
+        whenPageShows(() => showFailure(press))
     })
     // The first call comes before `subscribeUsers` gives its answer
     if (isDone) stop()
@@ -92,7 +100,7 @@ export async function signOutEverywhere(auth: Auth): Promise<void> {
     const hasEnded = await isEnded
     if (hasEnded) noteConfirmed(press)
     const isRead = tellOnForm(hasEnded ? ENDED : NOT_ENDED)
-    // A sign-in stopped the request: it takes the form away, also when it is in another tab
+    // A sign-in stopped the request. When it works, it takes the form away, also when it is in another tab
     if (!hasEnded && (!isRead || (await wasStopped))) tellInApp(press)
 }
 
