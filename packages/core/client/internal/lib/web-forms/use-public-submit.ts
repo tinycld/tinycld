@@ -122,12 +122,16 @@ function idsOf(raw: unknown): string[] {
     return raw ? [String(raw)] : []
 }
 
-/** The values of the file fields, which hold local ids, and all other values. */
+/**
+ * The values of the file fields, which hold local ids, and all other values. Only of fields that the form has: after an
+ * owner removed one, the inputs still hold its value, and the server refuses it.
+ */
 function splitValues(form: PublicForm, values: FormValues) {
     const isFile = new Set(
         form.definition.fields.filter(f => f.kind === 'file').map(f => f.key as string)
     )
-    const entries = Object.entries(values)
+    const keys = new Set<string>(form.definition.fields.map(f => f.key))
+    const entries = Object.entries(values).filter(([key]) => keys.has(key))
     const picked = entries
         .filter(([key]) => isFile.has(key))
         .map(([key, value]) => ({ key, ids: idsOf(value) }))
@@ -284,7 +288,10 @@ export function usePublicSubmit(o: {
     const onError = (error: unknown) => {
         // The server can have used up the proof, also when its answer was lost
         pow.spend()
-        if (error instanceof FormRefusal && error.code === 'invalid_stamp') {
+        // The page reads the form again, and the answers of the fields that are still there stay
+        const isOutdated =
+            error instanceof FormRefusal && ['invalid_stamp', 'form_changed'].includes(error.code)
+        if (isOutdated) {
             void queryClient.refetchQueries({ queryKey: publicFormKey(o.token) })
         }
         showFailure(o.host, o.form, o.rhf, error)

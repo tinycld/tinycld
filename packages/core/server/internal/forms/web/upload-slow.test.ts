@@ -135,8 +135,26 @@ describe('the uploads of a form at one time', () => {
         expect((await send(visit, 'a')).status).toBe(200)
         for (const upload of open) upload.drop()
         await places(visit, 0)
-        await untilPasses(async () => expect(await forms.networkPlaces(visit.form)).toBe(0))
+        await untilPasses(async () => expect(await forms.networkPlaces()).toBe(0))
         expect((await send(one, 'a')).status).toBe(200)
+    })
+
+    // Else one network could hold each place of the server, through the links of some forms
+    test('are at most 4 of one network on all forms together', async () => {
+        const visit = await opened()
+        const other = await opened()
+        const headers = { 'X-Forwarded-For': '203.0.113.10' }
+        const from = (opened: Opened) => ({ ...opened, upload: { ...opened.upload, headers } })
+        const open = Array.from({ length: 4 }, () => held(from(visit)))
+        await places(visit, 4)
+        expect((await send(from(other), 'a')).status).toBe(503)
+        const another = { 'X-Forwarded-For': '203.0.113.11' }
+        const elsewhere = { ...other, upload: { ...other.upload, headers: another } }
+        expect((await send(elsewhere, 'a')).status).toBe(200)
+        for (const upload of open) upload.drop()
+        await places(visit, 0)
+        await untilPasses(async () => expect(await forms.networkPlaces()).toBe(0))
+        expect((await send(from(other), 'a')).status).toBe(200)
     })
 
     // A request with no address has no network: all visitors then share only the limits of the form
@@ -197,11 +215,11 @@ describe('a slow upload', () => {
             body: { error: { code: 'request_timeout' } },
         })
         expect(await forms.places(visit.form)).toBe(1)
-        expect(await forms.networkPlaces(visit.form)).toBe(1)
+        expect(await forms.networkPlaces()).toBe(1)
         expect(storedNames()).not.toContain('slow.txt')
         await server.clock.advance(60_000)
         expect(await forms.places(visit.form)).toBe(0)
-        expect(await forms.networkPlaces(visit.form)).toBe(0)
+        expect(await forms.networkPlaces()).toBe(0)
     })
 
     test('at a good speed keeps its places for 100 s', async () => {
@@ -214,7 +232,7 @@ describe('a slow upload', () => {
             await new Promise(resolve => setTimeout(resolve, 1_000))
         }
         expect(await forms.places(visit.form)).toBe(1)
-        expect(await forms.networkPlaces(visit.form)).toBe(1)
+        expect(await forms.networkPlaces()).toBe(1)
         open.drop()
         await places(visit, 0)
     })

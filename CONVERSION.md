@@ -2362,7 +2362,7 @@ routes.get(
 - All clients that send the same value of the request share this count. So one client can use it up, and then the route is closed to all clients until the window ends. A second limit, for each client, comes before it: its key is `ctx.client.network`, the network of the client (one IPv4 address, or a /64 of IPv6). `ctx.client` is null when the server does not know the address: then use one fixed key. Not `ctx.client.address`: one client has many IPv6 addresses.
 - Do not use a key that a client can change at will. Each new key starts a new count.
 - The window starts with the first request that counts. `limit` is a whole number from 1 to 1,000,000, and a window has at most 30 days.
-- A request can take more than 1 of the limit, such as its bytes: `{ ...UPLOAD_BYTES, cost: bytes }`. Give a `cost` with each request of a rule or with none. The windows of a rule with a cost start at fixed times and not with the first request.
+- A request can take more than 1 of the limit: `{ ...UPLOAD_BYTES, cost }`. A `cost` is a whole number from 0 to 1,000,000. So a limit of bytes counts in units, such as 4 KiB, rounded up.
 - Call it outside `db.transaction`: a transaction that fails takes the count back.
 - To test a limit for each client, start the server with `startServer({ …, trustProxy: true })` and send with `server.fetchFrom('203.0.113.7', path, init)`.
 
@@ -3136,6 +3136,8 @@ The total was not measured above 1,000,000 rows. When a run fails, the job runs 
 
 - **The list of Settings → Storage** comes from the function `core.storageUseByUser`, in pages of 50 users. The place of the last user (bytes, name, id) starts the next page. The answer is not live. One queue in the hook starts each read, so a next page and a change never stop each other. The open pages are read again when the total of a package changes, when a user changes, and when the screen gets the focus. At least 2 s are between two reads after such changes. A new owner of a file changes no total, so it shows only after the focus. Each call is one SQL read with the rules of the caller. It reads all counters and all users, and only the page goes to JavaScript, so the number of users has no limit of its own. A call has 10 s. With 3 counters for each user, on a busy development machine, the median of 20 calls was 48 ms with 10,000 users, 61 ms with 20,000 and 149 ms with 100,000. The slowest call took 192 ms. A late page costs the same as the first one. Ten calls at one time with 100,000 users took 1.3 s.
 - **A test that sends writes in parallel** waits for each one, also after a refusal (`Promise.allSettled`). `Promise.all` ends at the first refusal, and the other writes then land in the next test.
+
+- **Core has its own source:** the files of web forms (`core/form_submission_files`, with no owner). Core has one `registerStorageSources` call, in `server/internal/quota/index.ts`, and a new file collection of core goes into its list. A public route that stores such a file gives its own text for `storage_full`: the text of the limit names the use of the organization.
 
 ## Seats
 

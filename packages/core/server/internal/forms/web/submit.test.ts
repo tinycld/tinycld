@@ -158,9 +158,41 @@ describe('a submit', () => {
 
     test('stores only the answers of the fields of the form', async () => {
         const visit = await opened()
-        const answers = { name: 'A', cv: 'someFileId', nope: 1, constructor: 2 }
-        expect((await submit(visit, fresh(visit, { answers }))).status).toBe(200)
+        // An answer of a key that the form does not have, with no value, is dropped. A file comes only with a ticket
+        const empty = { gone: null, note: '', tags: [], agreed: false }
+        const answers = { name: 'A', cv: 'someFileId', ...empty }
+        const body = fresh(visit, { answers, files: { other: [] } })
+        expect((await submit(visit, body)).status).toBe(200)
         expect(stored(visit)[0].answers).toEqual({ name: 'A' })
+    })
+
+    test.each([
+        ['an answer', { answers: { name: 'A', gone: 'x' } }],
+        ['a number', { answers: { name: 'A', gone: 0 } }],
+        ['the name of a member of each object', { answers: { name: 'A', constructor: 2 } }],
+        ['a file', { files: { gone: ['a ticket'] } }],
+    ])('with %s of a field that the form does not have is refused', async (_case, sent) => {
+        const visit = await opened()
+        const response = await submit(visit, fresh(visit, sent))
+        expect(await answerOf(response)).toEqual({
+            status: 409,
+            body: {
+                error: {
+                    code: 'form_changed',
+                    message:
+                        'This form changed while you filled it in. Check your answers and send it again.',
+                },
+            },
+        })
+        expect(stored(visit)).toEqual([])
+    })
+
+    test('with a number that is not finite is refused', async () => {
+        const visit = await opened()
+        const body = JSON.stringify(fresh(visit, { answers: { name: 'A', age: 0 } }))
+        // No program makes this text with `JSON.stringify`
+        const sent = await submit(visit, body.replace('"age":0', '"age":1e999'))
+        expect(await errorsOf(sent)).toEqual({ 'answers.age': 'Age must be a number' })
     })
 
     test('keeps what is sent for a field that is hidden, and requires none', async () => {
@@ -255,11 +287,8 @@ describe('a submit', () => {
         const two = [await ticketOf(visit, body, 'cv'), await ticketOf(visit, body, 'cv')]
         const single = await submit(visit, { ...body, files: { cv: two } })
         expect(await errorsOf(single)).toEqual({ 'answers.cv': 'CV takes one file' })
-        const none = await submit(visit, { ...body, files: { name: [good], nope: [good] } })
-        expect(await errorsOf(none)).toEqual({
-            'answers.name': 'Not a file field',
-            'answers.nope': 'Not a file field',
-        })
+        const none = await submit(visit, { ...body, files: { name: [good] } })
+        expect(await errorsOf(none)).toEqual({ 'answers.name': 'Not a file field' })
         expect(stored(visit)).toEqual([])
     })
 

@@ -3,6 +3,7 @@
 import { DATE_RE } from '@tinycld/core/shared/internal/lib/forms/date-value'
 import type { CustomField } from '@tinycld/core/shared/internal/lib/forms/definition-schema'
 import { grouped } from '@tinycld/core/shared/internal/lib/forms/messages'
+import { fromDateString } from '@tinycld/core/shared/lib/dates'
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -78,17 +79,35 @@ function fileProblem({ label, multiple }: ValueSpec, value: unknown) {
     return Array.isArray(value) ? null : `${label} must be a list`
 }
 
+const ITEM_KEYS: ReadonlySet<string> = new Set(['id', 'text', 'done'])
+
+function itemProblem(label: string, item: unknown) {
+    if (!isObject(item)) return `${label} has a bad item`
+    if (typeof item.id !== 'string') return `${label} has an item without an id`
+    const isItem =
+        typeof item.text === 'string' &&
+        typeof item.done === 'boolean' &&
+        Object.keys(item).every(key => ITEM_KEYS.has(key))
+    if (!isItem) return `${label} has a bad item`
+    return lengthProblem(label, item.text, TEXT_DEFAULT_MAX)
+}
+
 function checklistProblem({ label }: ValueSpec, value: unknown) {
     if (!Array.isArray(value)) return `${label} must be a list`
     for (const item of value) {
-        if (!isObject(item)) return `${label} has a bad item`
-        if (typeof item.id !== 'string') return `${label} has an item without an id`
+        const problem = itemProblem(label, item)
+        if (problem !== null) return problem
     }
     return null
 }
 
+/** `Date` takes 31 February for a day of March, so the day is checked alone. */
+const isDate = (value: unknown) =>
+    typeof value === 'string' && DATE_RE.test(value) && fromDateString(value.slice(0, 10)) !== null
+
 const numberProblem = ({ label, min, max }: ValueSpec, value: unknown) => {
-    if (typeof value !== 'number') return `${label} must be a number`
+    // JSON reads `1e999` as `Infinity`, which the database does not take
+    if (!Number.isFinite(value) || typeof value !== 'number') return `${label} must be a number`
     if (min !== undefined && value < min) return `${label} is below its minimum`
     if (max !== undefined && value > max) return `${label} is above its maximum`
     return null
@@ -108,10 +127,7 @@ export const PROBLEM_BY_KIND: Record<
     user: personProblem,
     file: fileProblem,
     checklist: checklistProblem,
-    date: ({ label }, value) =>
-        typeof value === 'string' && DATE_RE.test(value)
-            ? null
-            : `${label} must be a date (YYYY-MM-DD)`,
+    date: ({ label }, value) => (isDate(value) ? null : `${label} must be a date (YYYY-MM-DD)`),
     toggle: ({ label }, value) =>
         typeof value === 'boolean' ? null : `${label} must be on or off`,
 }
