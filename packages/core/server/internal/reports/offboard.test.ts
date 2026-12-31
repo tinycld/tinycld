@@ -1,4 +1,4 @@
-import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -19,16 +19,29 @@ import {
     setOffboardClock,
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
-import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
+import {
+    finishReportCheck,
+    settleJobs,
+    startWithJobs,
+    withDatabase,
+} from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
 // row. It also calls the function for a delete that the harness cannot make: no actor and no seed, with a live leaver
 const PROBE = `
-import { jobs, log, reject, rpc } from 'ferrobase:server'
+import { hooks, jobs, log, reject, rpc } from 'ferrobase:server'
 import { offboardDeadline } from '@tinycld/core/server/internal/offboard/deadline'
 import { removeDrafts } from '@tinycld/core/server/internal/reports/drafts'
 import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
+
+// Nobody can delete a draft of this title
+hooks.beforeCommit('core/reports', ({ changes }) => {
+    log.error('reports.probe-hook', 'seen ' + JSON.stringify(changes.map(c => [String(c.record && 'row'), c.old && c.old.title])))
+    if (changes.some(({ record, old }) => !record && old?.title === 'stuck')) {
+        throw reject('stuck', 'the draft is stuck')
+    }
+})
 
 // The job of the drafts with a time of its own. A job, because only there a transaction has a key
 jobs.define('probe-drafts', ({ payload: { user, time }, db }) =>
@@ -118,18 +131,17 @@ afterAll(() => {
 
 /**
  * A server with no user, and the calls of a test on it. The first call of `signIn` is the oldest account. With
- * `directory`, the log and the database of the server are there. `memoryMb` is the memory of the hooks, 128 if not given.
+ * `directory`, the log of the server is there. `memoryMb` is the memory of the hooks, 128 if not given.
  */
 async function start(directory?: string, memoryMb?: number) {
     const startOf = (binary: string) => startServer({ app: app.dir, binary, env: 'firstrun' })
-    // The server makes its data directory below it
-    if (directory !== undefined) vi.stubEnv('TMPDIR', directory)
     if (memoryMb !== undefined) {
         vi.stubEnv('FERROBASE_SERVER_CODE_RUNTIME_MEMORY_MB', String(memoryMb))
     }
-    const server: TestServer = await (directory === undefined
-        ? startOf(app.binary)
-        : startWithLog(directory, startOf))
+    const server = await startWithJobs(() =>
+        directory === undefined ? startOf(app.binary) : startWithLog(directory, startOf)
+    )
+    if (directory !== undefined) serversIn.set(directory, server)
     vi.unstubAllEnvs()
     const clients = testClients(server)
     let prober: SignedInClient | undefined
@@ -203,7 +215,7 @@ async function start(directory?: string, memoryMb?: number) {
         })
         const result = { status: answer.status, body: await answer.json() }
         // The job that deletes the drafts must not write in the middle of the next step
-        await server.jobs.idle()
+        await settleJobs(server)
         return result
     }
 
@@ -225,22 +237,23 @@ async function start(directory?: string, memoryMb?: number) {
         everything,
         remove: removeUser,
         /** Waits for the jobs of the writes before it. */
-        settled: () => server.jobs.idle(),
+        settled: (options?: Parameters<typeof settleJobs>[1]) => settleJobs(server, options),
         stop,
     }
 }
 
+/** The server of `start`, by the `directory` of its log. */
+const serversIn = new Map<string, TestServer>()
+
 /** Runs `work` on the database of the server that `start` made with `directory`. */
 function databaseIn<T>(directory: string, work: (database: DatabaseSync) => T): T {
-    const [path] = globSync(join(directory, '*/db/data.sqlite'))
-    if (path === undefined) throw new Error(`no server has its data in ${directory}`)
-    const database = new DatabaseSync(path)
-    try {
+    const server = serversIn.get(directory)
+    if (server === undefined) throw new Error(`no server has its log in ${directory}`)
+    return withDatabase(server, database => {
+        // A copy of many large rows of another call can hold the file longer than the limit of `withDatabase`
         database.exec('PRAGMA busy_timeout = 9000')
         return work(database)
-    } finally {
-        database.close()
-    }
+    })
 }
 
 /**
@@ -1135,9 +1148,12 @@ describe('a user with large reports', () => {
 
         // With no time, a run deletes one draft and makes the job for the rest
         await run(0)
+        await org.settled()
+        expect(await draftsOf(leaver)).toBe(1)
 
-        await expect.poll(() => draftsOf(leaver), { timeout: 4_000 }).toBe(1)
+        // `run` only puts the job in the queue
         await run()
+        await org.settled()
         // Not `ownerOf`: it reads each row, and these reports are larger than this memory
         const left = databaseIn(directory, database =>
             database.prepare('SELECT owner FROM core_reports WHERE id = ?').get(shared)
@@ -1171,18 +1187,38 @@ describe('a user with large reports', () => {
                     .map(row => String(row.id))
                     .sort()
             )
+        await org.settled()
         // The draft that nobody changed goes, so the job did its work
-        await expect.poll(idsLeft, { timeout: 4_000 }).not.toContain(left)
+        expect(idsLeft()).not.toContain(left)
         expect(idsLeft()).toEqual([shared, published].sort())
+    })
+
+    test('a draft that does not go keeps no other, and the job fails', async () => {
+        const leaver = await org.signIn('member')
+        expect((await org.remove(leaver, boss)).status).toBe(200)
+        await org.report(leaver, { title: 'stuck' })
+        await org.report(leaver)
+        await org.probe({ op: 'removeDrafts', user: leaver.id })
+
+        // The failure brings the job back, so the draft is not forgotten
+        await expect(org.settled()).rejects.toThrow('probe-drafts failed')
+        expect(await draftsOf(leaver)).toBe(1)
+
+        // Its other tries end here, so no later test meets them
+        await org.settled({ expected: 'stuck' })
+        expect(await draftsOf(leaver)).toBe(1)
     })
 
     test('the job deletes nothing of a user who is not deleted', async () => {
         const person = await org.signIn('member')
         await org.report(person)
         await org.probe({ op: 'removeDrafts', user: person.id })
-        // A wrong delete would come within this time: the test above waits for one
-        await new Promise(resolve => setTimeout(resolve, 1_000))
+        await org.settled()
         expect(await draftsOf(person)).toBe(1)
+        // The job ran, and this is why it left the draft
+        expect(
+            linesOf(directory, 'the user is not deleted, so the drafts stay', person.id)
+        ).toHaveLength(1)
     })
 
     // A read of the rows of the shared reports fails from 254,000 objects
