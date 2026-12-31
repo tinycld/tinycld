@@ -397,7 +397,8 @@ function originOf(
 ): Origin {
     // A lower layer can close and open again while the one above it stays
     const isBelowClosed = below?.isClosed === true && !openLayerAround(opener)
-    const closed = isBelowClosed ? below : isGone(opener) ? layers.at(-1) : undefined
+    let closed = below
+    if (!isBelowClosed) closed = isGone(opener) ? layers.at(-1) : undefined
     if (closed === undefined) return { opener, below, outermost }
     const others = layers.filter(layer => layer !== closed)
     return originOf(closed.opener, closed.below, others, closed)

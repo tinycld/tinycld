@@ -1,5 +1,7 @@
 # Package System
 
+> **This file describes the old stack of `main`. Do not follow it on `v1`.** Use `CLAUDE.md`, `CONVERSION.md` and `docs/v1/`.
+
 Full technical reference for how TinyCld feature packages are developed,
 linked into the app shell, and wired together by the generator. This is the
 developer/agent-facing companion to the task-framed website docs at

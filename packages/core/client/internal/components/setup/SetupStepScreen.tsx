@@ -131,7 +131,8 @@ function NextPage({ setup: { steps, summary, isOver } }: { setup: Setup }) {
     const isKnown = steps.isReady && (summary.isSettled || isLate)
     const { nextStepId } = summary
     const target = setupHref(nextStepId === null ? 'done' : stepIdToParam(nextStepId))
-    return <SendOn param="next" href={isKnown ? (isOver ? APP : target) : null} />
+    const href = isOver ? APP : target
+    return <SendOn param="next" href={isKnown ? href : null} />
 }
 
 function EndPage({ setup }: { setup: Setup }) {

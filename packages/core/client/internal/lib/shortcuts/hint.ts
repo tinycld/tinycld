@@ -29,8 +29,9 @@ export function formatHint(keys: string, isApple = isApplePlatform): ShortcutHin
 export function ariaKeyShortcuts(keys: string, isApple = isApplePlatform): string | undefined {
     const atoms = keys.split(/\s+/).filter(Boolean)
     if (atoms.length !== 1) return undefined
+    const modifier = isApple ? 'Meta' : 'Control'
     return atoms[0]
         .split('+')
-        .map(part => (part === '$mod' ? (isApple ? 'Meta' : 'Control') : part))
+        .map(part => (part === '$mod' ? modifier : part))
         .join('+')
 }
