@@ -246,7 +246,12 @@ describe('resolvePopoverPosition', () => {
         })
     )
 
-    function expectInView({ width, height, caretTop, bottom: viewBottom }: (typeof PLACES)[number]) {
+    function expectInView({
+        width,
+        height,
+        caretTop,
+        bottom: viewBottom,
+    }: (typeof PLACES)[number]) {
         const { top, bottom, maxHeight } = resolvePopoverPosition({
             ...base,
             rect: { ...RECT, top: 0 },
