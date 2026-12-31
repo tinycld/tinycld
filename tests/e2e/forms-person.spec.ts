@@ -1,13 +1,7 @@
 // The Person field and the Person column of a record form. The page is `/formsstub` of the fixture package: its widgets
 // have the built-in field Lead, and the lines of its orders have the built-in column Who.
 import type { Locator, Page } from '@playwright/test'
-import {
-    createOrder,
-    openOrder,
-    rowIds,
-    startOrder,
-    uniqueRecord,
-} from './forms-helpers'
+import { createOrder, openOrder, rowIds, startOrder, uniqueRecord } from './forms-helpers'
 import { expect, test } from './harness/test'
 import {
     findMember,

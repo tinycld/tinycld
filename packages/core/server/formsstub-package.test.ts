@@ -75,6 +75,7 @@ const createForm = async (host: string, ...custom: Row[]) => {
                 field('name', 'builtin', { label: 'Name', required: true }),
                 field('notes', 'builtin', { label: 'Notes' }),
                 field('due', 'builtin', { label: 'Due' }),
+                field('lead', 'builtin', { label: 'Lead' }),
                 ...custom,
             ],
             rules: [],
