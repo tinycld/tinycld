@@ -231,7 +231,7 @@ describe('drillPanelParams', () => {
         )
     })
 
-    it('ignores a drill key the route cleared (router.setParams keeps it as undefined)', () => {
+    it('ignores a drill key the route cleared (a key that stays with the value undefined)', () => {
         const shown = {
             d: 'r2',
             'd.p-period': '2026-03-01..2026-03-31',
