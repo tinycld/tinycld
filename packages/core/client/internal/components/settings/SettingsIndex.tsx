@@ -10,6 +10,7 @@ import {
     settingsSections,
 } from '@tinycld/core/client/internal/components/settings/settings-sections'
 import { useAreAppsKnown, useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useOperatorGroups } from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { type InstalledPackage, usePackages } from '@tinycld/core/client/lib/packages'
@@ -20,11 +21,13 @@ const nameOf = ({ name }: InstalledPackage) => name
 
 /** The settings page: the account, then the screens of core and of the open packages that the role can open. */
 export function SettingsIndex() {
-    const { role, isSuperuser, isReady, isError } = useCurrentRole()
+    const { role, isReady, isError } = useCurrentRole()
     const areAppsKnown = useAreAppsKnown()
-    const isRoleLoading = !isReady && !isError
+    // A failure of the groups has no row here: the page has many rows that need none
+    const operator = useOperatorGroups()
+    const isRoleLoading = (!isReady && !isError) || operator.isLoading
     const packages = useOpenPackages(usePackages(), nameOf)
-    const sections = settingsSections(role, coreSettingsLinks, packages, isSuperuser)
+    const sections = settingsSections(role, coreSettingsLinks, packages, operator.groups)
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)
     return (
@@ -42,8 +45,8 @@ export function SettingsIndex() {
 
 /**
  * For the specs, and for a screen reader on the web only: until the role is known, the groups for a manager are not there,
- * and until the hidden apps and the state of the terms are known, the groups of some packages. On native a screen reader
- * says nothing about it.
+ * until the operator groups are known, some rows of the system, and until the hidden apps and the state of the terms are
+ * known, the groups of some packages. On native a screen reader says nothing about it.
  */
 function MoreLoading({ isVisible }: { isVisible: boolean }) {
     if (!isVisible) return null

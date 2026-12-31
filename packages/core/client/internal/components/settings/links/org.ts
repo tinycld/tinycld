@@ -62,6 +62,6 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         label: 'Sign-in security',
         icon: LockKeyhole,
         group: 'System',
-        isForSuperusers: true,
+        operatorGroups: ['mfa'],
     },
 ]
