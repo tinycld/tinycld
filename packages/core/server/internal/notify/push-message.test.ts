@@ -9,10 +9,16 @@ test('has the text, and what a tap needs', () => {
         users: ['u1'],
         title: 'A note',
         body: 'Text',
-        collapseKey: 'n1',
+        tag: 'n1',
         sound: 'default',
         data: { notification_id: 'n1', user: 'u1', path: '/a/stub/1' },
     })
+})
+
+test('goes only to the given devices', () => {
+    const message = pushMessage(row, ['d1', 'd2'])
+    expect(message.devices).toEqual(['d1', 'd2'])
+    expect(message).not.toHaveProperty('users')
 })
 
 test('leaves out an empty body and an absent path', () => {

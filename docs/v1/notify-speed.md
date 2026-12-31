@@ -60,7 +60,7 @@ Since 2026-12-24, core does not read whole rows of `users`, `core/user_preferenc
 
 ## The start of a call
 
-This is gap G105. By default, each job, route and `after` hook gets a new runtime of QuickJS, which loads the server code again. An app cannot change this. An operator can keep runtimes with `--shared-idle-runtimes` (the default is 0, or 1 when a package has the `listen` grant). Production will keep runtimes: see "Kept runtimes" in `CONVERSION.md`. These times were not measured with them. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
+This is about gap G105. **The times of this part, and of the tables above, are of an old pin.** At that pin, each job, route and `after` hook got a new runtime of QuickJS, which loaded the server code again. At the pin `661dfb358`, each shared thread keeps 2 idle runtimes by default (`--shared-idle-runtimes`), so many calls load no code: see "Kept runtimes" in `CONVERSION.md`. The times were not measured again. The calls share a quarter of the cores: 3 threads here. While one call loads, the other calls of its thread wait.
 
 A sample of 3 s of a server that answers an empty route shows where these threads work (2,418 samples with work):
 
@@ -91,16 +91,9 @@ One job sends the pushes of up to 8 users, all at one time. 8 is the most sends 
 
 Before, the pushes of each group started one second after those of the group before, because a push with no answer in 8 s was lost. Now core sends it again, so this delay is gone.
 
-**When a push service gives no answer, other jobs wait.** Each push job then holds its place for 8 s. A server with 14 cores has 12 places for jobs, for all packages. In a test with 120 users and no answer, 12 push jobs ran and 3 waited. The delivery to another user waited too. It came after the pushes ended, so it was late and not lost. The test held the pushes open, so it does not show how long the wait is. By calculation, 1,000 users make 125 push jobs, and that is about 80 s for each of the 5 tries.
+When a push service gives no answer, each push job holds its place for 8 s. The server runs at most 2 push jobs of one package at a time (`concurrency` of `jobs.define`). 2 jobs have 16 sends, which is all that the server sends at one time, so a higher limit would not send faster.
 
-Core has no limit for it, because each one that we found is worse:
-
-- Ferrobase has no limit for one kind of job (G111 in `FERROBASE-GAPS.md`). `jobs.define` takes only `attempts`. A `key` allows one job that waits, and does not count one that runs.
-- With a lock in the database, a job must start to see that it is not its turn. Each start costs about 30 ms of CPU.
-- With one job after the other, the users with an answer wait for those with none.
-- With a delay between the jobs, each crowd waits, also on a good day.
-
-An operator can give more places with `--job-concurrency`.
+The price: the other pushes of the same package wait behind the crowd. By calculation, 1,000 users make 125 push jobs, and that is about 500 s for each try. A push that waited more than one hour does not go out. A server has 4 places for jobs for each shared thread. So on a server with one shared thread, two packages with such a crowd at one time can hold all 4 places, and each other job waits.
 
 ## A delivery that fails
 

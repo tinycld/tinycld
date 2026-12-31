@@ -37,6 +37,11 @@ const notificationFields = {
         // Not even the notification: the row has no text
         'not_delivered',
     ]),
+    /**
+     * The ids of the devices that the push did not reach yet, with commas. Null for all devices of the user, and when
+     * the push has its end. A text, because an aggregate gives no json field.
+     */
+    push_devices: text(),
 }
 
 const isOwn = (row: RowProxy<typeof notificationFields>) => eq(row.user, user.id)
@@ -67,6 +72,7 @@ export const notify = {
             details: ofServer,
             created_at: ofServer,
             push_state: ofServer,
+            push_devices: ofServer,
         },
         rules: { read: isOwn, update: isOwn, delete: isOwn },
     }),

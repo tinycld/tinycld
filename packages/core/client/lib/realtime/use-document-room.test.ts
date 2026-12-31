@@ -369,13 +369,17 @@ test('edits of an outage stay after the last part left, and reach the server', a
     const back = mount(body)
     expect(back.room().doc).toBe(doc)
     expect(textOf(back.room().doc)).toBe('typed offline')
+    // A room that ends takes its presence away
+    const ended = vi.fn()
+    back.room().awareness?.on('destroy', ended)
     back.unmount()
     await pause(2_000)
+    expect(ended).not.toHaveBeenCalled()
 
     network.isCut = false
     await until(() => expect(textOf(other.doc)).toBe('typed offline'))
     // With all saved, the room with no part ends
-    await pause(3_000)
+    await until(() => expect(ended).toHaveBeenCalled())
     const later = await mountSynced(body)
     expect(later.room().doc).not.toBe(doc)
 })
@@ -424,14 +428,15 @@ test('typing on a slow network is never unsaved, and renders nothing', async () 
         time += 110
         write(part.room().doc, letter)
         expect(part.room().hasPendingEdits()).toBe(true)
+        // The speed of the typing
         await pause(110)
         await until(() => expect(received.acks).toBeGreaterThanOrEqual(sent.updates - 2))
     }
-    expect(part.renders.length).toBe(before)
-    expect(part.room().isUnsaved).toBe(false)
-
     await until(() => expect(textOf(other.doc)).toBe(letters))
     await until(() => expect(part.room().hasPendingEdits()).toBe(false))
+    // With all saved, so no render of a late answer is missing
+    expect(part.renders.length).toBe(before)
+    expect(part.room().isUnsaved).toBe(false)
 })
 
 test('an edit that the server does not answer is unsaved after about a second', async () => {
@@ -463,7 +468,10 @@ test('an edit that stays unsaved stays so while the room sends it again', async 
     // The server is busy: the provider asks for the state again, and sends both edits in one update
     refuseUpdate(body, 'server_busy', 1)
     await until(() => expect(sent.lostUpdates).toBe(3))
-    await pause(600)
+    // The next round, of the update that went out third. After its send, the state that the answer of the third send
+    // can change is past
+    refuseUpdate(body, 'server_busy', 3)
+    await until(() => expect(sent.lostUpdates).toBe(4))
 
     expect(part.room().status).toBe('synced')
     expect(part.renders.slice(before).filter(({ room }) => !room.isUnsaved)).toEqual([])

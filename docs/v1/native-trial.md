@@ -2038,6 +2038,7 @@ For now, nobody tests a real push. The checks on the emulator and the simulator 
 |---|---|---|---|
 | Mention the user from a browser, with the phone locked | the push shows on the lock screen in some seconds | owed | owed |
 | The same, with the sound on | the phone makes its default sound | owed | owed |
+| Send one notification two times, as a new try of a push does (G109: `tag` is the id of the row) | the phone shows one notification | - | owed |
 | Sign out on the phone, then mention the user | no push. "Your phones" in the browser has no row | owed | owed |
 | Airplane mode, sign out, network on, sign in as a second user, mention the first one | no push | owed | owed |
 | "Remove" beside the phone in the browser, then mention the user | no push, until the app starts again | owed | owed |

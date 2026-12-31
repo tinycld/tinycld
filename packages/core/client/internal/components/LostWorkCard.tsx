@@ -44,8 +44,8 @@ export function LostWorkCard({ work, heading, from, onOpenAgain, canDismiss }: L
     return (
         <View
             testID="lost-work"
-            role="group"
-            accessibilityLabel={heading}
+            // Only on web: on Android the label of a container takes the place of its texts for TalkBack
+            {...(Platform.OS === 'web' && { role: 'group', accessibilityLabel: heading })}
             className="w-full max-w-md gap-2 rounded-lg border border-warning bg-background p-3 shadow-sm"
         >
             <Text className="text-sm font-semibold text-foreground">{heading}</Text>

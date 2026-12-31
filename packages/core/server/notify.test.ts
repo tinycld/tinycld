@@ -162,6 +162,7 @@ describe('notifications', () => {
                 details: { count: 2 },
                 created_at: 2,
                 push_state: 'waiting',
+                push_devices: 'a-device',
             }
             const before = await stored(client, id)
             // A new field needs a line in `changes`
