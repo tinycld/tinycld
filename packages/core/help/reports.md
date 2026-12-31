@@ -184,7 +184,7 @@ On a phone or a narrow window, the choices are under **More actions** (⋯). In 
 
 A PDF is for paper. It shows the report as you see it, and a group that is closed stays closed. Each page has the headings and the page number. A wide report has pages on their side, and the columns that do not fit come on more pages. The paper size is US Letter.
 
-An Excel or CSV file has each row with each group open. A money column with more than one currency gets a column with the currency of each row.
+An Excel or CSV file has each row with each group open. A money column with more than one currency gets a column with the currency of each row. Open a CSV file with the comma as the only separator: a program that also splits at `;` can read a part of a text as a formula.
 
 Each file has your sort order, no column that you hid, and only the rows that you can see. **Settings → Audit log** records each download.
 
