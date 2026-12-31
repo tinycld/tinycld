@@ -247,8 +247,12 @@ test('a page whose record is not loaded says that it is offline, and opens by it
     await newPage(page, ann)
     await typeAtEnd(page, 'Still here.')
     await expect(statusOf(page)).toHaveText('')
-    // No part of the app holds the record of the page after the move
     await openSettings(page)
+    // A full load, for a store with no record. After a move alone, the store can still hold the record of the page that
+    // the person left, because it drops it only when the browser is idle. The page then shows with its text
+    await page.reload()
+    // The rail shows an app only when the access of the user came. Without it, the shell opens no page of a package
+    await expect(page.getByTestId('nav-shortcutstub')).toBeVisible()
     outage.begin()
     await page.goBack()
     await expect(page.getByTestId('page-offline')).toHaveText(
