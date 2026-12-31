@@ -1254,7 +1254,7 @@ Server code is TypeScript. When a measured hot path is too slow, the fix is firs
 
 ## Kept runtimes
 
-In production, the server keeps a runtime of the server code and uses it again (rule of Ferrobase, 2026-12-23; the full contract comes). So later calls, also those of other users, share the state at module level. At the pin `6fcd7676`, this is true for guards and for `before` and `beforeCommit` hooks. Write all server code as if it is true for each call.
+The server keeps runtimes of the server code and uses them again. So later calls, also those of other users, share the state at module level. At the pin `661dfb358`, this is true for each kind of call. Write all server code as if it is true for each call.
 
 - **Keep no value of one user, one request or one transaction at module level:** no `let currentUser`, and no `Map` that a call fills for itself. Another user can get it. Hold such a value in the function, and pass it as an argument.
 - **What you register at the load can be there,** such as the list of a registry. Each runtime makes the same list.
@@ -1381,12 +1381,9 @@ The first four and the 1 s of `db.transaction` are CPU time: the time in which t
 
 **Jobs.** A job can run more than one time, so it must be safe to repeat. A run again does not repeat a write that committed. Without a key, Ferrobase knows a write only by its place in the run. It compares a single write (`create`, `update`, `delete`, and a `batch` as one write) with the one before: from the first that differs, the run makes each write with no key again. Put the writes that belong together in one `db.transaction` with a key of its own, ``db.transaction(async tx => { … }, { key: `close-order-${order.id}` })``: a run again always skips it when it committed. A key has 16 to 64 characters of `[A-Za-z0-9_-]`, and each write of one job needs a different one. So put the id of the record in the key: with a constant key, a job that closes several orders skips each one after the first. Keys of two jobs do not meet. Only a job can give a key.
 
-**A `db.transaction` with no key in a job (G130).** A run again runs its callback again, and Ferrobase compares its writes and the user of each read with those of the first run. When they are the same, nothing is written again, and the call gives the first result. When they differ (`job_replay_diverged` in the log), they are new writes, so no work is lost. A loop over "the rows that are left" is so safe to run again. A key is still good for a callback that must not run again, because it reads before it writes and a second run would do the change again, such as a count that goes up. A transaction with a key that committed is skipped, and its hooks and their effects outside the database do not occur again. Two forms give it a good key:
+**A `db.transaction` with no key in a job (G130).** A run again runs its callback again, and Ferrobase compares its writes and the user of each read with those of the first run. When they are the same, nothing is written again, and the call gives the first result. When they differ (`job_replay_diverged` in the log), they are new writes, so no work is lost. A loop over "the rows that are left" is so safe to run again. A key is still good for a callback that must not run again, because it reads before it writes and a second run would do the change again, such as a count that goes up. A transaction with a key that committed is skipped, and its hooks and their effects outside the database do not occur again. A transaction with no write stores no result, so a run again runs it as the first one does.
 
-- a key from the ids of the rows, as `deleteNotifications` in `packages/core/server/internal/notify/withdraw.ts` does;
-- one transaction for each run, and then `jobs.enqueue` of the next run with a key.
-
-A key must name the work exactly, or a run again skips other work with no error. The first and the last id of a page are enough only when the transaction deletes the page, because no later page can then have the same two. For a page of which some rows stay, `keysOfRows` in `packages/core/server/internal/notify/bounded-ids.ts` makes the key in core from all the ids and the attempt; it is not public, so a package copies the form. The result of the callback must be JSON, because a run that skips the transaction gets the stored result: `undefined` comes back as `null`.
+A key must name the work exactly, or a run again skips other work with no error. The easy form is one transaction for each run, and then `jobs.enqueue` of the next run with a key. The result of the callback must be JSON, because a run that does not commit again gets the stored result: `undefined` comes back as `null`.
 
 **The audit log.** Each package puts its own collections in the log, as in the example. An owner or an admin reads the log (`core/audit_logs`), and no client writes it.
 
@@ -1526,7 +1523,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
 - The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
-- `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a job gets the whole row back at each write, and a row that does not fit in its memory ends the job (G121).
+- `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a client and server code that lists the rows load them whole.
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
 - The id of a notification has no time in it. Sort by `created_at`.
 - No client creates a row. A client writes only `is_read` and `is_dismissed` of its own rows, and can delete them. Each other write is `rule_denied`. See "5. From a client".
@@ -1624,17 +1621,15 @@ export default types
 **The push.** It is not certain, and the row is what counts.
 
 - One job sends the pushes of up to 8 users, all at one time, so a user with no answer does not stop the others. It writes the result of each one in its row, in `push_state`. A run sends only the rows with no end, so a run that stops in the middle does not send the others again.
-- When no device of a user got the push, or when there is no answer in 8 s, it is sent again after 10, 20, 40 and 80 s: 5 tries for each user. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
+- The server runs at most 2 push jobs of one package at a time (`concurrency` of the job). So a push service with no answer does not take the places of the other jobs.
+- When a device did not get the push, or when there is no answer in 8 s, it is sent again after 10, 20, 40 and 80 s: 5 tries for each user. Before each try, core asks for the access again. A row that the user read or dismissed in the meantime gets no push.
 - When another push of the job waits for its turn (the next point), the next try is 30 to 120 s later. The count of tries goes on.
-- When one device has it, it is not sent again.
+- A new try goes only to the devices that did not get it: the row has their ids in `push_devices`. A device whose token the service calls invalid gets no new try, and a device that the user registered since the first answer gets nothing extra. With no answer at all, core has no ids, and the next try goes to the same devices as the last one.
 - It waits up to one hour when the server sends more than `push.sendsPerMinute` allows. After one hour, also after a stop of the server, it does not go out.
 
 **The sound.** Core asks for the default sound of the phone, as the old server did.
 
-**A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `collapseKey`.
-
-- iOS: the later one replaces the one before, because Ferrobase sends the key as `apns-collapse-id`. The documents of Apple do not say if the device alerts again.
-- Android: when one is still on its way, a later one can replace it. When one shows, the next one shows beside it. To replace it, FCM needs `notification.tag`, and Ferrobase does not send that (G109). The channel decides about the sound.
+**A second push with the same key.** Each try with no answer can have reached the device, so a device can get the push up to five times. All have the id of the row as `tag`, so on iOS and on Android a later one replaces the one that shows. The documents of Apple and Google do not say if the device alerts again. The channel decides about the sound on Android. Core gives no `collapseKey`: FCM keeps only four of those keys for a phone that is off, and then drops messages.
 
 **The state of the push.** Only the server writes `push_state`.
 
@@ -1642,7 +1637,7 @@ export default types
 |---|---|---|
 | `null` | No push is owed: the user asked for the row in the app, read or dismissed it, lost the access, switched the type off, or is a demo user | No |
 | `waiting` | No send has a result yet | No |
-| `sent` | At least one device has it | No |
+| `sent` | At least one device has it. While `push_devices` has ids, core tries those devices again | No |
 | `no_device` | The user has no device that takes a push | No |
 | `refused` | The service refused it for all devices. After the fifth try this is the end | Yes |
 | `invalid` | Ferrobase refuses the message, no package gives the type at the time of the push, or the texts of the row are over the limits. Core does not try again. The log says which | Yes |
@@ -1651,7 +1646,7 @@ export default types
 | `not_delivered` | The notification itself is lost. The row has no title, no text and no record | Yes |
 
 - A demo user (visitors with no account share it) gets the row and never a push. Where another user would get the push, the state is `null`, and the log has no line (`isDemoUser` of `@tinycld/core/server/demo`).
-- After the fifth try, the log has one line with the ids. When the fifth run itself stops in the middle, the state is `no_answer`, and a sixth run writes the line and sends nothing. It comes 160 s later, or at the next start after a stop of the server.
+- After the fifth try, the log has one line with the ids. When only some devices of a user did not get it, the state stays `sent`, and the line is a warning. When the fifth run itself stops in the middle, the state is `no_answer`, and a sixth run writes the line and sends nothing. It comes 160 s later, or at the next start after a stop of the server.
 - **Who sees it:** the user has the field in the own row, and an administrator of the server sees it in the database. The list of notifications shows no state, only a fixed text for `not_delivered`, because its title is empty.
 
 **A delivery that is lost.** The delivery has 5 tries too. They fail when `canRead` throws each time, or when the server is too busy. A group of users that fails goes on as two halves, so one user with an error does not stop the others. After the fifth try, the next run does this. When the database refuses it, up to 4 more runs try it, for more than an hour:
@@ -1663,7 +1658,7 @@ export default types
 
 - The withdraw, the delete of a user and the delivery read only ids of `core/notifications`. The test of the withdraw deletes a large row together with the row of another user.
 - The push reads the texts, and not `details`. With texts of more than 1 MiB, or a name of a type or a record of more than 200 characters, the state is `invalid`.
-- With large `details`, the write of the state can end the run of the push, because Ferrobase gives the whole row back (G121). Sometimes it is an error that core catches, and the state is written. When the run ends, no code can catch that. The next run sees that the one before it was cut, and gives each open row a job of its own. So the others get their push later, and a device can get it two times. The state of the large row can stay `waiting`.
+- The write of the state reads no row back (`record: false`), so large `details` do not stop it.
 
 **A user with large values.** A user can write up to 1 MiB in the own preferences and in the texts of the own avatar. The delivery and the push read none of them:
 
@@ -1674,10 +1669,10 @@ export default types
 **What can still go wrong:**
 
 - The database refuses all writes until the last run ends. Then the row, the mark or the notice is not there. The log has `job_failed`, but not when a stop of the server ended the last run.
-- A push service gives no answer. Then the push jobs of a crowd hold the places for jobs, and other jobs wait. See "The push of a crowd" in `docs/v1/notify-speed.md`.
+- A push service gives no answer. Then the push jobs of a crowd wait for their turn, and after one hour a push does not go out. See "The push of a crowd" in `docs/v1/notify-speed.md`.
 - A burst of losses over the end of an hour gives two notices, because the hour is that of the clock.
 - The run stops after a device has the push and before the state is in the row. The next try sends it again. Core tries that write again until 8 s are over.
-- One device of a user is slow and the others are not. Ferrobase gives no result for each device, so all get the second push.
+- One device of a user gives no answer in 8 s and the others do. Core then has no result for any of them, so all get the second push.
 - A call outside a transaction, to more than 5,000 users, stops between two jobs. The later users get nothing. Call it in a transaction, or call it again with the same `key`.
 
 | Old | New |
@@ -1867,7 +1862,7 @@ checkMentionsDaily({ cron }, { collection, type })
 - A body is plain text with a token for each mention. Outside of the drawer, show it with `<CommentText body={…} />`, also on a public page. Never show the token.
 - **Comments in Markdown,** as in `boards`. The drawer and the composer are for plain text only. Make a list of your own from `buildThreads` and `useBaseCommentMutations`, as the old activity list of `boards` was. Show a body with `<CommentMarkdown body={…} />`: it has the props of `MarkdownRenderer`, writes the name of now for each mention, and works on a public page too. In code, a name with a Markdown mark shows its backslash (`Ann\_B`): the editor makes no mention there, so only a token that somebody typed by hand can do it. Edit it with `LazyEditor` and a trigger with `insertsMentionNode: true`, whose `allItems` are the people of your record: see "Text editor". The editor writes the same token. The limit counts the Markdown marks too. **`boards` gives `maxCharacters: 10_000` to `bindComments`,** its old limit, so no comment of today is too long. Its editor then asks `commentProblem(body, 10_000)` before the save.
 - Give the drawer `isError` and `onRetry` from `queryFailure`. Without them, a read that failed looks like a document with no comments.
-- Give the drawer a `key` with the id of the document. It keeps an unsent reply whose thread somebody deleted, and must know that the thread was here.
+- Give the drawer a `key` and `documentId` with the id of the document. With `documentId` it keeps a reply or an edit that is not sent, also when no field can show it: the thread or the comment was deleted, or `isReadOnly` is on.
 - **The query of the comments has no limit.** The marks in the document need all of its comments. The drawer draws only the rows on the screen, and the spec shows it with 500 comments.
 
 **What is different from the old app:**
@@ -5153,6 +5148,58 @@ onCommit={text => {
 - **A page of your own must answer each `focus` of the host with a `stateUpdate`**, also when its state is the same. The hidden input of Android waits for this answer. It must also handle `typed` (`APP_TYPED` in `rich/webview/protocol.ts`): a text that the user typed before that `focus`. Put it at the place that the caret had at the `focus`, before the keys that came since. A page that ignores it loses these keys.
 - **A page of a feature**, for an editor with a schema of its own: put its `index.html` and its `entry.ts` in `packages/<name>/client/editor-page/`. The scripts of core then write `page.generated.ts` beside them, and `useWebViewEditor` shows its `editorHtml`. See "The page of the native editor" in `docs/v1/workspace.md`, also for the line in the `.gitignore` of the feature. The ask for the signed address of an image and the bridge for the list of a trigger are internal files of core, so the feature writes its own. Give the page only a signed address of a file that its text names, and never a session token. The page must stop each press on a link itself (`preventDefault` in a `click` listener for `a[href]`): on Android, a web view that gets no answer from the app in 250 ms loads the address, and the text is gone.
 
+**A list of a trigger**, such as the people after `@`. Give `triggers` in `editorOptions`. On web, your component draws the list from the state that `onStateChange` gives. On native, the editor is a web view and its page cannot draw the list, so the page sends a message: the screen mounts `AnchoredOverlayController`, and the editor needs an `overlayKey`. **Without the three, a list shows on web and none on native.**
+
+```tsx
+import {
+    type TriggerPopoverPayload,
+    type TriggerPopoverSelection,
+    triggerPopoverKind,
+} from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
+import {
+    AnchoredOverlayController,
+    type AnchoredOverlayProps,
+    useEditorOverlay,
+} from '@tinycld/core/client/lib/editor/overlay'
+import type { TriggerConfig } from '@tinycld/core/client/lib/editor/rich/triggers'
+
+// The editor. `overlayKey` is one for each editor on the screen
+const triggers: TriggerConfig[] = [
+    {
+        id: 'people',
+        char: '@',
+        allItems: people,
+        insertTemplate: '[[@{id}]] ',
+        insertsMentionNode: true,
+        // Only web: your list draws from this state
+        onStateChange: setPeopleList,
+    },
+]
+const editorOptions = { triggers, overlayKey: `orders:note:${order.id}` }
+
+// The list of native. The filter, the keys and the insert stay in the page
+function PeopleChoice({ payload, respond }: AnchoredOverlayProps) {
+    const { items, selectedIndex } = payload as TriggerPopoverPayload
+    const pick = (itemId: string) => respond('select', { itemId } satisfies TriggerPopoverSelection)
+    return <PeopleRows items={items} selectedIndex={selectedIndex} onPick={pick} />
+}
+const LISTS = { [triggerPopoverKind('people')]: PeopleChoice }
+
+// At the root of the screen: on Android, a parent with a clip cuts the list off
+function TriggerLists({ overlayKey }: { overlayKey: string }) {
+    const editor = useEditorOverlay(overlayKey)
+    if (editor === null) return null
+    return (
+        <AnchoredOverlayController
+            webViewRef={editor.webViewRef}
+            measureRef={editor.measureRef}
+            editorInstanceId={editor.editorInstanceId}
+            registry={LISTS}
+        />
+    )
+}
+```
+
 **An image node of a feature.** The image of core is a block: an image in a line of Markdown moves to its own line. A feature that needs an image in the line, or more fields on it, builds an editor of its own with the extension list of core and its own node. The web editor and the native page use the same list, so a text is the same on both. `LazyEditor` and `useRichEditor` do not take a node: the native page of core is built before the app runs, and it does not have the node.
 
 ```ts
@@ -5203,6 +5250,22 @@ A document that people edit at the same time is a `yjs` field. `tests/fixtures/p
 | Changes not taken | `<DocumentLostWork room={room} />` of `@tinycld/core/client/components/DocumentLostWork`. Each page with a live document must have it beside `DocumentStatus`, which says nothing while this one speaks |
 
 - **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, and a change of the user or of the server. A new connection for the same user keeps it.
+- **Undo of your own changes** in a document that is not the text of the rich editor (that one has its own): `useYUndoManager` of `@tinycld/core/client/lib/realtime/use-y-undo-manager`. It takes back only the changes that you write with `LOCAL_ORIGIN`, and it has the keys ⌘Z, ⌘⇧Z and ⌘Y. Give it `canEdit` of the room:
+
+```tsx
+const room = useDocumentRoom(sheet.body)
+const { doc, canEdit } = room
+const { canUndo, canRedo, undo, redo } = useYUndoManager(doc, {
+    // The maps that hold your data. It depends only on `doc`
+    scope: () => (doc ? [doc.getMap('cells')] : []),
+    canEdit,
+})
+
+const writeCell = (key: string, value: string) =>
+    doc?.transact(() => doc.getMap('cells').set(key, value), LOCAL_ORIGIN)
+```
+
+  The keys do nothing while a dialog, a sheet, a menu or a popover is above the document. Show buttons too: a phone has no such keys, and on iOS the keys of a hardware keyboard do not come to the hook.
 - `room.isUnsaved` is true when edits are late, and normal typing does not set it: it is for what the screen shows. `room.hasPendingEdits()` is exact at the call: use it in a leave guard.
 - **Presence is no proof of who is there.** Each client says its name and its cursor about itself, also one that can only read. Make no decision of access from it.
 - All parts of a page that ask for one id have one room.
