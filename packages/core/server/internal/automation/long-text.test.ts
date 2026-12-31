@@ -421,14 +421,16 @@ test.each(
         await clients.signIn('member'),
         await clients.signIn('member'),
     ]
-    const values = {
-        trigger_ref: 'widgets:note-read',
-        conditions: endsWith('body', 'THE END'),
-        actions: [change('nothing')],
-    }
-    const ofOrg = await addRule(boss, { ...values, scope: 'org' })
-    const ofOwner = [await addRule(owner, values), await addRule(owner, values)]
+    const conditions = endsWith('body', 'THE END')
+    const actions = [change('nothing'), { ...keep('body'), params: { text: '漢'.repeat(65_000) } }]
+    const values = { trigger_ref: 'widgets:note-read', conditions, actions }
+    const ofOrg = await addRule(boss, { ...values, scope: 'org', actions: [change('nothing')] })
+    // The job keeps almost all the plans that it may when it reads the row for the second person
+    const most = Math.floor(PLANS_COST / sizeOfRule({ name: 'rule', conditions, actions }))
+    const first = await addRule(owner, values)
+    const ofOwner = [first, ...copyRule(server, first, Array(most - 3).fill(owner.id))]
     const ofReader = [await addRule(reader, values), await addRule(reader, values)]
+    // A failed attempt of the job is an error here
     await addNote(owner, { ...given, reader: reader.id })
     expect(await runOf(boss, ofOrg)).toMatchObject({ matched: true, error: null })
     for (const [person, rules] of [
