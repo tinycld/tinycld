@@ -200,6 +200,18 @@ function randomParams({ pick, chance, below }: Random, hasAnimals: boolean) {
 const farm = growFarm(randomOf(1))
 const reader = { db: fillFarm(new DatabaseSync(':memory:'), farm), seen: seenOf(farm, randomOf(2)) }
 
+const totals = new Map<string, unknown>()
+
+/** The total of the other report. Many figures open it with the same params, so it runs one time for each set. */
+async function totalWith(params: unknown) {
+    const key = JSON.stringify(params)
+    if (!totals.has(key)) {
+        const opened = await runFarm(reader, target, { params: { ...Object(params) } })
+        totals.set(key, opened.rows.at(-1)?.cells.grams)
+    }
+    return totals.get(key)
+}
+
 async function openAll(seed: number) {
     const random = randomOf(5000 + seed)
     const { byGroup, ...definition } = randomReport(random)
@@ -218,8 +230,7 @@ async function openAll(seed: number) {
     )
     const open = figures.filter(one => one.params !== undefined)
     for (const { row, id, figure, params: given } of open) {
-        const opened = await runFarm(reader, target, { params: { ...Object(given) } })
-        const total = opened.rows.at(-1)?.cells.grams
+        const total = await totalWith(given)
         if (total !== (figure ?? 0))
             throw new Error(
                 JSON.stringify({ seed, row, id, figure, given, params, total, definition, columns })

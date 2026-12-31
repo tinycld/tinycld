@@ -1,4 +1,4 @@
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,7 +20,7 @@ import {
 } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 // Each delete goes through the `hooks.offboard` of core. The probe makes rows that no client can make and reads each
 // row. It also calls the function for a delete that the harness cannot make: no actor and no seed, with a live leaver
@@ -729,6 +729,15 @@ function seededApp(body: string) {
             ),
         people: () => rowsOf("SELECT email FROM users WHERE email LIKE '%@example.test'"),
         rowsOf,
+        /** Keeps the data of now, and gives a function that brings it back. */
+        keep: () => {
+            const kept = mkdtempSync(join(scratch.dir, '../kept-'))
+            cpSync(data, kept, { recursive: true })
+            return () => {
+                rmSync(data, { recursive: true })
+                cpSync(kept, data, { recursive: true })
+            }
+        },
         remove: scratch.remove,
     }
 }
@@ -750,9 +759,11 @@ describe('a seed user who is taken out of the seed', () => {
         await report(name, user.id, published)
     }${SHARE}`
     let seeded: ReturnType<typeof seededApp>
+    let firstLog: string
 
     beforeAll(() => {
         seeded = seededApp(BOTH)
+        firstLog = seeded.run()
     })
 
     afterAll(() => {
@@ -760,7 +771,7 @@ describe('a seed user who is taken out of the seed', () => {
     })
 
     test('the run passes, the shared draft keeps its row, and the published report has an heir', () => {
-        expect(seeded.run()).not.toContain('seed_clean_kept')
+        expect(firstLog).not.toContain('seed_clean_kept')
         seeded.change('')
 
         // It warns at each run, until a person removes the report
@@ -795,18 +806,25 @@ describe('a seed that deletes a user with a shared draft report', () => {
     }
     ${DELETE}`
 
-    let seeded: ReturnType<typeof seededApp>
+    const RESTRICT = /seed_failed[\s\S]*onDelete restrict/
 
-    beforeEach(() => {
+    // Each run builds the server code again, which is most of the time here. So each test starts with kept data: that of
+    // the first run, or that of the first failed run
+    let seeded: ReturnType<typeof seededApp>
+    let afterMake: () => void
+
+    beforeAll(() => {
         seeded = seededApp(MAKE)
         seeded.run()
+        afterMake = seeded.keep()
     })
 
-    afterEach(() => {
+    afterAll(() => {
         seeded?.remove()
     })
 
     test('it passes when the seed deletes the drafts first', () => {
+        afterMake()
         seeded.change(DRAFTS_FIRST)
         for (const _ of ['first', 'second']) {
             seeded.run()
@@ -816,6 +834,7 @@ describe('a seed that deletes a user with a shared draft report', () => {
     })
 
     test('it passes with a draft that has no share', () => {
+        afterMake()
         seeded.change(`
     const user = await ctx.users.get('leaver@example.test')
     if (user !== null) await ctx.db.delete('core/report_shares', ctx.id('share'))
@@ -825,22 +844,43 @@ describe('a seed that deletes a user with a shared draft report', () => {
         expect(seeded.people()).toEqual([])
     })
 
-    // The delete commits before the removal of the row, so the failed run leaves the user marked deleted
-    test('it fails with a shared draft, at each run, until a seed deletes the draft', () => {
-        const restrict = /seed_failed[\s\S]*onDelete restrict/
-        seeded.change(DELETE)
-        for (const _ of ['first', 'second']) {
-            expect(seeded.run).toThrow(restrict)
-            expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
-        }
-        // A seed that makes the user again must remove the old row first
-        seeded.change(MAKE)
-        expect(seeded.run).toThrow(restrict)
+    describe('it fails with a shared draft', () => {
+        let afterFailure: () => void
 
-        seeded.change(REPAIR)
-        seeded.run()
-        expect(seeded.reports()).toEqual([HANDED_ON])
-        expect(seeded.rowsOf('SELECT id FROM users WHERE deleted = 1')).toEqual([])
+        beforeAll(() => {
+            afterMake()
+            // The delete commits before the removal of the row, so the failed run leaves the user marked deleted
+            seeded.change(DELETE)
+            expect(seeded.run).toThrow(RESTRICT)
+            expect(seeded.reports()).toEqual([KEPT, HANDED_ON])
+            afterFailure = seeded.keep()
+        })
+
+        const allRows = () =>
+            ['users', 'core_reports', 'core_report_shares'].map(table =>
+                seeded.rowsOf(`SELECT * FROM ${table} ORDER BY id`)
+            )
+
+        // Nothing changes, so a seed can repair it after any number of these runs
+        test.each([
+            ['the same seed', DELETE],
+            // It must remove the old row first
+            ['a seed that makes the user again', MAKE],
+        ])('%s then fails too, and changes nothing', (_name, body) => {
+            afterFailure()
+            const before = allRows()
+            seeded.change(body)
+            expect(seeded.run).toThrow(RESTRICT)
+            expect(allRows()).toEqual(before)
+        })
+
+        test('a seed that deletes the draft then passes', () => {
+            afterFailure()
+            seeded.change(REPAIR)
+            seeded.run()
+            expect(seeded.reports()).toEqual([HANDED_ON])
+            expect(seeded.rowsOf('SELECT id FROM users WHERE deleted = 1')).toEqual([])
+        })
     })
 })
 
