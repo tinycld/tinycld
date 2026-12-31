@@ -257,7 +257,7 @@ test.describe('the name', () => {
         await renameElsewhere(server, member, 'Other Name')
         await expect(page.getByTestId('avatar-preview')).toHaveText('ON')
         await expect(nameField(page)).toHaveValue('Ada Test')
-        await expect(page.getByText('Other Name').last()).toBeVisible()
+        await expect(page.getByTestId('profile-name-note')).toContainText('Other Name')
     })
 
     test('a name that is typed and not saved is saved at a back', async ({ page, newMember }) => {

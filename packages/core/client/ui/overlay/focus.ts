@@ -174,14 +174,15 @@ export function useLayerFocus({
         if (Platform.OS === 'web' || !isActive) return
         isOpenRef.current = true
         const openedAt = pagePath()
+        // At the open, and not at the close: the next layer can open in the commit that closes this one
+        const isCovered = watchNewFrontLayer()
         return () => {
             isOpenRef.current = false
             if (!restoreRef.current) return
-            const isCovered = watchNewFrontLayer()
             nextFrame(() => {
                 // The heading of the new page got the cursor before this, and the opener is on the page that was left.
                 // With a path that changes later, the heading comes after the opener, and wins. A layer that opened
-                // meanwhile has the cursor, and the opener is below it
+                // after this one has the cursor, and the opener is below it
                 if (pagePath() !== openedAt || isCovered()) return
                 const latest = onRestoreFocusRef.current
                 if (latest && !isOpenRef.current) callRestoreFocus(latest)

@@ -56,6 +56,22 @@ it('gives no cursor back below a layer that opened before the frame', () => {
     expect(layer.restore).not.toHaveBeenCalled()
 })
 
+// A press on a notification closes the list and opens the drawer of its record
+it('gives no cursor back below a layer that opened in the commit of the close', () => {
+    const restore = vi.fn()
+    const { rerender } = renderHook(
+        ({ isNext }) => {
+            useLayerFocus({ isActive: !isNext, container: null, onRestoreFocus: restore })
+            useFrontLayer(!isNext, 'sheet')
+            useFrontLayer(isNext, 'root')
+        },
+        { initialProps: { isNext: false } }
+    )
+    rerender({ isNext: true })
+    vi.advanceTimersByTime(100)
+    expect(restore).not.toHaveBeenCalled()
+})
+
 it('gives the cursor back when a layer in front only goes before the frame', () => {
     const layer = openLayer()
     const over = openOver()

@@ -97,7 +97,7 @@ export function GroupMembers(props: GroupMembersProps) {
             ListHeaderComponent={<View>{header}</View>}
             ListEmptyComponent={<NoMembers isVisible={isReady && !isError} />}
             // The space is here: an empty slot adds only this at the end
-            ListFooterComponent={<View className="pt-6">{below}</View>}
+            ListFooterComponent={<View className="gap-6 pt-6">{below}</View>}
             // Else the list scrolls when a person comes into the header, and hides them
             maintainVisibleContentPosition={{ disabled: true }}
             // On a device, the first tap after a search would only close the keyboard
