@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ChevronDown } from 'lucide-react-native'
@@ -17,7 +18,7 @@ interface PickMenuProps {
     purpose: string
     items: PickItem[]
     testID: string
-    /** `touch` gives the chip a 44pt-tall target for primary form controls. */
+    /** `touch` is 44pt tall on each device, for a primary form control. `compact` is 44pt only for a finger. */
     size?: 'compact' | 'touch'
     /**
      * A disabled chip shows dimmed, reads as disabled to a screen reader, and opens
@@ -43,8 +44,9 @@ export function PickMenu({
 }: PickMenuProps) {
     const muted = useThemeColor('muted-foreground')
     const [isOpen, setOpen] = useState(false)
+    const touchTarget = useTouchTarget()
     // The disabled Pressable drops its press and, on web, its Tab stop (tabIndex -1).
-    const className = isDisabled ? `${SIZE_CLASS[size]} opacity-50` : SIZE_CLASS[size]
+    const className = `${SIZE_CLASS[size]} ${touchTarget} ${isDisabled ? 'opacity-50' : ''}`
     const rows = items.map(item => (
         <Menu.Item
             key={item.id}
