@@ -31,7 +31,7 @@ A text or a long text with no maximum length can have at most 10,000 characters.
 
 A record keeps the values of fields that its form does not have now: of an earlier form of the record, or of a field that you removed. These values count too. When they take the most, the message names the field. To make such a value smaller, give the record a form that has the field, change the value there, and then go back to the other form.
 
-A form can be at most 32 KB. This is enough for about 200 fields. A form can also have at most 2,000 options, rules, fields and values together. When a form is larger, **Save** names the field or the rules that take the most. Make them smaller, or make a second form.
+A form can be at most 32 KB. This is enough for about 200 fields. When a form is larger, **Save** names the field or the rules that take the most. Make them smaller, or make a second form. All parts of a form together (pages, fields, options, rules and the parts of formulas) can be at most 2,000. When there are more, **Save** says so.
 
 If someone else saves the form while you edit it, the editor keeps your changes and says so. **Reload** drops your changes and shows their version.
 

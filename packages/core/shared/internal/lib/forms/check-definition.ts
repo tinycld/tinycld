@@ -30,8 +30,7 @@ const MAX_DEPTH = 100
  * Each wrong entry gets a problem, and the hook of `core/forms` has a small time limit, so a definition with more is
  * refused before any entry is read.
  *
- * Measured on the development Mac: with 2,000 entries, wrong ones (`0` as fields or in a formula, `{}` as options) and
- * the valid parts of a formula pass with 50 ms for the hook. With 3,000, the wrong options do not.
+ * Measured on the development Mac: with 2,000 entries, wrong ones (`0` as fields, `{}` as options) and the valid parts of a formula pass with 50 ms for the hook. With 3,000, the wrong options do not.
  */
 export const MAX_ENTRIES = 2000
 // So the answer to a large wrong document stays small
