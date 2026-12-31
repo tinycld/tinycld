@@ -8,8 +8,9 @@ import type {
     HiddenReason,
 } from '@tinycld/core/client/internal/lib/comments/hidden-drafts'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { ScrollView, Text, View } from 'react-native'
+import { Platform, ScrollView, Text, View } from 'react-native'
 
 interface HiddenDraftsProps {
     drafts: readonly HiddenDraft[]
@@ -17,9 +18,23 @@ interface HiddenDraftsProps {
     onDiscard: () => void
 }
 
-/** The replies and edits that the user writes and that no field shows. The user can copy the text. */
+/** A screen reader on a phone has no groups, and reads each text in turn. */
+const groupOnWeb = Platform.OS === 'web' ? groupA11y('Texts not sent', false, undefined) : {}
+
+/**
+ * The replies and edits that the user writes and that no field shows. The user can copy the text. They scroll in a box of
+ * their own, so that many long texts are all in reach and leave the list its place.
+ */
 export function HiddenDrafts({ drafts, onDiscard }: HiddenDraftsProps) {
-    return drafts.map(draft => <Hidden key={draft.draftKey} {...draft} onDiscard={onDiscard} />)
+    if (drafts.length === 0) return null
+    const cards = drafts.map(draft => (
+        <Hidden key={draft.draftKey} {...draft} onDiscard={onDiscard} />
+    ))
+    return (
+        <ScrollView {...groupOnWeb} className="max-h-[60%] shrink grow-0">
+            {cards}
+        </ScrollView>
+    )
 }
 
 function whyOf(reason: HiddenReason, isReply: boolean): string {
@@ -46,9 +61,7 @@ function Hidden({ draftKey, reason, onDiscard }: HiddenDraft & { onDiscard: () =
             <Text accessibilityRole="alert" className="text-sm font-medium text-foreground">
                 {whyOf(reason, isReply)}
             </Text>
-            <ScrollView className="max-h-32 grow-0">
-                <CommentText body={body} />
-            </ScrollView>
+            <CommentText body={body} />
             <View className="flex-row justify-end">
                 <Button size="sm" variant="outline" onPress={discard} className={touchTarget}>
                     <ButtonText>{isReply ? 'Discard reply' : 'Discard change'}</ButtonText>

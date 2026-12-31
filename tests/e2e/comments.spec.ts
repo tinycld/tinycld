@@ -286,6 +286,49 @@ test('a reply stays when its thread is deleted while the person is elsewhere, on
     await other.close()
 })
 
+test('each of three long kept texts can be reached on a phone', async ({
+    page,
+    browser,
+    newMember,
+}) => {
+    const ann = await newMember()
+    await startNote(page, ann)
+    for (const text of ['One', 'Two', 'Three', 'This one stays']) await addComment(page, text)
+    const other = await openSecond(browser, ann)
+    for (const index of [0, 1, 2]) {
+        await threadButton(other.page, 'Reply to').first().click()
+        await replyField(other.page).nth(index).fill(`Long answer ${index}\n`.repeat(30))
+    }
+    await other.page.keyboard.press('Escape')
+    await expect(drawer(other.page)).toHaveCount(0)
+    await other.page.setViewportSize(PHONE)
+    await openComments(page)
+    for (const left of [3, 2, 1]) {
+        await ownButton(drawer(page), 'Delete').first().click()
+        await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+        await expect(comments(page)).toHaveCount(left)
+    }
+
+    await openComments(other.page)
+    const lost = other.page.getByTestId('lost-reply')
+    await expect(lost).toHaveCount(3)
+    // The list keeps its place under them
+    await expect(comments(other.page)).toBeInViewport()
+    await lost.first().getByRole('alert').hover()
+    for (const index of [0, 1, 2]) {
+        const discard = lost.nth(index).getByRole('button', { name: 'Discard reply', exact: true })
+        // By the wheel, as a person does it: a click of the test also scrolls a box that a person cannot scroll
+        await expect(async () => {
+            // Less than the box is high, so no step passes the button
+            await other.page.mouse.wheel(0, 150)
+            await expect(discard).toBeInViewport({ ratio: 1, timeout: 100 })
+        }).toPass()
+    }
+    await lost.last().getByRole('button', { name: 'Discard reply', exact: true }).click()
+    await expect(lost).toHaveCount(2)
+    await other.close()
+})
+
 test('a thread that another browser resolves stays while its field is open', async ({
     page,
     browser,
