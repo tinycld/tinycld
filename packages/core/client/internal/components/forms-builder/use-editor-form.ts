@@ -8,7 +8,7 @@ import { handleMutationErrorsWithForm, isSessionEnd } from '@tinycld/core/client
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import type { FormRow } from '@tinycld/core/client/lib/forms/use-forms-of-host'
 import { log } from '@tinycld/core/client/lib/logger'
-import { useForm, z } from '@tinycld/core/client/ui/form'
+import { useFieldArray, useForm, z } from '@tinycld/core/client/ui/form'
 import { plainNumber } from '@tinycld/core/client/ui/form/number-input-text'
 import {
     catalogFieldFor,
@@ -31,13 +31,7 @@ import {
 } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
 import { useMemo, useState } from 'react'
-import {
-    type FieldError,
-    type FieldPath,
-    type Resolver,
-    type UseFormReturn,
-    useFieldArray,
-} from 'react-hook-form'
+import type { FieldError, FieldPath, Resolver, UseFormReturn } from 'react-hook-form'
 import { errorLeaves } from './editor-errors'
 
 export function toDraft(definition: FormDefinition): DraftDefinition {

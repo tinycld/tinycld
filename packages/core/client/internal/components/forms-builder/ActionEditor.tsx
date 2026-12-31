@@ -1,7 +1,7 @@
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { type Control, TextInput } from '@tinycld/core/client/ui/form'
+import { type Control, TextInput, useFieldArray, useWatch } from '@tinycld/core/client/ui/form'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import {
     ACTION_LABELS,
@@ -13,7 +13,6 @@ import {
     kindOf,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
 import type { FormHostDef } from '@tinycld/core/shared/lib/forms/host'
-import { useFieldArray, useWatch } from 'react-hook-form'
 import { View } from 'react-native'
 import { firstFreeNumber } from './OptionsEditor'
 import {

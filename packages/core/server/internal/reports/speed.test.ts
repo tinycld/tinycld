@@ -149,7 +149,6 @@ function callOf(ledger: Ledger, name: Name) {
 /** An answer with too few rows would be fast and prove nothing. */
 function rowsIn(name: Name, text: string): number {
     if (name === 'exportCsv') return text.trimEnd().split('\n').length
-    // The sheet is not compressed in the file
     if (name === 'exportExcel') return text.split('<row ').length - 1
     // Its pages: the texts are compressed
     if (name === 'exportPdf') return Number(/\/Count (\d+)/.exec(text)?.[1])

@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -35,7 +36,15 @@ import {
     useRef,
     useState,
 } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
+import {
+    Pressable,
+    ScrollView,
+    type ScrollViewInstance,
+    StyleSheet,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
     runOnJS,
@@ -519,8 +528,11 @@ function SheetBody({
     contentClassName?: string
     testID?: string
 }) {
+    const scrollRef = useRef<ScrollViewInstance>(null)
+    useShowsField(scrollRef)
     return (
         <ScrollView
+            ref={scrollRef}
             testID={testID}
             bounces={false}
             keyboardShouldPersistTaps="handled"
