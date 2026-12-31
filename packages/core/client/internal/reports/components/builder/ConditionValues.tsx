@@ -3,6 +3,7 @@ import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PressableChoice } from '@tinycld/core/client/ui/choice'
 import { TextInput } from '@tinycld/core/client/ui/form'
+import { numberKeyboardType } from '@tinycld/core/client/ui/form/number-input-text'
 import { DateField } from '@tinycld/core/client/ui/forms/fields/DateField'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -27,7 +28,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/params'
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { X } from 'lucide-react-native'
-import { Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import { useBuilderError } from '../../hooks/useBuilderError'
 import { useParamOptionLabels } from '../../hooks/useParamOptions'
 import { useReportHosts } from '../../hooks/useReportHosts'
@@ -322,7 +323,10 @@ function OneValue({ ctx, item, path, info, part }: ValueProps & { part: 'value' 
             />
         )
     }
-    const keyboardType = NUMERIC_TYPES.has(type) ? 'decimal-pad' : 'default'
+    // A filter takes a number under 0 too, and the decimal pad of a phone has no minus key
+    const keyboardType = NUMERIC_TYPES.has(type)
+        ? numberKeyboardType({ allowDecimal: true }, Platform.OS)
+        : 'default'
     return (
         <PlainInput
             value={item[part]}

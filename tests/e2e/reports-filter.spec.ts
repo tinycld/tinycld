@@ -420,6 +420,8 @@ async function setMinAmount(p: Page, amount: string) {
         await p.getByTestId('report-add-filter-amount').click()
     }
     const picker = p.getByTestId('report-filter-picker')
+    // "numbers-and-punctuation" of a phone, which a browser gets as no input mode: a decimal pad has no minus key
+    await expect(picker.getByTestId('report-filter-value')).not.toHaveAttribute('inputmode')
     await picker.getByTestId('report-filter-value').fill(amount)
     await picker.getByTestId('report-filter-apply').click()
     await expect(picker).toBeHidden()
@@ -503,6 +505,7 @@ async function filterAmountFrom(p: Page, amount: string) {
         .getByTestId('report-builder-pick-field-amount')
         .click()
     await chooseOption(p, 'report-builder-filter-0-op', 'gte')
+    await expect(p.getByTestId('report-builder-filter-0-value')).not.toHaveAttribute('inputmode')
     await p.getByTestId('report-builder-filter-0-value').fill(amount)
 }
 
