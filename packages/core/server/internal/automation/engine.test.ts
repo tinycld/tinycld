@@ -14,7 +14,7 @@ import {
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
-    isLimitOfTime,
+    isLoggedLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -512,7 +512,7 @@ type Run = Row & {
 function isLimitOfWrite(error: string) {
     const [action] = error.match(/^\S+(?= could not write)/) ?? []
     const lines = action === undefined ? [] : linesOf(logs, 'automation.action', action)
-    return isLimitOfTime(lines.at(-1) ?? '')
+    return isLoggedLimitOfTime(lines.at(-1) ?? '')
 }
 
 /** `expected` is a part of the error that the test makes on purpose. */

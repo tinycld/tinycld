@@ -8,7 +8,7 @@ import { testClients } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
-    isLimitOfTime,
+    isLoggedLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -124,7 +124,7 @@ async function runDaily() {
     const today = now - (now % DAY) + 3 * HOUR + 47 * 60_000
     await pass((today > now ? today : today + DAY) - now)
     for (const wait of ROUND_WAITS) await pass(wait)
-    return failures().slice(known).filter(isLimitOfTime)
+    return failures().slice(known).filter(isLoggedLimitOfTime)
 }
 
 describe('the daily job for old results', () => {
@@ -182,9 +182,10 @@ describe('the daily job for old results', () => {
         expect(records.slice(0, 100)).toEqual(expect.arrayContaining(left))
         const others = failures()
             .slice(known)
-            .filter(line => !isLimitOfTime(line))
+            .filter(line => !isLoggedLimitOfTime(line))
         expect(others.length).toBeGreaterThan(0)
-        expect(others.filter(line => !line.includes('could not do this write'))).toEqual([])
+        // The refused write of the part with the stuck row. The log has its code, and not its text
+        expect(others.filter(line => !line.includes('server_error'))).toEqual([])
     })
 })
 

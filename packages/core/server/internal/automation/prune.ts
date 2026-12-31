@@ -6,7 +6,7 @@ import {
     noteEnd,
     noteStart,
 } from '@tinycld/core/server/internal/automation/daily-work'
-import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
+import { isPassing, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import type { EngineServer } from '@tinycld/core/server/internal/automation/on-changes'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import {
@@ -142,7 +142,7 @@ export async function prune(
         const onError = (error: unknown) => {
             if (isPassing(error)) hasLeft = true
             else hasFailed = true
-            if (!isLogged) log.error('automation.prune', text, { ...ids, error: String(error) })
+            if (!isLogged) log.error('automation.prune', text, { ...ids, ...kindOfError(error) })
             isLogged = true
         }
         return { isLate, onError }
