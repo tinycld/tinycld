@@ -3,12 +3,6 @@
 // report has another one. The sign is free, because the server always sets `updated` itself. The version is of the
 // content, so a publish or a share does not change it.
 
-/** For `JSON.stringify`: the order of the keys does not count. */
-export const sortedKeys = (_key: string, value: unknown) => {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
-}
-
 export interface ReportContent {
     title?: string | null
     description?: string | null
@@ -16,13 +10,16 @@ export interface ReportContent {
     spec?: unknown
 }
 
-/** A positive number: a 32-bit hash (FNV-1a) of the content. */
+/**
+ * A positive number: a 32-bit hash (FNV-1a) of the content. The order of the keys counts: Ferrobase keeps it, and a sort
+ * takes more time than a hook has for a definition with many keys.
+ */
 export function contentVersion({ title, description, spec }: ReportContent): number {
     // The server trims a title
-    const content = [(title ?? '').trim(), description ?? '', spec ?? null]
-    const text = JSON.stringify(content, sortedKeys)
+    const text = JSON.stringify([(title ?? '').trim(), description ?? '', spec ?? null])
+    const { length } = text
     let hash = 0x811c9dc5
-    for (let at = 0; at < text.length; at += 1) {
+    for (let at = 0; at < length; at += 1) {
         hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193)
     }
     return (hash >>> 0) + 1

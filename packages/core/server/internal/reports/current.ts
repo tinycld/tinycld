@@ -129,5 +129,6 @@ async function build(payload: Build, jobId: string, db: Db) {
 
 jobs.define<Build>(BUILD_JOB, ({ payload, job, db }) => build(payload, job.id, db), { attempts: 5 })
 
-// Also for a server that nobody opens the reports of: a scheduled report needs the shipped ones
+// So the shipped reports are ready before the first person opens the reports. When the job fails each time, the next
+// request of a reader starts it again
 hooks.build(() => ensureReportsCurrent())

@@ -219,7 +219,9 @@ test('Save on a report that another person deleted says so, and Save as keeps th
     await expect(other.page.getByTestId('report-builder-lost')).toBeVisible()
 
     await save(other.page).click()
-    await expect(other.page.getByText('This report was deleted. Use Save as…')).toBeVisible()
+    await expect(
+        other.page.getByText('This report was deleted, or you can no longer open it. Use Save as…')
+    ).toBeVisible()
     await expect(titleInput(other.page)).toHaveValue('My changes')
 
     await other.page.getByTestId('report-builder-save-as').click()

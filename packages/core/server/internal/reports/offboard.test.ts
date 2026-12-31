@@ -37,7 +37,6 @@ import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
 // Nobody can delete a draft of this title
 hooks.beforeCommit('core/reports', ({ changes }) => {
-    log.error('reports.probe-hook', 'seen ' + JSON.stringify(changes.map(c => [String(c.record && 'row'), c.old && c.old.title])))
     if (changes.some(({ record, old }) => !record && old?.title === 'stuck')) {
         throw reject('stuck', 'the draft is stuck')
     }

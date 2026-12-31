@@ -6,8 +6,12 @@ import {
     MOST_DEFINITION_BYTES,
     MOST_DEFINITION_PARTS,
 } from '@tinycld/core/shared/internal/reports/limits'
-import { sortedKeys } from '@tinycld/core/shared/internal/reports/version'
 import { isJsonLarger } from '@tinycld/core/shared/lib/json-size'
+
+const sortedKeys = (_key: string, value: unknown) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+}
 
 /**
  * The definition of a saved report as the client reads it, the only place that does. Null for one of another version or

@@ -34,7 +34,7 @@ import { useBackToReports } from './useBackToReports'
 import type { SavedReport } from './useReportRecord'
 
 const PREVIEW_DELAY_MS = 400
-const DELETED = 'This report was deleted. Use Save as…'
+const GONE = 'This report was deleted, or you can no longer open it. Use Save as…'
 
 /** The version on the server, from the refusal of a save that did not know it. Null for another error. */
 const refusedVersion = (error: unknown) =>
@@ -228,7 +228,7 @@ export function useReportBuilder(input: BuilderInput) {
                 const version = over?.version ?? contentVersion(from)
                 if (Object.keys(changes).length > 0) {
                     // A row that left the store has no update
-                    if (!current) throw new UserError(DELETED)
+                    if (!current) throw new UserError(GONE)
                     await saved(
                         reports.update(target.id, row => {
                             Object.assign(row, changes)
@@ -237,7 +237,7 @@ export function useReportBuilder(input: BuilderInput) {
                         }),
                         () => false
                     ).catch(error => {
-                        throw isGone(error) ? new UserError(DELETED) : error
+                        throw isGone(error) ? new UserError(GONE) : error
                     })
                 }
                 return { id: target.id, title, spec: nextSpec, known: { ...from, ...changes } }

@@ -1425,9 +1425,9 @@ The key must name the work exactly. The first and the last id of a page are enou
               resourceType: 'widgets/orders',
               resourceId: order.id,
               label: order.title,
-              actor: job.payload.actor,
+              actor: payload.actor,
               // A job has no session: the code that made it put `viaOf` of its session in the payload
-              via: job.payload.via,
+              via: payload.via,
           })
       },
       { key: `close-order-${order.id}` }
