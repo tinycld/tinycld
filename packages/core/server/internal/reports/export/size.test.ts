@@ -15,17 +15,20 @@ import {
     type LedgerApp,
     startLedger,
 } from '@tinycld/core/server/internal/reports/testing/ledger-server'
+import { pdfPages } from '@tinycld/core/server/internal/reports/testing/pdf-pages'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const LINES = 48_000
 const ACCOUNTS = 107
-/** The lines of the posted entries. Each account has its row, its opening row and its subtotal. */
-const LEDGER_ROWS = 44_308 + 3 * ACCOUNTS + 1
+/** The lines of the posted entries of 2024. Each account has its row, its opening row and its subtotal. */
+const LEDGER_ROWS = 14_770 + 3 * ACCOUNTS + 1
 /** The entries with a larger amount than this one: three rows for each of them are nearly the limit of a file. */
 const LEAST = 1624
 const GROUPS = 16_663
-/** The entries with a larger amount than 2700: with 15 columns, nearly the most memory that the groups may take. */
-const LARGE_GROUPS = 11_487
+/** The entries with a larger amount than 4430: with 12 texts, nearly the most memory that the groups may take. */
+const LARGE_GROUPS = 3200
+/** The entries with a larger amount than 3030, and the total. */
+const PDF_ROWS = 9900
 
 /** What an entry can have as its memo. The last two are much longer in an Excel file than in the row. */
 const TEXTS = {
@@ -102,26 +105,39 @@ const more = (count: number) =>
         aggregate: 'sum',
         format: 'money',
     }))
+/** They fill the memory of the groups with fewer cells than amounts do. */
+const labels = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+        id: `label${i}`,
+        formula: { value: `${i} `.repeat(20).trim() },
+        aggregate: 'max',
+    }))
 const above = (amount: number) => ({
     filter: { op: 'gt', args: [{ path: field('debit') }, { value: amount }] },
 })
-const byEntry = (columns: object[], amount: number) =>
+const byEntry = (columns: object[], amount: number, open = false) =>
     lines({
         columns: [{ id: 'entry', path: [{ link: 'entry' }], labelField: 'number' }, ...columns],
-        groups: [{ id: 'byEntry', col: 'entry', subtotals: true }],
+        groups: [{ id: 'byEntry', col: 'entry', subtotals: true, open }],
         ...above(amount),
     })
+/** A PDF shows the lines of the open groups only. The other files show them all. */
+const openByEntry = (columns: object[], amount: number) => byEntry(columns, amount, true)
 
 const memo = { id: 'memo', path: field('entry', 'memo') }
 const nested = (...path: string[]) => [{ link: 'lines', mode: 'nest' }, ...field(...path)]
 const whereNumber = (op: string, text: string, ...links: string[]) => ({
     filter: { op, args: [{ path: field(...links, 'number') }, { value: text }] },
 })
-/** The lines with words that have a larger amount than this one. */
+/** Both lines of the entries with words that have a larger amount than this one. */
 const wordLines = (amount: number) => {
-    const tests = [whereNumber('startsWith', 'words', 'entry'), above(amount)]
-    const filter = { op: 'and', args: tests.map(test => test.filter) }
-    return lines({ columns: [flat[0], memo, debit], filter })
+    const either = { op: 'add', args: [{ path: field('debit') }, { path: field('credit') }] }
+    const isAbove = { op: 'gt', args: [either, { value: amount }] }
+    const isWords = whereNumber('startsWith', 'words', 'entry').filter
+    return lines({
+        columns: [flat[0], memo, debit],
+        filter: { op: 'and', args: [isWords, isAbove] },
+    })
 }
 
 const SPECS = {
@@ -135,7 +151,7 @@ const SPECS = {
             }),
         ])
     ),
-    textGroups: byEntry([memo, debit], LEAST),
+    textGroups: { ...byEntry([memo, debit], 0), ...whereNumber('contains', '-', 'entry') },
     byText: lines({
         columns: [memo, debit],
         groups: [{ id: 'byMemo', col: 'memo' }],
@@ -156,12 +172,26 @@ const SPECS = {
             { id: 'number', path: field('number') },
             { id: 'memo', path: nested('entry', 'memo') },
         ],
-        ...whereNumber('contains', '-'),
+        // The two texts that are the longest in an Excel file: `ands` and `controls`
+        ...whereNumber('contains', 'n'),
     },
     huge: lines({ columns: [memo, debit], ...whereNumber('eq', HUGE, 'entry') }),
-    // 102 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
-    pdfBelow: wordLines(3100),
-    pdfAbove: wordLines(3000),
+    // 204 lines with 10 KB, 98 % of the limit of a PDF, and some lines more: above it
+    pdfBelow: wordLines(3110),
+    pdfAbove: wordLines(2980),
+    // 9,900 rows with the total, and 10,000 is the most. They have 49,500 cells, and 50,000 is the most
+    pdfMost: lines({ columns: [...flat, ...more(2)], sort: [{ col: 'date' }], ...above(3030) }),
+    // As many cells, and a text in each row: the most memory of the converter
+    pdfMostText: lines({
+        columns: [
+            flat[0],
+            { id: 'text', label: 'Text', formula: { value: 'a '.repeat(20).trim() } },
+            debit,
+            ...more(2),
+        ],
+        sort: [{ col: 'date' }],
+        ...above(3030),
+    }),
     // The first account has more than 1 MiB of texts under it
     accountTexts: {
         ...{ version: 4, source: 'zoo.ledger_accounts', noTotal: true },
@@ -171,17 +201,20 @@ const SPECS = {
         ],
     },
     rows: lines({ columns: flat, sort: [{ col: 'date' }] }),
-    wide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }] }),
+    // `rows` proves that a row leaves the memory. This one proves it for the cells: all of these do not fit in a call
+    wide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(3030) }),
     groups: byEntry(flat, LEAST),
-    largeGroups: byEntry([...flat, ...more(12)], 2700),
-    wideGroups: byEntry([...flat, ...more(20)], LEAST),
+    largeGroups: byEntry([...flat, ...labels(12)], 4430),
+    tooManyGroups: byEntry([...flat, ...labels(12)], 4300),
     ledger: ledgerSpec,
     few: lines({ columns: flat, sort: [{ col: 'date' }], ...above(4150) }),
-    fewWide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(4150) }),
+    fewWide: lines({ columns: [...flat, ...more(12)], sort: [{ col: 'date' }], ...above(4800) }),
     fewGroups: byEntry(flat, 4760),
-    // As `pdfBelow` and `pdfAbove`, and the plan of 15 columns with groups takes the most memory beside them
-    fewWideGroups: byEntry([...flat, ...more(12)], 4700),
-    moreWideGroups: byEntry([...flat, ...more(12)], 4690),
+    // Below and above the limit of the cells, with each group open, and then closed groups with many columns. On a Mac the
+    // converter has no limit, so only the CI proves that it makes them in its memory
+    fewWideGroups: openByEntry([...flat, ...more(12)], 4898),
+    moreWideGroups: openByEntry([...flat, ...more(12)], 4880),
+    widestGroups: byEntry([...flat, ...more(33)], 4850),
 }
 const ids = Object.fromEntries(Object.keys(SPECS).map(name => [name, newId()]))
 
@@ -205,7 +238,7 @@ const exported = (name: string, format: string) =>
     ledger.exported({
         reportId: ids[name],
         format,
-        params: name === 'ledger' ? { period: { from: '2024-01-01', to: '2026-12-31' } } : {},
+        params: name === 'ledger' ? { period: { from: '2024-01-01', to: '2024-12-31' } } : {},
         options: { today: '2025-07-15' },
         hour12: false,
     })
@@ -227,25 +260,31 @@ async function answerOf(name: string, format: string) {
     return answer
 }
 
-// One test for each file: the largest ones take 10 s and more in the CI
+const FLAT = [
+    ['rows', LINES + 1],
+    ['wide', PDF_ROWS],
+    // Each long text fills a call when many of its rows are in memory at one time
+    ...Object.keys(TEXTS).map(name => [name, 2 * ENTRIES_OF_TEXT + 1] as const),
+    ['textParents', 3 * ENTRIES_WITH_TEXT],
+    ['textChildren', 3 * 2 * ENTRIES_OF_TEXT],
+] as const
+// The engine takes the same memory for both formats, and the Excel writer takes more than the CSV one. The long turns of
+// the groups come before the writer. So only the Excel file has these cases
+const GROUPED = [
+    // A group row, its line and its subtotal. On a slow machine they take more than the second that a call has with no wait
+    ['groups', 3 * GROUPS + 1],
+    ['largeGroups', 3 * LARGE_GROUPS + 1],
+    ['ledger', LEDGER_ROWS],
+    // An entry has two lines
+    ['textGroups', 4 * ENTRIES_WITH_TEXT + 1],
+] as const
+
+// One test for each file: the largest ones take some seconds in the CI
 describe.each([
-    ['csv', linesOf],
-    ['xlsx', rowsOf],
-] as const)('the %s file', (format, countIn) => {
-    test.each([
-        ['rows', LINES + 1],
-        ['wide', LINES + 1],
-        // A group row, its line and its subtotal
-        ['groups', 3 * GROUPS + 1],
-        // Their cells take more than the second that a call has with no wait
-        ['largeGroups', 3 * LARGE_GROUPS + 1],
-        ['ledger', LEDGER_ROWS],
-        // Each long text fills a call when many of its rows are in memory at one time
-        ...Object.keys(TEXTS).map(name => [name, 2 * ENTRIES_OF_TEXT + 1] as const),
-        ['textGroups', 3 * GROUPS + 1],
-        ['textParents', 3 * ENTRIES_WITH_TEXT],
-        ['textChildren', 3 * ENTRIES_WITH_TEXT],
-    ] as const)('of the report "%s" has %i rows', async (name, count) => {
+    ['csv', linesOf, FLAT],
+    ['xlsx', rowsOf, [...FLAT, ...GROUPED]],
+] as const)('the %s file', (format, countIn, cases) => {
+    test.each(cases)('of the report "%s" has %i rows', async (name, count) => {
         const { status, text } = await answerOf(name, format)
         expect([status, countIn(text)], text.slice(0, 200)).toEqual([200, count])
     })
@@ -272,20 +311,62 @@ test.each([
     'few',
     'fewGroups',
     'fewWideGroups',
+    'widestGroups',
     'pdfBelow',
+    'pdfMost',
+    'pdfMostText',
 ])('the report "%s" has a PDF', async name => {
     const { status, text } = await answerOf(name, 'pdf')
     expect(status, text.slice(0, 200)).toBe(200)
 })
 
+describe('the pages of a PDF', () => {
+    const pagesOf = async (name: string) => {
+        const { status, bytes, text } = await exported(name, 'pdf')
+        expect(status, text.slice(0, 200)).toBe(200)
+        return pdfPages(bytes)
+    }
+    const headLine = (page: { lines: readonly string[] }, text: string) =>
+        page.lines.findIndex(line => line.startsWith(text))
+
+    // A page of another size means that the converter has another unit for its lengths: see `styleSheet` in `pdf.ts`
+    test('are Letter, and each has the head of the table with its line, and its number', async () => {
+        const pages = await pagesOf('fewGroups')
+        expect(pages.length).toBeGreaterThan(3)
+        for (const [i, page] of pages.entries()) {
+            expect(page.size).toEqual([612, 792])
+            const head = headLine(page, 'Entry Date')
+            if (i > 0) expect(head).toBe(0)
+            expect(page.lines[head]).toMatch(/Debit$/)
+            expect(page.colors).toContain('#0d9488')
+            expect(page.lines.at(-1)).toMatch(new RegExp(`Page ${i + 1} of ${pages.length}$`))
+        }
+        expect(pages[0]?.lines[0]).toBe('Lines')
+        expect(pages.at(-1)?.lines.at(-2)).toMatch(/^Total /)
+    })
+
+    test('of a wide report are landscape, and each set of columns starts on a page of its own', async () => {
+        const pages = await pagesOf('fewWide')
+        expect(new Set(pages.map(({ size }) => size.join(' x ')))).toEqual(new Set(['792 x 612']))
+        const heads = pages.map(({ lines }) => lines.find(line => line.startsWith('Date ')) ?? '')
+        const sets = [...new Set(heads)]
+        expect(sets).toHaveLength(2)
+        // The two sets have the same rows, so they have the same number of pages
+        expect(heads).toEqual([
+            ...heads.slice(0, pages.length / 2).fill(sets[0] ?? ''),
+            ...heads.slice(pages.length / 2).fill(sets[1] ?? ''),
+        ])
+    })
+})
+
 test('what does not fit in a call is refused with words, and not by the end of its memory', async () => {
     const refused = (message: string) => ({ error: { code: 'too_large', message } })
-    const groups = await exported('wideGroups', 'csv')
+    const groups = await exported('tooManyGroups', 'csv')
     expect([groups.status, JSON.parse(groups.text)]).toEqual([
         422,
         refused('This report is too large to export. Choose a shorter period.'),
     ])
-    const page = await exported('fewWide', 'pdf')
+    const page = await exported('tooManyGroups', 'pdf')
     expect([page.status, JSON.parse(page.text)]).toEqual([
         422,
         refused('This report is too large for a PDF. Choose a shorter period or download CSV.'),

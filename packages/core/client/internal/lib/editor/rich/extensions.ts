@@ -31,6 +31,7 @@ import {
 } from './markdown-readers'
 import { MentionNode, setMentionLabels } from './mention-node'
 import { PastedTableHeader } from './pasted-table'
+import { awarenessForCarets } from './remote-carets'
 import { SubmitShortcut } from './submit-shortcut'
 import { UnreadableText } from './unreadable-text'
 
@@ -184,7 +185,14 @@ export function buildRichEditorExtensions(
         if (collab.awareness && collab.user) {
             extensions.push(
                 CollaborationCaret.configure({
-                    provider: { awareness: collab.awareness },
+                    // The one place for web and for the native page where the states of others come in
+                    provider: {
+                        awareness: awarenessForCarets(
+                            collab.awareness,
+                            collab.document,
+                            collab.field
+                        ),
+                    },
                     user: collab.user,
                 })
             )

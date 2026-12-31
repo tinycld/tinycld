@@ -119,6 +119,61 @@ test('a shared label reaches each member, and a personal label stays with its us
     await collaborator.close()
 })
 
+test('of two admins who change a label, each keeps the change of the other', async ({
+    page,
+    newMember,
+}) => {
+    await login(page)
+    await openLabels(page)
+    await button(page, 'New label').click()
+    await nameInput(page).fill('Pair')
+    await forEverybody(page).click()
+    await button(page, 'Save').click()
+    await expect(row(page, 'Pair')).toBeVisible()
+    const { email, password } = await newMember('admin')
+    const context = await browserOf(page).newContext()
+    const other = await context.newPage()
+    await loginAs(other, email, password)
+    await openLabels(other)
+
+    await button(page, 'Edit label Pair').click()
+    await nameInput(page).fill('Pair of two')
+    await button(other, 'Edit label Pair').click()
+    await button(other, 'Dark green 2').click()
+    await button(other, 'Save').click()
+    // The open dialog follows where this admin changed nothing
+    await expect(page.getByText('Dark green 2', { exact: true })).toBeVisible()
+    await expect(nameInput(page)).toHaveValue('Pair of two')
+    await button(page, 'Save').click()
+    await button(other, 'Edit label Pair of two').click()
+    await expect(other.getByText('Dark green 2', { exact: true })).toBeVisible()
+    await button(other, 'Cancel').click()
+
+    await button(page, 'Edit label Pair of two').click()
+    await nameInput(page).fill('Trio')
+    await button(page, 'Black').click()
+    await button(other, 'Edit label Pair of two').click()
+    await nameInput(other).fill('Couple')
+    await button(other, 'White').click()
+    await button(other, 'Save').click()
+    await expect(page.getByText('Another person changed this to Couple')).toBeVisible()
+    await expect(page.getByText('Another person changed this to White')).toBeVisible()
+    await button(page, 'Save').click()
+    await expect(row(other, 'Trio')).toBeVisible()
+
+    // A label that goes away while its dialog is open
+    await button(page, 'Edit label Trio').click()
+    await nameInput(page).fill('Late')
+    await button(other, 'Delete label Trio').click()
+    await button(other, 'Delete').click()
+    await expect(row(page, 'Trio')).toHaveCount(0)
+    await button(page, 'Save').click()
+    await expect(page.getByText('Another person deleted this.')).toBeVisible()
+    await expect(nameInput(page)).toHaveValue('Late')
+    await button(page, 'Cancel').click()
+    await context.close()
+})
+
 test('the keyboard saves and cancels, and the focus goes back', async ({ page, newMember }) => {
     const { email, password } = await newMember()
     await loginAs(page, email, password)

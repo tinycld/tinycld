@@ -1,6 +1,6 @@
 // The HTML of the PDF (GO export_pdf.go and export_pdf.html): a header, the notices, then the rows that the view shows
 // in one table for each set of columns. `convert.file` makes the PDF from it. The layout needs all rows, so the
-// writer keeps their texts (a PDF holds a few thousand rows) and gives the file at `finish`.
+// writer keeps their texts (a PDF has at most 10,000 rows) and gives the file at `finish`.
 
 import { PackedList, TooLarge } from '@tinycld/core/server/internal/reports/packed'
 import { formatDateTimeAt } from '@tinycld/core/shared/internal/reports/date-time'
@@ -77,10 +77,13 @@ const isFigure = (column: ResultColumn) =>
 const classes = (names: readonly string[]) =>
     names.length > 0 ? ` class="${names.join(' ')}"` : ''
 
-// The memory of a call has the rows and the document at one time, and then the PDF. These limits were made for about
-// 4.7 MiB free here, of which the plan of a wide report takes 1.5: numbers from when the code counted against a call
-const MOST_ROW_BYTES = 1024 * 1024
-const MOST_HTML = 1024 * 1024
+// The memory of a call has the plan of the report, the rows and the document at one time, and then the PDF.
+// The converter has 1,024 MiB of address space on Linux, and no limit on a Mac. A byte of a long text needs up to 300 bytes.
+// `docs/v1/call-memory.md` has what the largest reports need
+const MOST_ROW_BYTES = 2 * 1024 * 1024
+const MOST_HTML = 2.5 * 1024 * 1024
+/** The cells of all tables. The converter needs about 12 KiB for each one. */
+const MOST_CELLS = 50_000
 /** The length of the text that becomes bytes at one time. */
 const PART = 32 * 1024
 
@@ -92,41 +95,52 @@ interface PrintedRow {
     cells: string[]
 }
 
-function styleSheet(orientation: string, pt: number, brand: string, made: string): string {
+/** The space at each side of a cell. */
+const CELL_PT = 4
+
+/**
+ * Each length is a point, and `px` is its unit here: the converter writes a CSS pixel as a point, so with `pt` the page is
+ * 4/3 too large (https://github.com/nathanstitt/omnidoc/issues/218). When that is corrected, the page of these numbers is
+ * too small, and the test of its size fails: then write `pt`. The page has its size in numbers for the same reason, and its
+ * margin because the default one is 0.
+ */
+function styleSheet(isLandscape: boolean, size: number, brand: string, made: string): string {
     return `
 @page {
-    size: letter ${orientation};
-    margin: 36pt;
-    @bottom-left { content: ${cssString(made)}; font-size: 7pt; color: #555555; }
-    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7pt; color: #555555; }
+    size: ${isLandscape ? '792px 612px' : '612px 792px'};
+    margin: 36px;
+    @bottom-left { content: ${cssString(made)}; font-family: sans-serif; font-size: 7px; color: #555555; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: sans-serif; font-size: 7px; color: #555555; }
 }
-html { font-family: sans-serif; font-size: ${pt}pt; color: #1a1a1a; background: #ffffff; }
+html { font-family: sans-serif; font-size: ${size}px; line-height: 1.25; color: #1a1a1a; background: #ffffff; }
 body { margin: 0; }
-.header { text-align: center; padding-bottom: 8pt; border-bottom: 1pt solid ${brand}; margin-bottom: 8pt; }
-.logo { max-height: 48pt; max-width: 180pt; margin-bottom: 6pt; }
+.header { text-align: center; padding-bottom: 8px; border-bottom: 1px solid ${brand}; margin-bottom: 8px; }
+.logo { max-height: 48px; max-width: 180px; margin-bottom: 6px; }
 /* Semibold is drawn with font-weight: bold: the bundled fonts have no 600 face. */
-.heading { font-size: 12pt; font-weight: bold; margin: 0; }
-.title { font-size: 15pt; font-weight: bold; margin: 2pt 0 0 0; }
-.line { margin: 2pt 0 0 0; color: #444444; }
-.notice { margin: 0 0 4pt 0; color: #444444; }
-.empty { margin: 12pt 0 0 0; color: #444444; }
-table { width: 100%; border-collapse: collapse; }
+.heading { font-size: 12px; font-weight: bold; margin: 0; }
+.title { font-size: 15px; font-weight: bold; margin: 2px 0 0 0; }
+.line { margin: 2px 0 0 0; color: #444444; }
+.notice { margin: 0 0 4px 0; color: #444444; }
+.empty { margin: 12px 0 0 0; color: #444444; }
+/* With collapsed borders, the head has its line on the first page only. */
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
 table.next { page-break-before: always; }
 thead { display: table-header-group; }
-th { text-align: left; font-weight: bold; padding: 3pt 4pt; border-bottom: 1pt solid ${brand}; vertical-align: bottom; }
-td { padding: 2pt 4pt; vertical-align: top; }
 tr { break-inside: avoid; }
-.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Most cells are figures, so a figure has no class: a large report has many thousands of them. */
+th, td { padding: 2px ${CELL_PT}px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; vertical-align: top; }
+th { font-weight: bold; padding: 3px ${CELL_PT}px; border-bottom: 1px solid ${brand}; vertical-align: bottom; }
+.text { text-align: left; white-space: normal; }
 tr.semibold td { font-weight: bold; }
-tr.rule td { border-top: 0.5pt solid #1a1a1a; }
-tr.rule-heavy td { border-top: 1.5pt solid #1a1a1a; }
+tr.rule td { border-top: 0.5px solid #1a1a1a; }
+tr.rule-heavy td { border-top: 1.5px solid #1a1a1a; }
 /* A cell's tone; a red figure stays red over it, as on screen. */
 td.tone-warning { color: #9a5b00; }
 td.tone-danger { color: #c62828; }
 td.tone-muted { color: #666666; }
 td.red { color: #c62828; }
 /* A write-in cell is a rule to write on. */
-td.write-in { border-bottom: 0.5pt solid #1a1a1a; }
+td.write-in { border-bottom: 0.5px solid #1a1a1a; }
 `
 }
 
@@ -139,7 +153,7 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
     const printed = new PackedList<PrintedRow>(MOST_ROW_BYTES)
 
     const cellMarkup = (column: ResultColumn, row: ResultRow, i: number) => {
-        const names = isFigure(column) ? ['num'] : []
+        const names = isFigure(column) ? [] : ['text']
         const value = view.value(row, column)
         if (value === undefined) return `<td${classes(names)}></td>`
         if (column.writeIn) return `<td${classes([...names, 'write-in'])}></td>`
@@ -163,13 +177,14 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
     function* table(set: readonly number[], heading: string, width: number, isNext: boolean) {
         const cells = set.map(i => {
             const column = figures[i]
-            const names = column && isFigure(column) ? ['num'] : []
+            const names = column && isFigure(column) ? [] : ['text']
             return `<th${classes(names)}>${escapeHtml(headings[i] ?? '')}</th>`
         })
-        yield `<table${isNext ? ' class="next"' : ''}>\n<thead><tr><th style="width: ${width}pt">${escapeHtml(heading)}</th>${cells.join('')}</tr></thead>\n<tbody>`
+        yield `<table${isNext ? ' class="next"' : ''}>\n<thead><tr><th class="text" style="width: ${width}px">${escapeHtml(heading)}</th>${cells.join('')}</tr></thead>\n<tbody>`
         for (const row of printed) {
-            const indent = `padding-left: ${INDENT_PT * row.depth}pt`
-            const label = `<td style="${indent}">${escapeHtml(row.label)}</td>`
+            const left = CELL_PT + INDENT_PT * row.depth
+            const indent = row.depth > 0 ? ` style="padding-left: ${left}px"` : ''
+            const label = `<td class="text"${indent}>${escapeHtml(row.label)}</td>`
             const name = row.className ? ` class="${row.className}"` : ''
             yield `<tr${name}>${label}${set.map(i => row.cells[i]).join('')}</tr>`
         }
@@ -182,6 +197,9 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
         const heading = labelColumn ? headingText(labelColumn, format) : ''
         const label = labelWidth(heading, printed)
         const plan = pdfLayout(widths, label)
+        // Each set of columns has the label of each row again
+        const cells = printed.length * (figures.length + plan.sets.length)
+        if (cells > MOST_CELLS) throw new TooLarge()
         const zone = hasDateTimeColumn(shownColumns(sheet.columns, sheet.display.hidden))
             ? `Times in ${sheet.reader.zoneWords}`
             : ''
@@ -198,7 +216,7 @@ export function createPdfWriter(sheet: ExportSheet, page: PdfPage): ExportWriter
                 ? `\n<img class="logo" src="${page.logo}" alt="">`
                 : ''
         yield '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">'
-        yield `<style>${styleSheet(plan.landscape ? 'landscape' : 'portrait', plan.pt, brand, made)}</style>`
+        yield `<style>${styleSheet(plan.landscape, plan.pt, brand, made)}</style>`
         yield '</head>\n<body>'
         yield `<div class="header">${logo}`
         yield `<p class="heading">${escapeHtml(sheet.heading)}</p>`

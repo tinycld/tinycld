@@ -1907,6 +1907,42 @@ The result is not always that of Go:
 - **Text:** a word that is half bold is one word, a text with no element gets its mark, an empty block shows no markup as text, `pre` has no word marks, a no-break space is a part of its word, and `data-diff` and `data-changed` of a document are removed. An `ins` or `del` element of a document stays, and looks like a word mark.
 - **`plainText`:** a block that begins after a text is a new word, `wbr` does not end one, and `iframe`, `noembed` and `noframes` give no text.
 
+## A PDF of more than one page
+
+Valid from the pin `661dfb358`. Before it, a PDF of an HTML was one page. This is for an invoice, a statement or a letter that the server makes.
+
+| Old (Go) | New |
+|---|---|
+| `pdfrender` of `tinycld.org/core` | `convert.file(html, { from: 'html', to: 'pdf' })` of `ferrobase:server`. `html` is the document as bytes: `new TextEncoder().encode(text)` |
+
+```ts
+const STYLE = `
+@page {
+    size: 612px 792px;
+    margin: 36px;
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: sans-serif; font-size: 7px; }
+}
+body { margin: 0; font-family: sans-serif; font-size: 9px; line-height: 1.25; }
+.logo { max-width: 180px; max-height: 48px; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+thead { display: table-header-group; }
+tr, .totals { break-inside: avoid; }
+th { border-bottom: 1px solid #0d9488; text-align: left; }
+`
+```
+
+- **Write each length in `px`, and read it as a point.** The converter writes a CSS pixel as a point ([omnidoc issue 218](https://github.com/nathanstitt/omnidoc/issues/218)). With `pt`, or with `size: letter`, a page is 816 x 1056 pt, which is 4/3 too large. 612 x 792 is US Letter, 595 x 842 is A4, and with the two numbers in the other order the page is on its side. When the converter is corrected, these pages are too small: change `px` to `pt`. A test of the page size, such as that of `packages/core/server/internal/reports/export/size.test.ts`, tells you.
+- **Give `@page` a margin.** The default one is 0, and the texts of the margin boxes (`@bottom-left`, `@top-center`) have their place in it.
+- **The head of a table is on each page** when the rows are in `tbody` and the head is in `thead`. Use separate borders: with `border-collapse: collapse`, the line under the head is on the first page only.
+- **`break-inside: avoid`** keeps a row, or the table with the totals, on one page. `page-break-before: always` starts a new page. "Keep this row with the next one" (`break-after: avoid`) has no effect, so do not make a design that needs it.
+- **Put the logo in as a `data:` address** of a PNG, a JPEG or a WebP. The converter opens no other address.
+- **Escape each text** that a person wrote (`&`, `<`, `>`, `"` and `'`): it goes into HTML.
+- **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
+- **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
+- **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
+
+The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
+
 ## Computed field
 
 A column that only server code writes, such as a total. It needs a field write rule that no user passes, and no guard hook. Test: `packages/core/server/field-rule.test.ts`.
@@ -2545,8 +2581,9 @@ provideAutomation('widgets', definitions, {
     - For a full text the step holds the full row, so the fields that the action does not use count too. `rowSize` of the plan has the size of the row, so the step knows it before the read.
     - With no room for the full text, the action gets its start with `…`, and with no room for this, the first 500 characters. These short texts have their own room of 50,000 bytes beside the bound, `ROOM_OF_SHORT`, so a long text in one param does not remove a name from the next one. With no room there too, such as for 1,000 copies, the value is only `…`.
     - `cutFields` names only the fields whose text is cut in `record`. A web address always gets the start. The bound is from a measurement at the pin `c3f57962b`, on a Mac: a step with this much text runs with 13 MiB for its call, and not with 12. A job has 16.
-    - The texts of one row must fit in the memory of a job: `MAX_ROW_READ` in `memory-cost.ts`. With the plans of the longest rules beside them, the texts at this bound fit in 14 of the 16 MiB (Mac). It permits about 3.49 million characters of ASCII, 1.49 million when one of them is no ASCII, or 1.16 million Chinese ones. This is at most 3.5 MB of UTF-8, below the 4 MiB of one read. A client sends at most 1 MiB in one write, so mostly the server code of a package makes a longer row. Above that, each rule gets an error in the history, "The texts of this item are too long", which does not count, and no action runs. The hook of the write finds this, so no job reads the row. `accepts`, `owners`, `wantsRule` and `onRun` then get only the first 8 KiB of each text, and a JSON value or files only in a field that the trigger or `ownerFields` names. The rules on a delete still run, with these starts.
-    - This limit counts JSON values only beside long texts, from about 580,000 characters: the row can then have the 4 MiB of one read. It does not see a row that another write makes larger before the step, and is not for a dry run or "Run again". There, a job or a call with too little memory still fails.
+    - The texts of one row must fit in the memory of a job: `MAX_ROW_READ` in `memory-cost.ts`. With the plans of the longest rules beside them, the texts at this bound fit in 14 of the 16 MiB (Mac). It permits about 3.49 million characters of ASCII, 1.49 million when one of them is no ASCII, or 1.16 million Chinese ones. This is at most 3.5 MB of UTF-8, below the 4 MiB of one read. A client sends at most 1 MiB in one write, so mostly the server code of a package makes a longer row. Above that, each rule gets an error in the history, "This item is too large", which does not count, and no action runs. The hook of the write finds this, so no job reads the row. A row that has more than the 4 MiB of one read for another reason, such as a JSON value, gets the same error: the job that starts the rules finds it. `accepts`, `owners`, `wantsRule` and `onRun` then get only the first 8 KiB of each text, and a JSON value or files only in a field that the trigger or `ownerFields` names. The rules on a delete still run, with these starts.
+    - An event of such a row has at most 150 KiB of JSON values and files together. The largest ones are null then, so a small list, such as one that `owners` reads, stays. The texts share the rest of 200 KiB, so many long ones have less than 8 KiB each.
+    - This limit does not see the memory of a JSON value with very many small values, does not see a row that another write makes larger before the step, and is not for a dry run or "Run again". There, a job or a call with too little memory still fails.
     - One limit stays. When the actions and the values of the `fields` function, such as the answers of a form, are too large together, no row has them. The run ends with an error in the history, and no action runs. This does not count as a failure of the rule: another person chooses the size of the answers, and must not turn off the rule. The actions of a saved rule are never too large alone. Only a rule that was written past the server can have such actions, and then the run counts as a failure.
 - **A step has 6 attempts.** Attempt 5 does not run the action: it writes an error for it, and the run goes on. Attempt 6 is for a run that no attempt could read or write. It ends the run with an error, tells `onRun` with only the `id` of the record (`cutFields` names the other fields), and starts the next run of the event. It counts as a failure of the rule when attempt 5 left the mark of its start and no error, as when the memory is full. After an error of the server, such as a full disk, it does not count.
 - **A job of each day that does not come to its end tells the administrators.** The prune of old runs and deliveries, and the job that ends runs with no end, count the days in `daily-work.ts`. After three days with no end, or with rows that they could not write, the owner and the admins get one notification, `core.repeated_work.no_end`, which nobody can switch off. One bad day gives none.
@@ -2953,7 +2990,7 @@ export default {
 The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
-- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 5,000. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
+- **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, with at most 50,000 cells. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.
 - **A person sees only the sources of the packages that this person can open** (`packageAccessOf` is not `none`), and no link to another source.
 - **The key of a source starts with the name of its package, and never changes:** saved reports hold it. For a new key of a field or a link, put the old key in `aliases`. An old key names a key of now, and never another old key.
 - **A field of type `money` is an `int` with the cents.** Its currency comes from the text field that `currency` names, or from the function `currency` of the source. With neither, the source is refused.
@@ -5155,6 +5192,26 @@ new Editor({ element: root, extensions: editorExtensions(), content, contentType
 - When the user has a text on the device that is not saved, and the saved text is one that nobody can edit, the row of `LazyEditor` shows the text of the user, with "Copy" and "Discard".
 - A message that nobody can edit, and that the server refused, comes back into its box as it was: alone, with no other refused message beside it, and still locked. It never takes the place of a text that the user typed since then. While it is in the box, the row has "Copy" and "Discard". The other refused messages come back after it, one empty box at a time.
 
+## Live documents
+
+A document that people edit at the same time is a `yjs` field. `tests/fixtures/packages/livestub` has all of this.
+
+| Part | Use |
+|---|---|
+| Schema | `body: yjs({ text: { field: 'body_text', from: 'xmlFragment:prosemirror' } })` and `body_text: text({ derived: true })`. The read rule of the row gives who can read the document, and the update rule who can change it |
+| Room | `useDocumentRoom(row.body)` of `@tinycld/core/client/lib/realtime/use-document-room`. Do not use `useYjsDocument` of the framework: it has no presence, and only one part of a page can use it |
+| Editor | `useRichEditor({ collab: { document: room.doc, field: 'prosemirror', awareness: room.awareness, user: room.user }, editable: room.canEdit, … })`. Make the component with the editor only when `room.doc` and `room.user` are there |
+| Presence | `<PresenceAvatars awareness={room.awareness} />`. It does not show the own user |
+| State | `<DocumentStatus room={room} />` of `@tinycld/core/client/components/DocumentStatus` |
+
+- **An edit that the server has not acknowledged is in memory only.** A move to another page keeps it, and the room sends it. These lose it, with no message: a reload of the page, a stop of the app, a sign-out, a change of the user or of the server, and the new connection that the app makes after the server refused the version of the app. They are also lost with no message when a person left the page with unsaved edits and the server then ended the room (the right to the row was removed, or the document was deleted).
+- `room.isUnsaved` is true when edits are late, and normal typing does not set it: it is for what the screen shows. `room.hasPendingEdits()` is exact at the call: use it in a leave guard.
+- **Presence is no proof of who is there.** Each client says its name and its cursor about itself, also one that can only read. Make no decision of access from it.
+- All parts of a page that ask for one id have one room.
+- A user can write a row only by its update rule, so who can edit the document can also change the other fields. Give a field rule to each field that only the owner can change.
+- No user can read a derived field: the rows do not carry it. A package that shows the text reads it in server code.
+- A visitor of a share link cannot open a live document yet (G164).
+
 ## Date and number fields
 
 | Old | New |
@@ -5200,7 +5257,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Comments on a device did not run: the drawer and the field, and above all the keyboard. On web, the browser scrolls to the field with the focus and to the list of people. On a device, look if the keyboard covers the field of a reply at the end of a long list, and the list of people below it. If it does, the list must scroll to the field (`CommentDrawer.tsx`) | The next device turn of lane 1e |
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
-| **Two admins can lose a change in the forms that do not use `useLiveForm` yet** (see "Form over a stored row"). The same is true for one user on two devices. (1) The numbers of the classifier (`use-classifier-form.ts`) keep a typed value with no note when another admin saves that field, and the next save writes over the value of the other. (2) The dialog of a label (`LabelFormDialog.tsx`) takes the row one time, at the opening, and saves all fields. So a save puts back the old value of each field that another person changed since then, also of a field that this user did not touch, with no word. (3) The builder of the automation rules has the fault of (2): it takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
+| **Two admins can lose a change in the builder of the automation rules.** The same is true for one user on two devices. The builder takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). So a save puts back the old value of each field that another person changed since then, with no word. `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
 | The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
@@ -5233,7 +5290,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A proof for a user who has no password: `useReauth` asks them to sign in again. A new sign-in with the other service in the dialog needs the screens of the sign-in methods | Later, with the list of sign-in methods |
 | Push in a browser does not work: Ferrobase sends none (G8). The old client, the panel of the keys and their test stay in `legacy/`, and `public/sw.js` waits for them. The client also needs the public key: the old app read it from the build (`vapidPublicKey` of the core config), and `client/lib/core-config` has it no more | Lane 1e, at the pin that has G8 |
 | A new file for a new document, and the render, compare, snapshot and restore of a version (the Go packages `blankfile` and `versionhooks`) | Lane 1e, after G5 |
-| Live documents: the rooms, their client and the presence of real users (G57). `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` stay: their cases are the list for the new client. The specs of `PresenceAvatars` and `AvatarStack` use fixed values: none has a real room | Lane 1e with G57, then `text`, `calc` and `boards` |
+| Live documents, what is not built: the screen and the export of the work that did not reach the server (a document that is refused, too large or gone), the keeping of unsaved edits when the app makes a new connection for the same user (`reopenStaleDb` in `client/lib/data.ts`), a proof on a phone or a simulator, visitors of a share link (G164) and the help topic. Then `legacy/core/lib/realtime/` and the `realtime-*` tests of `legacy/core/tests/unit/` go | Lane 1e, then `text`, `calc` and `boards` |
 | `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
 | Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |

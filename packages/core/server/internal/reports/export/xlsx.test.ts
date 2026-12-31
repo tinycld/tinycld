@@ -1,19 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { readSheet } from './testing/cells'
-import { joined } from './testing/joined'
+import { writtenSheet } from './testing/cells'
 import { row, sheetOf, typedRows, typedSheet } from './testing/sheets'
 import { createXlsxWriter, sheetName } from './xlsx'
 
-const typed = () => readSheet(joined(createXlsxWriter(typedSheet()), [typedRows]))
+const typed = () => writtenSheet(createXlsxWriter(typedSheet()), [typedRows])
 // name, amount, amount currency, share, day, at, ok, month, memo
 const day = (serial: number) => new Date(Date.UTC(1899, 11, 30) + serial * 86_400_000).toISOString()
 
 describe('the Excel file', () => {
     it('writes an amount as a number', () => {
-        const file = joined(createXlsxWriter(sheetOf()), [
+        const sheet = writtenSheet(createXlsxWriter(sheetOf()), [
             [row('1', 'detail', 'x', { amount: 123450 })],
         ])
-        expect(readSheet(file).xml).toContain('<v>1234.5</v>')
+        expect(sheet.xml).toContain('<v>1234.5</v>')
     })
 
     it('has the header block, an empty row and the frozen headings', () => {
@@ -43,8 +42,9 @@ describe('the Excel file', () => {
     })
 
     it('puts the lines of the report under the period, and the headings move down', () => {
-        const file = joined(createXlsxWriter(typedSheet({ specLines: ['For: Ann'] })), [typedRows])
-        const sheet = readSheet(file)
+        const sheet = writtenSheet(createXlsxWriter(typedSheet({ specLines: ['For: Ann'] })), [
+            typedRows,
+        ])
         expect([sheet.value('A4'), sheet.value('A5'), sheet.value('A7')]).toEqual([
             'For: Ann',
             'Rows: All',
@@ -100,19 +100,20 @@ describe('the Excel file', () => {
 
     it('has the same cells when the rows come in batches', () => {
         const batches = typedRows.map(one => [one])
-        const sheet = readSheet(joined(createXlsxWriter(typedSheet()), [[], ...batches, []]))
+        const sheet = writtenSheet(createXlsxWriter(typedSheet()), [[], ...batches, []])
         expect([...sheet.cells]).toEqual([...typed().cells])
     })
 
     it('prints the empty text under the headings of an empty report', () => {
-        const sheet = readSheet(joined(createXlsxWriter(sheetOf({ hasRows: false })), []))
+        const sheet = writtenSheet(createXlsxWriter(sheetOf({ hasRows: false })), [])
         expect([sheet.value('A6'), sheet.value('B6'), sheet.value('A7')]).toEqual([
             'Feed',
             'Amount',
             'No rows',
         ])
-        const own = readSheet(
-            joined(createXlsxWriter(sheetOf({ hasRows: false, emptyText: 'Nothing fed' })), [])
+        const own = writtenSheet(
+            createXlsxWriter(sheetOf({ hasRows: false, emptyText: 'Nothing fed' })),
+            []
         )
         expect(own.value('A7')).toBe('Nothing fed')
     })
@@ -122,25 +123,24 @@ describe('the Excel file', () => {
             { code: 'a', message: 'One.' },
             { code: 'b', message: 'Two.' },
         ]
-        const file = joined(
+        const sheet = writtenSheet(
             createXlsxWriter(sheetOf()),
             [[row('1', 'detail', 'Hay', { amount: 100 })]],
             notices
         )
-        const cells = (sheet: ReturnType<typeof readSheet>) =>
+        const cells = (sheet: ReturnType<typeof writtenSheet>) =>
             ['A7', 'A8', 'A9', 'A10', 'A11'].map(sheet.value)
-        expect(cells(readSheet(file))).toEqual(['Hay', null, 'One.', 'Two.', null])
-        const empty = joined(createXlsxWriter(sheetOf({ hasRows: false })), [], notices)
-        expect(cells(readSheet(empty))).toEqual(['No rows', null, 'One.', 'Two.', null])
+        expect(cells(sheet)).toEqual(['Hay', null, 'One.', 'Two.', null])
+        const empty = writtenSheet(createXlsxWriter(sheetOf({ hasRows: false })), [], notices)
+        expect(cells(empty)).toEqual(['No rows', null, 'One.', 'Two.', null])
     })
 
     it('is valid XML for each character, and cuts a text at 32,767', () => {
         const memo = 'a<b>&"c\td\ne\r\u0001\u000b\ufffe\ud800 _x0041_x0042_ 🦁 עברית'
         const long = `${'x'.repeat(32_766)}🦁tail`
-        const file = joined(createXlsxWriter(sheetOf()), [
+        const sheet = writtenSheet(createXlsxWriter(sheetOf()), [
             [row('1', 'detail', memo), row('2', 'detail', long)],
         ])
-        const sheet = readSheet(file)
         expect(sheet.value('A7')).toBe(
             'a<b>&"c\td\ne\r_x0001__x000B__xFFFE_\ufffd _x005F_x0041_x005F_x0042_ 🦁 עברית'
         )
@@ -170,8 +170,8 @@ describe('the Excel file', () => {
     })
 
     it('escapes the name of the sheet', () => {
-        const file = joined(createXlsxWriter(sheetOf({ title: 'A & "B" <C>' })), [])
-        expect(readSheet(file).files.get('xl/workbook.xml')).toContain(
+        const sheet = writtenSheet(createXlsxWriter(sheetOf({ title: 'A & "B" <C>' })), [])
+        expect(sheet.files.get('xl/workbook.xml')).toContain(
             'name="A &amp; &quot;B&quot; &lt;C&gt;"'
         )
     })

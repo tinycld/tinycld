@@ -1,4 +1,5 @@
 # The public modules of lane 1e (notify, comments and editor). The format is that of base.txt.
+@tinycld/core/client/components/DocumentStatus
 @tinycld/core/client/components/PresenceAvatars
 @tinycld/core/client/components/editor/EditorScrollView
 @tinycld/core/client/components/editor/LazyEditor
@@ -30,6 +31,7 @@
 @tinycld/core/client/lib/notify/registry
 @tinycld/core/client/lib/query-failure
 @tinycld/core/client/lib/realtime/types
+@tinycld/core/client/lib/realtime/use-document-room  @tinycld/core/lib/realtime/use-realtime-room
 @tinycld/core/client/lib/realtime/use-remote-awareness
 @tinycld/core/client/lib/realtime/use-y-undo-manager
 @tinycld/core/client/lib/stores/comments-drawer-store

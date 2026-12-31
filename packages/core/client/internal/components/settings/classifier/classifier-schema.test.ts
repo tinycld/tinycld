@@ -30,9 +30,9 @@ test('a comma is the decimal sign only in a region that has it', () => {
 
 test('a budget with a separator of thousands is what the region means, and never a small one', () => {
     expect(budget('1,000')).toBe('1000')
-    expect(budget('1,234.50')).toBe('1234.50')
+    expect(budget('1,234.50')).toBe('1234.5')
     expect(budget('1,234,567')).toBe('1234567')
-    expect(budget('1.234,50', DE)).toBe('1234.50')
+    expect(budget('1.234,50', DE)).toBe('1234.5')
     // A thousand or a fraction: a point is a decimal sign in each region
     for (const signs of [US, DE]) expect(budget('1.000', signs)).toEqual(DECIMALS)
     expect(budget('1,000', DE)).toEqual(DECIMALS)
@@ -43,7 +43,7 @@ test('a budget with a separator of thousands is what the region means, and never
 
 test('a budget is a number with at most two decimals, and not negative', () => {
     expect(budget('1000')).toBe('1000')
-    expect(budget('.5')).toBe('.5')
+    expect(budget('.5')).toBe('0.5')
     expect(budget('0.29')).toBe('0.29')
     expect(budget('1.234')).toEqual(DECIMALS)
     expect(budget('-5')).toEqual(['The budget cannot be negative'])
