@@ -5,8 +5,18 @@ import { type Connection, FerrobaseError } from '@ferrobase/client'
 import type { ProviderStatus, ReadOnlyReason, YjsProvider } from '@ferrobase/client/yjs'
 import { followPageAway } from '@tinycld/core/client/internal/lib/follow-page-away'
 import { createGrowingPause } from '@tinycld/core/client/internal/lib/growing-pause'
+import {
+    putLostWork,
+    removeLostWork,
+} from '@tinycld/core/client/internal/lib/stores/lost-work-store'
+import { onDbReplaced } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
-import type { RoomUser } from '@tinycld/core/client/lib/realtime/types'
+import type {
+    DocumentCopy,
+    DocumentRoomOptions,
+    LostWorkProblem,
+    RoomUser,
+} from '@tinycld/core/client/lib/realtime/types'
 import { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 
@@ -19,16 +29,23 @@ const LATE_AFTER_MS = 1_000
 // The provider has no event for an `ack` (G166 in `FERROBASE-GAPS.md`), so `pending` is read on a timer while edits wait
 const UNSAVED_CHECK_MS = 250
 
-/** The ends that are a normal part of the use: nobody must look into them. */
-const EXPECTED_ENDS: ReadonlySet<string> = new Set([
+/** The ends that the app or its user caused. The changes of such a room are not for a notice. */
+const OWN_ENDS: ReadonlySet<string> = new Set([
     'closed',
-    'not_allowed',
-    'unknown_document',
-    'other_user',
     'signed_out',
+    'other_user',
+    'user_changed',
 ])
 
+/** The ends that are a normal part of the use: nobody must look into them. */
+const EXPECTED_ENDS: ReadonlySet<string> = new Set([...OWN_ENDS, 'not_allowed', 'unknown_document'])
+
+/** The server refused the version of the app. The connection stops, and the app can make a new one. */
+const isRefusedVersion = (error: FerrobaseError) => error.code === 'generation_changed'
+
 export interface RoomState {
+    doc: Y.Doc | null
+    awareness: Awareness | null
     status: ProviderStatus
     reason: ReadOnlyReason
     error: FerrobaseError | null
@@ -38,6 +55,8 @@ export interface RoomState {
 }
 
 export const LOADING: RoomState = {
+    doc: null,
+    awareness: null,
     status: 'loading',
     reason: null,
     error: null,
@@ -47,24 +66,44 @@ export const LOADING: RoomState = {
 
 /** The place of one part of the app in a room. */
 export interface Seat {
-    /** The user that the part shows to the others, or null while it is not in front. */
-    show(user: RoomUser | null): void
+    /**
+     * `isInFront`: the page of the part has the focus. `user`: the user that the part shows to the others then, or null
+     * until the name is known.
+     */
+    show(user: RoomUser | null, isInFront: boolean): void
+    /** What the notice about lost work needs of the part. A part that gives nothing takes nothing away. */
+    describe(options: DocumentRoomOptions): void
     leave(): void
     readonly isLeft: boolean
 }
 
 type Presence = Record<string, unknown>
 
-const rooms = new WeakMap<Connection, Map<string, DocumentRoomLink>>()
+interface Sitter {
+    user: RoomUser | null
+    isInFront: boolean
+}
+
+// Each room that is open, and each that ended and still has a part or changes to tell of
+const rooms = new Map<Connection, Set<DocumentRoomLink>>()
+
+function roomsOf(connection: Connection): Set<DocumentRoomLink> {
+    const found = rooms.get(connection) ?? new Set<DocumentRoomLink>()
+    rooms.set(connection, found)
+    return found
+}
+
+let made = 0
 
 export class DocumentRoomLink {
-    readonly doc = new Y.Doc()
-    readonly awareness = new Awareness(this.doc)
+    readonly id = ++made
+    private doc = new Y.Doc()
+    private awareness = new Awareness(this.doc)
     private provider: YjsProvider | null = null
     private stopProvider = () => {}
-    private state = LOADING
+    private state: RoomState = { ...LOADING, doc: this.doc, awareness: this.awareness }
     private readonly listeners = new Set<() => void>()
-    private readonly users = new Map<Seat, RoomUser | null>()
+    private readonly users = new Map<Seat, Sitter>()
     private isPageAway = false
     // The presence of this client while nobody shows it
     private presence: Presence = {}
@@ -76,38 +115,41 @@ export class DocumentRoomLink {
     private lastPending = 0
     private progressAt = 0
     private isEnded = false
+    private isDropped = false
+    private hasOpened = false
     private checkTimer: ReturnType<typeof setTimeout> | undefined
     private leaveTimer: ReturnType<typeof setTimeout> | undefined
     private reopenTimer: ReturnType<typeof setTimeout> | undefined
     private readonly reopenPause = createGrowingPause()
     private hasReopened = false
     private stopFollowingPage = () => {}
+    private title: string | undefined
+    private makeCopy: DocumentRoomOptions['getCopy']
+    // Why the server does not take the changes, and what the user did about it
+    private problem: LostWorkProblem | null = null
+    private isCopied = false
+    private isHidden = false
 
     constructor(
-        readonly connection: Connection,
+        public connection: Connection,
         readonly documentId: string
     ) {
         this.awareness.setLocalState(null)
-        try {
-            this.open()
-        } catch (error) {
-            if (!(error instanceof FerrobaseError)) throw error
-            this.end(error)
-            return
-        }
         this.stopFollowingPage = followPageAway(isAway => {
             this.isPageAway = isAway
             this.showPresence()
         })
-        // Before an edit adds to `pending`, so that an `ack` since the last read shows
-        this.doc.on('beforeTransaction', this.readProgress)
-        this.doc.on('update', this.noteUpdate)
-        // After each listener of `update`, also the one of the provider, which counts the edit
-        this.doc.on('afterAllTransactions', this.readProgress)
+        this.followDoc()
+        this.open()
     }
 
     get hasEnded(): boolean {
         return this.isEnded
+    }
+
+    /** True while the server does not have all changes, so the room must go over to a new connection. */
+    get hasWork(): boolean {
+        return this.hasEdits
     }
 
     readonly getState = (): RoomState => this.state
@@ -132,31 +174,115 @@ export class DocumentRoomLink {
         if (this.isEnded) this.doc.on('update', this.noteUpdate)
         let isLeft = false
         const seat: Seat = {
-            show: user => {
+            show: (user, isInFront) => {
                 if (isLeft) return
-                this.users.set(seat, user)
-                this.showPresenceSoon()
+                this.users.set(seat, { user, isInFront })
+                this.showSoon()
+            },
+            describe: ({ title, getCopy }) => {
+                if (isLeft) return
+                this.title = title ?? this.title
+                this.makeCopy = getCopy ?? this.makeCopy
+                this.tellLostWork()
             },
             leave: () => {
                 isLeft = true
                 this.users.delete(seat)
                 if (this.isEnded && this.users.size === 0) this.doc.off('update', this.noteUpdate)
-                this.showPresenceSoon()
+                this.showSoon()
                 this.leaveWhenUnused()
+                this.forgetWhenUnused()
             },
             get isLeft() {
                 return isLeft
             },
         }
-        this.users.set(seat, null)
+        this.users.set(seat, { user: null, isInFront: false })
         return seat
+    }
+
+    /**
+     * Drops the changes that the server does not take, and opens the document again. The new document and awareness are
+     * in one new state, so no render has one of each. The old document never gets a provider again.
+     */
+    readonly openAgain = (): void => {
+        const { problem } = this
+        if (this.isEnded || (problem !== 'refused' && problem !== 'too_large')) return
+        // Before the provider closes, so that it does not keep the changes again
+        if (problem === 'refused') this.discardRefused()
+        this.closeProvider()
+        this.stopFollowingDoc()
+        clearTimeout(this.checkTimer)
+        clearTimeout(this.reopenTimer)
+        this.checkTimer = undefined
+        this.forgetReopen()
+        const old = this.awareness
+        this.presence = old.getLocalState() ?? this.presence
+        this.doc = new Y.Doc()
+        this.awareness = new Awareness(this.doc)
+        this.awareness.setLocalState(null)
+        this.hasEdits = false
+        this.hasEarlierEdits = false
+        this.lastPending = 0
+        this.followDoc()
+        this.set({ ...LOADING, doc: this.doc, awareness: this.awareness })
+        this.tellLostWork()
+        this.open()
+        this.showPresence()
+        old.destroy()
+    }
+
+    /** The connection of the same user that takes the place of the old one. The same doc sends its changes there. */
+    moveTo(connection: Connection): void {
+        this.connection = connection
+        roomsOf(connection).add(this)
+        // The server refused these changes for good, so they do not go out again
+        if (this.isEnded || this.state.status === 'refused') {
+            this.tellLostWork()
+            this.forgetWhenUnused()
+            return
+        }
+        this.hasEarlierEdits = true
+        const mine = this.awareness.getLocalState()
+        if (mine !== null) this.setPresence(mine)
+        this.open()
+    }
+
+    /** The user of the connection is gone: nothing of the room stays, and nothing of it shows again. */
+    drop(): void {
+        this.isDropped = true
+        this.closeProvider()
+        this.end(null)
+        this.tellLostWork()
+    }
+
+    private followDoc(): void {
+        // Before an edit adds to `pending`, so that an `ack` since the last read shows
+        this.doc.on('beforeTransaction', this.readProgress)
+        this.doc.on('update', this.noteUpdate)
+        // After each listener of `update`, also the one of the provider, which counts the edit
+        this.doc.on('afterAllTransactions', this.readProgress)
+    }
+
+    private stopFollowingDoc(): void {
+        this.doc.off('beforeTransaction', this.readProgress)
+        this.doc.off('update', this.noteUpdate)
+        this.doc.off('afterAllTransactions', this.readProgress)
     }
 
     private open(): void {
         const { doc, awareness } = this
-        const provider = this.connection.yjs.open(this.documentId, doc, { awareness })
+        let provider: YjsProvider
+        try {
+            provider = this.connection.yjs.open(this.documentId, doc, { awareness })
+        } catch (error) {
+            if (!(error instanceof FerrobaseError)) throw error
+            this.lose(error)
+            return
+        }
+        this.hasOpened = true
         const offStatus = provider.on('status', () => this.follow(provider))
-        const offClosed = provider.on('closed', error => this.end(error))
+        const offClosed = provider.on('closed', error => this.lose(error))
         this.provider = provider
         this.stopProvider = () => {
             offStatus()
@@ -164,6 +290,32 @@ export class DocumentRoomLink {
             provider.close()
         }
         this.follow(provider)
+    }
+
+    private closeProvider(): void {
+        this.stopProvider()
+        this.stopProvider = () => {}
+        this.provider = null
+    }
+
+    private discardRefused(): void {
+        this.connection.yjs
+            .discard(this.documentId)
+            .catch((error: unknown) => log.error('core.realtime.discard', error))
+    }
+
+    /** The server or the connection ended the provider, or did not open one. */
+    private lose(error: FerrobaseError): void {
+        if (!isRefusedVersion(error)) {
+            this.end(error)
+            return
+        }
+        // The room waits for the new connection with its document: see `moveTo`
+        this.closeProvider()
+        clearTimeout(this.reopenTimer)
+        clearTimeout(this.checkTimer)
+        this.checkTimer = undefined
+        this.publish(this.state.status === 'refused' ? {} : { status: 'offline', reason: null })
     }
 
     private follow(provider: YjsProvider): void {
@@ -197,16 +349,11 @@ export class DocumentRoomLink {
     private reopen(): void {
         this.hasReopened = true
         this.hasEarlierEdits ||= (this.provider?.pending ?? 0) > 0
-        this.stopProvider()
+        this.closeProvider()
         // The room left this client out with its clock plus one. The others take the state again only with a later clock
         const mine = this.awareness.getLocalState()
         if (mine !== null) this.setPresence(mine)
-        try {
-            this.open()
-        } catch (error) {
-            if (!(error instanceof FerrobaseError)) throw error
-            this.end(error)
-        }
+        this.open()
     }
 
     private readonly noteUpdate = (_update: Uint8Array, origin: unknown): void => {
@@ -218,6 +365,9 @@ export class DocumentRoomLink {
         if (!this.hasEdits) this.progressAt = performance.now()
         // The provider may not have counted the edit yet, so this publish must not read `pending`
         this.hasEdits = true
+        // A copy of before does not have this edit
+        this.isCopied = false
+        this.isHidden = false
         this.publish({}, false)
     }
 
@@ -233,7 +383,8 @@ export class DocumentRoomLink {
     // The one place that says whether the edits are saved or late
     private publish(change: Partial<RoomState> = {}, canBeSaved = true): void {
         const status = change.status ?? this.state.status
-        const isSavedNow = canBeSaved && this.hasEdits && !this.hasPendingEdits()
+        const isSavedNow =
+            canBeSaved && status !== 'refused' && this.hasEdits && !this.hasPendingEdits()
         if (isSavedNow) this.hasEdits = false
         // Late edits stay late until all are saved: the provider also counts fewer when it only sends them again, and
         // the text must not go and come while the server refuses each update
@@ -242,6 +393,7 @@ export class DocumentRoomLink {
             status !== 'synced' ||
             performance.now() - this.progressAt >= LATE_AFTER_MS
         this.set({ ...change, isUnsaved: this.hasEdits && isLate })
+        this.tellLostWork()
         if (this.hasEdits) this.checkLater()
         if (!isSavedNow) return
         clearTimeout(this.checkTimer)
@@ -266,6 +418,87 @@ export class DocumentRoomLink {
         for (const listener of [...this.listeners]) listener()
     }
 
+    // Why the server does not take the edits, from the state. Null when it takes them
+    private findProblem(): LostWorkProblem | null {
+        if (!this.hasEdits || this.isDropped) return null
+        const { status, reason, error, isUnsaved } = this.state
+        if (status === 'closed') {
+            const isLost = this.hasOpened && error !== null && !OWN_ENDS.has(error.code)
+            return isLost ? 'closed' : null
+        }
+        if (status === 'refused') return 'refused'
+        if (status === 'synced') return null
+        if (status === 'readOnly' && reason !== 'reopen') {
+            if (reason === 'too_large') return 'too_large'
+            return isUnsaved ? 'read_only' : null
+        }
+        // Offline, or the document opens again: what was so before stays so
+        return this.problem
+    }
+
+    private tellLostWork(): void {
+        const problem = this.findProblem()
+        // What the user dismissed was another thing: with no copy, the new one must show
+        if (problem !== this.problem && !this.isCopied) this.isHidden = false
+        this.problem = problem
+        if (problem === null) {
+            this.isCopied = false
+            this.isHidden = false
+            removeLostWork(this.id)
+            return
+        }
+        putLostWork({
+            id: this.id,
+            connection: this.connection,
+            documentId: this.documentId,
+            title: this.title,
+            problem,
+            isCopied: this.isCopied,
+            isHidden: this.isHidden,
+            isInFront: this.isInFront(),
+            getCopy: this.makeCopy === undefined ? null : this.copy,
+            noteCopied: this.noteCopied,
+            dismiss: this.dismiss,
+        })
+    }
+
+    private readonly copy = async (): Promise<DocumentCopy> => {
+        if (this.makeCopy === undefined) throw new Error('the room has no getCopy')
+        return this.makeCopy(this.doc)
+    }
+
+    private readonly noteCopied = (from: 'page' | 'shell'): void => {
+        this.isCopied = true
+        this.isHidden ||= from === 'page'
+        this.tellLostWork()
+    }
+
+    private readonly dismiss = (): void => {
+        const { problem, isEnded } = this
+        const isForGood = problem === 'refused' || problem === 'too_large'
+        // Changes that can still go out stay, and so does a room that a part of the app has
+        if (!isEnded && (!isForGood || this.users.size > 0)) {
+            this.isHidden = true
+            this.tellLostWork()
+            return
+        }
+        if (!isEnded && problem === 'refused') this.discardRefused()
+        this.hasEdits = false
+        this.closeProvider()
+        this.end(null)
+        this.tellLostWork()
+        this.forgetWhenUnused()
+    }
+
+    // True while a page in front has the document, in this room or in another one
+    private isInFront(): boolean {
+        return [...(rooms.get(this.connection) ?? [])].some(
+            room =>
+                room.documentId === this.documentId &&
+                [...room.users.values()].some(sitter => sitter.isInFront)
+        )
+    }
+
     // A room with edits that the server does not have stays: without it, a move to another page drops them
     private leaveWhenUnused(): void {
         clearTimeout(this.leaveTimer)
@@ -273,7 +506,7 @@ export class DocumentRoomLink {
         this.leaveTimer = setTimeout(() => {
             // A part or an edit can have come meanwhile
             if (this.users.size > 0 || this.hasEdits) return
-            this.stopProvider()
+            this.closeProvider()
             this.end(null)
         }, LEAVE_AFTER_MS)
     }
@@ -294,21 +527,33 @@ export class DocumentRoomLink {
         this.doc.off('afterAllTransactions', this.readProgress)
         // It has a timer of its own
         this.awareness.destroy()
-        const ofConnection = rooms.get(this.connection)
-        if (ofConnection?.get(this.documentId) === this) ofConnection.delete(this.documentId)
+        this.tellLostWork()
+        this.forgetWhenUnused()
         if (error !== null && !EXPECTED_ENDS.has(error.code)) {
             log.warn('core.realtime.room', 'a document room ended', { code: error.code })
         }
     }
 
+    private forgetWhenUnused(): void {
+        if (!this.isEnded || this.users.size > 0 || this.problem !== null) return
+        rooms.get(this.connection)?.delete(this)
+    }
+
     // After the other changes of this turn, so that a new mount does not take the user away and put them back
-    private showPresenceSoon(): void {
-        queueMicrotask(() => this.showPresence())
+    private showSoon(): void {
+        queueMicrotask(() => {
+            this.showPresence()
+            // The pages in front changed, also for the other rooms of the document
+            for (const room of rooms.get(this.connection) ?? []) {
+                if (room.documentId === this.documentId) room.tellLostWork()
+            }
+        })
     }
 
     private showPresence(): void {
         if (this.isEnded) return
-        const shown = this.isPageAway ? undefined : [...this.users.values()].find(user => user)
+        const front = [...this.users.values()].find(sitter => sitter.isInFront && sitter.user)
+        const shown = this.isPageAway ? undefined : front?.user
         const mine = this.awareness.getLocalState()
         if (!shown) {
             if (mine === null) return
@@ -333,9 +578,23 @@ export class DocumentRoomLink {
 const isSameUser = (a: Partial<RoomUser> | undefined, b: RoomUser) =>
     a?.id === b.id && a.name === b.name && a.color === b.color
 
+// A new connection of the same user takes the rooms with changes that the server does not have. In each other case, the
+// rooms of the old one go, with their changes: no work of a user ever shows for another one.
+onDbReplaced((from, to) => {
+    const old = [...(rooms.get(from) ?? [])]
+    rooms.delete(from)
+    for (const room of old) {
+        if (to !== null && room.hasWork) room.moveTo(to)
+        else room.drop()
+    }
+})
+
 /** The open room of `documentId`, if there is one. It does not hold it. */
 export function findRoom(connection: Connection, documentId: string): DocumentRoomLink | undefined {
-    return rooms.get(connection)?.get(documentId)
+    for (const room of rooms.get(connection) ?? []) {
+        if (room.documentId === documentId && !room.hasEnded) return room
+    }
+    return undefined
 }
 
 /** The room of `documentId`, a new one when none is open, with a seat in it. */
@@ -346,10 +605,7 @@ export function holdRoom(
     let room = findRoom(connection, documentId)
     if (room === undefined) {
         room = new DocumentRoomLink(connection, documentId)
-        const ofConnection = rooms.get(connection) ?? new Map<string, DocumentRoomLink>()
-        rooms.set(connection, ofConnection)
-        // A room that did not open is for its caller only, and the next one tries again
-        if (!room.hasEnded) ofConnection.set(documentId, room)
+        roomsOf(connection).add(room)
     }
     return { room, seat: room.hold() }
 }

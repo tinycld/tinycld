@@ -1,16 +1,18 @@
 import { usePackage } from '@ferrobase/client/react'
+import { DocumentLostWork } from '@tinycld/core/client/components/DocumentLostWork'
 import { DocumentStatus } from '@tinycld/core/client/components/DocumentStatus'
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { PageLoading } from '@tinycld/core/client/components/PageLoading'
-import { PresenceAvatars }from '@tinycld/core/client/components/PresenceAvatars'
+import { PresenceAvatars } from '@tinycld/core/client/components/PresenceAvatars'
 import { useAuth } from '@tinycld/core/client/lib/auth'
+import { richTextCopy } from '@tinycld/core/client/lib/editor/rich/rich-text-copy'
 import { useDocumentRoom } from '@tinycld/core/client/lib/realtime/use-document-room'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { useParams } from 'one'
 import { Text, View } from 'react-native'
 import { LiveBody } from '../client/LiveBody'
-import { AccessControl, SecondPart, StoredText } from '../client/PageParts'
+import { AccessControl, LockedWrite, SecondPart, StoredText } from '../client/PageParts'
 import schema from '../schema'
 
 export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
@@ -36,7 +38,10 @@ function usePageRow(): { page: PageRow | undefined; isLoading: boolean } {
 }
 
 function LivePage({ page }: { page: PageRow }) {
-    const room = useDocumentRoom(page.body)
+    const room = useDocumentRoom(page.body, {
+        title: page.title,
+        getCopy: richTextCopy('prosemirror', page.title),
+    })
     return (
         <View testID="live-page" className="flex-1 gap-3 bg-background p-4">
             <DocumentTitle title={page.title} />
@@ -47,8 +52,10 @@ function LivePage({ page }: { page: PageRow }) {
                 <PresenceAvatars awareness={room.awareness} testID="live-avatars" />
             </View>
             <DocumentStatus room={room} />
+            <DocumentLostWork room={room} />
             <LiveBody room={room} />
             <SecondPart body={page.body} />
+            <LockedWrite doc={room.doc} />
             <StoredText page={page.id} />
             <OwnerControl page={page} />
         </View>

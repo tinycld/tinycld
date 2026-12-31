@@ -28,5 +28,8 @@ function SharedBody({ doc, awareness, user, canEdit }: SharedBodyProps) {
 export function LiveBody({ room }: { room: DocumentRoom }) {
     const { doc, awareness, user, canEdit } = room
     if (doc === null || awareness === null || user === undefined) return null
-    return <SharedBody doc={doc} awareness={awareness} user={user} canEdit={canEdit} />
+    // The editor takes the document one time, and "Open again" gives the room a new one
+    return (
+        <SharedBody key={doc.guid} doc={doc} awareness={awareness} user={user} canEdit={canEdit} />
+    )
 }

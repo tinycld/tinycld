@@ -1,3 +1,4 @@
+import { LostWorkNotices } from '@tinycld/core/client/internal/components/LostWorkNotices'
 import { UpdatePill } from '@tinycld/core/client/internal/components/UpdatePill'
 import {
     type ConnectionIndicatorState,
@@ -6,6 +7,10 @@ import {
 import { recordServerAnswer } from '@tinycld/core/client/internal/lib/connection-monitor'
 import { canSwitchInPlace } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useConnectionStateStore } from '@tinycld/core/client/internal/lib/stores/connection-state-store'
+import {
+    leftEntries,
+    useLostWorkStore,
+} from '@tinycld/core/client/internal/lib/stores/lost-work-store'
 import { useUpdateStateStore } from '@tinycld/core/client/internal/lib/stores/update-state-store'
 import { connectionBeside, updateNotice } from '@tinycld/core/client/internal/lib/update-notice'
 import { useConnectionMonitor } from '@tinycld/core/client/internal/lib/use-connection-monitor'
@@ -28,8 +33,9 @@ import { Pressable, Text, View } from 'react-native'
 const ICONS = { offline: WifiOff, reconnecting: RefreshCw, unreachable: ServerOff }
 
 /**
- * The notices at the top of the app: the one of the connection, and the one of the updates of the native app. They never
- * cover the app. After a longer loss the notice of the connection is a button that opens the options.
+ * The notices at the top of the app: the one of the connection, the one of the updates of the native app, and those of
+ * changes of a document that the user left and the server does not take. After a longer loss the notice of the
+ * connection is a button that opens the options.
  */
 export function ConnectionIndicator() {
     useConnectionMonitor()
@@ -41,23 +47,26 @@ export function ConnectionIndicator() {
     )
 }
 
+const selectLeft = leftEntries()
+
 function useNotices() {
+    const lost = useLostWorkStore(selectLeft)
     const connection = useConnectionStateStore(s => s.state)
     const isStale = useConnectionStateStore(s => s.isStale)
     const updates = useUpdateStateStore(s => s.state)
     const closedReason = useUpdateStateStore(s => s.closedReason)
     const isFirstCheck = useUpdateStateStore(s => s.isFirstCheck)
     const update = updateNotice(updates, isStale, { closedReason, isFirstCheck })
-    return { update, connection: connectionBeside(connection, update) }
+    return { update, connection: connectionBeside(connection, update), lost }
 }
 
 /** One column, so that no notice covers the other one. */
 function Notices() {
-    const { update, connection } = useNotices()
+    const { update, connection, lost } = useNotices()
     const { top } = useDeviceInsets()
     // An open dialog makes the app inert, which would also hide the notices from a screen reader and block a press
     const inertExemptRef = useInertExempt()
-    if (update === null && connection === 'hidden') return null
+    if (update === null && connection === 'hidden' && lost.length === 0) return null
     return (
         <OverlayPortal host="notices">
             <View
@@ -68,6 +77,7 @@ function Notices() {
             >
                 <UpdatePill notice={update} />
                 <ConnectionPill state={connection} />
+                <LostWorkNotices entries={lost} />
             </View>
         </OverlayPortal>
     )

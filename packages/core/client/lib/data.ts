@@ -219,12 +219,41 @@ function notify(): void {
     }
 }
 
+/** `to` is the connection of the same user that takes the place of `from`, or null when nothing does. */
+type DbReplaced = (from: Connection, to: Connection | null) => void
+
+const replacedListeners = new Set<DbReplaced>()
+
+/**
+ * For what lives on a connection outside this file, as the rooms of the live documents (which this file must not
+ * import: they are not in the first bundle). It is called before the old connection closes. With a `to`, the user and
+ * the server are the same, so work can go over to it. With null, nothing of the user can go over.
+ */
+export function onDbReplaced(listener: DbReplaced): void {
+    replacedListeners.add(listener)
+}
+
+function tellReplaced(from: Connection, to: Connection | null): void {
+    for (const listener of replacedListeners) {
+        try {
+            listener(from, to)
+        } catch (error) {
+            // The old connection must close also then
+            log.error('core.data.replaced', error)
+        }
+    }
+}
+
 /** `db` is null before anything can fail, so a closed `Db` is never the current one. */
 function closeDb(): void {
     const closing = [db, successor]
     db = null
     successor = null
-    for (const old of closing) old?.close()
+    for (const old of closing) {
+        if (old === null) continue
+        tellReplaced(old.connection, null)
+        old.close()
+    }
 }
 
 // A replaced `Auth` still says `signedIn` and holds a token. If its connection asked for a new token while the new `Auth`
@@ -264,7 +293,11 @@ export function reopenStaleDb(): void {
         const refused = db
         db = next
         successor = null
-        refused?.close()
+        // Before the screens learn of the new `Db`, so that they find what went over
+        if (refused !== null) {
+            tellReplaced(refused.connection, next.connection)
+            refused.close()
+        }
         notify()
     })
 }
