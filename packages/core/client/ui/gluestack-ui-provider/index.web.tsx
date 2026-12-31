@@ -41,6 +41,9 @@ export function GluestackUIProvider({ mode, colorTheme, children }: GluestackUIP
     useLayoutEffect(() => {
         applyTheme(theme, colorTheme)
         Uniwind.setTheme(theme)
+        // The classes are ours, so uniwind cannot see a change of the color theme, and a mounted `useThemeColor` would
+        // keep the old color. An update of no variable makes uniwind tell its listeners to read the values again.
+        Uniwind.updateCSSVariables(theme, {})
     }, [theme, colorTheme])
 
     // Our own overlay host (dialogs, sheets, popovers, menus) wraps gluestack's, which now serves only its toasts and

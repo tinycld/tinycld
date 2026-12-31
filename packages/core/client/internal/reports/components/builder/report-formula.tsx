@@ -6,6 +6,10 @@ import {
     FormulaValuePick,
 } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
 import { RULE_INPUT_CLASS } from '@tinycld/core/client/internal/components/forms-builder/rule-parts'
+import {
+    useTouchInputStyle,
+    useTouchTarget,
+} from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useWatch } from '@tinycld/core/client/ui/form'
@@ -77,6 +81,7 @@ function NumberLeaf({ expr, set, id, where }: LeafProps) {
 
 function TextLeaf({ expr, set, id, where }: LeafProps) {
     const placeholderColor = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     if (partOf(expr) !== 'text') return null
     return (
         <PlainInput
@@ -87,6 +92,7 @@ function TextLeaf({ expr, set, id, where }: LeafProps) {
             accessibilityLabel={`Text${where}`}
             testID={`${id}-text`}
             className={RULE_INPUT_CLASS}
+            style={touchStyle}
         />
     )
 }
@@ -116,6 +122,7 @@ interface ListTextProps {
 
 function ListText({ items, numbers, onChange, label, testID }: ListTextProps) {
     const placeholderColor = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     // The typed text is local, so "a," can pass on its way to the next item. A
     // reset or another part's edit replaces the list under it: then show the list.
     const [text, setText] = useState(listText(items))
@@ -134,6 +141,7 @@ function ListText({ items, numbers, onChange, label, testID }: ListTextProps) {
             accessibilityLabel={label}
             testID={testID}
             className={RULE_INPUT_CLASS}
+            style={touchStyle}
         />
     )
 }
@@ -380,11 +388,13 @@ interface SmallButtonProps {
 }
 
 function SmallButton({ isVisible, text, label, onPress, testID }: SmallButtonProps) {
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
+            className={target}
             onPress={onPress}
             accessibilityLabel={label}
             testID={testID}

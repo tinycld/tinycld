@@ -1,5 +1,6 @@
 import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
+import { useTouchInputStyle } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { choiceA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useFormErrors } from '@tinycld/core/client/ui/form'
@@ -73,7 +74,7 @@ export function ChoiceChips({
                 onPress={() => onToggle(choice.id)}
                 onKeyDown={pressOnSpace}
                 {...choiceA11y(isMultiple ? 'checkbox' : 'radio', isOn)}
-                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-muted' : 'border-border'}`}
+                className={`rounded-md px-2 py-1 border ${finger} ${isOn ? 'border-primary bg-accent' : 'border-border'}`}
                 testID={`${testID}-${choice.id}`}
             >
                 <Text className="text-foreground text-sm">{choice.label}</Text>
@@ -157,6 +158,7 @@ function TypedNumber<T extends number | string | null>({
     testID,
 }: TypedNumberProps<T> & { toDraft: (parsed: ParsedNumberText) => T }) {
     const placeholderColor = useThemeColor('field-placeholder')
+    const touchStyle = useTouchInputStyle()
     // The typed text is local, so "1.0" does not change under the cursor when the number comes back
     const [typed, setTyped] = useState<{ raw: string; value: T } | null>(null)
     // A reset or a reload replaces the value under the text: then show the value,
@@ -176,6 +178,7 @@ function TypedNumber<T extends number | string | null>({
             placeholder={placeholder}
             placeholderTextColor={placeholderColor}
             className={className}
+            style={touchStyle}
             accessibilityLabel={label}
             testID={testID}
         />

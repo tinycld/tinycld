@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -270,9 +271,16 @@ function AddGroup({
     onPress: () => void
 }) {
     const shortcut = useBuilderShortcut('p')
+    const target = useTouchTarget()
     if (!hasKey) {
         return (
-            <Button testID={testID} variant="outline" size="sm" onPress={onPress}>
+            <Button
+                testID={testID}
+                variant="outline"
+                size="sm"
+                className={target}
+                onPress={onPress}
+            >
                 <ButtonText>Add group</ButtonText>
             </Button>
         )
@@ -284,6 +292,7 @@ function AddGroup({
             shortcut={shortcut}
             variant="outline"
             size="sm"
+            className={target}
             onPress={onPress}
         />
     )
@@ -323,7 +332,7 @@ function GroupBody({
                 testID={`${id}-match`}
             />
             {items}
-            <View className="flex-row flex-wrap gap-1.5">
+            <View className="flex-row flex-wrap items-center gap-1.5">
                 <RowAdders ctx={ctx} path={path} baseKey={baseKey} />
                 <LevelAdders ctx={ctx} path={path} baseKey={baseKey} />
                 <AddGroup

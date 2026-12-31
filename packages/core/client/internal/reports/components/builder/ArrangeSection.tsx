@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -155,11 +156,13 @@ type Arrange = ReturnType<typeof useArrange>
 
 function WidthTab({ item, arrange }: { item: (typeof WIDTHS)[number]; arrange: Arrange }) {
     const variant = item.value === arrange.width ? 'default' : 'outline'
+    const target = useTouchTarget()
     return (
         <Button
             testID={`report-builder-arrange-width-${item.value}`}
             variant={variant}
             size="sm"
+            className={target}
             accessibilityRole="tab"
             aria-selected={item.value === arrange.width}
             onPress={() => arrange.setWidth(item.value)}
