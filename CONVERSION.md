@@ -2975,24 +2975,12 @@ provideShippedReport({
 | `CheckSources` in a Go test | Nothing: `pnpm run check` does it |
 | `registerReportRoutes`, `registerReportQuery`, `registerOpenTarget` in the client | One entry of the slot of data `core.reportHost` (below) |
 
-**What the client of a package tells core about its reports.** No code of a package runs at the start of the app, so no `register…` function is there. Give one entry of the slot, a small module with no screen code: `client: { slots: { 'core.reportHost': 'report-host' } }` in the manifest, and as its default export:
+The manifest of the package needs `peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' }`.
 
-```ts
-import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
+**What the client of a package tells core about its reports.** No code of a package runs at the start of the app, so no `register…` function is there. A package gives one entry of the slot `core.reportHost`. A package that draws its reports on its own routes also needs some route files. The entry, `routes.hosts`, the route files and the states while the entry is not there: "Drawing a report on a package's own route" and "What a package tells core about its reports" in `docs/packages.md`.
 
-export default {
-    // For a package that draws its reports on its own routes: the hub leaves them out, and core's address moves there
-    routes: {
-        report: id => `widgets/reports/${id}`,
-        newReport: source => `widgets/reports/new?source=${source}`,
-    },
-    // Each call of a report has these params, and `scope(query)` of the source reads them
-    query: () => ({ branch: currentBranch() }),
-    openTarget: path => `${path}?branch=${currentBranch()}`,
-} satisfies ReportHostContribution
-```
-
-The entry is about the sources of its own package, and all properties are optional. The fields, and the states while the entry is not there: "What a package tells core about its reports" in `docs/packages.md`.
+- **A source can also have `notLive`,** when it is too large to read again at each change: an open report then runs again only when the person asks. A shipped report with `live: true` is live also then, while it has the shipped definition.
+- **`watch` of a source** names the collections that `admit`, `heading`, `currency` and `fiscalStartMonth` read. A change in one runs an open report again.
 
 - **A report runs at an address of the package of its source,** such as `/api/widgets/reports/run`, because only the package can read its collections. So give the `routes` of the package. The first call makes the addresses.
 - **A file of a report** comes from `/api/widgets/reports/export`, with the rights of the person who asks, as a run. It needs a saved report. A CSV or an Excel file has at most 50,000 rows, and a PDF 10,000, with at most 50,000 cells. A cell of an Excel file has the first 32,767 characters of a text, and a CSV has them all. The log of the organization has each file as `report.export`.

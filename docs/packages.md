@@ -1061,9 +1061,9 @@ request; `Value` is bound (a slice or map is stored as its JSON text). The
 collection rules and internal Go lookups still read the real column, and
 `:each` on a masked multi-value field is refused.
 
-The report engine and view collections read stored columns and run no enrich
-hook, so core refuses both over a masked column. `reports.CheckSources`
-refuses a report source with a field, or a link relation, on a masked column.
+View collections read stored columns and run no enrich hook, so core refuses
+one over a masked column. (A report does not use a field mask: see
+`maskedColumns` in "Report sources".)
 `tinycld.org/core/maskedviews` refuses a view collection whose query names a
 collection with a mask and either names a masked column or uses `*` (other
 than `count(*)`): the save fails (a migration included). A view saved before
@@ -1102,10 +1102,8 @@ runtime. The registries that exist:
 | how to move ownership a flat FK rewrite cannot settle on offboarding | `offboard.RegisterHandler` |
 | which collections to audit-log | `audit.RegisterCollection` |
 | how to clear its data before the nightly demo reset seeds again, for data the reset script cannot delete through the API (no owner, or records that refuse a delete). Runs in one transaction before the seeds, only where `DEMO_RESET_ENABLED` is set. A seed reads `SeedContext.mode` (`'demo'` or `'test'`) to set the demo up differently | `demoreset.Register` |
-| which view collections stay live, and the collections their SQL reads | `changesignal.RegisterView` |
-| which collections a stored virtual table holds (a full-text index), so a report or a view may read it | `changesignal.RegisterVirtualTable` (`fts.RegisterSync` calls it for each index) |
-| which of its collections reports may read, with their fields and links (see "Report sources" below) | `reports.RegisterSource` |
-| the reports it ships, published to every user (see "Shipped and saved reports" below) | `reports.RegisterShipped` |
+| which of its collections reports may read, with their fields and links (see "Report sources" below) | `provideReportSource` of `@tinycld/core/server/reports/registry` |
+| the reports it ships, published to every user (see "Shipped and saved reports" below) | `provideShippedReport` of `@tinycld/core/server/reports/registry` |
 | a package membership table that carries group grants | `groups.RegisterGrantTable` |
 | join and leave events for group membership, sent after the change commits. Every listener runs, in registration order. Errors are logged, not retried; one listener's error does not stop the others. Boot sends no events, so a package reconciles its own state at boot. The event carries the app that saved the change; the registry is process global, so a listener works through `e.App`, not an app it captured | `groups.OnMembershipChange` |
 | its full-text index | `fts.RegisterSync` |
@@ -1232,19 +1230,12 @@ batch with 403, before anything is written. Realtime also accepts them, and
 stays closed to tokens as a whole. A session is not checked: the collection
 rules alone govern it.
 
-A report run reads collections by another path than the records API. The core
-scope `reports` opens `POST /api/reports/run`, `POST /api/reports/export` and
-the reads of the `reports` collection, and gives no data of its own: a run or
-an export answers 403 when it selected rows from a collection that the token's
-other scopes do not read (`core/server/reports/token.go`). A package thus
-registers every collection that its report sources read, a view also, under
-`Collections`: a report over a collection that no scope reads cannot run for a
-token. A collection that only a list rule reads needs no scope, as for a
-request to the records API. The collections a source names in `Watch` (those
-its `Heading`, `FiscalStartMonth` and `Currency` hooks read) need a read scope
-too: a run that called a hook counts them. A token runs a saved report only:
-the run route refuses a draft `spec` to it. The source catalog, the param
-options and the email routes of the reports stay closed to tokens.
+A report reads collections by another path than the records API. A run, an
+export and the options of a param are each a `POST` to a route of the package,
+so an API token needs the scopes `read` and `write` for them. A token with only
+`read` gets the sources (`GET /api/core/reports/sources`) and 403
+`insufficient_scope` for a run. A run by a token reads with the rights of the
+user of the token.
 
 The rule is enforced by `oauth.TestCoreDeclaresNoPackageScopes` (the
 registry is empty with no features present) and by
@@ -1285,103 +1276,6 @@ file per package. The name must match `^[a-z][a-z0-9-]{0,31}$` and must not be
 `config`. A missing file leaves `v` unchanged. `Save` writes an owner-only file
 through a temporary file and a rename.
 
-### Change signals and live views
-
-After a record of any collection is created, updated or deleted and the write
-commits, core sends a message on the realtime topic `collection/<name>`. The
-payload is `{}`. A client of the fork's resumable realtime receives
-`{"seq":N}`. The message carries no record data. It says only that the
-collection changed, and when.
-
-Messages are coalesced per topic over 200 ms, so a batch of writes sends one.
-Only signed-in realtime clients subscribed to the topic receive it. System
-collections (`_otps`, `_mfas`, `_authOrigins`, `_externalAuths` and the rest)
-send no signal, from a hook or from `Touch`. Any signed-in client may subscribe
-to any topic, and the timing of sign-in or one-time-password writes is
-information.
-
-A live report subscribes to the topic of every collection it reads. It runs
-again on a message. On the client, pbtsdb (2.1.0 and later) provides
-`subscribeTopic(pb, topic, onMessage)` and the collection option `liveTopics`.
-
-**Raw SQL sends no signal.** A write through `app.DB()` (a raw `UPDATE`, a
-bulk `INSERT … SELECT`, a migration) runs no model hook. After such a write to
-a collection that a report can read, call `Touch` with the app that ran the
-write:
-
-```go
-if _, err := txApp.DB().NewQuery("UPDATE zoo_feedings SET grams = 0").Execute(); err != nil {
-    return err
-}
-changesignal.Touch(txApp, "zoo_feedings")
-```
-
-Inside a transaction the signal waits for the commit and is dropped on a
-rollback. `Touch` for an unknown or system collection logs a warning and sends
-nothing.
-
-**View collections.** PocketBase sends no record events for a view, so a view
-is live only when it declares the collections its SQL reads. Do it from the
-package's `Register(app)`:
-
-```go
-changesignal.RegisterView("zoo_fed", "zoo_animals", "zoo_feedings", "zoo_keepers")
-```
-
-`RegisterView` takes collection names, not ids, for the view and for each
-source: topics and writes are matched by name. A write to any source then also
-signals `collection/zoo_fed`. The client keeps
-the view live with `liveTopics: ['collection/zoo_fed']`
-(`...liveViewOptions('zoo_fed')` from `@tinycld/core/lib/change-signal`). List
-every collection the SQL reads, including one read only in a subquery, an
-`EXISTS` or a CTE: PocketBase's view parser reads only the outer FROM and
-JOIN. A source may be another registered view. Pin the list in the package's
-tests, after its migrations apply:
-
-```go
-if err := changesignal.CheckViews(app); err != nil {
-    t.Fatal(err)
-}
-```
-
-`CheckViews` compiles each registered view with SQLite `EXPLAIN` and fails
-when its bytecode opens a table, or an index of a table, that the
-registration does not cover. It also fails when the view or a source is
-registered by an id or by a spelling other than the collection's name.
-
-**Virtual tables.** A report or a view may read a table-valued function
-such as `json_each` or `json_tree`. It holds no stored rows, so it adds no
-topic. A stored virtual table, such as an FTS5 index, is different: its rows
-change when its source collection changes. Map it to that collection from
-the package's `Register(app)`:
-
-```go
-changesignal.RegisterVirtualTable("fts_zoo_animals", "zoo_animals")
-```
-
-`RegisterVirtualTable(table, collections...)` follows the same rules as
-`RegisterView`: it takes collection names, not ids, and the list you give is
-authoritative. A statement that reads the table reads those collections, so a
-live report gets their topics, and a view over it must list them in
-`RegisterView`. `fts` registers each index automatically, so a package with an
-`fts` config has nothing to add.
-
-Report and view SQL may read table-valued functions such as `json_each`. A
-stored virtual table must be mapped, or the query is refused with an error
-that names the table. Temp and attached virtual tables are covered only when
-the check and the statement run in one transaction.
-
-SQLite's bytecode does not name the virtual table it opens, so the check
-reads names. When a statement opens a virtual table, every identifier in
-its SQL, and in the SQL of each view it names, is compared with the stored
-virtual tables in the schema of every database the connection holds (main,
-temp and each attached one; temp views count too). A name inside a dbx
-`{{table}}` or `[[alias.column]]` marker is read whole, as dbx quotes it.
-The scan is conservative: a column or an
-alias spelled like a stored virtual table counts as a read of it. A false
-hit makes the statement need the mapping (or be refused); it never misses a
-topic.
-
 ### Report sources
 
 Core's report engine runs reports over every package's data. A report starts
@@ -1393,8 +1287,16 @@ with an example and the rules of a source, is "A source of reports" in
 collection" there. `tests/fixtures/packages/salesstub` is a working example.
 
 An open report runs again when a commit changes a collection that its run read.
-The client watches those collections (`connection.watch`). The app offers no
-email of a report yet.
+The client watches those collections (`connection.watch`). A source names in
+`watch` the collections that its `admit`, `heading`, `currency` and
+`fiscalStartMonth` read, so that a change in one also runs the report again. A
+source with `notLive` is too large to read again at each change: its reports run
+again only when the person asks. A shipped report with `live: true` is live also
+then, while it has the shipped definition. The app offers no email of a report
+yet.
+
+A column can have a read rule of its own. Its cell is blank for a person who may
+not read it. Name such a column in `maskedColumns` of the source.
 
 **A union source** joins the rows of two or more collections:
 `reads: { parts }`. Each part reads with the read rule of its own collection.
@@ -1403,21 +1305,16 @@ value for all rows of the part. A key that a part does not have is blank in its
 rows. A union reads like any source, and the id of a row is the id of its
 record.
 
-- A `datetime` field holds an instant. A date range (`between` with a
-  `dateRange` param), a `date` or `asOf` param, a range's `bound`, and
-  a day typed in a condition (a literal `{"value": "2026-11-14"}`, such as a
-  builder filter's value) compare with it in the reader's time zone: the
-  client sends `options.timeZone` (an IANA name, from `Intl`) with every run
-  and `timeZone` with every param-options request, and the engine compares
-  with the UTC instants of the reader's midnights
-  (`x >= <first day's midnight> AND x < <midnight after the last day>`). A
-  missing or unknown zone, a name of UTC itself (`UTC`, `Etc/UTC`,
-  `Etc/GMT`, `GMT`) and `Local` are UTC. A condition that compares a
-  `DateTime` with a `Date` column still compares in UTC. Buckets and date
-  parts of a `DateTime` (`year`, `month`, a group or pivot by day)
-  keep the UTC day. A `Date` field is a day and never moves. The view shows a
-  `DateTime` cell as day and time in the reader's zone and names the zone
-  once under the title ("Times in Central Time").
+- A `datetime` field holds an instant. Its day is the day that the clock of the
+  reader shows: in a comparison with a day or a date range, in a date part
+  (`year`, `month`) and in a bucket of a group or a pivot. A server has no time
+  zones, so the client sends the changes of its clock: `zone`, as
+  `{ name, changes: [[fromMs, offsetMinutes], …] }` (at most 600 changes, at
+  most 14 hours from UTC), in `options` of a run and of an export and in the
+  body of a param-options request. With no `zone`, the days are those of UTC. A
+  `date` field is a day and never moves. The view shows a `datetime` cell as day
+  and time in the reader's zone and names the zone once under the title
+  ("Times in Central Time").
 - A path that ends at a to-one link, or at the `id` field, is a relation
   value: it carries the target source. A formula, filter or column may use it
   as a value (the linked record's id; blank when the reader cannot see it).
@@ -1438,12 +1335,14 @@ out. See "A read rule that keeps the indexes" in `CONVERSION.md` for the cost
 of a rule. The catalog of sources is `GET /api/core/reports/sources`.
 
 **What a report refuses.** The engine answers 400 with the problem list when
-a spec breaks one of these limits. It answers 422 when the spec names a field
-or link that no source has, and when an amount is too large to total (code
-`amount_too_large`). It answers 408 when a run passes 9 s: filter the report
-or index the column. It answers 499, and logs no error, when the client goes
-away before the run ends. When a source's `admit` refuses the reader, it
-answers with the status and message of its `ReaderRefused`.
+a spec breaks one of these limits, and when a report reads too many rows (code
+`too_many_rows`). It answers 422 when the spec names a field or link that no
+source has (code `unknown_name`), and when an amount is too large to total
+(code `amount_too_large`). It answers 408 when a run passes 9 s: filter the
+report or index the column. It answers 503 when the server is busy. It answers
+499, and logs no error, when the client goes away before the run ends. When a
+source's `admit` refuses the reader, it answers with the status and message of
+its `ReaderRefused`.
 
 - A path follows at most 4 links, then the field. A longer path is refused.
 - A to-many link counts once. A formula reads a to-many path only through
@@ -1467,10 +1366,10 @@ answers with the status and message of its `ReaderRefused`.
 - A formula that combines amounts of two currency sources is refused
   ("amounts in different currencies cannot be combined"). This applies to
   `add`, `sub`, `min`, `max`, `if`, `case` and `coalesce`. Each currency
-  field is a source, and so is each source's fixed `Source.Currency`, even
-  when two sources give the same code. An amount combines with amounts of
-  its own source, and with amounts of a source whose currency field
-  declares `SameCurrencyAs` its own.
+  field is one currency, and so is the `currency(reader)` of each source, even
+  when two sources give the same code. An amount combines with amounts of its
+  own currency field, and with amounts of a currency field that names it in
+  `sameCurrencyAs` (or that it names).
 - `options.expand` and `options.collapse` each list at most 5,000 group keys.
   `options.collapse` closes groups under a level that is open by default or
   under `options.expandAll`. When `collapse` is sent (also empty), the levels
@@ -1571,7 +1470,7 @@ answers with the status and message of its `ReaderRefused`.
 | `groups[].open` | The level is open when the report opens and no expansion state is sent. |
 | `sort[]` | `{ col, dir }` or `{ formula, dir }`. A formula sort key that reads a row's fields sorts detail rows only; group levels skip it. |
 | `detail.label` | A formula that labels each detail row. Default: the first column. |
-| `params[].optionsFrom` | `{ source, value, label \| labelFormula, order?, group?, groupOrder?, groupLabel?, where?, natural? }`: a choice param reads its options from a source, under the reader's rules. `label` is a to-one path the picker shows; `labelFormula`, in its place, is a formula over the options source's paths (and params) that gives text, so a label can join fields (`concat`, `if`, …): it reads no report column and totals nothing. The search, the chips, the header line and the order all read the label so made. Refused (400, `params.<i>.optionsFrom.label`) with both or neither; a formula that does not give text is refused at `params.<i>.optionsFrom.labelFormula`. `order` is a to-one path whose stored value orders the options (inside each group, after the group order): a blank value comes after the others, and a tie, or no `order`, goes by label, then value. `groupOrder` (with `group`) orders the groups: `{ "by": "label" }` (default) by the group's label, a number by its value; `{ "by": "declared" }` in the order the group's select field declares its options (refused unless `group` ends at a select field; a stored value no option names comes after the named ones, by label); `{ "by": "path", "path": [...] }` by the smallest value of `path` (a to-one path on the options source, bound as `group` is; it reads the field's stored value, so a select orders by its stored value, not its label or declared place; a blank text is no value) over each group's options, with groups that have no value after the others. Ties and every order end by label; the blank group is always first. The options come group by group in that order, then by `order` and label, and a page's `next` carries the group, so each page only appends. `groupLabel` (with `group`) is the text of a whole-group pick, with `{group}` where the group's label goes (`"All {group} accounts"`); absent: `All {group}`. `natural: true` orders the options by `tc_natural` of their label in place of the label's text (where the label sorts, after the group order and `order`), so "A-2" comes before "A-10"; it orders the options inside each group, and the group headings keep their plain text order; a blank label ("(none)") still comes first, equal keys go by value, and a page's `next` carries the label, so the next page compares the same key. Core's builder offers it on a text label ("List numbers in the names by value"). Refused (400, `params.<i>.optionsFrom.natural`) when the label path shows anything but text ("natural order is for a text label"); a `labelFormula` gives text, so it may always be natural. |
+| `params[].optionsFrom` | `{ source, value, label \| labelFormula, order?, group?, groupOrder?, groupLabel?, where?, natural? }`: a choice param reads its options from a source, under the reader's rules. `label` is a to-one path the picker shows; `labelFormula`, in its place, is a formula over the options source's paths (and params) that gives text, so a label can join fields (`concat`, `if`, …): it reads no report column and totals nothing. The search, the chips, the header line and the order all read the label so made. Refused (400, `params.<i>.optionsFrom.label`) with both or neither; a formula that does not give text is refused at `params.<i>.optionsFrom.labelFormula`. `order` is a to-one path whose stored value orders the options (inside each group, after the group order): a blank value comes after the others, and a tie, or no `order`, goes by label, then value. `groupOrder` (with `group`) orders the groups: `{ "by": "label" }` (default) by the group's label, a number by its value; `{ "by": "declared" }` in the order the group's select field declares its options (refused unless `group` ends at a select field; a stored value no option names comes after the named ones, by label); `{ "by": "path", "path": [...] }` by the smallest value of `path` (a to-one path on the options source, bound as `group` is; it reads the field's stored value, so a select orders by its stored value, not its label or declared place; a blank text is no value) over each group's options, with groups that have no value after the others. Ties and every order end by label; the blank group is always first. The options come group by group in that order, then by `order` and label, and a page's `next` carries the group, so each page only appends. `groupLabel` (with `group`) is the text of a whole-group pick, with `{group}` where the group's label goes (`"All {group} accounts"`); absent: `All {group}`. `natural: true` orders the options by `natural` of their label in place of the label's text (where the label sorts, after the group order and `order`), so "A-2" comes before "A-10"; it orders the options inside each group, and the group headings keep their plain text order; a blank label ("(none)") still comes first, equal keys go by value, and a page's `next` carries the label, so the next page compares the same key. Core's builder offers it on a text label ("List numbers in the names by value"). Refused (400, `params.<i>.optionsFrom.natural`) when the label path shows anything but text ("natural order is for a text label"); a `labelFormula` gives text, so it may always be natural. |
 | formula leaf `{ record, path }` | Reads a field of a record group's record. |
 | operator `lookup` | `{ op: "lookup", source, where?, value, pick? }`: from the rows of another source that the reader may see, one value (`min` by default, or `max`), their sum (`sum`: numbers or amounts; no match is empty), or the count of rows with a value (`count`: no match is 0). |
 | `pivot.labelField` | The field of a link's record that a pivot over that link names its columns by. |
@@ -1584,7 +1483,7 @@ answers with the status and message of its `ReaderRefused`.
 | formula leaf `{ outer: [path] }` | Inside a lookup's `where` or `value`: the report row's value of a to-one path of the base source (a nested lookup still reads the report's row). Blank on group, subtotal and total rows. Refused outside a lookup and on a to-many path. |
 | formula leaf `{ param, bound: "from" \| "to" }` | The first or last day of a date range param, as a `Date`. Blank (not unset) on an unset range or on All dates, so a comparison with it matches no row. |
 | range preset `allDates` | A date range with no bounds: `between` on it matches every row, a row with a blank day included. The resolved param has no `from` or `to`. |
-| range presets | A `dateRange` param takes the presets `today`, `thisMonth`, `thisMonthToDate`, `thisQuarter`, `thisQuarterToDate`, `thisFiscalYear`, `thisCalendarYear`, `thisFiscalYearToDate`, `lastMonth`, `lastQuarter`, `lastFiscalYear`, `lastCalendarYear`, `last12Months` and `allDates`, resolved against the reader's day and the source's `FiscalStartMonth`. `thisCalendarYear` and `lastCalendarYear` are January 1 to December 31 of the reader's year and of the year before; they do not read `FiscalStartMonth`. When a report's period defaults to one of them, its empty state offers "Show this calendar year" in place of "Show this fiscal year". |
+| range presets | A `dateRange` param takes the presets `today`, `thisMonth`, `thisMonthToDate`, `thisQuarter`, `thisQuarterToDate`, `thisFiscalYear`, `thisCalendarYear`, `thisFiscalYearToDate`, `lastMonth`, `lastQuarter`, `lastFiscalYear`, `lastCalendarYear`, `last12Months` and `allDates`, resolved against the reader's day and the source's `fiscalStartMonth`. `thisCalendarYear` and `lastCalendarYear` are January 1 to December 31 of the reader's year and of the year before; they do not read `fiscalStartMonth`. When a report's period defaults to one of them, its empty state offers "Show this calendar year" in place of "Show this fiscal year". |
 | `groups[].opening` | `{ label, labelValue?, labelBucket?, cells? }`: the opening row of each opened group of the level. Each cell is a formula on the level (totals, records of this and outer groups, lookups, params) whose type and currency are its column's; not on the first column; not on a pivot's last level. A level with `opening` lets a group with no base rows open (a fill group included). `labelValue` is a formula of params and values only (as `columns[].heading`: a text, a day or a number) that the label names: `label` then holds `{value}` exactly once, with other text. `labelBucket` (`day`, `month`, `quarter`, `year`, `fiscalYear`; only on a `labelValue` that is a day, not a date-time) cuts the day to its period, so `{ label: "Balance before {value}", labelValue: { param: "period", bound: "from" }, labelBucket: "month" }` reads "Balance before Nov 2026". A value that is blank on the run (an unset param) leaves `{value}` out: only the token and the spaces around it go, so write the label so that it reads well without it ("Balance before {value}", not "Balance ({value})"). Refused (400): `{value}` in a label with no `labelValue`, a `labelValue` whose label does not hold `{value}` exactly once, or holds no other text (`groups.<i>.opening.label`); a `labelBucket` with no `labelValue`, an unknown one, or one on a value that is not a day (`groups.<i>.opening.labelBucket`); a `labelValue` that reads a row, a column or a total, or is not a text, a day or a number (`groups.<i>.opening.labelValue`). |
 | `columns[].rollup` | A formula shown on group, subtotal and total rows (and layout sections) in place of the column's total; detail rows keep the column's value. Blank where it reads a value the row does not have (a group's record on the Total). With `total: "rows"` the rollup is the cell of the innermost group's rows only, and every row above them adds the rows shown under it (a blank cell adds 0; a cell that is blank for two currencies, or is in another currency than the sum's, makes that sum blank); that pair needs a group and is refused in a report with a pivot. In a report with a layout it needs a group below the section group: a section, its subtotal and a computed row that reads the section add the rows shown under it. A filled record group below a section group that reads only that record (the account's type above the account) puts each record under its own section, also a section with no row of its own in the period: the section, its subtotal and a computed row that reads it add the record's cells. A record in another currency than the report's rows makes its section blank, with a `mixedCurrency` notice. When the run reads no row at all and the source has no currency, the sections show no record and 0. Refused on a child row column, on a pivot's cell column and on a column a group level groups by with no `bucket`. |
 | run `options.sort` | See "What a report returns". |
@@ -1622,7 +1521,7 @@ under the whole value, `minWidth` only widens and its three keywords (`auto`,
 | `columns[].tone` | `{ when, tone }`: a cell tone. `when` is a condition on the row's level, bound as a group condition is (a row field on a detail row; a row formula with no aggregate is null above the detail rows, so a group, subtotal or Total row whose `when` reads a row field has no tone). `tone` is `warning`, `danger` or `muted`. A row for which `when` holds carries the text cell `<col>@tone` with the tone name; a row for which it does not, and every row of a spec with no tone, has no such cell, so the result of a spec with no tone is unchanged. Core's view draws the cell in `text-warning`, `text-danger` or `text-muted-foreground` (`figureTone`: a red or error figure stays `danger` over the tone; the tone comes before a muted group's tone). The PDF gives the cell the class `tone-<tone>`; CSV and Excel carry no tone (no column, no style): put the words the reader needs in a cell. Refused (400) for another tone name (`columns.<i>.tone.tone`, "a tone is warning, danger or muted"), no `when` (`columns.<i>.tone.when`, "a tone has a when: a condition"), a `when` that is not a condition (`columns.<i>.tone.when`), and at `columns.<i>.tone` on a hidden column ("a hidden column is never shown, so it has no tone"), on a write-in column ("a write-in column is blank, so it has no tone"), on a pivot's cell column ("a pivot's cell column shows as the pivot's columns, so it has no tone") and on a child row column of a nest ("a child row column has no tone"). |
 | `columns[].showWhen` | A formula over params and values (a yes/no), computed once per run, as `heading` is. When it is false, the result leaves the column out as `hidden` does: no result column, no cell on any row, no Customize entry, no export column. In a `display.layouts` arrangement, a line of the root stack whose placed columns are all out (left out by `showWhen` or hidden by the reader in Customize) goes, in the heading and in each row; an out column on a line that also shows a column keeps its place as a gap, so the other cells do not move. A line the author left empty stays. A param that is unset leaves the `showWhen` out, so the column shows (as a filter on an unset param keeps every row); a blank answer is false, so it leaves the column out. A sort key, a filter, a formula or a drill that reads the column still runs. A viewer sort (`options.sort`) on the column is dropped for a run that leaves it out, not refused. Unlike `hidden`, the column may stay in `display.columns` and in a layout cell. Refused (400, `columns.<i>.showWhen`) when it reads anything but params and values ("a column's showWhen reads params and values only"), when it is not a condition ("a column's showWhen is a condition"), on the first column ("the first column labels the rows, so it is always shown and has no showWhen") and on a pivot's cell column ("a pivot's cell column shows as the pivot's columns, so it has no showWhen"). |
 | `columns[].writeIn` | `true`: a write-in column (a count sheet's Counted), with no `path` and no `formula`. The result column carries `writeIn: true`, type `number` and `sortable: false`; each detail cell is null and the group, subtotal and Total rows have no cell. Core's view keeps the line of a wrapped row that holds it (`rowLayout`), so each row has its place to write in. The PDF gives each cell the class `write-in`, drawn with a rule at its bottom; CSV and Excel give an empty cell. A viewer sort on it is dropped. Refused (400, `columns.<i>.writeIn`) with a `path`, a `formula`, an `aggregate`, a `total`, a `rollup`, a `drill` or `hidden`, with a `detail` ("a write-in column is written on detail rows, so it is not blank on them"), in a pivot report ("a pivot report has no detail rows to write on, so it has no write-in column"), as the first column, as a `sort[].col` and as a `groups[].col`. Refused as a group's opening-row cell (`groups.<g>.opening.cells.<col>`, "a write-in column has a cell on detail rows only, so it has no opening cell") and as a computed layout row's cell (`layout.<l>.cells.<col>`, "a write-in column has a cell on detail rows only, so a computed row fills no cell of it"). A tone on it is refused at `columns.<i>.tone`. A column with neither a `path`, a `formula` nor `writeIn` is still refused at `columns.<i>` ("a column has a path or a formula"). |
-| `columns[].natural` | `true`: a viewer sort on the column (`options.sort`: a heading press, the Sort chip of a wrapped report) orders the detail rows by `tc_natural` of the text the cell shows (a select by its option's label), so "A-2" comes before "A-10"; rows with the same key go by the cell's own value, then the row's id. An empty text is the empty key (first from low to high, after every set value from high to low) and a null (no linked record) sorts last in both directions, as without the flag. The page cursor carries the natural key, so each page starts after the last row of the page before. The PDF, CSV and Excel exports run the same request, so they keep the order. The spec's own `sort[]` is not changed by the flag: it sorts by a `natural` formula. Core's builder offers it on a text or select column that a reader can sort ("Sort numbers in the text by value"). Refused (400, `columns.<i>.natural`) on a column whose detail value is not text or a select ("natural order is for a text column"): a number, an amount, a date, a yes/no, a link, a total that is not text, a write-in column; and on a column that a viewer sort refuses ("natural order is for a column a reader can sort"): a `hidden` column, and a child row column that is not the first column of a report with a `detail.label`. |
+| `columns[].natural` | `true`: a viewer sort on the column (`options.sort`: a heading press, the Sort chip of a wrapped report) orders the detail rows by `natural` of the text the cell shows (a select by its option's label), so "A-2" comes before "A-10"; rows with the same key go by the cell's own value, then the row's id. An empty text is the empty key (first from low to high, after every set value from high to low) and a null (no linked record) sorts last in both directions, as without the flag. The page cursor carries the natural key, so each page starts after the last row of the page before. The PDF, CSV and Excel exports run the same request, so they keep the order. The spec's own `sort[]` is not changed by the flag: it sorts by a `natural` formula. Core's builder offers it on a text or select column that a reader can sort ("Sort numbers in the text by value"). Refused (400, `columns.<i>.natural`) on a column whose detail value is not text or a select ("natural order is for a text column"): a number, an amount, a date, a yes/no, a link, a total that is not text, a write-in column; and on a column that a viewer sort refuses ("natural order is for a column a reader can sort"): a `hidden` column, and a child row column that is not the first column of a report with a `detail.label`. |
 | `columns[].blankText` | A text that a cell of the column shows where the column's own value is NULL (no linked record, a formula that gives null). The cell `<id>` stays `null` and the row carries the text in `<id>@blank`, as a tone is carried in `<id>@tone`; a row whose value is set, and every row of a spec without it, has no such cell, and the result's columns are unchanged. The engine sets `<id>@blank` only on the column's own value: a detail row's cell (a child row's too), and a group-only column's cell on its group row (a group-only column's group cell is its value: it names the group; a plain path column with no aggregate has a NULL group cell, so it reads a `record` formula to name the group). A subtotal, total, computed or opening row, and a group row's cell of any other column (a total), never has it. An empty text (`""`) is a value, not a NULL, so it does not show the text. When the column labels the detail row (`labelColumn`), the row's `label` is the text (in place of "(none)"); the cell stays NULL. A group by the column (`groups[].col`) labels the group of its NULL key with the text in place of "(none)", and that group's subtotal row "Total <text>"; the group key (`groupKey`) stays `[null]`. The value, the sort key (plain and `natural`) and the page cursor stay NULL, so a sort keeps a NULL last in both directions. Core's view (`cellDisplay`, also for a link in place of "(none)"), the PDF, CSV and Excel (a string cell) show the text. Core's builder edits it ("Text for a cell with no value"); empty, a save writes no key. Refused (400, `columns.<i>.blankText`): empty or only spaces ("a blank text is not empty"), a space at its start or end ("a blank text has no space at its start or end"), more than 40 code points ("a blank text has at most 40 characters"), on a write-in column ("a write-in column has no blank text": its NULL cell is the space the reader writes on), on a hidden column ("a hidden column has no blank text"), on a pivot's cell column ("a pivot's cell column shows as the pivot's columns, so it has no blank text"), and on a column blank on detail rows that is not group-only, a number, amount or percent ("a column blank on detail rows has a blank text only when it names the group": it has only total cells). |
 | `natural` (formula) | `{ "op": "natural", "args": [<text>] }`: the text's natural order key, so a sort key formula that calls it sorts "A-2" before "A-10" (`{ "formula": { "op": "natural", "args": [{ "path": [{ "field": "name" }] }] } }`). The key folds the text as `tc_fold` does and writes each run of digits without its leading zeros as a two-digit length and the digits (a run longer than 99 digits keeps its first 99), so plain text order is number order: "A-02" and "A-2" give the same key. A null gives null. One argument, a text result; a `lookup` value may call it. A sort from a column's heading follows it with `columns[].natural`, and a param's option list with `params[].optionsFrom.natural`; without them both stay in plain text order. Refused (400) with 0 or 2 or more arguments ("natural takes 1 values"). |
 | `params[].header` | On a `choice` param (single or `multiple`, with listed `options` or `optionsFrom`): a line the document header prints under the period, with `{label}` where the picks' labels go, joined by ", " (`"{label} basis"` prints "Cash basis"; `"Teams: {label}"` with two picks prints "Teams: North 1, South 2"). Listed options come in the order of `options`. A choice from a source reads its labels from the options source under the reader's rules, as the picker shows them: the picked records first, in the options' order, then each whole-group pick by its `groupLabel` text with the group's label ("All North teams"), in the group order. A pick the reader may not list is left out. The result carries `headerLines`: one line per param with a header, in param order (`""` while the param is unset or has no pick the reader may list, which prints no line; `[]`, never `null`, when no param has one), then the lines of the spec's `header`. The PDF export does not print these param lines; its params line names each choice as its chip does. The builder keeps the header as the spec gives it and offers no editor for it, and keeps its param while the header is there. Refused (400, `params.<i>.header`) on any other param type, without `{label}`, and over 200 characters. |
@@ -1717,11 +1616,12 @@ which the memo labels:
 
 **Param options.** `POST /api/<package>/reports/param-options` reads one page of a
 choice param's options for a draft `spec` or a saved `reportId` the caller can
-view. It sends `param`, and optionally `search`, `group`, `after`, `limit`
-(default 50), `params` and `today`; `values` instead asks for the labels of
-those values alone. It answers `options`, `groups` (with the first page only),
-`groupsCut` and `next`. It reads under the reader's list rules and writes
-nothing.
+view. It sends `param` and `today`, and optionally `search` (at most 200
+characters), `group`, `after`, `limit` (1 to 1,000, default 50), `params`,
+`query` and `zone`; `values` instead asks for the labels of those values alone,
+with no `search`, `group`, `after` or `limit`. It answers `options`, `groups`
+(with the first page only), `groupsCut` and `next`. It reads under the reader's
+read rules and writes nothing.
 
 ### Shipped and saved reports
 
@@ -1803,18 +1703,83 @@ A report opened on core's route (`/a/reports/<id>`) leaves the package: its side
 goes. To keep a report inside the package, draw core's report view on a route of
 the package and pass that route as `basePath`:
 
-```tsx
-import { ReportScreen } from '@tinycld/core/client/reports/screens/ReportScreen'
-import { useParams } from 'one'
+A package with its own report routes has these files. `tests/fixtures/packages/salesstub`
+has all of them.
 
-// routes/reports/[id].tsx of the package `<slug>`
-export default function PackageReport() {
-    const { id = '' } = useParams<{ id: string }>()
-    return <ReportScreen id={id} basePath="<slug>/reports" />
+```tsx
+// routes/_layout.tsx: a stack, so a record that a report opens leaves the report mounted
+import { PageStack } from '@tinycld/core/client/components/PageStack'
+
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
+export default function ZooLayout() {
+    return <PageStack />
 }
 ```
 
-`tests/fixtures/packages/salesstub` has this route.
+```tsx
+// routes/index.tsx: the first screen of the package. It links to the reports.
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
+export default function ZooHome() {
+    return <ZooLanding />
+}
+```
+
+```tsx
+// routes/reports/index.tsx: where Back ends from a report of the package
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
+export default function ZooReports() {
+    return <ZooReportList />
+}
+```
+
+```tsx
+// routes/reports/new.tsx
+import { NewReportScreen } from '@tinycld/core/client/reports/screens/NewReportScreen'
+
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
+export default function ZooNewReport() {
+    return <NewReportScreen basePath="zoo/reports" />
+}
+```
+
+```tsx
+// routes/reports/[id].tsx
+import { ReportScreen } from '@tinycld/core/client/reports/screens/ReportScreen'
+import { useParams } from 'one'
+
+export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
+
+export default function ZooReport() {
+    const { id = '' } = useParams<{ id: string }>()
+    return <ReportScreen id={id} basePath="zoo/reports" />
+}
+```
+
+```ts
+// manifest.ts
+client: { slots: { 'core.reportHost': 'report-host' } }
+
+// report-host.ts
+import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
+
+export default {
+    routes: {
+        // Without `hosts`, the routes are for all sources of the package
+        hosts: source => source === 'zoo.feedings',
+        report: id => `zoo/reports/${id}`,
+        newReport: source => `zoo/reports/new?source=${source}`,
+    },
+} satisfies ReportHostContribution
+```
+
+`NewReportScreen` draws the builder for the source of `?source=<key>`. A screen of a
+package that offers its own list of sources reads them with `useReportCatalog()` of
+`@tinycld/core/client/reports/hooks/useReportCatalog`: `{ sources, byKey, isReady,
+isError, retry }`.
 
 With `basePath`, a drill to another report opens `<basePath>/<id>`, Back from a
 drilled report returns to `<basePath>/<id>` of its source, a copy saved with **Save
@@ -1832,24 +1797,13 @@ A package gives one entry to the slot of data `core.reportHost`: a small module
 with no screen code, because each report of the package waits for it. The entry is
 about the sources of its own package.
 
+The files of a package with its own report routes, with the entry, are above. All
+properties of the entry are optional. A package can also give:
+
 ```ts
-// manifest.ts
-client: { slots: { 'core.reportHost': 'report-host' } }
-
-// report-host.ts
-import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
-
-export default {
-    routes: {
-        report: id => `<slug>/reports/${id}`,
-        newReport: source => `<slug>/reports/new?source=${source}`,
-    },
-    query: () => ({ branch: currentBranch() }),
-    openTarget: path => `${path}?branch=${currentBranch()}`,
-} satisfies ReportHostContribution
+query: () => ({ branch: currentBranch() }),
+openTarget: path => `${path}?branch=${currentBranch()}`,
 ```
-
-`tests/fixtures/packages/salesstub` has an entry. All properties are optional.
 
 - `routes` — for a package that draws its reports on its own routes. The paths are
   without the app prefix. `hosts(sourceKey)` names the sources that the routes are
