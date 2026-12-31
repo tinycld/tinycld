@@ -55,8 +55,12 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(page.getByText('The time must be 60 minutes or more.')).toBeVisible()
         expect(writes).toEqual([])
 
-        await start(page).fill('23:30')
+        // The form moves the focus to the wrong field just after its text, so that field comes first: a text for another
+        // one would go into it
+        await expect(end(page)).toBeFocused()
         await end(page).fill('01:00')
+        await start(page).fill('23:30')
+        await expect(end(page)).toHaveValue('01:00')
         await autoSwitch(page).click()
         // The server asks for the password again, and the save then goes on
         await askForProof(page, `${SETTINGS_ROUTE}/*`)
