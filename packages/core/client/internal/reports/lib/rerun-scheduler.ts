@@ -2,12 +2,12 @@
 // signals come in bursts (a posted entry writes several rows), so the scheduler
 // waits for quiet; a signal that arrives while a run is in flight queues one more
 // run after it, so the figures shown are never older than the last change. After a
-// run it rests for as long as the run took, so a large report over a busy
-// collection does not keep the server at work all the time.
+// run it rests for as long as the run took, 10 s at most, so a large report over a
+// busy collection does not keep the server at work all the time.
 
 export const RERUN_DELAY_MS = 250
 
-/** The server ends a run after about this time. A longer run waited for the network, which is no work of the server. */
+/** A run can also wait for the network, for an hour or more, and the rest must not be as long as that. */
 const MOST_REST_MS = 10_000
 
 export interface RerunScheduler {
