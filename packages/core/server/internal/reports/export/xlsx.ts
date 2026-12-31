@@ -36,6 +36,8 @@ const INDENT = '  '
 
 // The characters that XML 1.0 does not have, and a surrogate with no partner. Excel reads `_xHHHH_` as the character.
 const NOT_XML = /[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu
+/** One quick test for the texts that `cellXml` leaves as they are, which are most of them. */
+const CHANGES = /[^\t\n\u0020-\ud7ff\ue000-\ufffd]|[&<>"_]/
 const SURROGATE = /[\ud800-\udfff]/u
 const ENTITIES: Readonly<Record<string, string>> = {
     '&': '&amp;',
@@ -54,6 +56,7 @@ function excelCharacter(ch: string): string {
 
 /** The text of a cell as XML. A text that looks like an escape of Excel is escaped itself. */
 function cellXml(text: string): string {
+    if (!CHANGES.test(text)) return text
     const kept = replaceEach(text, /_(?=x[0-9A-Fa-f]{4}_)/g, () => '_x005F_')
     return entities(replaceEach(kept, NOT_XML, excelCharacter))
 }

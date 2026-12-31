@@ -378,6 +378,7 @@ export class Assembly {
         const expanded = canExpand && shape.isOpen(key, level)
         const label = inLayout ? { label: inLayout.title } : this.#label(origin, level)
         const values = inLayout?.values ?? this.#levelValues(level, origin)
+        const cells = this.#cellsOf(values)
         const { depth, section } = parent
         const place = { depth, level, groupKey: [...key] }
         const trail = [...parent.trail, origin]
@@ -391,7 +392,7 @@ export class Assembly {
             ...(expanded && { expanded }),
             ...(canExpand && { canExpand }),
             ...(isTrue(origin.mut) && { muted: true }),
-            cells: this.#groupCells(values),
+            cells: this.#groupCells(cells),
         }
         yield this.#entry(own, values, { trail, isPast })
         if (expanded && group.opening) {
@@ -404,8 +405,8 @@ export class Assembly {
                 ...this.#openingLabel(level, group.opening.label),
                 cells: this.#openingCells(level, origin),
             }
-            const cells = shape.levels[level]?.opening ?? []
-            yield this.#entry(opening, { cells, origin }, { trail, isPast })
+            const openingValues = { cells: shape.levels[level]?.opening ?? [], origin }
+            yield this.#entry(opening, openingValues, { trail, isPast })
         }
         const inside = { key, depth: depth + 1, section: id, trail }
         if (expanded && level < shape.plan.groups.length) yield* this.#children(inside, level + 1)
@@ -421,7 +422,7 @@ export class Assembly {
             ...label,
             label: `Total ${label.label}`,
             section: id,
-            cells: this.#subtotalCells(values),
+            cells: this.#subtotalCells(cells),
         }
         yield this.#entry(subtotal, values, { trail })
     }
@@ -526,8 +527,8 @@ export class Assembly {
     }
 
     /** The cells of a group. A column that is blank on the detail rows shows its own value here. */
-    #groupCells(values: RowValues) {
-        const cells = this.#cellsOf(values)
+    #groupCells(all: ResultRow['cells']) {
+        const cells = { ...all }
         for (const { column } of this.#groupOnly) {
             const { id, blankText } = column
             if (cells[id] === null && blankText !== undefined) cells[`${id}@blank`] = blankText
@@ -535,11 +536,11 @@ export class Assembly {
         return cells
     }
 
-    #subtotalCells(values: RowValues) {
+    #subtotalCells(all: ResultRow['cells']) {
+        if (this.#groupOnly.length === 0) return all
         const isLeft = (name: string) =>
             this.#groupOnly.some(({ column: { id } }) => name === id || name.startsWith(`${id}@`))
-        const cells = Object.entries(this.#cellsOf(values))
-        return Object.fromEntries(cells.filter(([name]) => !isLeft(name)))
+        return Object.fromEntries(Object.entries(all).filter(([name]) => !isLeft(name)))
     }
 
     #openingCells(level: number, row: RawRow) {

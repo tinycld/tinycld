@@ -59,6 +59,8 @@ export class PackedRows implements LevelSource {
     /** The rows of a level have the same names, or one of a few lists of them. */
     readonly #names: Names[] = []
     readonly #places = new Map<string, number>()
+    /** The names that the assembly reads. */
+    #read: readonly string[] | undefined
     /** The place of the row that `under` gave last. */
     #last = -1
 
@@ -71,14 +73,22 @@ export class PackedRows implements LevelSource {
             return
         }
         const values: CellValue[] = []
-        const names = Object.entries(row).flatMap(([name, value]) => {
-            if (value === null || isUnread(name)) return []
+        const names: Names[number][] = []
+        for (const name of this.#namesOf(row)) {
+            const value = row[name] ?? null
+            if (value === null) continue
             const isId = typeof value === 'string' && value.length >= ID_LENGTH
             const same = isId ? values.indexOf(value) : -1
-            return [{ name, at: same < 0 ? values.push(value) - 1 : same }]
-        })
+            names.push({ name, at: same < 0 ? values.push(value) - 1 : same })
+        }
         this.#rows.push([this.#placeOf(names), ...values])
         this.#levels.push(level)
+    }
+
+    /** All rows are of one statement, so they have the same names. */
+    #namesOf(row: RawRow): readonly string[] {
+        this.#read ??= Object.keys(row).filter(name => !isUnread(name))
+        return this.#read
     }
 
     #placeOf(names: Names): number {
@@ -136,14 +146,16 @@ export class PackedRows implements LevelSource {
 
     *under(parent: GroupKey): Generator<RawRow> {
         const level = parent.length - this.currencies
+        const text = keyText(parent)
         for (let i = this.#start(level, parent); i < this.#levels.length; i++) {
             const own = this.#levels.at(i)
             if (own <= level) return
             if (own > level + 1) continue
+            const row = this.#at(i)
             // The groups of the next currency
-            if (level === 0 && !this.#isOf(i, 0, parent)) return
+            if (level === 0 && keyText(groupKeyOf(row, 0, this.currencies)) !== text) return
             this.#last = i
-            yield this.#at(i)
+            yield row
         }
     }
 }

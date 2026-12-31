@@ -21,7 +21,7 @@ hooks.before('core/reports', 'update', async ({ record }) => {
 const REPORTS = 'core/reports'
 const small = ({ spec, ...rest }) => rest
 
-rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, title, count, size, parts, owner }, ctx) => {
+rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, title, count, parts, owner }, ctx) => {
     const db = ctx.admin.db
     if (op === 'ensure') return ensureReportsCurrent()
     // Jobs of the work with no key, so that they start at one time and also while another one is at work
@@ -50,9 +50,9 @@ rpc.define('core.probeBuild', async ({ op, id, set, value, where, record, title,
     if (op === 'update') return db.update(REPORTS, id, set).then(small)
     if (op === 'delete') return db.delete(REPORTS, id)
     if (op === 'many') {
-        // Many small objects, which take much more memory than their text, and one long text
-        const pad = Array.from({ length: parts }, () => ({ a: 1 }))
-        const spec = { version: 4, source: 'salesstub.gone', pad, text: 'x'.repeat(size) }
+        // Many small objects, which take much more memory than their text
+        const pad = Array.from({ length: parts }, () => ({}))
+        const spec = { version: 4, source: 'salesstub.gone', pad }
         await db.transaction(async tx => {
             for (let index = 0; index < count; index++) await tx.create(REPORTS, { owner, title, spec })
         })

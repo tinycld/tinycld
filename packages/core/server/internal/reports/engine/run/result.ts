@@ -89,7 +89,16 @@ export const isShown =
     ({ plan: { column } }: CellPlan) =>
         !column.hidden && !left.has(column.id)
 
-export const shownCells = (shape: Shape) => shape.page.cells.filter(isShown(shape))
+const cellsOfShape = new WeakMap<Shape, readonly CellPlan[]>()
+
+/** Each row needs them, so they are made one time. */
+export function shownCells(shape: Shape): readonly CellPlan[] {
+    const known = cellsOfShape.get(shape)
+    if (known) return known
+    const cells = shape.page.cells.filter(isShown(shape))
+    cellsOfShape.set(shape, cells)
+    return cells
+}
 
 function columnLabel({ column, path }: ColumnPlan): string {
     if (column.label) return column.label
@@ -264,7 +273,8 @@ export function noChildCells(
     shape: Shape,
     hasCell: (cell: CellPlan) => boolean = () => true
 ): ResultRow['cells'] {
-    const shown = shape.children?.flat().filter(isShown(shape)).filter(hasCell) ?? []
+    if (!shape.children?.length) return {}
+    const shown = shape.children.flat().filter(isShown(shape)).filter(hasCell)
     return Object.fromEntries(
         shown.flatMap(({ plan: { column }, label }) => [
             [column.id, null],
