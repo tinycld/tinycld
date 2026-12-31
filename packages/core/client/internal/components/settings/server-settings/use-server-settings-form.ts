@@ -1,0 +1,166 @@
+import { FerrobaseError } from '@ferrobase/client'
+import type { OperatorSetting } from '@ferrobase/client/operator'
+import {
+    type FormCheck,
+    type FormValues,
+    formValuesOf,
+    type ServerField,
+    serverFormSchema,
+} from '@tinycld/core/client/internal/lib/operator/server-form'
+import {
+    type Attempt,
+    createServerSave,
+    operatorAccess,
+    type Report,
+    reportOf,
+} from '@tinycld/core/client/internal/lib/operator/server-save'
+import { settingErrorText } from '@tinycld/core/client/internal/lib/operator/setting-errors'
+import {
+    useOperatorWrite,
+    useRefreshOperator,
+} from '@tinycld/core/client/internal/lib/operator/use-operator'
+import { SignInError } from '@tinycld/core/client/lib/auth'
+import { useMutation } from '@tinycld/core/client/lib/mutations'
+import { useReauth } from '@tinycld/core/client/lib/use-reauth'
+import { UserError } from '@tinycld/core/client/lib/user-error'
+import { useForm } from '@tinycld/core/client/ui/form'
+import { useLiveForm } from '@tinycld/core/client/ui/forms'
+import { useFocusEffect } from 'one'
+import { useState } from 'react'
+import { useFormState, useWatch } from 'react-hook-form'
+
+/** The key that the check of a section names in its refusal. The server has no other field for it. */
+const faultKeyOf = (message: string) => / (\S+) (?:not_valid|needs_other_key)$/.exec(message)?.[1]
+
+/** A refusal of the server with the text of the app, on its input when the form has one. */
+function shownError(error: unknown, fields: readonly ServerField[], written: string | undefined) {
+    if (!(error instanceof SignInError)) return error
+    const text = settingErrorText(error)
+    if (text === undefined) return error
+    if (error.code !== 'invalid_value') return new UserError(text)
+    const key = faultKeyOf(error.message) ?? written
+    const field = fields.find(one => one.key === key)
+    if (!field) return new UserError(text)
+    // A secret is in a form of its own
+    return field.kind === 'secret'
+        ? new UserError(`${field.label}: ${text}`)
+        : new FerrobaseError(error.code, text, undefined, { field: field.name })
+}
+
+const UNKNOWN_TEXT = 'The server does not answer. Some of these values can be stored. Save again.'
+
+function reportText(report: Report | 'done' | 'unknown' | null): string | undefined {
+    if (report === null || report === 'done') return undefined
+    if (report === 'unknown') return UNKNOWN_TEXT
+    const inUse = report.inUse.map(label => ` The new ${label.toLowerCase()} is in use now.`)
+    return `Stored: ${report.stored.join(', ')}. Not stored: ${report.missing.join(', ')}.${inUse.join('')}`
+}
+
+export interface ServerSettingsFormOptions {
+    /** Names the form, for its drafts. */
+    name: string
+    fields: readonly ServerField[]
+    entries: readonly OperatorSetting[]
+    /** When the server gave `entries`. */
+    readAt: number
+    check?: FormCheck
+    onSaved?: () => void
+}
+
+/**
+ * The form of some settings of the server, and its save. The secrets are in a form of their own with no live values and
+ * no draft, so that no copy of one stays, and they are never the variables of the mutation, which a cache keeps.
+ */
+export function useServerSettingsForm({
+    name,
+    fields,
+    entries,
+    readAt,
+    check,
+    onSaved,
+}: ServerSettingsFormOptions) {
+    const write = useOperatorWrite()
+    const refresh = useRefreshOperator()
+    const { withProof, dialog } = useReauth()
+    const inputs = fields.filter(field => field.kind !== 'secret')
+    const secretNames = fields.filter(field => field.kind === 'secret').map(field => field.name)
+    const values = formValuesOf(inputs, entries)
+    const live = useLiveForm<FormValues>({
+        schema: serverFormSchema(inputs, values, check),
+        name,
+        values,
+        operation: `settings.${name}`,
+        rootMessage: true,
+    })
+    const { control } = live.form
+    const { errors } = useFormState({ control })
+    const secrets = useForm<FormValues>({
+        defaultValues: Object.fromEntries(secretNames.map(secret => [secret, ''])),
+    })
+    const typed = useWatch({ control: secrets.control })
+    const hasSecret = secretNames.some(secret => !!typed[secret])
+    // On native the screen stays below the next one, and a secret that was not saved must not stay in it
+    useFocusEffect(() => () => secrets.reset(), [secrets.reset])
+
+    const [failed, setFailed] = useState<{ attempt: Attempt; at: number }>()
+    const current = failed && (readAt > failed.at ? entries : failed.attempt.after)
+    const report = failed ? reportText(reportOf(failed.attempt, current)) : undefined
+
+    const save = useMutation({
+        mutationFn: async (changes: Partial<FormValues>) => {
+            const filled = Object.entries(secrets.getValues()).filter(([, value]) => value !== '')
+            const one = createServerSave(operatorAccess(write), {
+                fields,
+                changes: { ...(changes as FormValues), ...Object.fromEntries(filled) },
+            })
+            try {
+                await withProof(one.run)
+                secrets.reset()
+            } catch (error) {
+                const attempt = await one.attempt()
+                const found = reportOf(attempt, attempt.after)
+                // The answer of the last write was lost, and the server has each value
+                if (found === 'done') {
+                    secrets.reset()
+                    return
+                }
+                setFailed(found === null ? undefined : { attempt, at: Date.now() })
+                // A secret that the server has leaves its input. Each other one stays for the next save
+                for (const field of fields) {
+                    if (field.kind !== 'secret' || found === null || found === 'unknown') continue
+                    if (found.stored.includes(field.label)) secrets.resetField(field.name)
+                }
+                throw shownError(error, fields, one.lastKey())
+            } finally {
+                // Also after a failure: the writes before it are there, and a refusal can say that a value is fixed now
+                await refresh()
+            }
+        },
+        onSuccess: (_saved, changes) => {
+            setFailed(undefined)
+            live.markSaved(changes)
+            onSaved?.()
+        },
+        onError: live.onError,
+    })
+    const canSave = (live.isDirty || hasSecret) && !save.isPending && !live.isReading
+    const saveChanges = async () => {
+        const changes = await live.changes()
+        if (changes) save.mutate(changes)
+    }
+
+    return {
+        control,
+        secretControl: secrets.control,
+        proofDialog: dialog,
+        refusal: errors.root?.message,
+        report,
+        canSave,
+        isDirty: live.isDirty || hasSecret,
+        isSaving: save.isPending,
+        // The button disables itself. This also stops the Enter key.
+        save: () => {
+            if (canSave) void saveChanges()
+        },
+    }
+}

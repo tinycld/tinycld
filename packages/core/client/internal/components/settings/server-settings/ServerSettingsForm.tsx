@@ -1,0 +1,87 @@
+import type { OperatorSetting } from '@ferrobase/client/operator'
+import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { FieldRow } from '@tinycld/core/client/internal/components/settings/server-settings/FieldRow'
+import {
+    type ServerSettingsFormOptions,
+    useServerSettingsForm,
+} from '@tinycld/core/client/internal/components/settings/server-settings/use-server-settings-form'
+import {
+    FIXED_TEXT,
+    PENDING_TEXT,
+    settingStateOf,
+} from '@tinycld/core/client/internal/lib/operator/setting-state'
+import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { Text, View } from 'react-native'
+
+type ServerSettingsFormProps = ServerSettingsFormOptions
+
+/** The inputs of a table of settings of the server, and one button that saves them. */
+export function ServerSettingsForm(props: ServerSettingsFormProps) {
+    const { name, fields, entries } = props
+    const form = useServerSettingsForm(props)
+    const rows = fields.map(field => ({
+        field,
+        entry: entries.find(({ key }) => key === field.key),
+    }))
+    const present = rows.map(({ entry }) => entry).filter(entry => entry !== undefined)
+    const isNoteAtTop = isAllFixed(present)
+    return (
+        <View>
+            <Note isVisible={isNoteAtTop} text={FIXED_TEXT} />
+            {rows.map(({ field, entry }) => (
+                <FieldRow
+                    key={field.key}
+                    field={field}
+                    entry={entry}
+                    control={form.control}
+                    secretControl={form.secretControl}
+                    testID={`${name}-${field.name}`}
+                    isNoteAtTop={isNoteAtTop}
+                    onSubmit={form.save}
+                />
+            ))}
+            <Note isVisible={present.some(entry => entry.pending)} text={PENDING_TEXT} />
+            <Refusal message={form.refusal} />
+            <Refusal message={form.report} />
+            <SaveButton
+                isVisible={present.some(entry => entry.writable)}
+                testID={`${name}-save`}
+                isDisabled={!form.canSave}
+                isSaving={form.isSaving}
+                onPress={form.save}
+            />
+            {form.proofDialog}
+        </View>
+    )
+}
+
+function isAllFixed(entries: readonly OperatorSetting[]) {
+    return entries.every(entry => settingStateOf(entry) === 'fixed')
+}
+
+function Note({ isVisible, text }: { isVisible: boolean; text: string }) {
+    if (!isVisible) return null
+    return <Text className="mb-3 text-sm text-muted-foreground">{text}</Text>
+}
+
+interface SaveButtonProps {
+    isVisible: boolean
+    testID: string
+    isDisabled: boolean
+    isSaving: boolean
+    onPress: () => void
+}
+
+function SaveButton({ isVisible, testID, isDisabled, isSaving, onPress }: SaveButtonProps) {
+    if (!isVisible) return null
+    return (
+        <ServerActionButton
+            testID={testID}
+            isDisabled={isDisabled}
+            onPress={onPress}
+            className="self-start"
+        >
+            <ButtonText>{isSaving ? 'Saving…' : 'Save'}</ButtonText>
+        </ServerActionButton>
+    )
+}

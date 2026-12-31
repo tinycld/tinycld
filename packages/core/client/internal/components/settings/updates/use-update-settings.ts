@@ -1,20 +1,13 @@
+import { useServerSettings } from '@tinycld/core/client/internal/components/settings/server-settings/use-server-settings'
 import { updateSettingsOf } from '@tinycld/core/client/internal/lib/operator/update-window'
-import { useOperatorRead } from '@tinycld/core/client/internal/lib/operator/use-operator'
 
 /** The settings of the automatic updates, for the screen of the settings and for the question of the setup. */
-export function useUpdateSettings({ isEnabled = true }: { isEnabled?: boolean } = {}) {
-    const { data, dataUpdatedAt, isError, refetch } = useOperatorRead(
-        'settings',
-        async operator => {
-            const { keys } = await operator.settings()
-            return keys
-        },
-        { isEnabled }
-    )
+export function useUpdateSettings(options: { isEnabled?: boolean } = {}) {
+    const { entries, readAt, isError, retry } = useServerSettings(options)
     return {
-        settings: data === undefined ? undefined : updateSettingsOf(data),
-        readAt: dataUpdatedAt,
+        settings: entries === undefined ? undefined : updateSettingsOf(entries),
+        readAt,
         isError,
-        retry: () => void refetch(),
+        retry,
     }
 }

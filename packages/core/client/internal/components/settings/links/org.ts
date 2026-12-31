@@ -3,6 +3,7 @@ import {
     Building2,
     CircleUserRound,
     LockKeyhole,
+    Mail,
     RefreshCw,
     ScrollText,
     ShieldCheck,
@@ -72,5 +73,13 @@ export const orgSettingsLinks: readonly CoreSettingsLink[] = [
         icon: RefreshCw,
         group: 'System',
         operatorGroups: ['packages', 'settings:upgrades'],
+    },
+    {
+        id: 'system-mail',
+        path: 'mail',
+        label: 'Mail sending',
+        icon: Mail,
+        group: 'System',
+        operatorGroups: ['settings:mail', 'secrets:mail'],
     },
 ]

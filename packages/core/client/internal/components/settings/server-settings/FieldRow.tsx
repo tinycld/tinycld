@@ -1,0 +1,94 @@
+import type { OperatorSetting } from '@ferrobase/client/operator'
+import { SecretRow } from '@tinycld/core/client/internal/components/settings/server-settings/SecretRow'
+import {
+    FixedValue,
+    SettingNotes,
+} from '@tinycld/core/client/internal/components/settings/server-settings/SettingRows'
+import {
+    type FormValues,
+    formValuesOf,
+    type ServerField,
+} from '@tinycld/core/client/internal/lib/operator/server-form'
+import { type Control, SelectInput, TextInput, Toggle } from '@tinycld/core/client/ui/form'
+import { View } from 'react-native'
+
+interface FieldRowProps {
+    field: ServerField
+    /** Absent for a key that this user cannot read. */
+    entry: OperatorSetting | undefined
+    control: Control<FormValues>
+    secretControl: Control<FormValues>
+    testID: string
+    isNoteAtTop: boolean
+    onSubmit: () => void
+}
+
+export function FieldRow({ field, entry, control, secretControl, ...row }: FieldRowProps) {
+    if (entry === undefined) return null
+    if (field.kind === 'secret') {
+        return <SecretRow field={field} entry={entry} control={secretControl} {...row} />
+    }
+    return (
+        <View>
+            <FieldValue field={field} entry={entry} control={control} {...row} />
+            <SettingNotes entry={entry} isNoteAtTop={row.isNoteAtTop} isPendingAtEnd />
+        </View>
+    )
+}
+
+/** A value that the app cannot change. A key with a hidden value can be set all the same. */
+function fixedText(field: ServerField, entry: OperatorSetting): string {
+    if (!entry.set) return 'Not set'
+    if (entry.value === null) return 'Set'
+    const value = formValuesOf([field], [entry])[field.name]
+    if (field.kind === 'switch') return value === true ? 'On' : 'Off'
+    if (field.kind === 'choice') {
+        return field.options.find(option => option.value === value)?.label ?? String(value)
+    }
+    return value === '' ? 'Not set' : String(value)
+}
+
+interface FieldValueProps {
+    field: ServerField
+    entry: OperatorSetting
+    control: Control<FormValues>
+    testID: string
+    onSubmit: () => void
+}
+
+function FieldValue({ field, entry, control, testID, onSubmit }: FieldValueProps) {
+    const { name, label, hint } = field
+    if (!entry.writable) {
+        return (
+            <FixedValue label={label} value={fixedText(field, entry)} testID={`${testID}-value`} />
+        )
+    }
+    if (field.kind === 'switch') {
+        return <Toggle control={control} name={name} label={label} hint={hint} testID={testID} />
+    }
+    if (field.kind === 'choice') {
+        return (
+            <SelectInput
+                control={control}
+                name={name}
+                label={label}
+                hint={hint}
+                options={[...field.options]}
+                testID={testID}
+            />
+        )
+    }
+    return (
+        <TextInput
+            control={control}
+            name={name}
+            label={label}
+            hint={hint}
+            testID={testID}
+            keyboardType={field.kind === 'number' ? 'number-pad' : 'default'}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onSubmitEditing={onSubmit}
+        />
+    )
+}

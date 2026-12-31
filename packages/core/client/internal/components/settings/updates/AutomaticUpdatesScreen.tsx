@@ -4,11 +4,11 @@ import { LoadingOrFailure } from '@tinycld/core/client/internal/components/setti
 import { Refusal } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { OperatorGate } from '@tinycld/core/client/internal/components/settings/OperatorGate'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
-import { LastUpdate } from '@tinycld/core/client/internal/components/settings/updates/LastUpdate'
 import {
     FixedValue,
     SettingNotes,
-} from '@tinycld/core/client/internal/components/settings/updates/SettingRows'
+} from '@tinycld/core/client/internal/components/settings/server-settings/SettingRows'
+import { LastUpdate } from '@tinycld/core/client/internal/components/settings/updates/LastUpdate'
 import { UpdateWindowFields } from '@tinycld/core/client/internal/components/settings/updates/UpdateWindowFields'
 import { useUpdateForm } from '@tinycld/core/client/internal/components/settings/updates/use-update-form'
 import { useUpdateSettings } from '@tinycld/core/client/internal/components/settings/updates/use-update-settings'

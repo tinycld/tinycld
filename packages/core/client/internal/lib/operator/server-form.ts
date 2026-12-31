@@ -1,0 +1,187 @@
+// A form of settings of the server: what each input shows, and the writes that a save makes. Each write applies at once
+// and the server checks it with the stored values of its section, so the order of the writes counts.
+import type { OperatorSetting } from '@ferrobase/client/operator'
+import { z } from '@tinycld/core/shared/internal/lib/zod-config'
+
+export type FormValue = string | boolean
+export type FormValues = Record<string, FormValue>
+
+export interface Option {
+    value: string
+    label: string
+}
+
+interface FieldBase {
+    /** The name of the input. A key has dots, which a form reads as a path. */
+    name: string
+    key: string
+    label: string
+    hint?: string
+    /** The key of another field that the server checks together with this one. */
+    pairedWith?: string
+}
+
+export type ServerField = FieldBase &
+    (
+        | { kind: 'text' | 'number' | 'secret'; rule: z.ZodType<string, string> }
+        | {
+              kind: 'choice'
+              options: readonly Option[]
+              /** The value in use when none is stored. */
+              fallback: string
+              /** The value that turns something on. It needs other values, so it goes last. */
+              onValue?: string
+              /** A higher number goes later among the values. */
+              order?: Readonly<Record<string, number>>
+          }
+        /** A choice of two values. */
+        | { kind: 'switch'; on: string; off: string }
+    )
+
+export interface PlannedWrite {
+    name: string
+    key: string
+    label: string
+    action: 'set' | 'remove' | 'secret'
+    value?: unknown
+    /** False for a value that the server cannot check before the writes before it. */
+    isCheckable: boolean
+}
+
+/**
+ * The value that the server has, which for a value that waits for a restart is not the one in use. Undefined while no
+ * value is stored and none comes from the configuration.
+ */
+export function storedValueOf(entry: OperatorSetting | undefined): unknown {
+    if (entry === undefined) return undefined
+    if (entry.lock !== null) return entry.value
+    if (entry.stored) return entry.stored.ignored ? entry.value : entry.stored.value
+    // The source is the one of the start: a value that was removed since then
+    if (entry.source === 'database' || entry.source === 'default') return undefined
+    return entry.value
+}
+
+/** What a choice and a switch show with no stored value: the default of the server. */
+function shownValue(entry: OperatorSetting | undefined): unknown {
+    return storedValueOf(entry) ?? (entry?.source === 'default' ? entry.value : undefined)
+}
+
+function inputValue(field: ServerField, value: unknown): FormValue {
+    if (field.kind === 'secret') return ''
+    if (field.kind === 'switch') return value === field.on
+    if (field.kind === 'choice') return typeof value === 'string' ? value : field.fallback
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+}
+
+/** Undefined is "no stored value". */
+function serverValue(field: ServerField, value: FormValue): unknown {
+    if (field.kind === 'switch') return value === true ? field.on : field.off
+    const text = String(value).trim()
+    if (field.kind === 'secret') return String(value)
+    if (field.kind === 'choice') return text
+    if (text === '') return undefined
+    return field.kind === 'number' ? Number(text) : text
+}
+
+export function formValuesOf(
+    fields: readonly ServerField[],
+    entries: readonly OperatorSetting[]
+): FormValues {
+    const values: FormValues = {}
+    for (const field of fields) {
+        const entry = entries.find(({ key }) => key === field.key)
+        const isInput = field.kind === 'text' || field.kind === 'number'
+        values[field.name] = inputValue(field, isInput ? storedValueOf(entry) : shownValue(entry))
+    }
+    return values
+}
+
+/** A rule across inputs, for the values as the form has them. */
+export type FormCheck = (
+    values: FormValues,
+    refuse: (name: string, message: string) => void
+) => void
+
+/**
+ * Only a value that the user changed is checked: one that was set elsewhere must not stop the save of another. The
+ * server checks each write again.
+ */
+export function serverFormSchema(
+    fields: readonly ServerField[],
+    stored: FormValues,
+    check?: FormCheck
+) {
+    const shape = Object.fromEntries(
+        fields.map(({ name }) => [name, z.union([z.string(), z.boolean()])])
+    )
+    return z.object(shape).superRefine((values, context) => {
+        const refuse = (name: string, message: string) =>
+            context.addIssue({ code: 'custom', path: [name], message })
+        for (const field of fields) {
+            const value = values[field.name]
+            if (!('rule' in field) || value === stored[field.name]) continue
+            const message = field.rule.safeParse(value).error?.issues[0]?.message
+            if (message) refuse(field.name, message)
+        }
+        check?.(values as FormValues, refuse)
+    })
+}
+
+const SECRET_RANK = 1
+const VALUE_RANK = 2
+const OFF_RANK = 0
+const ON_RANK = 3
+
+const onValueOf = (field: ServerField) => {
+    if (field.kind === 'switch') return field.on
+    return field.kind === 'choice' ? field.onValue : undefined
+}
+
+function writeOf(field: ServerField, entry: OperatorSetting, value: FormValue) {
+    const next = serverValue(field, value)
+    const base = { name: field.name, key: field.key, label: field.label, isCheckable: false }
+    if (field.kind === 'secret') {
+        return next === '' ? undefined : { ...base, action: 'secret' as const, value: next }
+    }
+    const current = storedValueOf(entry)
+    if (next === current) return undefined
+    // The default is not written over nothing
+    if (current === undefined) {
+        const shown = inputValue(field, shownValue(entry))
+        if (next === serverValue(field, shown)) return undefined
+    }
+    if (next !== undefined) return { ...base, action: 'set' as const, value: next }
+    return entry.stored ? { ...base, action: 'remove' as const } : undefined
+}
+
+function placeOf(field: ServerField, write: PlannedWrite): [number, number] {
+    if (write.action === 'secret') return [SECRET_RANK, 0]
+    const onValue = onValueOf(field)
+    // What turns something off goes first: the server then does not need the values that the save removes
+    if (onValue !== undefined) return [write.value === onValue ? ON_RANK : OFF_RANK, 0]
+    const order = field.kind === 'choice' ? field.order?.[String(write.value)] : undefined
+    return [VALUE_RANK, order ?? 0]
+}
+
+/** The writes of the changes of the user that differ from the server, in the order that they must go out. */
+export function planWrites(
+    fields: readonly ServerField[],
+    entries: readonly OperatorSetting[],
+    changes: FormValues
+): PlannedWrite[] {
+    const planned = fields.flatMap(field => {
+        const entry = entries.find(({ key }) => key === field.key)
+        if (!entry?.writable || !Object.hasOwn(changes, field.name)) return []
+        const write = writeOf(field, entry, changes[field.name] ?? '')
+        return write ? [{ field, write, place: placeOf(field, write) }] : []
+    })
+    planned.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1])
+    const keys = new Set(planned.map(({ write }) => write.key))
+    return planned.map(({ field, write }) => ({
+        ...write,
+        isCheckable:
+            write.action === 'set' &&
+            onValueOf(field) === undefined &&
+            !(field.pairedWith && keys.has(field.pairedWith)),
+    }))
+}
