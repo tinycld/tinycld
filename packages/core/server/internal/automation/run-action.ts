@@ -124,7 +124,7 @@ function isRefusalOfValue(error: unknown, { action, fields }: PlannedStep, isNat
     return Object.values(action.params).some(param => hasValue(param, fields))
 }
 
-/** What the history shows. The text of an error of the server or of a defect goes only to the log. */
+/** What the history shows. The log gets only the kind of an error: its text can have a value of the record. */
 function messageOf(error: unknown, secret: string | null): string | undefined {
     if (!(error instanceof Error)) return undefined
     if (error instanceof RecordRefused) {
@@ -329,7 +329,7 @@ export async function runAction(step: PlannedStep): Promise<ActionResult> {
             step.server.log.error('automation.action', 'an action failed', {
                 ruleId: step.rule.id,
                 action: ref,
-                error: withoutText(String(defect), secret),
+                ...kindOfError(defect),
             })
         }
         // Not the error itself: the server writes it to the log, and it can have the secret

@@ -134,6 +134,10 @@ export function watchSaves(page: Page): string[] {
     return saves
 }
 
+/** How many writes of `watchSaves` delete a row. */
+export const deletesIn = (saves: string[]) =>
+    saves.filter(save => save.includes('"op":"delete"')).length
+
 /** The answers of the server to the calls of its functions, as JSON, in their order. Call it before the page loads the app. */
 export function watchCallAnswers(page: Page): string[] {
     const answers: string[] = []

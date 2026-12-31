@@ -63,7 +63,8 @@ export async function takeSecrets(
         } else if (stored?.ref !== ref || row === undefined) {
             throw reject('secret_missing', 'Enter the secret again.', { field })
         }
-        params[key] = SAVED_SECRET
+        // A new object: the params of a parsed action can be those of the caller
+        action.params = { ...params, [key]: SAVED_SECRET }
         keep.add(uid)
     }
     // A new secret takes the row of one that goes, with another uid and value: one write in place of two

@@ -30,6 +30,8 @@ vi.mock('one', () => ({
         preloadRoute: () => {},
     },
     useActiveParams: () => ({}),
+    // For `useLeaveGuard`: a unit test has no page that the user can leave
+    useBlocker: () => ({ state: 'unblocked' }),
     // It never runs the callback. A test can take that from the calls, and give the focus itself.
     useFocusEffect: vi.fn(),
     useNavigationContainerRef: () => ({ addListener: () => () => {}, isReady: () => false }),
@@ -44,6 +46,8 @@ vi.mock('@react-navigation/native', async () => {
     return {
         IsFocusedContext: createContext<boolean | undefined>(undefined),
         NavigationContext: createContext<unknown>(undefined),
+        useNavigation: () => ({ isFocused: () => true, dispatch: () => {} }),
+        usePreventRemove: () => {},
     }
 })
 

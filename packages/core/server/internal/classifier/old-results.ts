@@ -1,7 +1,7 @@
 // Deletes old results of the classifier, once each day. The labels that they put on records stay.
 
 import type { Db, jobs, log } from 'ferrobase:server'
-import { isPassing } from '@tinycld/core/server/internal/automation/error-kind'
+import { isPassing, kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import {
     deleteAll,
@@ -41,13 +41,13 @@ export async function deleteOldResults(
         isLate: () => Date.now() >= end,
         onError: caught => {
             if (isPassing(caught)) hasLeft = true
-            // Each text one time: a full disk gives many, and the first cause must not hide another one
-            const error = String(caught)
-            if (logged.has(error)) return
-            logged.add(error)
-            log.error('classifier.old_results', 'old classifications could not be deleted', {
-                error,
-            })
+            // Each kind one time: a full disk gives many, and the first cause must not hide another one. Not the
+            // text, which can have a value of a record
+            const kind = kindOfError(caught)
+            const key = JSON.stringify(kind)
+            if (logged.has(key)) return
+            logged.add(key)
+            log.error('classifier.old_results', 'old classifications could not be deleted', kind)
         },
     }
 
