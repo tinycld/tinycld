@@ -60,6 +60,8 @@ export interface FieldInputProps {
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
     isInvalid?: boolean
+    /** The form requires a value now: by the field, or by a rule. */
+    isRequired?: boolean
     /** The ids of the error and the note that the cell shows now, for a screen reader. */
     errorId?: string
 }
