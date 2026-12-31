@@ -4942,7 +4942,19 @@ Each feature has its own TypeScript project, because `ferrobase types` writes th
 ```
 
 - `include` has the types of the app that core needs: `className` of the components, and the slots of core. Set no `paths` here: they replace all others.
-- Put `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the feature. They depend on the packages that are present.
+
+`ferrobase types` writes these files, and their text depends on the packages that are present. Put them in the `.gitignore` of the feature, and commit it:
+
+```gitignore
+server/ferrobase-env.d.ts
+server/ferrobase-fields.ts
+server/tsconfig.json
+ferrobase-slots.ts
+tsconfig.ferrobase.json
+ferrobase-optional.d.ts
+```
+
+- **The step "files of the features" of `pnpm run check` reads the files of each feature** (`scripts/feature-files.mjs`). It refuses a `tsconfig.json` that is not the one above, and a `.gitignore` without a line above. In `dependencies`, `devDependencies` and `optionalDependencies` of the `package.json`, it refuses a library that the root `package.json` pins and a version that is not exact. It refuses a Go file, `pb-migrations/`, `pb-hooks/` and an import of `pbtsdb` or `pocketbase`.
 - **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
 - `pnpm run check` runs `tsc` for each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.

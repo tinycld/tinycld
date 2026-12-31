@@ -109,7 +109,7 @@ pnpm install
 
 - `pnpm run check` compares `pnpm-lock.core.yaml` with the manifests only in a clone with no feature. With a feature it prints `skipped`.
 - `scripts/native-debug.mjs` needs a `pnpm-lock.yaml` that is current for the manifests of the lane. It can differ from `pnpm-lock.core.yaml`.
-- **Not decided:** if a feature must also name in its `package.json` a library that the root `package.json` pins. With `nodeLinker: hoisted`, the feature finds the copy of the root in both cases.
+- A feature does not name in `dependencies` or `devDependencies` a library that the root `package.json` pins (`scripts/feature-files.mjs`). With `nodeLinker: hoisted`, it finds the copy of the root.
 
 ### Work in a lane
 
@@ -432,4 +432,4 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 - **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each lane** ("this file" is `CLAUDE.md`): A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
-- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts`, `server/tsconfig.json`, `ferrobase-slots.ts`, `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the repo. `ferrobase types` writes them all. Commit the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`.
+- **Each package lane:** commit the `.gitignore` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`.

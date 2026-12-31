@@ -249,6 +249,8 @@ const terms = features => run(process.execPath, ['scripts/package-terms.mjs', ..
 
 const reportSources = features => run(process.execPath, ['scripts/report-sources.mjs', ...features])
 
+const featureFiles = features => run(process.execPath, ['scripts/feature-files.mjs', ...features])
+
 function biome() {
     // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
     const unmatched = only === undefined ? [] : ['--no-errors-on-unmatched']
@@ -281,6 +283,7 @@ export const steps = [
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => withTypes(types, unitTests)],
     ['unit tests outside the Vitest directories', strays],
+    ['files of the features', () => withFeatures(featureFiles)],
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
