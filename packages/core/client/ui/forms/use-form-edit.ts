@@ -142,6 +142,9 @@ function positionsIn(plans: Record<string, TableWritePlan>): Positions {
 /** Who starts a save: the user, with a button, or a form that saves itself after each change. */
 type SavedBy = 'user' | 'form'
 
+/** The labels of the fields that a save leaves out. With none, `problem` says why nothing is saved. */
+export type OnWrong = (labels: string[], problem?: string) => void
+
 const goneSetError = () => {}
 markFormGone(goneSetError)
 
@@ -356,13 +359,29 @@ export function useEditFromChoices(
         return (error?.issues ?? []).map(({ path, message }) => ({
             key: String(path[0] ?? ''),
             id: JSON.stringify([path, message]),
+            message,
         }))
     }
 
-    const plan = async (
-        by: SavedBy,
-        onWrong?: (labels: string[]) => void
-    ): Promise<PatchResult | null> => {
+    /** The errors that `typed` has and the record does not. A check of the changed keys alone misses those of a rule. */
+    const addedIssues = async (def: FormDefinition, typed: FormValues, known: FormValues) => {
+        const before = new Set((await issuesOf(def, known)).map(issue => issue.id))
+        return (await issuesOf(def, typed)).filter(issue => !before.has(issue.id))
+    }
+    // The fields that did not change and that show an error of a change of another field
+    const flaggedRef = useRef<string[]>([])
+    /** `checked` are the keys that the save checks itself. Their errors are not to take away here. */
+    const showOthers = async (checked: string[], issues: FieldIssue[]) => {
+        const others = issues
+            .map(issue => issue.key)
+            .filter(key => key !== '' && !checked.includes(key))
+        const keys = [...new Set([...flaggedRef.current, ...others])]
+        flaggedRef.current = others
+        // Also the ones of the last time: nothing else would take their error away
+        if (keys.length > 0 && !live.hasLeft()) await form.trigger(keys)
+    }
+
+    const plan = async (by: SavedBy, onWrong?: OnWrong): Promise<PatchResult | null> => {
         if (!definition) return null
         const reading = live.readLost()
         if (reading && !(await canGoOn(reading, by))) return null
@@ -392,13 +411,21 @@ export function useEditFromChoices(
         const keys = definition.fields.map(f => f.key)
         sayLostChanges(live.newLostFields(typed, keys))
         let toWrite = whole
-        if (!isOk) {
+        const added = by === 'form' ? await addedIssues(definition, typed, known) : []
+        // Not the path of the size: a check of it with no limit would take its message away
+        if (by === 'form') await showOthers([...dirtyKeys, 'root', ...sizePath], added)
+        if (!isOk || added.length > 0) {
             // A form that saves itself has no button: without this, one wrong field would keep all others unsaved
             if (by === 'user') return null
             const wrong = await wrongKeysOf(dirtyKeys, typed, known, values =>
                 issuesOf(definition, values)
             )
-            if (wrong.size === 0) return null
+            if (wrong.size === 0) {
+                const issues = await issuesOf(definition, typed)
+                const ofRecord = issues.find(({ key }) => key === '' || key === 'root')
+                onWrong?.([], (ofRecord ?? issues[0])?.message)
+                return null
+            }
             const stored = Object.fromEntries([...wrong].map(key => [key, known[key]]))
             toWrite = writeOf(definition, { ...typed, ...stored })
             onWrong?.(definition.fields.filter(f => wrong.has(f.key)).map(f => f.label ?? f.key))
@@ -434,8 +461,7 @@ export function useEditFromChoices(
          * A second call at the same time waits for the first and plans after it. `useAutoPatch` gives `'form'`: the
          * result then has the correct changes only, and `onWrong` gets the labels of the fields that it leaves out.
          */
-        patch: (by: SavedBy = 'user', onWrong?: (labels: string[]) => void) =>
-            live.inTurn(() => plan(by, onWrong)),
+        patch: (by: SavedBy = 'user', onWrong?: OnWrong) => live.inTurn(() => plan(by, onWrong)),
         markSaved: (written: FormValues) => {
             const isOfLeft = live.isOfLeftRecord(written)
             live.noteSaved(written)

@@ -6,12 +6,14 @@ export interface FieldIssue {
     key: string
     /** Tells one error from another. */
     id: string
+    message: string
 }
 
 /**
  * The changed keys that are wrong, and each one that is wrong only together with them: a rule of the whole record puts
- * its error on one field, so a key is part of it when the error goes away with the change of that key. What is left has
- * no error that the stored record does not have, so it can be saved alone.
+ * its error on one field, so a key is part of it when the error goes away with the change of that key. A changed key with
+ * an error of its own is wrong, also when the stored value had the same one. What is left brings no error that the stored
+ * record does not have, so it can be saved alone.
  */
 export async function wrongKeysOf(
     changed: readonly string[],
@@ -25,8 +27,9 @@ export async function wrongKeysOf(
     })
     const idsOf = async (values: FormValues) => new Set((await issuesOf(values)).map(i => i.id))
     const before = await idsOf(stored)
-    const found = (await issuesOf(typed)).filter(issue => !before.has(issue.id))
-    const wrong = new Set(changed.filter(key => found.some(issue => issue.key === key)))
+    const now = await issuesOf(typed)
+    const found = now.filter(issue => !before.has(issue.id))
+    const wrong = new Set(changed.filter(key => now.some(issue => issue.key === key)))
     for (const key of changed) {
         if (wrong.has(key)) continue
         const left = await idsOf(without([key]))

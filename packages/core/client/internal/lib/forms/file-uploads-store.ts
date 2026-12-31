@@ -15,6 +15,13 @@ export interface FileUpload {
     message?: string
     picked: PickedFile[]
     sent: SentCache
+    /** The files that no second try can send, with the reason. They are not in `picked`. */
+    refused?: RefusedFile[]
+}
+
+export interface RefusedFile {
+    name: string
+    message: string
 }
 
 interface FileUploadsState {
@@ -41,8 +48,9 @@ export const useFileUploads = create<FileUploadsState>()(set => ({
         }),
 }))
 
-// A closed tab loses each file that is not stored, also the one of a failed upload
-guardUnload(() => Object.keys(useFileUploads.getState().uploads).length > 0)
+// A closed tab loses each file that is not stored, also the one of a failed upload. A refused file cannot be stored
+const hasUnstored = ({ phase, picked }: FileUpload) => phase !== 'failed' || picked.length > 0
+guardUnload(() => Object.values(useFileUploads.getState().uploads).some(hasUnstored))
 
 // An upload that runs would go on with no field to show it, and after it a write in the name of the user before
 resetOnUserChange({

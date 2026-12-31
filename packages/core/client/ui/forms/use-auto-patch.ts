@@ -52,13 +52,16 @@ function watchRecord(
     /** The user left this visit of the record, so no field can show an error. */
     let isLeft = false
 
-    const sayWrong = (labels: string[]) => {
+    const sayWrong = (labels: string[], problem?: string) => {
         // With no save: the change stays in the form
         hasUnsent = true
         if (!isLeft || !isOpenSession(session)) return
         showErrorNotice({
             title: LEFT_FORM_TITLE,
-            body: `These fields have wrong values and were not saved: ${labels.join(', ')}.`,
+            body:
+                labels.length > 0
+                    ? `These fields have wrong values and were not saved: ${labels.join(', ')}.`
+                    : `Your changes were not saved: ${problem}`,
             operation: 'forms.auto-patch',
         })
     }

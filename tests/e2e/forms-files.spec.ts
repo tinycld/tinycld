@@ -28,12 +28,14 @@ interface FileForm {
     isRequired?: boolean
     isMultiple?: boolean
     host?: 'formsstub:widget' | 'formsstub:order'
+    /** The accepted types, as the builder takes them. */
+    accept?: string
 }
 
 /** A form of a host of the fixture with the file field `attachment`. */
 async function buildForm(
     page: Page,
-    { isRequired, isMultiple, host = 'formsstub:widget' }: FileForm = {}
+    { isRequired, isMultiple, host = 'formsstub:widget', accept }: FileForm = {}
 ) {
     const name = uniqueRecord('Files')
     await openFormsSettings(page, host)
@@ -42,6 +44,7 @@ async function buildForm(
     await addField(page, firstPage, 'file', 'Attachment')
     if (isRequired) await propControl(page, 'required').click()
     if (isMultiple) await propControl(page, 'multiple').click()
+    if (accept) await propControl(page, 'acceptText').fill(accept)
     await saveForm(page)
     return name
 }
@@ -244,6 +247,52 @@ test('a pick after a failed upload keeps the files that failed', async ({ page }
     await expectFiles(page, ['one.txt', 'two.txt', 'three.txt'])
     await reopen(page, name)
     await expectFiles(page, ['one.txt', 'two.txt', 'three.txt'])
+})
+
+test('a refused file is named, and does not stop the files that come after it', async ({
+    page,
+}) => {
+    await login(page)
+    const name = await openNewWidget(page, { isMultiple: true, accept: '.txt' })
+    const picture = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('png') }
+    await choose(page, picture)
+    await expect(field(page)).toContainText('photo.png is not an accepted type')
+    // No second try can send it
+    // No second try can send it
+    await expect(part(page, 'retry')).toHaveCount(0)
+    await choose(page, textFile('one.txt'))
+    await expectFiles(page, ['one.txt'])
+    await expect(field(page)).not.toContainText('photo.png')
+
+    // Only the server knows its limit: its refusal comes for one file of the two
+    await page.route('**/api/files', route => {
+        if (route.request().headers()['x-file-name'] !== 'big.txt') return route.continue()
+        return route.fulfill({
+            status: 413,
+            json: { error: { code: 'too_large', message: 'big' } },
+        })
+    })
+    await choose(page, [textFile('two.txt'), textFile('big.txt')])
+    await expectFiles(page, ['one.txt', 'two.txt'])
+    await expect(field(page)).toContainText('big.txt: This file is too large.')
+    await choose(page, textFile('three.txt'))
+    await expectFiles(page, ['one.txt', 'two.txt', 'three.txt'])
+
+    // A second try after a failure of the network keeps the name of the refused one
+    await page.route('**/api/files', route =>
+        route.fulfill({ status: 507, json: { error: { code: 'no_space', message: 'full' } } })
+    )
+    await choose(page, [textFile('four.txt'), picture])
+    await expect(field(page)).toContainText('four.txt: The server has no space left')
+    await expect(field(page)).toContainText('photo.png is not an accepted type')
+    await page.unroute('**/api/files')
+    await part(page, 'retry').click()
+    await expectFiles(page, ['one.txt', 'two.txt', 'three.txt', 'four.txt'])
+    await expect(field(page)).toContainText('photo.png is not an accepted type')
+    await part(page, 'discard').click()
+    await expect(field(page)).not.toContainText('photo.png')
+    await reopen(page, name)
+    await expectFiles(page, ['one.txt', 'two.txt', 'three.txt', 'four.txt'])
 })
 
 test('a lost answer makes no second file', async ({ page }) => {

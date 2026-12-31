@@ -24,6 +24,9 @@ const definition = definitionSchema.parse({
         { key: 'count', kind: 'number', page, label: 'Count' },
         { key: 'low', kind: 'number', page, label: 'Low' },
         { key: 'high', kind: 'number', page, label: 'High' },
+        { key: 'size', kind: 'number', page, label: 'Size', max: 10 },
+        { key: 'code', kind: 'text', page, label: 'Code', maxLength: 3 },
+        { key: 'due', kind: 'date', page, label: 'Due' },
     ],
 })
 const orderForm = { id: 'o1', definition }
@@ -50,19 +53,20 @@ afterEach(() => {
     vi.useRealTimers()
 })
 
-function start() {
+function start(stored: Record<string, unknown> = {}, rules: z.ZodType = lowUnderHigh) {
+    const fields = { low: 1, high: 20, ...stored }
     const saves: Record<string, unknown>[] = []
     const screen = renderHook(
         ({ id }: { id: string }) => {
             const edit = useEditFromChoices(
                 orders,
                 orderFormHost,
-                { id, name: 'N', form: 'o1', fields: { low: 1, high: 20 } },
+                { id, name: 'N', form: 'o1', fields },
                 { today: '2026-01-10', userId: 'me' },
                 {},
                 { lines: { rows: [], positions: {} } },
                 {},
-                lowUnderHigh
+                rules
             )
             useAutoPatch(
                 edit,
@@ -133,6 +137,95 @@ describe('a wrong field', () => {
         await act(async () => started.screen.unmount())
         expect(notices.map(n => n.body)).toEqual([
             'These fields have wrong values and were not saved: Low, High.',
+        ])
+    })
+})
+
+const nameList = (names: string) => `These fields have wrong values and were not saved: ${names}.`
+
+/** The server can have a wrong value: an admin made a limit tighter after the save of it. */
+const STORED_WRONG = [
+    { key: 'size', label: 'Size', stored: 500, typed: 600 },
+    { key: 'code', label: 'Code', stored: 'abcdef', typed: 'abcdefg' },
+    { key: 'due', label: 'Due', stored: 'soon', typed: 'later' },
+]
+
+describe('a stored wrong value that the user changes to another wrong one', () => {
+    for (const { key, label, stored, typed } of STORED_WRONG) {
+        for (const [way, leave] of Object.entries(WAYS)) {
+            it(`saves the other fields, and names ${label} when ${way}`, async () => {
+                const started = start({ [key]: stored })
+                const { saves, set } = started
+                set(key, typed)
+                set('memo', 'kept')
+                await wait(DELAY * 10)
+                expect(saves).toEqual([expect.objectContaining({ memo: 'kept', [key]: stored })])
+                expect(started.screen.result.current.form.getFieldState(key).error).toBeDefined()
+                await act(async () => leave(started))
+                await wait(DELAY * 10)
+                expect(saves).toHaveLength(1)
+                expect(notices.map(n => n.body)).toEqual([nameList(label)])
+            })
+        }
+    }
+})
+
+describe('a rule of two fields with its error on the one that did not change', () => {
+    for (const [way, leave] of Object.entries(WAYS)) {
+        it(`does not send the changed one, and names it when ${way}`, async () => {
+            const started = start()
+            const { screen, saves, set } = started
+            set('low', 30)
+            set('memo', 'kept')
+            await wait(DELAY * 10)
+            expect(saves).toEqual([expect.objectContaining({ memo: 'kept', low: 1, high: 20 })])
+            expect(screen.result.current.form.getFieldState('high').error?.message).toBe(
+                'High is below Low'
+            )
+            await act(async () => leave(started))
+            await wait(DELAY * 10)
+            expect(saves).toHaveLength(1)
+            expect(notices.map(n => n.body)).toEqual([nameList('Low')])
+        })
+    }
+
+    it('takes its error away when the changed field is correct again', async () => {
+        const { screen, saves, set } = start()
+        set('low', 30)
+        await wait(DELAY)
+        expect(saves).toEqual([])
+        set('low', 5)
+        await wait(DELAY)
+        expect(saves).toEqual([expect.objectContaining({ low: 5, high: 20 })])
+        expect(screen.result.current.form.getFieldState('high').error).toBeUndefined()
+        await act(async () => screen.unmount())
+        expect(notices).toEqual([])
+    })
+
+    it('does not stop a change that does not touch a problem that was there before', async () => {
+        const { screen, saves, set } = start({ low: 30 })
+        set('memo', 'kept')
+        await wait(DELAY * 10)
+        expect(saves).toEqual([expect.objectContaining({ memo: 'kept', low: 30 })])
+        await act(async () => screen.unmount())
+        expect(notices).toEqual([])
+    })
+})
+
+describe('a problem of the whole record that was there before', () => {
+    const closed = z.looseObject({}).superRefine((_, ctx) => {
+        ctx.addIssue({ code: 'custom', path: ['root'], message: 'This order is closed' })
+    })
+
+    it('says that the changes were not saved', async () => {
+        const { screen, saves, set } = start({}, closed)
+        set('memo', 'kept')
+        await wait(DELAY * 10)
+        await act(async () => screen.unmount())
+        await wait(DELAY * 10)
+        expect(saves).toEqual([])
+        expect(notices.map(n => n.body)).toEqual([
+            'Your changes were not saved: This order is closed',
         ])
     })
 })
