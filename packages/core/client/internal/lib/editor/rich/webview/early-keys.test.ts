@@ -119,6 +119,40 @@ test('an Enter with a selected line across the page keeps that line', () => {
     expect(editor.getHTML()).toBe('<p>one</p><hr><p>abcd</p><p>two</p>')
 })
 
+test('early keys take the place of all the text, and the next key comes behind them', () => {
+    const editor = start('one\n\ntwo')
+    editor.commands.selectAll()
+    send('focus', 'keep')
+    send('typed', 'x')
+    press(editor, 'z')
+    send('typed', 'y')
+    expect(editor.getHTML()).toBe('<p>xyz</p>')
+})
+
+/** A text with a line across the page, and that line is selected at the focus. */
+function startOnLine() {
+    const editor = start('one\n\n---\n\ntwo')
+    editor.commands.setNodeSelection(5)
+    send('focus', 'keep')
+    return editor
+}
+
+test('early keys take the place of a selected line, and the next key comes behind them', () => {
+    const editor = startOnLine()
+    send('typed', 'x')
+    press(editor, 'z')
+    send('typed', 'y')
+    expect(editor.getHTML()).toBe('<p>one</p><p>xyz</p><p>two</p>')
+})
+
+test('early keys stay with the key of the page that took the place of a selected line', () => {
+    const editor = startOnLine()
+    press(editor, 'k')
+    send('typed', 'x\ny')
+    press(editor, '!')
+    expect(editor.getHTML()).toBe('<p>one</p><p>x</p><p>yk!</p><p>two</p>')
+})
+
 test('bold goes on after an Enter', () => {
     const editor = start('**one**')
     send('focus', 'end')

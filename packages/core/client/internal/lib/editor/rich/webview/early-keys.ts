@@ -1,5 +1,10 @@
 import type { Editor } from '@tiptap/core'
-import type { Transaction } from '@tiptap/pm/state'
+import { Selection, type Transaction } from '@tiptap/pm/state'
+
+interface Place {
+    from: number
+    to: number
+}
 
 /** Not `commands.keyboardShortcut`, which loses the selection and the marks that the handler of the key sets. */
 function pressEnter({ view }: Editor) {
@@ -7,12 +12,21 @@ function pressEnter({ view }: Editor) {
     view.someProp('handleKeyDown', handle => handle(view, enter))
 }
 
+/** Types at the selection, as a keyboard does. Each Enter is the one of the editor: a new item in a list. */
+function typeText(editor: Editor, text: string) {
+    for (const [i, line] of text.split('\n').entries()) {
+        if (i > 0) pressEnter(editor)
+        if (line) editor.view.dispatch(editor.state.tr.insertText(line).scrollIntoView())
+    }
+}
+
 /**
  * What the user typed before the page had the focus. The app sends it after the focus, so a key can already be in the
  * text then. The early ones go before it, to the place that the caret had at the focus.
  */
 export function createEarlyKeys(editor: Editor) {
-    let place: { from: number; to: number } | null = null
+    /** Null until the first focus. */
+    let place: Place | null = null
 
     const noteTransaction = ({ transaction }: { transaction: Transaction }) => {
         if (!place || !transaction.docChanged) return
@@ -28,33 +42,25 @@ export function createEarlyKeys(editor: Editor) {
     }
     editor.on('transaction', noteTransaction)
 
-    /** In one step, and with no move of the caret: the keyboard can be in a word that it writes after this place. */
-    function insertLine(line: string, from: number, to: number): number {
-        const tr = editor.state.tr.insertText(line, from, to)
-        editor.view.dispatch(tr.scrollIntoView())
-        return tr.mapping.map(to)
-    }
-
-    /** Each Enter is the one of the editor: a new item in a list, a new line in code. */
-    function insertLines(lines: string[], from: number, to: number): number {
-        const { selection } = editor.state
+    /** The page got keys itself, and the caret is behind them. */
+    function typeBefore({ from, to }: Place, text: string): number {
+        const { selection, tr } = editor.state
+        if (!text.includes('\n')) {
+            // In one step, and with no move of the caret: the keyboard can be in a word that it writes after this place
+            tr.insertText(text, from, to)
+            editor.view.dispatch(tr.scrollIntoView())
+            return tr.mapping.map(to)
+        }
         let caret = selection.to
         const follow = ({ transaction }: { transaction: Transaction }) => {
             caret = transaction.mapping.map(caret)
         }
         editor.on('transaction', follow)
-        // The page got keys itself, and the caret is behind them
-        const isBehind = selection.from !== from || selection.to !== to
-        if (isBehind) editor.commands.setTextSelection({ from, to })
-        for (const [i, line] of lines.entries()) {
-            if (i > 0) pressEnter(editor)
-            if (line) editor.view.dispatch(editor.state.tr.insertText(line))
-        }
+        editor.commands.setTextSelection({ from, to })
+        typeText(editor, text)
         editor.off('transaction', follow)
         const end = editor.state.selection.to
-        // Else the caret is where the last Enter or letter left it, which can be in the block after a code
-        if (isBehind) editor.commands.setTextSelection(caret)
-        editor.commands.scrollIntoView()
+        editor.commands.setTextSelection(caret)
         return end
     }
 
@@ -67,10 +73,17 @@ export function createEarlyKeys(editor: Editor) {
         insert(text: string) {
             // The text can be locked in the meantime
             if (!editor.isEditable) return
-            const { from, to } = place ?? editor.state.selection
-            const lines = text.split('\n')
-            const end =
-                lines.length === 1 ? insertLine(text, from, to) : insertLines(lines, from, to)
+            const { selection, doc } = editor.state
+            let end: number
+            if (!place || (place.from === selection.from && place.to === selection.to)) {
+                typeText(editor, text)
+                end = editor.state.selection.to
+            } else {
+                const $from = doc.resolve(place.from)
+                // A key that took the place of a selected line made a paragraph, and this place is before it
+                const isBetween = place.from === place.to && !$from.parent.inlineContent
+                end = typeBefore(isBetween ? Selection.near($from) : place, text)
+            }
             // The app can send the rest later
             place = { from: end, to: end }
         },
