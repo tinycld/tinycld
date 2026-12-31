@@ -256,6 +256,9 @@ screen for the labels. See "The classifier" in `CONVERSION.md`, and
 - Test on the server that a person never gets a record or a field of another
   person through a rule. `packages/core/server/automation/package-entry.test.ts`
   has these tests for `automationstub`. Copy them.
+- A job starts the rules, and it takes the rules that are on when it runs. So a
+  rule can also have a run for an event from just before the rule was made. In a
+  test, find a run by its `record_id`, not only by its rule.
 - In an e2e spec, make the rule in the rule builder and the event in your own
   screen. Then look for the effect that the user sees, not only for the line in
   the history. `tests/e2e/automation-package.spec.ts` is an example.

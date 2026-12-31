@@ -347,11 +347,19 @@ const resultsOf = (client: Client, ruleId: string, count = 1) =>
         return runs.flatMap(({ results }) => results)
     })
 
-/** The result of the action for a new part. The rule is gone after it, so that the next part does not start it. */
+/**
+ * The result of the action for a new part. The rule is gone after it, so that the next part does not start it. The job
+ * of an earlier part can run after the rule is there, and the rule then has a run for that part too.
+ */
 async function run(client: Client, action: Action, values: Row = {}, rule: Row = {}) {
     const { id } = await makeRule(client, action, rule)
-    await fire(client, [part(client, values)])
-    const [result] = await resultsOf(client, id)
+    const row = part(client, values)
+    await fire(client, [row])
+    const [result] = await untilPasses(async () => {
+        const own = (await runsOf(client, id)).filter(({ record_id }) => record_id === row.id)
+        expect(own).toMatchObject([{ finished_at: expect.any(Number) }])
+        return own.flatMap(({ results }) => results)
+    })
     await remove(client, 'core/rules', id)
     return result
 }
