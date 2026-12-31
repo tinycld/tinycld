@@ -45,6 +45,7 @@ import {
     rendersOwnLabel,
 } from './FieldInput'
 import { FormLayout } from './FormLayout'
+import { PersonNote } from './fields/PersonField'
 import { ownErrorOf } from './own-error'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
 import { useContainerWidth } from './use-container-width'
@@ -201,12 +202,15 @@ function Cell(props: CellProps) {
     useEffect(() => {
         if (reveal?.key === field.key && cellRef.current) revealField(cellRef.current, scrollRef)
     }, [reveal, field.key, scrollRef])
+    const kind = drawnKind(host, field, ui)
+    // A person note reads the names of the other value, which no other note needs
+    const Note = kind === 'user' ? PersonNote : FieldNote
     const note = (
-        <FieldNote
+        <Note
             control={form.control}
             name={field.key}
             label={field.label}
-            kind={drawnKind(host, field, ui)}
+            kind={kind}
             options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
             id={noteId}
             testID={`form-field-${field.key}-note`}
@@ -253,6 +257,7 @@ function Cell(props: CellProps) {
                         computed={props.computed}
                         pendingFiles={props.pendingFiles}
                         isInvalid={Boolean(error)}
+                        isRequired={fieldState?.required}
                         errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
                     />
                 </FieldCellContext>

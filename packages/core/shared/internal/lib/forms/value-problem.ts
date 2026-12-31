@@ -71,7 +71,8 @@ function selectProblem({ label, multiple, options = [] }: ValueSpec, value: unkn
 function personProblem({ label, multiple }: ValueSpec, value: unknown) {
     if (!multiple) return typeof value === 'string' ? null : `${label} must be an id`
     if (!Array.isArray(value)) return `${label} must be a list`
-    return value.every(item => typeof item === 'string') ? null : `${label} must be a list of ids`
+    if (!value.every(item => typeof item === 'string')) return `${label} must be a list of ids`
+    return new Set(value).size === value.length ? null : `${label} names a person two times`
 }
 
 function fileProblem({ label, multiple }: ValueSpec, value: unknown) {

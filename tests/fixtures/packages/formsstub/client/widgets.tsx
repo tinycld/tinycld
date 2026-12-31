@@ -45,6 +45,7 @@ function useWidgetCreate(host: FormHost, onCreated: () => void) {
                     name: String(columns.name ?? ''),
                     notes: textOf(columns.notes),
                     due: textOf(columns.due),
+                    lead: textOf(columns.lead) || null,
                     form: formId,
                     fields,
                 }),

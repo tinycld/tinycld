@@ -11,7 +11,7 @@ import {
     type TableColumnKind,
     withEmptyColumnProps,
 } from '@tinycld/core/shared/internal/lib/forms/builder'
-import { TABLE_COLUMN_KINDS } from '@tinycld/core/shared/lib/forms/definition'
+import { hostAllowsColumnKind, TABLE_COLUMN_KINDS } from '@tinycld/core/shared/lib/forms/definition'
 import { ChevronDown, ChevronRight, ChevronUp, X } from 'lucide-react-native'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
@@ -148,7 +148,13 @@ function ColumnRow({ row, children }: { row: ColumnRowModel; children: ReactNode
     )
 }
 
-function AddColumn({ onPick }: { onPick: (kind: TableColumnKind) => void }) {
+interface AddColumnProps {
+    onPick: (kind: TableColumnKind) => void
+    /** True for a kind that the host of the form permits. */
+    allows: (kind: TableColumnKind) => boolean
+}
+
+function AddColumn({ onPick, allows }: AddColumnProps) {
     const finger = useFingerTarget()
     const trigger = (
         <Button
@@ -160,7 +166,7 @@ function AddColumn({ onPick }: { onPick: (kind: TableColumnKind) => void }) {
             <ButtonText>Add column</ButtonText>
         </Button>
     )
-    const items = TABLE_COLUMN_KINDS.map(kind => (
+    const items = TABLE_COLUMN_KINDS.filter(allows).map(kind => (
         <Menu.Item
             key={kind}
             label={COLUMN_KIND_LABELS[kind]}
@@ -193,7 +199,12 @@ export function ColumnsEditor({ editor, fieldIndex }: ColumnsEditorProps) {
         <View className="mb-3" testID="form-columns">
             <Text className="text-sm font-semibold text-foreground mb-1">Columns</Text>
             {rows}
-            <AddColumn onPick={c.ask} />
+            <AddColumn
+                onPick={c.ask}
+                allows={kind =>
+                    editor.host !== undefined && hostAllowsColumnKind(editor.host, kind)
+                }
+            />
             <ConfirmDialog
                 isOpen={c.isRemoving}
                 onClose={c.cancelRemove}
