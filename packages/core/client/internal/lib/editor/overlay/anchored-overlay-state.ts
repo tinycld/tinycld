@@ -112,12 +112,14 @@ export interface PopoverPosition {
     top?: number
     bottom?: number
     left: number
+    /** A higher popover scrolls inside, so that none of it is off the screen or behind the keyboard. */
+    maxHeight: number
 }
 
 const SCREEN_MARGIN_PX = 8
 
 /**
- * Below the caret, or above it when there is no room below. The estimated height decides only that. Above the caret the
+ * Below the caret when the estimated height fits there, and else on the side with the most room. Above the caret the
  * bottom edge is fixed, so that a popover that is smaller than the estimate is still next to the caret.
  */
 export function resolvePopoverPosition({
@@ -136,8 +138,12 @@ export function resolvePopoverPosition({
     const lastLeft = Math.max(SCREEN_MARGIN_PX, viewportWidth - popoverWidth - SCREEN_MARGIN_PX)
     const left = Math.min(Math.max(SCREEN_MARGIN_PX, webViewOriginX + rect.left), lastLeft)
 
-    if (caretBottom + gap + popoverHeightEstimate <= viewportHeight - keyboardCover) {
-        return { top: caretBottom + gap, left }
+    const roomBelow = viewportHeight - keyboardCover - caretBottom - gap - SCREEN_MARGIN_PX
+    const roomAbove = caretTop - gap - SCREEN_MARGIN_PX
+    const maxHeightIn = (room: number) => Math.max(0, Math.min(popoverHeightEstimate, room))
+    if (roomBelow >= popoverHeightEstimate || roomBelow >= roomAbove) {
+        return { top: caretBottom + gap, left, maxHeight: maxHeightIn(roomBelow) }
     }
-    return { bottom: Math.max(SCREEN_MARGIN_PX, viewportHeight - (caretTop - gap)), left }
+    const bottom = Math.max(keyboardCover + SCREEN_MARGIN_PX, viewportHeight - (caretTop - gap))
+    return { bottom, left, maxHeight: maxHeightIn(roomAbove) }
 }

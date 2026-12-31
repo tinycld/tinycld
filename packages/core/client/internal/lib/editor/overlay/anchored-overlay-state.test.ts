@@ -212,14 +212,64 @@ describe('resolvePopoverPosition', () => {
     })
 
     it('never runs off the top when the caret is near it', () => {
-        const { bottom } = resolvePopoverPosition({
+        const { top, maxHeight } = resolvePopoverPosition({
             ...base,
             rect: { ...RECT, top: 0 },
             webViewOriginY: 0,
             viewportHeight: 100,
         })
-        expect(bottom).toBeGreaterThanOrEqual(8)
+        // Below the caret, the side with the room
+        expect(top).toBeGreaterThanOrEqual(8)
+        expect(maxHeight).toBeLessThanOrEqual(100 - (top ?? 0))
     })
+
+    const SCREENS = [
+        { name: 'iPhone SE', width: 375, height: 667, keyboardTop: 407 },
+        { name: '844 high', width: 390, height: 844, keyboardTop: 508 },
+    ]
+    const PLACES = SCREENS.flatMap(screen =>
+        [false, true].flatMap(hasKeyboard => {
+            const bottom = hasKeyboard ? screen.keyboardTop : screen.height
+            const carets = {
+                'near the top': 30,
+                'at y=150': 150,
+                'in the middle': Math.round(bottom / 2),
+                'directly above the keyboard or the end': bottom - 20,
+            }
+            return Object.entries(carets).map(([place, caretTop]) => ({
+                ...screen,
+                place,
+                caretTop,
+                hasKeyboard,
+                bottom,
+            }))
+        })
+    )
+
+    function expectInView({ width, height, caretTop, bottom: viewBottom }: (typeof PLACES)[number]) {
+        const { top, bottom, maxHeight } = resolvePopoverPosition({
+            ...base,
+            rect: { ...RECT, top: 0 },
+            webViewOriginY: caretTop,
+            viewportWidth: width,
+            viewportHeight: height,
+            popoverHeightEstimate: 320,
+            keyboardCover: height - viewBottom,
+        })
+        // The most that a long list takes: it scrolls inside
+        const listTop = top ?? height - (bottom ?? 0) - maxHeight
+        const listBottom = listTop + maxHeight
+        expect(listTop).toBeGreaterThanOrEqual(0)
+        expect(listBottom).toBeLessThanOrEqual(viewBottom)
+        const isBelow = listTop >= caretTop + RECT.height
+        expect(isBelow || listBottom <= caretTop).toBe(true)
+        // It takes the side with the most room, or its full height
+        expect(maxHeight).toBeGreaterThanOrEqual(
+            Math.min(320, Math.max(caretTop, viewBottom - caretTop - RECT.height) - 12)
+        )
+    }
+
+    it.each(PLACES)('$name, keyboard $hasKeyboard: in view beside a caret $place', expectInView)
 
     it('clamps to the left edge instead of going negative', () => {
         const { left } = resolvePopoverPosition({

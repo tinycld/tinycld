@@ -172,6 +172,9 @@ describe('on ios', () => {
         const show = makeMessage('ui', UI_SHOW_POPOVER, { kind: 'names', rect }, 'r1')
         act(() => publishUiMessage(show))
         await waitFor(() => screen.getByTestId('names'))
+        // A list that is higher than its room scrolls
+        const list = screen.getByTestId('editor-popover')
+        expect(list.contains(screen.getByTestId('names'))).toBe(true)
         expect(blurred).toEqual([])
         expect(document.activeElement).toBe(screen.getByTestId('page'))
     })

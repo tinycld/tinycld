@@ -1,7 +1,15 @@
 import { UI_POPOVER_RESULT } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Dimensions, Keyboard, Platform, StyleSheet, View, type ViewInstance } from 'react-native'
+import {
+    Dimensions,
+    Keyboard,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { FullWindowOverlay } from 'react-native-screens'
 import {
     type AnchoredOverlayResponseAction,
@@ -179,15 +187,15 @@ export function AnchoredOverlayController({
     // popover. A catcher would take that press, and the user would press two times.
     return (
         <ScreenOverlayLayer>
-            <View
-                style={{
-                    position: 'absolute',
-                    ...place.at,
-                    width: POPOVER_WIDTH_PX,
-                    maxHeight: POPOVER_HEIGHT_ESTIMATE_PX,
-                }}
-            >
-                <Body payload={open.payload} respond={respond} />
+            <View style={{ position: 'absolute', ...place.at, width: POPOVER_WIDTH_PX }}>
+                {/* A press on a row must not only close the keyboard */}
+                <ScrollView
+                    testID="editor-popover"
+                    style={{ maxHeight: place.at.maxHeight }}
+                    keyboardShouldPersistTaps="always"
+                >
+                    <Body payload={open.payload} respond={respond} />
+                </ScrollView>
             </View>
         </ScreenOverlayLayer>
     )
