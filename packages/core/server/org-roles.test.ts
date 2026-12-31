@@ -100,7 +100,13 @@ describe('each role on each role', () => {
 
         for (const given of ROLE_ORDER.filter(other => other !== role)) {
             const answer = await change(actor.fetch, id, { role: given })
-            expect(answer, `the role ${given}`).toBe(expected(actions.roles.includes(given)))
+            // The one refusal of the rule of the app: a person who manages the server is never a guest
+            const isRefusedByRule =
+                given === 'guest' && target.isSuperuser && actor.isSuperuser && actor.id !== id
+            const wanted = isRefusedByRule
+                ? 'seat_refused'
+                : expected(actions.roles.includes(given))
+            expect(answer, `the role ${given}`).toBe(wanted)
             if (answer === 'ok') await change(root.fetch, id, { role })
         }
         expect(await rowOf(root, id)).toEqual(before)

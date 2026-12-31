@@ -33,6 +33,9 @@ person leaves all groups, and does not come back to them with a new role.
 The share links of a guest do not work. When you make the person a member again,
 they work again.
 
+A person who manages the server cannot be a guest. To make this person a guest,
+remove that right first.
+
 You can change only a person whose role is below your own, and not your own role.
 
 A new role stops each link that you sent to the person. If the person did not
