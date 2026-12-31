@@ -207,9 +207,10 @@ jobs:
         working-directory: ws/tinycld
         run: cp pnpm-lock.core.yaml pnpm-lock.yaml && pnpm install --no-frozen-lockfile
 
+      # A new clone has no `tsconfig.ferrobase.json`, which `ferrobase types` alone needs (G99)
       - name: Write the type files
         working-directory: ws/tinycld
-        run: ../ferrobase/ferrobase types --app .
+        run: node scripts/type-files.mjs
 
       - name: Build the bundle for iOS
         working-directory: ws/tinycld
@@ -278,7 +279,7 @@ jobs:
 
       - name: Write the type files
         working-directory: ws/tinycld
-        run: ../ferrobase/ferrobase types --app .
+        run: node scripts/type-files.mjs
 
       - uses: ./ws/tinycld/.github/actions/chromium
 

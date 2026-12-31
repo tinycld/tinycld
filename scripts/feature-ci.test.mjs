@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +31,33 @@ test('the workflow builds the bundle of the app with the feature for iOS and And
     }
     assert.match(native, /path: ws\/tinycld\/packages\/\$\{\{ env\.PACKAGE \}\}/)
     assert.match(native, /name: Clone the peers/)
+})
+
+// A new clone of a feature has no `tsconfig.ferrobase.json`, and then `ferrobase types` stops (G99)
+test('each job that writes the type files of a new clone does it with the script of core', t => {
+    assert.doesNotMatch(workflow, /ferrobase\/ferrobase types/)
+    for (const job of ['native', 'e2e']) assert.match(jobs[job], /run: node scripts\/type-files\.mjs/)
+
+    const scratch = mkdtempSync(join(tmpdir(), 'tinycld-feature-ci-'))
+    t.after(() => rmSync(scratch, { recursive: true, force: true }))
+    const app = join(scratch, 'app')
+    const config = join(app, 'packages/fruit/tsconfig.json')
+    const binary = join(scratch, 'ferrobase/ferrobase')
+    mkdirSync(dirname(config), { recursive: true })
+    mkdirSync(join(app, 'scripts'))
+    mkdirSync(dirname(binary))
+    cpSync(join(APP_DIR, 'scripts/type-files.mjs'), join(app, 'scripts/type-files.mjs'))
+    writeFileSync(config, '{ "extends": "./tsconfig.ferrobase.json" }')
+    // It stops as the real one does
+    writeFileSync(binary, '#!/bin/sh\ntest -f packages/fruit/tsconfig.ferrobase.json\n', {
+        mode: 0o755,
+    })
+
+    const run = spawnSync(process.execPath, ['scripts/type-files.mjs'], {
+        cwd: app,
+        encoding: 'utf8',
+    })
+    assert.equal(run.status, 0, run.stderr)
 })
 
 /** Runs the script of the required check with these results of its jobs. */
