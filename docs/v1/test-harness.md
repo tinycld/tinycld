@@ -109,7 +109,7 @@ rg -oP "(?<!function )(?<![\w.])<name>\(" <dirs> --glob '*.spec.ts' --no-filenam
 | `waitForTableFit` | `tests/e2e/helpers.ts` | 20 files, 40 calls | Keep. Move it to the report helpers | - |
 | `openAccountSecurity` | `tests/e2e/helpers.ts` | 2 files, 4 calls | Keep. It drives the UI | - |
 | `clickSidebarItem` | `tests/e2e/helpers.ts` | 18 files, 49 calls | Keep. It drives the UI | - |
-| `realtimeOutage` | `tests/e2e/helpers.ts` | 1 file, 1 call | Keep, with the path of the Ferrobase socket. One socket carries all sync, so the outage stops more than the document. Port it with the live documents | - |
+| `realtimeOutage` | `tests/e2e/helpers.ts` | 1 file, 1 call | Built, on the one socket `/ws`, which carries all sync: an outage stops more than the document. Call it before the page loads, and wait for `end()` | - |
 | `setupStep` | `core/e2e-setup-helpers.ts` | 1 file, 1 call | Keep. It uses the step ids of the setup wizard | - |
 | `expectSetupStep` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, if the v1 wizard keeps its steps | - |
 | `continueSetupStep` | `core/e2e-setup-helpers.ts` | 0; helpers only | Keep, as above | - |
@@ -170,7 +170,6 @@ State after Task 19 of Plan 1. `legacy/tests/e2e/` has the old files. A lane tha
 | `package-terms-helpers.ts` | In `tests/e2e/`, for the specs of core |
 | `rules-helpers.ts` | New in `tests/e2e/`: the rule builder, for the specs about the triggers and actions of a package |
 | `first-frame-helpers.ts`, `slow-frames.ts` | In `tests/e2e/`, for the specs of core. `readFirstFrame` also reads the animations of the elements in the surface |
-| `realtimeOutage` | With the live documents |
 | `shortcutStubInstalled`, `skipWithoutShortcutStub`, `skipWithoutFormsStub`, `skipWithoutReportsStub`, `LANDED_URL` | Not moved. No spec needs them |
 
 ## Specs that are still in `legacy/`
@@ -286,6 +285,7 @@ The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) an
 - `notestub` also has server code and a collection: `notestub/notes` has an owner who can hand the notes over (`offboard: 'reassign'`), and the access to the package guards its writes. A person who has a note with the title "The only key" cannot leave with no new owner. A guest can manage no note, so when a guest is the new owner, the person who removes the leaver gets the notes. `tests/e2e/note-stub.ts` has the steps for its page. Each note has comments, with mentions: `tests/e2e/comment-steps.ts` has the steps for these.
 - `searchalphastub` and `searchbetastub` give rows to the search. In `searchalphastub`, the word `fail-alpha` makes the search fail, and `flood-alpha` gives too many matches.
 - `filestub` has the pages for the file viewer, a drop of files and a rendered document, with a viewer in the slot `core.previews` and a route that makes a document. It has no `nav`, so the rail stays as it is, and its specs open a page by its address at the sign-in.
+- `livestub` has pages with a `yjs` field, for the live documents: the owner says what the other members can do. It has no `nav`.
 - `automationstub` has a schema, server code, a settings screen, a help topic, and one page with a sidebar, for the automation. Its sidebar has the slot `core.sidebarAfterNavigation`, and `notestub` and `termsstub` each have an entry for it.
 - `termsstub` has terms, and one of each thing that core hides until the owner accepts them. Its seed has a declined decision, but none in the environments `test-terms` and `test-setup`.
 - `stepstub` has a step of the setup that can fail: a spec chooses how in `localStorage`, and without that the step does not show. It also has a part of the Team step, in the slot `core.setupTeam`, which can fail in the same way.

@@ -272,7 +272,7 @@ A gate area has one package or more. The `lib` and `components` directories are 
 
 ## Areas that wait for Yjs
 
-No area waits as a whole. The design (section 8, owner decision of 2026-12-21) puts the client side of `editor` in the gate. Only the server side of live documents waits: Yjs sync, `yjsdoc`, `editcheckpoint` and the live part of `comments`. `yjsdoc` and `editcheckpoint` are server modules, so no package imports them from TypeScript.
+No area waits as a whole. **Built since:** the pin has the server side of live documents, and core has the rooms and the presence (`client/lib/realtime/use-document-room`, "Live documents" in `CONVERSION.md`). The lists below say how it was before. The design (section 8, owner decision of 2026-12-21) puts the client side of `editor` in the gate. Only the server side of live documents waits: Yjs sync, `yjsdoc`, `editcheckpoint` and the live part of `comments`. `yjsdoc` and `editcheckpoint` are server modules, so no package imports them from TypeScript.
 
 ### Client pieces that need a live connection
 
