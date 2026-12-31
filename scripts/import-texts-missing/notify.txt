@@ -5,4 +5,3 @@
 @tinycld/core/lib/notify/dispatcher  it is internal: import `client/lib/notify`
 @tinycld/core/lib/packages/server-notification-types  it goes away
 @tinycld/core/lib/realtime/client
-@tinycld/core/lib/realtime/use-realtime-room

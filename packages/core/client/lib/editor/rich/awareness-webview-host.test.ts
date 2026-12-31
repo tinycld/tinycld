@@ -235,6 +235,27 @@ describe('AwarenessWebViewHost', () => {
         expect(host.encodePeers()).toBeNull()
     })
 
+    it('sends the page no state and no leave for the id of the page', () => {
+        const hostAwareness = new Awareness(new Y.Doc())
+        hostAwareness.setLocalState({ user: IDENTITY })
+        const { host, sent } = makeHost(hostAwareness)
+        const page = makePage()
+        const pageID = page.awareness.clientID
+        host.handleMessage(
+            makeMessage('awareness', AWARENESS_CURSOR, { cursor: CURSOR, clientID: pageID })
+        )
+        const doc = new Y.Doc()
+        doc.clientID = pageID
+        const forger = new Awareness(doc)
+        forger.setLocalState({ user: IDENTITY })
+
+        applyAwarenessUpdate(hostAwareness, encodeAwarenessUpdate(forger, [pageID]), 'from-network')
+        expect(host.encodePeers()).toBeNull()
+        removeAwarenessStates(hostAwareness, [pageID], 'from-network')
+
+        expect(sent).toEqual([])
+    })
+
     it('consumes only its own namespace', () => {
         const hostAwareness = new Awareness(new Y.Doc())
         const { host } = makeHost(hostAwareness)

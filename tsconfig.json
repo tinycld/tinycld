@@ -5,7 +5,8 @@
             "~/*": ["./*"],
             "@tinycld/core/*": ["./packages/core/*"],
             // `@ferrobase/client` is a link to a directory with no `node_modules`, and the web build of Ferrobase does
-            // not give it the copies of the app: without these lines it does not find the two
+            // not give it the copies of the app: without these lines it does not find the two. They go with a pin that
+            // closes G165 of `FERROBASE-GAPS.md`
             "yjs": ["./node_modules/yjs"],
             "y-protocols/*": ["./node_modules/y-protocols/*"]
         },

@@ -50,6 +50,8 @@ export const AWARENESS_CURSOR = 'cursor'
 
 export interface AwarenessCursorPayload {
     cursor: { anchor: unknown; head: unknown } | null
+    /** The id of the page, so that the host can leave out a state that another person sends for it. */
+    clientID: number
 }
 
 /**
