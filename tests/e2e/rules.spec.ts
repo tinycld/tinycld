@@ -798,6 +798,8 @@ test.describe('Rules', () => {
         const shared = row(page, 'Seeded organization rule')
         await expect(shared).toBeVisible()
         await expect(shared.getByTestId('rule-runs-as')).toHaveText('Runs as Test User')
+        // Its trigger, and not its condition and its actions
+        await expect(shared.getByText('A user joins', { exact: true })).toBeVisible()
         await expect(page.getByTestId('rule-new')).toHaveCount(0)
         await expect(shared.getByRole('switch')).toHaveCount(0)
         await expect(shared.getByRole('button')).toHaveCount(0)

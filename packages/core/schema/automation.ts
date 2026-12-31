@@ -64,9 +64,9 @@ const rules = collection({
         // With all fields that the job of the schedules lists by
         { fields: ['enabled', 'next_run_at', 'scope', 'owner', 'size', 'id'] },
     ],
-    // Each member sees which rules the organization has. An action can have the address of a person, or that of a web
-    // hook with a key in it, so only a person who can change the rule reads the actions
-    fieldRules: { actions: { read: canWriteRule } },
+    // Each member sees which rules the organization has. A condition can have an email address or words of a subject, and
+    // an action the address of a web hook with a key in it, so only a person who can change the rule reads them
+    fieldRules: { conditions: { read: canWriteRule }, actions: { read: canWriteRule } },
     rules: {
         read: row => and(notGuest(), or(eq(row.scope, 'org'), isMine(row))),
         create: row => and(canWriteRule(row), isMine(row), isNamed(row)),
