@@ -380,6 +380,8 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     await expect(formRow(page, 'Web form')).toContainText('Default')
 
     const defaultId = await formIdOf(page, 'Web form')
+    // A screen reader says that it opens a menu
+    await expect(page.getByTestId(`forms-menu-${defaultId}`)).toHaveRole('button')
     await page.getByTestId(`forms-menu-${defaultId}`).click()
     const deleteDefault = page.getByTestId(`forms-delete-${defaultId}`)
     await expect(deleteDefault).toHaveAttribute('aria-disabled', 'true')
