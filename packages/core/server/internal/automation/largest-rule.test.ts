@@ -219,8 +219,8 @@ async function removeUser({ id, connection }: SignedInClient, to?: SignedInClien
     return answer.packages.core
 }
 
-// Else a change of the name of the line would make `inTime` pass each write. Server code does the write, because the
-// client would send it again. `inTime` counts only the lines of its own writes, so the other tests do not see this one
+// Else a change of the name of the line would make `inTime` pass each write. Server code does the write, which gets the
+// code of the refusal back. `inTime` counts only the lines of its own writes, so the other tests do not see this one
 test('`inTime` sees a hook that runs out of time', async () => {
     const linesOfLabels = () => linesOf(logs, 'hook_timeout', 'collection="core/labels"')
     expect(linesOfLabels()).toEqual([])
