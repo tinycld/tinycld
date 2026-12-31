@@ -222,7 +222,7 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | Signs in as a superuser through REST | `text/tests/comments.spec.ts`, `suggestion-thread-flow.spec.ts` | 2 specs | Seeded users and rows | - |
 | Install and first-boot specs | `tests/install/`, 3 specs | 3 specs | Package operations of Ferrobase have tests of their own. The `org` lane decides which specs stay | - |
 
-**Raw writes of a signed-in user are not superuser writes.** A spec makes them with `auth.fetch` of `ownerOf` (`tests/e2e/harness/accounts.ts`), on the data API of the server, or with a route of a fixture package as the user. It does so only for a setup that the test is not about. A comment in the spec says why.
+**Raw writes of a signed-in user are not superuser writes.** A spec makes them with `auth.fetch` of `ownerOf` (`tests/e2e/harness/accounts.ts`), on the data API of the server, or with a route of a fixture package as the user. It does so only for a setup that the test is not about. A comment in the spec says why, in the form `// raw write: <reason>` (`scripts/spec-rules.mjs` reads it).
 
 | Setup | File | Why not through the UI |
 |---|---|---|
@@ -232,6 +232,12 @@ These specs also sign in as a superuser, but the paragraph does not name them. T
 | A setting with a secret | `tests/e2e/audit-log.spec.ts` | No screen of core stores one |
 | Two report drafts of a user, with the route of `notestub` as that user | `tests/e2e/account-access.spec.ts` | No screen makes a report yet |
 | Published, shared and draft reports, and one draft for a count that fails, with the route of `notestub` as the person who leaves | `tests/e2e/member-remove.spec.ts` | No screen makes a report yet |
+| 500 comments, with the route of `notestub` as the member | `tests/e2e/comments.spec.ts` | A screen makes one at a time |
+| A change of an account while its drawer is open | `tests/e2e/member-drawer.spec.ts` | The test is about the open drawer, not about how the other manager changes the account |
+| More invites than the limit for one address | `tests/e2e/helpers.spec.ts` | The limit is for a client that names no address, and a page names one |
+| A second set-up request of the owner | `tests/e2e/first-run.spec.ts` | No screen can send it. The server writes nothing |
+| Reports and shares of a set-up | `tests/e2e/reports-helpers.ts` | The builder makes one report at a time |
+| A person leaves a group, or the organization | `tests/e2e/reports-share.spec.ts` | The screens of the groups and of the members have their own specs |
 
 ## Stubs for unit tests
 

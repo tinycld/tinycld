@@ -19,9 +19,9 @@ import {
     Text,
     View,
 } from 'react-native'
-import { type RowDrill, useRowLinks } from '../hooks/useRowLinks'
-import { useScrollAwayTop } from '../hooks/useScrollAwayTop'
-import { useStable } from '../hooks/useStable'
+import { type RowDrill, useRowLinks } from '../hooks/use-row-links'
+import { useScrollAwayTop } from '../hooks/use-scroll-away-top'
+import { useStable } from '../hooks/use-stable'
 import { HEADING_LINE_HEIGHT, ROW_HEIGHT } from '../lib/report-table-layout'
 import type { VisibleRow } from '../lib/rows'
 import type { ViewSort } from '../lib/run-client'

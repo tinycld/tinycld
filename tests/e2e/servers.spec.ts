@@ -52,7 +52,7 @@ test('a user adds a server, signs in there and goes back', async ({
     await page.getByTestId('change-server').click()
     await connect(page, other.url)
 
-    // The name of the first server must not stay in the address, where a copied link takes it along
+    // the address is the subject: the name of the first server must not stay in it, where a copied link takes it along
     await expect(page).toHaveURL(`${other.url}/`)
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await expect(appShell(page)).toBeVisible()
@@ -60,6 +60,7 @@ test('a user adds a server, signs in there and goes back', async ({
     const row = (url: string) => page.getByRole('menuitem', { name: hostOf(url), exact: true })
     await openUserMenu(page)
     await row(server.url).click()
+    // the address is the subject: the sign-in form of each server looks the same
     await expect(page).toHaveURL(`${server.url}/`)
     await expect(page.getByTestId('identifier')).toBeVisible()
     await login(page)
@@ -72,10 +73,12 @@ test('a user adds a server, signs in there and goes back', async ({
     await expect(page.getByTestId('nav-more')).toBeVisible()
     await openUserMenu(page)
     await page.getByTestId(`drawer-server-${hostOf(other.url)}`).click()
+    // the address is the subject: the sign-in form of each server looks the same
     await expect(page).toHaveURL(`${other.url}/`)
     await expect(page.getByTestId('identifier')).toBeVisible()
 })
 
+// full load: the test goes from one server to the other by their addresses, as from bookmarks
 test('a full list drops its oldest server for a new one, and never for a hand-off', async ({
     page,
     server,
@@ -87,6 +90,7 @@ test('a full list drops its oldest server for a new one, and never for a hand-of
     await page.goto('/a/connect')
     await fillList(page)
     await connect(page, other.url)
+    // the address is the subject: the sign-in form of each server looks the same
     await expect(page).toHaveURL(`${other.url}/`)
     await expect(page.getByTestId('identifier')).toBeVisible()
     const kept = await savedHosts(page)
@@ -104,6 +108,7 @@ test('a full list drops its oldest server for a new one, and never for a hand-of
 test('the form refuses an address that is not safe, and a text that is no address', async ({
     page,
 }) => {
+    // full load: the first load of a public page
     await page.goto('/a/connect')
     await connect(page, 'http://cloud.example.com')
     await expect(page.getByText('This address needs https.')).toBeVisible()
@@ -112,6 +117,7 @@ test('the form refuses an address that is not safe, and a text that is no addres
     expect(await savedHosts(page)).toEqual([])
 })
 
+// full load: the first loads of two new tabs
 test('a server leaves the list, and two tabs do not lose the servers of each other', async ({
     context,
 }) => {

@@ -10,14 +10,14 @@ import { useOrgHref } from '@tinycld/core/client/lib/org-routes'
 import { useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { useMyLiveQuery } from '@tinycld/core/client/lib/use-my-live-query'
-import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
+import { useReportCatalog } from '@tinycld/core/client/reports/hooks/use-report-catalog'
 import schema from '@tinycld/core/schema'
 import { useParams } from 'one'
 import { type ReportAccess, reportAccess, rolesByReport } from '../lib/access'
 import { hubRows, slugOfSource } from '../lib/hub-rows'
 import { useReportUIStore } from '../stores/report-ui-store'
-import { type HubFilter, type HubReport, useHubList } from './useHubList'
-import { useReportHosts } from './useReportHosts'
+import { type HubFilter, type HubReport, useHubList } from './use-hub-list'
+import { useReportHosts } from './use-report-hosts'
 
 export type { HubReport }
 

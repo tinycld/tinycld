@@ -4,6 +4,7 @@ import type { ReadDb, Rec } from 'ferrobase:server'
 import { chunksOf } from '@tinycld/core/server/internal/classifier/chunks'
 import type { ClassificationOptions } from '@tinycld/core/server/internal/classifier/entries'
 import type { TaxonomyLabel } from '@tinycld/core/server/internal/classifier/payload'
+import { CLASSIFIER_LABELS_MAX } from '@tinycld/core/shared/internal/lib/classifier-limits'
 
 /** `scope` of the rows of the organization: `labels-guard.ts` writes it. */
 const ORGANIZATION = 'organization'
@@ -28,6 +29,8 @@ export async function readLabels(
                 { field: 'position', direction: 'asc' },
                 { field: 'name', direction: 'asc' },
             ],
+            fields: ['scope', 'label', 'name', 'assign_when', 'auto_action'],
+            limit: LISTS_AT_ONCE * CLASSIFIER_LABELS_MAX,
         })
         for (const scope of scopes) {
             byScope.set(scope, rows.filter(row => row.scope === scope).map(labelOf))
@@ -40,7 +43,12 @@ export async function readLabels(
     }
 }
 
-const labelOf = (row: Rec<'core/classifier_labels'>): TaxonomyLabel => ({
+type LabelRow = Pick<
+    Rec<'core/classifier_labels'>,
+    'id' | 'label' | 'name' | 'assign_when' | 'auto_action'
+>
+
+const labelOf = (row: LabelRow): TaxonomyLabel => ({
     id: row.id,
     label: row.label,
     name: row.name,

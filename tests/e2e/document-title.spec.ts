@@ -6,6 +6,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         test.use({ viewport })
 
         test('a page before the sign-in has the brand and its own name', async ({ page }) => {
+            // full load: a page outside the app shell, with nobody signed in
             await page.goto('/a/connect')
             await expect(page).toHaveTitle('TinyCld: Connect')
         })

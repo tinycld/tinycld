@@ -30,8 +30,8 @@ import { reportHref, useReportBase } from '../lib/report-base'
 import { forgetSavedRuns } from '../lib/run-client'
 import { definitionText, readStoredDefinition, refuseTooLarge } from '../lib/stored-definition'
 import { EDIT_KEY } from '../lib/view-url'
-import { useBackToReports } from './useBackToReports'
-import type { SavedReport } from './useReportRecord'
+import { useBackToReports } from './use-back-to-reports'
+import type { SavedReport } from './use-report-record'
 
 const PREVIEW_DELAY_MS = 400
 const GONE = 'This report was deleted, or you can no longer open it. Use Save as…'

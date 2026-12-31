@@ -1,6 +1,6 @@
 import { OverlayProvider as DrawerPortalProvider } from '@gluestack-ui/core/overlay/creator'
 import { AppErrorBoundary } from '@tinycld/core/client/components/AppErrorBoundary'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { HelpTopicView } from '@tinycld/core/client/internal/components/help/HelpTopicView'
 import {
     packageHelpTitle,

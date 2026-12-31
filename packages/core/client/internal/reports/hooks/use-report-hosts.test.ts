@@ -5,7 +5,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReportHostContribution } from '@tinycld/core/client/reports/lib/report-hosts'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { loadReportHost, REPORT_HOST_LOAD_MS, useReportHosts } from './useReportHosts'
+import { loadReportHost, REPORT_HOST_LOAD_MS, useReportHosts } from './use-report-hosts'
 
 const given = vi.hoisted(() => ({ entries: [] as unknown[] }))
 

@@ -103,7 +103,7 @@ async function secondTab(page: Page, url: string) {
         if (sends || path.startsWith('/api/auth')) used.push(`${sends}${path}`)
     })
     tab.on('websocket', socket => used.push(`socket ${new URL(socket.url()).pathname}`))
-    // The one legitimate goto: the first load of a new tab
+    // full load: the first load of a public page, in a new tab
     await tab.goto(url)
     return { tab, used }
 }
@@ -119,7 +119,7 @@ test('a signed-in browser uses no session on the page of a form', async ({ page 
     // The send too goes out with no token
     await sendAndWait(form.tab)
     await expect(form.tab.getByTestId('web-form-confirmation')).toBeVisible()
-    await form.tab.waitForLoadState('networkidle')
+    // The send was a full round trip after the load, so a sign-in of the load went out before it
     expect(form.used).toEqual([])
     expect(errors).toEqual([])
 

@@ -18,7 +18,7 @@ import {
     Text,
     View,
 } from 'react-native'
-import type { ReportViewModel } from '../hooks/useReportView'
+import type { ReportViewModel } from '../hooks/use-report-view'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
 import { sortChipLabel, sortChipText, sortChoices } from '../lib/view-url'
 import { ParamChip } from './ParamChip'

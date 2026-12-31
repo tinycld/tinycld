@@ -7,8 +7,8 @@ import type { ParamDef, SpecNode } from '@tinycld/core/shared/internal/reports/d
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { firstTextField } from '../../lib/builder/columns'
 import {
     type BuilderDraft,

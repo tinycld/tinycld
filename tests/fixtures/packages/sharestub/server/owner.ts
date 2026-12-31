@@ -11,6 +11,7 @@ routes.post('/documents', async (request, ctx) => {
     const name = new URL(request.url).searchParams.get('name') ?? 'file'
     const type = request.headers.get('Content-Type') ?? undefined
     const { id: content } = await files.put(await request.arrayBuffer(), { name, type })
+    // Full authority: the fixture has no screen and no create rule for a document or a link
     const { db } = ctx.admin
     const document = await db.create('sharestub/documents', {
         title: name,
@@ -33,9 +34,14 @@ const links = fields['sharestub/share_links']
 /** Changes the link of the body: `{ token, change }`. */
 routes.post('/change', async (request, ctx) => {
     const { token, change } = await request.json()
+    // Full authority: a spec changes the link as no client can
     const { db } = ctx.admin
     const where = eq(links.token, String(token))
-    const [link] = await db.find('sharestub/share_links', { where, limit: 1 })
+    const [link] = await db.find('sharestub/share_links', {
+        where,
+        fields: ['document', 'downloads'],
+        limit: 1,
+    })
     if (!link) return new Response('Not found', { status: 404 })
     if (change === 'close') await db.update('sharestub/share_links', link.id, { is_active: false })
     if (change === 'end') await db.update('sharestub/share_links', link.id, { expires_at: 1 })

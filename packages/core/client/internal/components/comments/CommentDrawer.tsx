@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
 import {
     type CommentActions,

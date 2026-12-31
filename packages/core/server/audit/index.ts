@@ -83,7 +83,11 @@ export async function findNamed(
     for (let at = 0; at < all.length; at += MOST_IN_LIST) {
         const part = all.slice(at, at + MOST_IN_LIST)
         // Only the name: the row of a user can be large, and the hooks of one write share their time and memory
-        const found = await db.find(collection, { where: { id: { _in: part } }, fields: ['name'] })
+        const found = await db.find(collection, {
+            where: { id: { _in: part } },
+            fields: ['name'],
+            limit: MOST_IN_LIST,
+        })
         for (const { id, name } of found) names.set(id, name)
     }
     return names

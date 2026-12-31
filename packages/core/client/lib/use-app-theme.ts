@@ -13,6 +13,7 @@ type CustomThemeColor =
     | 'muted-foreground'
     | 'primary'
     | 'primary-foreground'
+    | 'qr-ink'
     | 'shadow'
 
 type BuiltInThemeColor =

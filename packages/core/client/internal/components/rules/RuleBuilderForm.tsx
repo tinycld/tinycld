@@ -1,4 +1,4 @@
-import { useWindowHeight } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useWindowHeight } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { ActionsCard } from '@tinycld/core/client/internal/components/rules/ActionsCard'
 import { ConditionsCard } from '@tinycld/core/client/internal/components/rules/ConditionsCard'
 import { DryRunPanel } from '@tinycld/core/client/internal/components/rules/DryRunPanel'

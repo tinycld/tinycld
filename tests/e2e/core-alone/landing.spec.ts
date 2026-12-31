@@ -12,6 +12,7 @@ for (const { layout, viewport } of [
 
         test('`/` opens the settings', async ({ page }) => {
             await login(page, { startAt: '/' })
+            // the address is the subject: `/` sends the person on to the address of the settings
             await expect(page).toHaveURL(/\/a\/settings$/)
             await expect(page.getByTestId('settings-index')).toBeVisible()
         })

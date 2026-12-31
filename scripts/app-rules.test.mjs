@@ -2,13 +2,23 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { refusedLines } from './lint-rules.mjs'
+import { refusedLines, refusedNames } from './lint-rules.mjs'
 
 function check(file, wrong, right) {
     const found = refusedLines({ [file]: [...wrong, ...right] })[file]
     // A line with two names of the list has two refusals
     assert.deepEqual([...new Set(found.map(({ line }) => line))], wrong)
 }
+
+test('a file name is in kebab-case, or in PascalCase for a component', () => {
+    const wrong = ['useThing.ts', 'useIOSThing.ts', 'useThing.test.ts', 'thingList.ts'].map(
+        name => `packages/widgets/client/${name}`
+    )
+    const right = ['use-thing.ts', 'use-thing.test.ts', 'CustomerList.tsx'].map(
+        name => `packages/widgets/client/${name}`
+    )
+    assert.deepEqual(refusedNames([...wrong, ...right]).sort(), wrong.sort())
+})
 
 test('an import that core replaces is refused', () => {
     check(
@@ -117,6 +127,7 @@ test('a skip is only for an optional peer that is not there', () => {
             'test(name, { skip }, run)',
             "describe(name, { 'skip': true }, run)",
             'it.skip.for([1])(name, run)',
+            "t.test(name, { skip: 'why' }, run)",
         ],
         [
             "test.skip(!isPackageLinked('drive'), 'needs drive')",

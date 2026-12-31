@@ -512,7 +512,7 @@ test.describe('params from a source, headings and unpublished shipped reports', 
         await expect(table.getByText('Sol', { exact: true })).toHaveCount(0)
 
         // The group pick can have its own text, with {group} for the group's name.
-        // The pick is in the address. Writing it there does not leave the unsaved draft
+        // the address is the subject: the pick is written there, which does not leave the unsaved draft
         await expect(p).toHaveURL(/[?&]p-team=/)
         await expect(p.getByText('Discard changes?')).toHaveCount(0)
         const groupText = p.getByTestId('report-builder-filter-0-group-label')

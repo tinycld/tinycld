@@ -33,13 +33,15 @@ export function MarkdownTable({
         borderColor,
         ...cellStyle,
     })
+    const cellsOf = (cells: ReactNode[]) =>
+        cells.map((cell, column) => (
+            <View key={column} style={cellStyleOf(column)}>
+                {cell}
+            </View>
+        ))
     const lines = [header, ...rows].map((cells, line) => (
         <View key={line} style={[{ flexDirection: 'row' }, rowStyle]}>
-            {cells.map((cell, column) => (
-                <View key={column} style={cellStyleOf(column)}>
-                    {cell}
-                </View>
-            ))}
+            {cellsOf(cells)}
         </View>
     ))
     return <View style={outer}>{lines}</View>

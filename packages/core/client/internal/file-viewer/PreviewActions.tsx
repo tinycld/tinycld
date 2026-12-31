@@ -1,7 +1,7 @@
 import {
     type Breakpoint,
     useBreakpoint,
-} from '@tinycld/core/client/components/workspace/useBreakpoint'
+} from '@tinycld/core/client/components/workspace/use-breakpoint'
 import type { FilePreviewSource, PreviewAction } from '@tinycld/core/client/file-viewer/types'
 import { PartBoundary } from '@tinycld/core/client/internal/file-viewer/PartBoundary'
 import {

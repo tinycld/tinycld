@@ -48,6 +48,7 @@ async function choose(page: Page, time: 90 | 365 | 1095 | 'never') {
 /** A request to the data API of the server, as the seeded owner. */
 async function askAsOwner(server: TestServer, path: 'query' | 'write', body: unknown) {
     const auth = await ownerOf(server)
+    // raw write: only the two setups that the head of this file names. A query with this function reads only
     const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },

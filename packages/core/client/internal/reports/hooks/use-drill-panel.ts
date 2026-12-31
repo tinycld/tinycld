@@ -17,11 +17,11 @@ import {
     type SearchParams,
 } from '../lib/view-url'
 import { recordTitleOf, useReportUIStore } from '../stores/report-ui-store'
-import { useReportHosts } from './useReportHosts'
-import { useReportPanels } from './useReportPanels'
-import { useReportRecord } from './useReportRecord'
-import { useReportView } from './useReportView'
-import { useOpenRecordScreen } from './useRowLinks'
+import { useReportHosts } from './use-report-hosts'
+import { useReportPanels } from './use-report-panels'
+import { useReportRecord } from './use-report-record'
+import { useReportView } from './use-report-view'
+import { useOpenRecordScreen } from './use-row-links'
 
 export interface DrillPanelInput {
     /** The report the panel shows (the route's `d`). */

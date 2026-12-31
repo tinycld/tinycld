@@ -10,7 +10,7 @@ import {
     View,
     type ViewStyle,
 } from 'react-native'
-import type { RowLinks } from '../hooks/useRowLinks'
+import type { RowLinks } from '../hooks/use-row-links'
 import { useFigureRef } from '../lib/figure-focus'
 import { linkPress } from '../lib/link-press'
 

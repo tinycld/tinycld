@@ -13,6 +13,7 @@ export async function frameSitesOf(db: ReadDb, token: string): Promise<string[] 
     if (!TOKEN_SHAPE.test(token)) return 'none'
     const [publication] = await db.find('core/form_publications', {
         where: { token: { _eq: token } },
+        fields: ['allowed_domains'],
         limit: 1,
     })
     // The save of a publication stores the list in the form that the server takes

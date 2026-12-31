@@ -11,6 +11,8 @@ export async function readClassifierSettings(db: ReadDb): Promise<ClassifierSett
     const names = Object.values(CLASSIFIER_SETTINGS).map(({ name }) => name)
     const rows = await db.find('core/settings', {
         where: { app: { _eq: 'core' }, name: { _in: names } },
+        fields: ['name', 'value'],
+        limit: names.length,
     })
     // A wrong value gives the default, and not the nearest limit: it must not make an automatic action easier
     const numberOf = ({ name, fallback, min, max }: NumberSetting) => {

@@ -25,6 +25,7 @@ async function holdLanding(page: Page, failures: number) {
 }
 
 /** Signs in, and gives the app at its start page, which waits for the file of the landing page. */
+// the address is the subject: the start page is at the root until its file comes
 async function loginAtStart(page: Page, { failures = 0 } = {}) {
     const held = await holdLanding(page, failures)
     await login(page, { startAt: '/' })
@@ -55,6 +56,7 @@ for (const { name, size, menuOf } of [
     },
     { name: 'the user menu', size: WIDE, menuOf: (page: Page) => page.getByRole('menu') },
 ]) {
+    // the address is the subject: where the start page takes the user, and when
     test.describe(name, () => {
         test.use({ viewport: size })
 
@@ -95,6 +97,7 @@ for (const { name, size, menuOf } of [
     })
 }
 
+// the address is the subject: the start page does not take the user from the page of their choice
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE })
 
@@ -224,8 +227,11 @@ test('the page opens as a document when the server answers and its file is gone'
         return route.fallback()
     })
     await login(page, { startAt: '/' })
+    // The app opens the document some seconds after the first failure: the load of the new document says when
+    const opened = page.waitForEvent('load')
     gone.answer()
-    await expect(landing(page)).toBeVisible({ timeout: 25_000 })
+    await opened
+    await expect(landing(page)).toBeVisible()
     expect(gone.documents()).toBe(1)
 })
 
@@ -235,6 +241,7 @@ test('the start page opens the app by itself when the server went away before th
     newMember,
 }) => {
     const { email, password } = await newMember()
+    await page.clock.install()
     const down = await serverSwitch(page)
     const isGone = down.startAtFrame(
         ({ t, collection }) => t === 'sub' && collection === 'core/org_pkg_access'
@@ -242,14 +249,14 @@ test('the start page opens the app by itself when the server went away before th
     await loginAs(page, email, password, { startAt: '/' })
     await isGone
     // With no answer and no error, the page says it after 5 seconds by design
-    await expect(page.getByTestId('landing-failure')).toContainText('This page did not load.', {
-        timeout: 10_000,
-    })
+    await page.clock.fastForward(5_000)
+    await expect(page.getByTestId('landing-failure')).toContainText('This page did not load.')
     await expect(page.getByTestId('connection-indicator')).toBeVisible()
     await expect(landing(page)).toHaveCount(0)
 
     await down.stop()
-    await expect(landing(page)).toBeVisible({ timeout: 10_000 })
+    await expect(landing(page)).toBeVisible()
+    // the address is the subject: the app opens the page of the first package by itself
     await expect(page).toHaveURL(LANDING_PAGE)
 })
 
@@ -270,6 +277,6 @@ test('the app stays and says that it has no connection while the server does not
 
     gone.restore()
     await down.stop()
-    await expect(landing(page)).toBeVisible({ timeout: 10_000 })
+    await expect(landing(page)).toBeVisible()
     expect(gone.documents()).toBe(0)
 })

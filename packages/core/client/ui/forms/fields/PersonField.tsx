@@ -65,8 +65,9 @@ function LivePersonInput(props: PersonInputProps) {
     const buttonRef = useFieldFocus<ViewInstance>(field, { callerRef: props.buttonRef })
     const ids = personIdsOf(field.value)
     const nameOf = usePersonNames(ids)
+    const names = ids.map(nameOf).join(', ')
     if (mode === 'read') {
-        return <PersonText text={ids.map(nameOf).join(', ')} {...props} />
+        return <PersonText text={names} {...props} />
     }
     const shared = {
         ...props,

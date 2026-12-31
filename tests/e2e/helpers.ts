@@ -105,6 +105,7 @@ export async function loginAs(
     password: string,
     { startAt = SETTINGS_PATH, landed = appShell(page) }: SignInOptions = {}
 ): Promise<void> {
+    // full load: the first load of the sign-in, at the address that the caller gives
     await page.goto(startAt)
     await signInWith(page, email, password)
     await expect(landed).toBeVisible()
@@ -307,6 +308,7 @@ export async function createInvitedUser(page: Page, label: string) {
     const path = await sendInvite(page, user)
     const context = await browser.newContext()
     const invitedPage = await context.newPage()
+    // full load: the invited person opens the link in a browser of their own
     await invitedPage.goto(path)
     await acceptInvite(invitedPage, user.name)
     await expect(appShell(invitedPage)).toBeVisible()

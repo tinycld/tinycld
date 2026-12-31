@@ -1,0 +1,78 @@
+// Flags work in the returned JSX: a `.map()`, and a part that a condition shows.
+//
+// A list is made in a hook or above the return. A part that can be hidden gets an
+// `isVisible` prop and returns null. A part is: each element after `&&`, and in a
+// ternary a fragment, an element with elements in it, or a component of ours. A
+// ternary between texts, values or one element of React Native with no element
+// in it is free. `scripts/ui-rules.test.mjs` has the forms that it must know.
+language js(jsx)
+
+pattern element() {
+    or { JsxTagExpression(), JsParenthesizedExpression(expression = JsxTagExpression()) }
+}
+
+pattern block() {
+    $node where {
+        $node <: or {
+            JsxTagExpression(tag = $tag),
+            JsParenthesizedExpression(expression = JsxTagExpression(tag = $tag))
+        },
+        or {
+            $tag <: JsxFragment(),
+            $tag <: JsxElement(children = $children) where {
+                $children <: some or { JsxElement(), JsxSelfClosingElement(), JsxFragment() }
+            },
+            $tag <: or {
+                JsxSelfClosingElement(name = $name),
+                JsxElement(opening_element = JsxOpeningElement(name = $name))
+            } where {
+                $name <: r"[A-Z].*",
+                $name <: not r"(?:Animated\.)?(?:View|Text|Pressable|Image|ScrollView|TextInput|ActivityIndicator|Svg|Path|Circle|Rect|Line)"
+            }
+        }
+    }
+}
+
+or {
+    // A function between the call and the JSX has its own return, as a handler or a row renderer has
+    JsCallExpression(callee = $callee) as $call where {
+        // `Array.from` makes a list of parts only with a second argument, the function
+        or {
+            $callee <: r"(?s).*\.(?:map|flatMap)",
+            $call <: `Array.from($_, $_)`
+        },
+        $call <: within or { JsxExpressionChild(), JsxExpressionAttributeValue() } as $box,
+        $box <: contains $call until or { JsArrowFunctionExpression(), JsFunctionExpression() },
+        register_diagnostic(
+            span = $callee,
+            message = "No .map() in the returned JSX: make the list in a hook or above the return.",
+            severity = "error"
+        )
+    },
+    // A child, or a prop such as `footer` that a condition can leave empty. A default for a prop, with `??` or with
+    // another element in the second arm, hides nothing
+    or {
+        JsxExpressionChild(expression = $expression) where {
+            or {
+                $expression <: `$_ && $right` where { $right <: element() },
+                $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
+                    or { $yes <: block(), $no <: block() }
+                }
+            }
+        },
+        JsxExpressionAttributeValue(expression = $expression) where {
+            $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
+                or {
+                    and { $yes <: block(), $no <: r"null|undefined" },
+                    and { $no <: block(), $yes <: r"null|undefined" }
+                }
+            }
+        }
+    } where {
+        register_diagnostic(
+            span = $expression,
+            message = "Do not show a part with a condition in the JSX: give the component an isVisible prop and return null from it.",
+            severity = "error"
+        )
+    }
+}

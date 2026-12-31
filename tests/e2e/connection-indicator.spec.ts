@@ -28,6 +28,8 @@ test.describe('Connection notice', () => {
     // A write of the user would wait 60 seconds for this server, with no word on the screen
     test('tells that the server is down, and gives options until it is back', async ({ page }) => {
         const down = await serverSwitch(page)
+        // The app waits longer between its tries at each failure, and the test does not
+        await page.clock.install()
         await login(page, {
             startAt: '/a/settings',
             landed: page.getByTestId('settings-index'),
@@ -37,7 +39,11 @@ test.describe('Connection notice', () => {
         const notice = page.getByRole('button', {
             name: "Can't reach the server. Tap for options",
         })
-        await expect(notice).toBeVisible({ timeout: 10_000 })
+        // Each step puts the clock past the next try of the app, at most 30 s
+        await expect(async () => {
+            await page.clock.fastForward(30_000)
+            await expect(notice).toBeVisible({ timeout: 500 })
+        }).toPass()
         await notice.click()
         const options = page.getByTestId('connection-options')
         await page.getByTestId('connection-options-retry').click()
@@ -46,6 +52,9 @@ test.describe('Connection notice', () => {
         await down.stop()
         await page.getByTestId('connection-options-retry').click()
         await expect(options).toBeHidden()
-        await expect(page.getByTestId('connection-indicator')).toBeHidden({ timeout: 10_000 })
+        await expect(async () => {
+            await page.clock.fastForward(30_000)
+            await expect(page.getByTestId('connection-indicator')).toBeHidden({ timeout: 500 })
+        }).toPass()
     })
 })

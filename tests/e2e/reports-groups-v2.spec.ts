@@ -234,7 +234,7 @@ test.describe('group levels', () => {
         await expect(rowOf(p, 'Acme at 2026-01-05')).toBeHidden()
         const other = await p.context().newPage()
         try {
-            // A new page loads the app first (the initial load login also makes).
+            // full load: a new page has no app yet
             await other.goto('/a/settings')
             await appShell(other).waitFor({ state: 'visible' })
             await openReportStub(other)

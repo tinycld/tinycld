@@ -175,7 +175,7 @@ The paths are below `packages/core/`. The tests are not in the table: each is be
 | `components/workspace/sign-in/EnrollStep.tsx` | `client/internal/components/workspace/sign-in/EnrollStep.tsx` | client | internal | Only core and the shell use it |
 | `components/workspace/sign-in/MfaStep.tsx` | `client/internal/components/workspace/sign-in/MfaStep.tsx` | client | internal | Only core and the shell use it |
 | `components/workspace/sign-in/StartScreens.tsx` | `client/internal/components/workspace/sign-in/StartScreens.tsx` | client | internal | Only core and the shell use it |
-| `components/workspace/useBreakpoint.ts` | `client/components/workspace/useBreakpoint.ts` | client | public | A feature imports it |
+| `components/workspace/useBreakpoint.ts` | `client/components/workspace/use-breakpoint.ts` | client | public | A feature imports it |
 | `lib/a11y-state.ts` | `client/lib/a11y-state.ts` | client | public | A feature imports it |
 | `lib/accept-link-token.native.ts` | `client/internal/lib/accept-link-token.native.ts` | client | internal | Only core and the shell use it |
 | `lib/accept-link-token.ts` | `client/internal/lib/accept-link-token.ts` | client | internal | Only core and the shell use it |

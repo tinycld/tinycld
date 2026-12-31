@@ -1,0 +1,30 @@
+// Flags a part that scrolls sideways. A table never does: lower the minimum
+// widths of its columns, or change to cards. A rule cannot know a table, so it
+// refuses each sideways scroll, and the list has the places that are no table.
+language js(jsx)
+
+or {
+    JsxAttribute(name = $name, initializer = $value) as $attribute where {
+        $name <: `horizontal`,
+        $value <: not r"=\s*\{\s*false\s*\}",
+        $attribute <: within or {
+            JsxSelfClosingElement(name = $element),
+            JsxOpeningElement(name = $element)
+        },
+        $element <: r".*(?:ScrollView|FlatList|SectionList|FlashList)"
+    } as $found,
+    or { JsStringLiteralExpression(), JsxString(), JsTemplateChunkElement() } as $found where {
+        $found <: r"(?s)(?:.*[\s:'\x22\x60])?overflow(?:-x)?-(?:auto|scroll)(?:[\s'\x22\x60].*)?"
+    }
+} where {
+    // Neither is a table: the row of filter controls of a report, and the tabs of the reports hub
+    $filename <: not or {
+        r".*/client/internal/reports/components/ReportControls\.tsx",
+        r".*/client/internal/reports/components/hub/ReportsHub\.tsx"
+    },
+    register_diagnostic(
+        span = $found,
+        message = "A table never scrolls sideways: lower the minimum widths of its columns, or change to cards. A row of actions uses ResponsiveToolbar.",
+        severity = "error"
+    )
+}

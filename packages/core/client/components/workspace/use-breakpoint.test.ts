@@ -1,4 +1,4 @@
-import { breakpointFor } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { breakpointFor } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { describe, expect, it } from 'vitest'
 
 describe('breakpointFor', () => {

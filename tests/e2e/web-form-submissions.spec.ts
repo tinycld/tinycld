@@ -234,12 +234,14 @@ test('the list stays when another admin adds a text field', async ({ page, brows
             if (frame.name === 'core.formSubmissions') calls.push(frame.id)
         })
     )
+    // Before the app loads: the reader collects its signals with a timer of the page
+    await page.clock.install()
     const url = await buildAndPublish(page, 'Changed')
     await postNamed(url, 'Stays')
     await openTab(page)
     await expect(rows(page)).toHaveCount(1)
     // Longer than the reader waits to collect its signals
-    await page.waitForTimeout(3_000)
+    await page.clock.runFor(3_000)
     expect(calls).toHaveLength(1)
 
     const other = await secondAdmin(browser, page)
@@ -255,10 +257,10 @@ test('the list stays when another admin adds a text field', async ({ page, brows
     // The old rows stay while the new read runs
     await expect(rows(page)).toHaveText([/Stays 1/])
     await expect.poll(() => calls.length).toBe(2)
-    // Nothing tells that no third call comes: only the same time as above shows it
-    await page.waitForTimeout(3_000)
-    expect(calls).toHaveLength(2)
+    // The signals of the change are in: the second call shows it. This runs the timer of one that is still collected
+    await page.clock.runFor(3_000)
     await expect(rows(page)).toHaveText([/Stays 1/])
+    expect(calls).toHaveLength(2)
 })
 
 test('a delete by another admin, and the focus after a delete', async ({ page, browser }) => {

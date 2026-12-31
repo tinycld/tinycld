@@ -44,6 +44,7 @@ export function busy() {
 export async function allowNetwork(ctx: RouteContext<true>, rule: RateRule, publication: string) {
     if (ctx.client === null) return true
     const key = `${publication} ${ctx.client.network}`
+    // Full authority: the counts of a limit are of no user, and a visitor has no session
     return allowRequest({ db: ctx.admin.db, kv }, rule, key)
 }
 

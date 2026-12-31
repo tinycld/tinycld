@@ -1,6 +1,6 @@
 import type { FlashListRef } from '@shopify/flash-list'
 import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
 import {
     showRow,

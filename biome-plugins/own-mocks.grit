@@ -1,0 +1,60 @@
+// Flags a mock of a module of TinyCld: a relative path, `~/` or `@tinycld/`. A
+// test that replaces our own code proves nothing about it, and it breaks when
+// that code moves. Mock only what is outside the app, such as a native module.
+//
+// It does not find `vi.spyOn` on a namespace of our own module.
+language js
+
+or { `vi.mock($module)`, `vi.mock($module, $_)`, `vi.doMock($module)`, `vi.doMock($module, $_)` } as $mock where {
+    $module <: r"(?s)(?:import\(\s*)?['\x22\x60](?:\.|~/|@tinycld/).*",
+    // These test files mocked our own code before this rule. A file leaves the
+    // list when its last such mock goes, and no file joins it
+    $filename <: not or {
+        r".*/client/components/document-title\.test\.ts",
+        r".*/client/components/slot-entries\.test\.ts",
+        r".*/client/internal/components/page-focus-load\.test\.ts",
+        r".*/client/internal/components/settings/app-list\.test\.ts",
+        r".*/client/internal/components/settings/package-terms-screen\.test\.ts",
+        r".*/client/internal/components/settings/profile/email-dialog\.test\.ts",
+        r".*/client/internal/components/settings/profile/use-avatar-editor\.test\.ts",
+        r".*/client/internal/components/setup/setup-step-screen\.test\.ts",
+        r".*/client/internal/components/setup/steps/apps-step\.test\.ts",
+        r".*/client/internal/components/setup/steps/team-step\.test\.ts",
+        r".*/client/internal/components/workspace/landing\.test\.ts",
+        r".*/client/internal/components/workspace/package-gate\.test\.ts",
+        r".*/client/internal/file-viewer/use-download\.test\.ts",
+        r".*/client/internal/lib/app-updates\.native\.test\.ts",
+        r".*/client/internal/lib/editor/warm/editor-singleton\.test\.ts",
+        r".*/client/internal/lib/editor/warm/local-draft\.test\.ts",
+        r".*/client/internal/lib/editor/warm/native-session\.test\.ts",
+        r".*/client/internal/lib/editor/warm/use-warm-editor\.test\.ts",
+        r".*/client/internal/lib/editor/warm/user-change\.test\.ts",
+        r".*/client/internal/lib/ended-session-notice\.test\.ts",
+        r".*/client/internal/lib/notify/dispatcher\.test\.ts",
+        r".*/client/internal/lib/second-refresh\.test\.ts",
+        r".*/client/internal/lib/setup/use-setup-steps\.test\.ts",
+        r".*/client/internal/lib/tell-at-sign-in\.native\.test\.ts",
+        r".*/client/internal/lib/terms/use-package-terms\.test\.ts",
+        r".*/client/lib/realtime/use-document-room\.test\.ts",
+        r".*/client/lib/second-factor-drafts\.test\.ts",
+        r".*/client/lib/session-other-tab\.test\.ts",
+        r".*/client/lib/session\.test\.ts",
+        r".*/client/lib/store-reset\.test\.ts",
+        r".*/client/ui/dialog/dialog-navigation\.test\.ts",
+        r".*/client/ui/dialog/dialog-navigator\.test\.ts",
+        r".*/client/ui/form/use-form-navigation\.test\.ts",
+        r".*/client/ui/forms/use-form-edit-lost\.test\.ts",
+        r".*/client/ui/forms/use-form-edit-model\.test\.ts",
+        r".*/client/ui/forms/use-live-form-model\.test\.ts",
+        r".*/client/ui/overlay/blur-on-close\.test\.ts",
+        r".*/client/ui/overlay/change-of-user\.test\.ts",
+        r".*/client/ui/overlay/front-layer\.test\.ts",
+        r".*/client/ui/overlay/kept-content\.test\.ts",
+        r".*/client/ui/overlay/use-close-on-navigate\.test\.ts"
+    },
+    register_diagnostic(
+        span = $mock,
+        message = "Do not mock a module of TinyCld: run the real code, and give it its data.",
+        severity = "error"
+    )
+}

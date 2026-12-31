@@ -102,6 +102,7 @@ test('two people type in one document and see each other', async ({
     await other.context.close()
 })
 
+// full load: a second tab of the same person
 test('a person who leaves the page leaves the document, and one in two tabs is there once', async ({
     page,
     browser,
@@ -179,9 +180,9 @@ test('edits of an outage survive a move to another page and back', async ({
 }) => {
     const ann = await withName(server, await newMember(), 'Ann')
     const bea = await withName(server, await newMember(), 'Bea')
-    const outage = await realtimeOutage(page)
-    // The test moves the timers of the page
+    // Before the app loads: the timers of the room then run on a clock that the test can move
     await page.clock.install()
+    const outage = await realtimeOutage(page)
     const path = await newPage(page, ann)
     const other = await openPageAs(browser, bea, path)
 
@@ -192,7 +193,7 @@ test('edits of an outage survive a move to another page and back', async ({
     await openSettings(page)
     await expect(avatarsOf(other.page)).toHaveCount(0)
     await expect(body(other.page)).not.toContainText('Written offline.')
-    // Past the time that a room with no part stays when all is saved, so only the unsaved text keeps this one
+    // Longer than a room with no part stays when all is saved, so only the unsaved text keeps this one
     await page.clock.fastForward(2_000)
 
     // The text goes out while no part of the app shows it
@@ -263,6 +264,7 @@ test('presence and an edit on a phone', async ({ page, browser, server, newMembe
     await other.context.close()
 })
 
+// full load: a new tab, which has no record of the page yet
 test('a page whose record is not loaded says that it is offline, and opens by itself', async ({
     page,
     newMember,

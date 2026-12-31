@@ -1,11 +1,11 @@
-import { useWindowWidth } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useWindowWidth } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import type { ColumnFit, DisplayFit } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { useMemo, useRef, useState } from 'react'
 import { type ColumnMeasures, measureColumns, measureKey } from '../lib/column-measure'
 import { type VisibleRow, visibleRows } from '../lib/rows'
 import { fitTable, type LayoutSource, type LineLayout } from '../lib/table-lines'
-import type { ReportViewModel } from './useReportView'
-import { useStable } from './useStable'
+import type { ReportViewModel } from './use-report-view'
+import { useStable } from './use-stable'
 
 export type TableLayoutModel = Pick<
     ReportViewModel,

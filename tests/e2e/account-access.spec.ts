@@ -119,9 +119,9 @@ test('the dialog says how many report drafts the delete removes', async ({
     server,
     newMember,
 }) => {
-    // No screen makes a report yet, so the route of `notestub` does it, as the user
     const { email, password } = await newMember()
     const user = await server.signInAs(email)
+    // raw write: no screen makes a report yet, so the route of `notestub` does it, as the user
     for (const title of ['First draft', 'Second draft']) {
         const body = JSON.stringify({ title, published: false })
         const { status } = await user.fetch('/api/notestub/reports', { method: 'POST', body })

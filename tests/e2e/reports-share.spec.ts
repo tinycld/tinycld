@@ -59,7 +59,7 @@ async function ownerReport(page: Page, customer: string) {
     return title
 }
 
-// The screens of the groups have their own spec, so the person leaves with a write, as the seeded owner
+// raw write: the screens of the groups have their own spec, so the person leaves with a write, as the seeded owner
 async function removeFromGroup(server: TestServer, user: string) {
     const owner = await server.signInAs(TEST_USER_EMAIL)
     const send = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
@@ -247,6 +247,7 @@ test.describe('sharing reports', () => {
             const leaver = await newMember()
             const left = await sharedBy(leaver, uniqueName('Of a removed person'))
             const owner = { id: admin.id, email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }
+            // raw write: the test is about the unpublish, and the removal of a member has its own specs
             await (await signInOnDevice(server, owner)).admin.remove(leaver.id, {})
 
             await login(page)

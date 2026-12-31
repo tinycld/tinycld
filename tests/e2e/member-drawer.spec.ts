@@ -147,6 +147,7 @@ for (const { layout, viewport } of [
 
         const context = await browser.newContext()
         const fresh = await context.newPage()
+        // full load: the member opens the reset link in a browser with no session
         await fresh.goto(path)
         await setPassword(fresh, 'ChosenByMember123!')
         // The sessions of the member end with the old password
@@ -485,6 +486,7 @@ test('a reset that ends after its dialog closed also takes the link away', async
 })
 
 /** What another manager does with the account of an invited person, who has no name. */
+// raw write: the test is of an open drawer when the account changes elsewhere, not of how the other manager changes it
 async function changeElsewhere(
     server: TestServer,
     { id }: Pick<Invite, 'id'>,

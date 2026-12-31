@@ -225,12 +225,15 @@ async function draftsOfRemoved(db: Db, ids: string[]) {
     const drafts = await db.find('core/reports', {
         where: { id: { _in: ids }, published: { _eq: false } },
         fields: ['owner'],
+        // `ids` is one part
+        limit: PART,
     })
     const owners = [...new Set(drafts.flatMap(({ owner }) => owner ?? []))]
     if (owners.length === 0) return []
     const removed = await db.find('users', {
         where: { id: { _in: owners }, deleted: { _eq: true } },
         fields: ['id'],
+        limit: PART,
     })
     const gone = new Set(removed.map(({ id }) => id))
     return drafts.flatMap(({ id, owner }) => (owner && gone.has(owner) ? [{ id, owner }] : []))

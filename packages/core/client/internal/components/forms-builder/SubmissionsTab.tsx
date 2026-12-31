@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { downloadFile } from '@tinycld/core/client/file-viewer/download'
 import {
     DeliveryFailure,

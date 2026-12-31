@@ -4,7 +4,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { EXPORT_FORMATS } from '@tinycld/core/shared/internal/reports/export-format'
 import { ChevronDown } from 'lucide-react-native'
-import type { ReportExportModel } from '../../hooks/useReportExport'
+import type { ReportExportModel } from '../../hooks/use-report-export'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 
 const PREPARING = 'Preparing…'

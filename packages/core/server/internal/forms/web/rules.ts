@@ -196,6 +196,7 @@ provideRuleCheck(async (rule: Row, tx) => {
     if (!sendsToAnswer(rule.actions)) return
     const [open] = await tx.find('core/form_publications', {
         where: { form: { _eq: form }, require_pow: { _eq: false } },
+        fields: ['id'],
         limit: 1,
     })
     if (open === undefined) return
