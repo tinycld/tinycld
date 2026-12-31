@@ -311,6 +311,7 @@ async function subjectOf(
             evenIfOff: false,
             isTooLarge: change.cutFields !== undefined,
             cuts: new Map(),
+            ofPerson: { folded: new Map() },
         }
     } catch (error) {
         // The last attempt does not have the error
