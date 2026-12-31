@@ -93,6 +93,8 @@ When a text of an item is very long, an action reads it from the item when it ru
 
 One action can use about 1,000,000 characters of long texts together. Each placeholder counts, also when you use the same one again. The other long texts of the item count too, also when the action does not use them. When there is no room, the action uses only the start of the text, with **…** at the end. A web address has only the start of each long text. The conditions always use the full text.
 
+**Your other rules used the time for this event:** the conditions of all your rules together have one second for one item. The rules that come after that do not run for this item. This can occur when rules search in a very long text. Turn off the rules that you do not need, or give them fewer conditions on long texts. This error does not count as a failure of the rule.
+
 An email has at most 1 MiB of text, about 350,000 Chinese characters. A longer text loses its end and gets **…** there, and the email is sent.
 
 When the texts of one item together are longer than about 1.1 million characters, it can be too long for a rule. A text of only English letters can have about 3.4 million. Above that, no rule can use the item, except a rule for a deleted item, which gets the start of each text. The run history then says that the item is too large, and no action was done. This does not count as a failure of the rule.
