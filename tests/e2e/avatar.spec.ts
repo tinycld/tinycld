@@ -775,6 +775,7 @@ test('a new frame of a photo that another page replaced is not saved', async ({
     await zoom(page).fill('3')
 
     const other = await page.context().newPage()
+    // full load: the first load of a second tab
     await other.goto(page.url())
     await uploadPhoto(other, await drawPicture(other, { width: 40, height: 40, fill: '#ff0000' }))
     await expectColors(preview(other), Array(5).fill([255, 0, 0]))

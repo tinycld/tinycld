@@ -18,10 +18,11 @@ function LabelRow({
     label,
     icon: Icon,
 }: {
-    label: string
+    label: string | undefined
     icon?: ComponentType<{ size: number; color: string }>
 }) {
     const mutedColor = useThemeColor('muted-foreground')
+    if (!label) return null
     if (!Icon) {
         return <Text className="text-sm font-semibold text-foreground">{label}</Text>
     }
@@ -119,7 +120,7 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
 
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
-            {label ? <LabelRow label={label} icon={LabelIcon} /> : null}
+            <LabelRow label={label} icon={LabelIcon} />
             <View className="flex-row gap-2 items-center">
                 <View className="flex-1 min-w-0">
                     <RNTextInput
@@ -133,6 +134,8 @@ export function TextInput<T extends FieldValues = Record<string, unknown>>(
                         ref={ref}
                         dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                         secureTextEntry={reveal.secureTextEntry}
+                        // Of the caller: a form says there what its secret is
+                        textContentType={inputProps.textContentType}
                         value={field.value || ''}
                         onChangeText={value => {
                             field.onChange(value)

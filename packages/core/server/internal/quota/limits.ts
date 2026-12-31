@@ -32,7 +32,7 @@ export const orgStorageLimit = () => serverLimit('orgStorageLimitBytes')
  */
 export async function readUserStorageLimit(db: ReadDb): Promise<number> {
     const where = and(eq(settings.app, STORAGE_LIMIT.app), eq(settings.name, STORAGE_LIMIT.name))
-    const [row] = await db.find('core/settings', { where, limit: 1 })
+    const [row] = await db.find('core/settings', { where, fields: ['value'], limit: 1 })
     const perUser = row ? row.value : 0
     // Only a write with no hook can store such a value. To read it as "no limit" would hide the fault.
     if (!isStorageLimit(perUser))

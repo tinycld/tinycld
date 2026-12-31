@@ -21,6 +21,8 @@ export async function deleteOldEntries(payload: OldRowsPayload, db: Db, server: 
     // Read by each job, so a next job of a long delete stops at a time that the owner made longer
     const [row] = await db.find('core/settings', {
         where: { app: { _eq: AUDIT_TIME.app }, name: { _eq: AUDIT_TIME.name } },
+        fields: ['value'],
+        limit: 1,
     })
     const days = storedAuditTime(row)
     if (days === null) {

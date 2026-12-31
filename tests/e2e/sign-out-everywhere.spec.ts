@@ -113,6 +113,7 @@ const holdTabEvents = (page: Page) =>
         }
     })
 
+// full load: the first load of a second tab of the browser
 test.describe('another tab of the browser is signed out, and has no text at the end', () => {
     test('when it hears of the sign-out before the server ends its session', async ({
         page,
@@ -221,6 +222,7 @@ test('a double press sends one request, and gives one text', async ({ page, newM
     expect(sent).toEqual(['/api/auth/refresh', '/api/auth/sign-out-all'])
 })
 
+// full load: the first load of a second tab of the browser
 test.describe('a sign-out in another tab while the dialog is open', () => {
     /** The dialog is open on `page`, and `tab` is of the same user. */
     async function openDialogAndTab(page: Page, { email, password }: NewMember): Promise<Page> {

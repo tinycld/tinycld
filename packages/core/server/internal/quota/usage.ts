@@ -43,12 +43,16 @@ export type CounterWrite =
           readonly set: { bytes: number; recounted?: number }
       }
 
+/** A read of the counters. A counter has one row, so `limit` is the number of names. */
+export interface CounterQuery {
+    readonly where: { readonly entry: { readonly _in: readonly string[] } }
+    readonly fields: readonly ['entry', 'bytes']
+    readonly limit: number
+}
+
 /** The part of a `db` with full authority that the counters use. */
 export interface CounterDb {
-    find(
-        collection: 'core/storage_usage',
-        query: { readonly where: { readonly entry: { readonly _in: readonly string[] } } }
-    ): Promise<Counter[]>
+    find(collection: 'core/storage_usage', query: CounterQuery): Promise<Counter[]>
     batch(operations: readonly CounterWrite[]): Promise<void>
 }
 
@@ -109,7 +113,11 @@ async function readCounters(db: CounterDb, entries: readonly string[]) {
     const counters = new Map<string, Counter>()
     for (let start = 0; start < entries.length; start += MAX_FILTER_VALUES) {
         const _in = entries.slice(start, start + MAX_FILTER_VALUES)
-        const found = await db.find('core/storage_usage', { where: { entry: { _in } } })
+        const found = await db.find('core/storage_usage', {
+            where: { entry: { _in } },
+            fields: ['entry', 'bytes'],
+            limit: MAX_FILTER_VALUES,
+        })
         for (const counter of found) counters.set(counter.entry, counter)
     }
     return counters

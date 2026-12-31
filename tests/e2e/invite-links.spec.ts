@@ -36,6 +36,7 @@ async function secretsIn(page: Page, lines: string[], secrets: string[]): Promis
     return secrets.filter(secret => readable.includes(secret))
 }
 
+// full load: a person opens the invite link from outside the app
 test('an invite link signs the new user in, one time', async ({ page, server, browser }) => {
     const { email, path } = await inviteAsOwner(server, 'member')
     await page.goto(path)
@@ -53,6 +54,7 @@ test('an invite link signs the new user in, one time', async ({ page, server, br
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+// full load: the invite link from outside the app, and an empty page between its two loads
 test('an expired invite link tells that the link is not valid', async ({
     page,
     startSecondServer,
@@ -75,6 +77,7 @@ test('an expired invite link tells that the link is not valid', async ({
     await expect(page.getByTestId('password')).toHaveCount(0)
 })
 
+// full load: a signed-in person opens an invite link from outside the app
 test('an invite tells the signed-in user when it signs them out', async ({ page, server }) => {
     const { email, path } = await inviteAsOwner(server, 'member')
     await login(page)
@@ -86,6 +89,8 @@ test('an invite tells the signed-in user when it signs them out', async ({ page,
     await expectSignedInAs(page, email)
 })
 
+// full load: the start address of a second server, and invite links from outside the app. Each load of the start
+// address also shows which session the browser kept
 test('an invite signs the user out only at the end of the sign-in, or with "Back to sign in"', async ({
     page,
     startSecondServer,
@@ -115,6 +120,7 @@ test('an invite signs the user out only at the end of the sign-in, or with "Back
     await expect(appShell(page)).toHaveCount(0)
 })
 
+// full load: the test is of an address that a person opens in a tab that shows another link
 test('a second link in the same tab opens its own invite', async ({ page, server }) => {
     const first = await inviteAsOwner(server, 'member')
     const second = await inviteAsOwner(server, 'member')
@@ -126,6 +132,7 @@ test('a second link in the same tab opens its own invite', async ({ page, server
     await expect.poll(() => hashOf(page)).toBe('')
 })
 
+// full load: the test is of the typed address of a page outside the app shell
 test('an invite page with no token tells that the link is not valid', async ({ page }) => {
     await page.goto('/a/accept-invite')
     await expect(page.getByText(INVALID_LINK)).toBeVisible()
@@ -133,6 +140,7 @@ test('an invite page with no token tells that the link is not valid', async ({ p
     await expect(page.getByTestId('identifier')).toBeVisible()
 })
 
+// full load: a person opens the invite link from outside the app
 test('a password that is short, or typed in two ways, stays on the form', async ({
     page,
     server,
@@ -148,6 +156,7 @@ test('a password that is short, or typed in two ways, stays on the form', async 
     await expect(appShell(page)).toHaveCount(0)
 })
 
+// full load: a person opens the reset link from outside the app
 test('a reset link sets a new password', async ({ page, server }) => {
     const { email, path } = await resetLinkAsOwner(server)
     await page.goto(path)
@@ -162,6 +171,7 @@ test('a reset link sets a new password', async ({ page, server }) => {
     await loginAs(page, email, 'Changed1234567!')
 })
 
+// full load: a signed-in person opens a reset link from outside the app
 test('a reset link signs out a user who is signed in only when the user wants it', async ({
     page,
     server,
@@ -192,6 +202,7 @@ test('a reset link signs out a user who is signed in only when the user wants it
     await expectSignedInAs(page, second.email)
 })
 
+// full load: a person opens the invite link from outside the app
 test('a text of the server cannot take the place of the host on the invite page', async ({
     page,
     server,
@@ -217,6 +228,7 @@ test('a text of the server cannot take the place of the host on the invite page'
     expect(accountBox.height).toBeLessThan(30)
 })
 
+// full load: a person opens a reset link from outside the app
 test('a reset token that the server does not know shows a message', async ({ page }) => {
     await page.goto('/a/reset-password#token=not-a-real-token')
     await setPassword(page, 'Changed1234567!')
@@ -248,6 +260,7 @@ test('the sign-in form asks for a reset mail, with the same answer for each addr
     expect(known.text).toContain('If an account exists')
 })
 
+// full load: the invite link of a second server, from outside the app
 test('a server that requires a second factor sets it up after the invite', async ({
     page,
     startSecondServer,
@@ -279,6 +292,7 @@ test('a server that requires a second factor sets it up after the invite', async
     expect(await secretsIn(page, lines, secrets)).toEqual([])
 })
 
+// full load: the invite link of a second server, from outside the app
 test('the recovery codes also show when the browser cannot save the sign-in', async ({
     page,
     startSecondServer,

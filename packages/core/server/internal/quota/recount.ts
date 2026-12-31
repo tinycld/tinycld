@@ -1,7 +1,6 @@
 // Raw SQL runs no hook, so its rows are not in the counters. The recount sums the rows again.
 import type { Address } from 'ferrobase:server'
 import {
-    type Counter,
     type CounterDb,
     type CounterWrite,
     entryOf,
@@ -16,10 +15,6 @@ type Filter = Record<string, { readonly _gt: number } | { readonly _in: readonly
 
 /** The part of a transaction with full authority that the recount uses. */
 export interface RecountDb extends CounterDb {
-    find(
-        collection: 'core/storage_usage',
-        query: { readonly where: { readonly entry: { readonly _in: readonly string[] } } }
-    ): Promise<Counter[]>
     aggregate(
         collection: Address,
         query: {
@@ -102,7 +97,11 @@ async function correct(
     entries: readonly string[],
     counted: ReadonlyMap<string, number>
 ): Promise<Correction[]> {
-    const found = await db.find('core/storage_usage', { where: { entry: { _in: entries } } })
+    const found = await db.find('core/storage_usage', {
+        where: { entry: { _in: entries } },
+        fields: ['entry', 'bytes'],
+        limit: MAX_FILTER_VALUES,
+    })
     const counters = new Map(found.map(counter => [counter.entry, counter]))
     // Core does not check the limit of a write that changes `recounted`
     const recounted = Date.now()

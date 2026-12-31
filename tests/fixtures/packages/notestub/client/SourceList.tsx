@@ -34,11 +34,6 @@ function Source({ source }: { source: RegisteredEventSource }) {
 /** What the packages give to this one, as the grid of a host shows it. */
 export function SourceList() {
     const sources = usePackageEventSources(HOST)
-    return (
-        <View>
-            {sources.map(source => (
-                <Source key={source.key} source={source} />
-            ))}
-        </View>
-    )
+    const rows = sources.map(source => <Source key={source.key} source={source} />)
+    return <View>{rows}</View>
 }

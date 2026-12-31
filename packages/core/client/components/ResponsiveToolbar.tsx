@@ -150,6 +150,9 @@ export function ResponsiveToolbar({
     // E2E marker: the row width this fit was made for, so a test can tell a
     // fit to an earlier width from the current one.
     const rowDataSet = fit && measured.row !== null ? { fitWidth: String(measured.row) } : undefined
+    const slots = shown.map(entry => (
+        <Slot key={entry.key} entry={entry} isFitted={fit !== null} onWidth={onItemLayout} />
+    ))
 
     return (
         <View
@@ -175,14 +178,7 @@ export function ResponsiveToolbar({
                     pointerEvents: fit ? 'auto' : 'none',
                 }}
             >
-                {shown.map(entry => (
-                    <Slot
-                        key={entry.key}
-                        entry={entry}
-                        isFitted={fit !== null}
-                        onWidth={onItemLayout}
-                    />
-                ))}
+                {slots}
                 <MoreSlot
                     isVisible={showMore}
                     overflow={fit ? fit.overflow : []}
@@ -239,6 +235,14 @@ function Slot({ entry, isFitted, onWidth }: SlotProps) {
 
 function RightCluster({ items, gap }: { items?: ToolbarItem[]; gap: number }) {
     if (!items || items.length === 0) return null
+    const boxes = keyToolbarItems(items).map(entry => (
+        <View
+            key={entry.key}
+            style={{ flexDirection: 'row', alignItems: 'center', overflow: 'visible' }}
+        >
+            <RenderItem item={entry.item} />
+        </View>
+    ))
     return (
         <View
             testID="toolbar-right"
@@ -251,14 +255,7 @@ function RightCluster({ items, gap }: { items?: ToolbarItem[]; gap: number }) {
                 overflow: 'visible',
             }}
         >
-            {keyToolbarItems(items).map(entry => (
-                <View
-                    key={entry.key}
-                    style={{ flexDirection: 'row', alignItems: 'center', overflow: 'visible' }}
-                >
-                    <RenderItem item={entry.item} />
-                </View>
-            ))}
+            {boxes}
         </View>
     )
 }
@@ -286,6 +283,7 @@ function MoreSlot({
 }: MoreSlotProps) {
     if (!isVisible) return null
     const hasBoth = overflow.length > 0 && moreMenu !== undefined && moreMenu !== null
+    const overflowRows = overflow.map(entry => <OverflowItem key={entry.key} item={entry.item} />)
     return (
         <View
             testID="toolbar-more"
@@ -297,14 +295,17 @@ function MoreSlot({
                 placement={placement}
                 title={label}
             >
-                {overflow.map(entry => (
-                    <OverflowItem key={entry.key} item={entry.item} />
-                ))}
-                {hasBoth ? <Menu.Separator /> : null}
+                {overflowRows}
+                <MoreSeparator isVisible={hasBoth} />
                 {moreMenu}
             </Menu>
         </View>
     )
+}
+
+function MoreSeparator({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <Menu.Separator />
 }
 
 const MoreButton = forwardRef<PressableInstance, { label: string; onPress?: () => void }>(

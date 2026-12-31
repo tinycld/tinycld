@@ -19,6 +19,7 @@ export async function takePlace(
     const month = new Date().toISOString().slice(0, 7)
     const [row] = await tx.find('core/classifier_usage', {
         where: { month: { _eq: month } },
+        fields: ['cost_usd', 'calls'],
         limit: 1,
     })
     const cost_usd = (row?.cost_usd ?? 0) + estimate

@@ -99,6 +99,9 @@ async function freeSlug(db: Tx, host: string, base: string) {
 async function clearOtherDefaults(db: Tx, { id, host }: Form) {
     const others = await db.find('core/forms', {
         where: { host: { _eq: host }, is_default: { _eq: true }, id: { _neq: id } },
+        fields: ['id'],
+        // A host has one default form, and each write of a default clears the other one at once
+        limit: 2,
     })
     for (const other of others) await db.update('core/forms', other.id, { is_default: false })
 }
@@ -183,6 +186,7 @@ hooks.beforeCommit('core/forms', async ({ changes, db }) => {
     for (const host of touched) {
         const defaults = await db.find('core/forms', {
             where: { host: { _eq: host }, is_default: { _eq: true } },
+            fields: ['id'],
             limit: 2,
         })
         if (defaults.length === 1) continue

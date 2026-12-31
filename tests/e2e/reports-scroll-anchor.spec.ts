@@ -391,6 +391,7 @@ test.describe('scroll position on web', () => {
         const p = freshMember.page
         const team = await seedAnchorSales(p)
         const other = await p.context().newPage()
+        // full load: the first load of a second tab
         await other.goto('/a/settings')
         await openReportStub(other)
         await groupedByDay(p)

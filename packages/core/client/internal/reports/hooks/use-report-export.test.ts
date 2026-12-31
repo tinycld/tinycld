@@ -9,7 +9,7 @@ import { DEFAULT_DISPLAY } from '@tinycld/core/shared/internal/reports/format'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fakeReportsServer, refusedAnswer } from '../lib/fake-reports-server'
-import { type ReportExportInput, useReportExport } from './useReportExport'
+import { type ReportExportInput, useReportExport } from './use-report-export'
 
 // The end of an export. Another user can be on the screen by then.
 

@@ -6,8 +6,8 @@ import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { ParamDef } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
-import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderShortcut } from '../../hooks/use-builder-shortcut'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { sourceAtLinks } from '../../lib/builder/columns'
 import {
     addFilterItem,

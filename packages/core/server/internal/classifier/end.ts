@@ -5,6 +5,7 @@ import { type JobContext, jobs, type Tx } from 'ferrobase:server'
 import { activePersons } from '@tinycld/core/server/internal/automation/owner'
 import { chunksOf, USERS_AT_ONCE } from '@tinycld/core/server/internal/classifier/chunks'
 import type { ClassifiedRecord } from '@tinycld/core/server/internal/classifier/entries'
+import { MOST_USERS } from '@tinycld/core/server/internal/classifier/limits'
 import { RESULT_JOB, type ResultPayload } from '@tinycld/core/server/internal/classifier/result'
 import { saveClassifications, type UserResult } from '@tinycld/core/server/internal/classifier/save'
 import {
@@ -52,6 +53,9 @@ export async function endRequests(
 async function openRows(tx: Tx, step: number, requests: readonly string[]) {
     const rows = await tx.find('core/classifier_requests', {
         where: { id: { _in: requests }, step: { _eq: step } },
+        fields: ['preview'],
+        // A payload has the requests of one call, which has at most this many users
+        limit: MOST_USERS,
     })
     return new Map(rows.map(row => [row.id, row]))
 }

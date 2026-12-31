@@ -20,11 +20,16 @@ export interface LostPayload {
     after?: string
 }
 
-type Request = Rec<'core/classifier_requests'>
+type Request = Pick<Rec<'core/classifier_requests'>, 'id' | 'app' | 'collection' | 'record_id'>
 
 /** Ends the requests for one record. `ids` can have one that a new request took the place of. */
 async function endSome(tx: Tx, { app, collection, record_id: recordId }: Request, ids: string[]) {
-    const rows = await tx.find('core/classifier_requests', { where: { id: { _in: ids } } })
+    const rows = await tx.find('core/classifier_requests', {
+        where: { id: { _in: ids } },
+        fields: ['user', 'preview'],
+        // `endPage` gives the ids in parts of this size
+        limit: USERS_AT_ONCE,
+    })
     if (rows.length === 0) return 0
     const error = findSource(app) === undefined ? 'package_gone' : 'interrupted'
     // The cost of its requests is only in the spend of the month: the job that knew it is gone
@@ -73,6 +78,7 @@ export async function endLostRequests({ payload, db }: JobContext<LostPayload>):
             ...(after && { id: { _gt: after } }),
         },
         orderBy: [{ field: 'id', direction: 'asc' }],
+        fields: ['app', 'collection', 'record_id'],
         limit: PAGE,
     })
     const count = await endPage(db, rows)

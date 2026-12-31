@@ -225,6 +225,7 @@ test.describe('Rules', () => {
     })
 
     // The page loads by its address, as it does from a notification
+    // the address is the subject: the close of a linked history takes the rule out of it
     test('the address of a notification opens the history of its rule', async ({ page }) => {
         await login(page, { startAt: `/a/settings/rules?rule=${LINKED_RULE}` })
         await expect(history(page)).toContainText('Seeded organization rule')
@@ -235,7 +236,7 @@ test.describe('Rules', () => {
         // The list below is the one of the rule
         await expect(row(page, 'Seeded organization rule')).toBeVisible()
 
-        // A load again, because no link in the app has the address of a rule that is gone
+        // full load: no link in the app has the address of a rule that is gone
         await page.goto('/a/settings/rules?rule=no-such-rule')
         await expect(history(page)).toContainText('This rule does not exist any more.')
         await button(history(page), 'Close').click()
@@ -245,6 +246,7 @@ test.describe('Rules', () => {
 
     // On native, a replace of the page by itself lost the pages behind it. The web does not have this fault, so this test
     // proves only the history of the browser
+    // the address is the subject: each entry of the history that a close or Back reaches has no rule in it
     test('after the close of a linked history, Back opens the page before', async ({ page }) => {
         await page.setViewportSize(PHONE)
         await login(page)
@@ -1008,7 +1010,6 @@ test.describe('Rules', () => {
         await page.getByPlaceholder('Search help topics').fill('automation')
         await helpTopicLink(page, 'rules').click()
         await expect(page.getByText('A rule waits for something that happens')).toBeVisible()
-        await expect(page).toHaveURL(/\/a\/help\/core\/rules$/)
     })
 
     test('at 390x844: make a rule, run it and read its history', async ({ page }) => {

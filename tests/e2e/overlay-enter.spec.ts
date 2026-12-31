@@ -100,8 +100,10 @@ test('a drawer that closes while it comes in slides out from its place', async (
     await holdEnter(page, 'Leavers')
     await page.getByTestId('group-row-Leavers').click()
     await expect(drawer).toHaveAttribute('data-is-held', 'true')
-    // The layer renders again when its size is known
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)))
+    // The layer renders again when its size is known, which is at a frame
+    await page.evaluate(
+        () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    )
     const exit = await watchExit(page, 'Leavers')
     await page.keyboard.press('Escape')
     await expect(drawer).toHaveCount(0)

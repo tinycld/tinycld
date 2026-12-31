@@ -35,18 +35,28 @@ async function boxOf(locator: Locator) {
     return box
 }
 
-/** The height of all rows: a row outside the screen is not in the page. */
+/**
+ * The height of all rows: a row outside the screen is not in the page. It finds the row and reads in one task of the
+ * page: the list takes a row away while it draws again, and a row that is gone has no box around it.
+ */
 const heightOfRows = (page: Page) =>
-    rows(page)
-        .first()
-        .evaluate(element => {
-            let box = element.parentElement
-            while (box !== null && box.scrollHeight <= box.clientHeight + 1_000) {
-                box = box.parentElement
-            }
-            if (box === null) throw new Error('the list does not scroll')
-            return box.scrollHeight
-        })
+    rows(page).evaluateAll(([element]) => {
+        // No row is there yet: a poll then reads again
+        if (element === undefined) return 0
+        let box = element.parentElement
+        while (box !== null && box.scrollHeight <= box.clientHeight + 1_000) {
+            box = box.parentElement
+        }
+        if (box === null) throw new Error('the list does not scroll')
+        return box.scrollHeight
+    })
+
+/** The height to compare with a later one. It waits for a row: a height of 0 would prove nothing. */
+async function heightNow(page: Page) {
+    let height = 0
+    await expect.poll(async () => (height = await heightOfRows(page))).toBeGreaterThan(0)
+    return height
+}
 
 async function addShared(page: Page, name: string) {
     await button(page, 'New label').click()
@@ -210,7 +220,7 @@ test('the late row of a new label leaves the focus where the person moved it', a
     await page.keyboard.press('Tab')
     const chosen = button(page, 'Edit label Label 001')
     await expect(chosen).toBeFocused()
-    const height = await heightOfRows(page)
+    const height = await heightNow(page)
     sendRow()
     await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
     // The scroll to a row and its focus take some frames
@@ -360,7 +370,7 @@ test('a label that comes in above does not move the rows on the screen', async (
 
     const watched = row(page, 'Label 060')
     await scrollTo(page, watched, 300)
-    const [{ y }, height] = [await boxOf(watched), await heightOfRows(page)]
+    const [{ y }, height] = [await boxOf(watched), await heightNow(page)]
     await addShared(other, 'A second')
     await expect.poll(() => heightOfRows(page)).toBeGreaterThan(height)
     await expect.poll(async () => Math.abs((await boxOf(watched)).y - y)).toBeLessThan(2)

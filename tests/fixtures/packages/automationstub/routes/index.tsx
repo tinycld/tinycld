@@ -1,6 +1,6 @@
 import { EmptyState } from '@tinycld/core/client/components/EmptyState'
 import { LabelManagerDialog } from '@tinycld/core/client/components/LabelManagerDialog'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useState } from 'react'

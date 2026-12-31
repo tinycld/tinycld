@@ -20,7 +20,7 @@ import { connect } from '@tinycld/core/server/internal/classifier/connection'
 import { askInBudget } from '@tinycld/core/server/internal/classifier/engine'
 import { findSource } from '@tinycld/core/server/internal/classifier/entries'
 import { type Group, groupsOf, type Member } from '@tinycld/core/server/internal/classifier/groups'
-import { giveTurnBack, takeTurn } from '@tinycld/core/server/internal/classifier/limits'
+import { giveTurnBack, MOST_USERS, takeTurn } from '@tinycld/core/server/internal/classifier/limits'
 import { readLabels } from '@tinycld/core/server/internal/classifier/members'
 import { readClassifierSettings } from '@tinycld/core/server/internal/classifier/settings'
 import {
@@ -64,6 +64,8 @@ async function withoutDemoUsers(db: Db, users: readonly Actor[]): Promise<Actor[
 async function readMembers(db: Db, { app, requests, step, firstOptions }: StepPayload) {
     const rows = await db.find('core/classifier_requests', {
         where: { id: { _in: requests }, step: { _eq: step } },
+        fields: ['user'],
+        limit: MOST_USERS,
     })
     if (rows.length === 0) return null
     const active = await activePersons(
@@ -274,6 +276,8 @@ async function handOver(tx: Tx, payload: StepPayload, { endings, settle }: Outco
     // A row can be gone or have another step: a newer request took its place
     const open = await tx.find('core/classifier_requests', {
         where: { id: { _in: requests }, step: { _eq: payload.step } },
+        fields: ['id'],
+        limit: MOST_USERS,
     })
     if (open.length === 0) return
     const step = payload.step + 1

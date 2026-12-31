@@ -41,6 +41,7 @@ async function openAsAdmin(page: Page, server: TestServer): Promise<void> {
 async function expectSignInName(browser: Browser, server: TestServer, name: string) {
     const context = await browser.newContext()
     const visitor = await context.newPage()
+    // full load: the first load of a new browser context
     await visitor.goto(server.url)
     await expect(visitor.getByTestId('sign-in-org').getByText(name, { exact: true })).toBeVisible()
     await context.close()
@@ -114,6 +115,7 @@ test('a color stays after a reload, a swatch fills it, and Use default clears it
     await expect(swatch(page)).toHaveCSS('background-color', 'rgb(13, 148, 136)')
     // It gets a value from the server, so the value is saved before the reload
     const other = await page.context().newPage()
+    // full load: the first load of a second tab
     await other.goto(`${server.url}/a/settings/organization`)
     await expect(colorInput(other)).toHaveValue('')
 
@@ -351,6 +353,7 @@ for (const [size, viewport] of [
         })
         const context = await browser.newContext()
         const visitor = await context.newPage()
+        // full load: the first load of a new browser context
         await visitor.goto(server.url)
         expect(await fileIn(signInLogo(visitor))).toBe(stored)
 

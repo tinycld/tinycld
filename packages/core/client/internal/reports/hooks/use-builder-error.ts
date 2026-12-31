@@ -1,5 +1,5 @@
 import { useFormErrors } from '@tinycld/core/client/ui/form'
-import type { ReportBuilder } from './useReportBuilder'
+import type { ReportBuilder } from './use-report-builder'
 
 /**
  * The refusal of one part of the draft. The component that shows it subscribes to the errors: the check of a list ends

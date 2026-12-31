@@ -108,20 +108,17 @@ function TonePicker({
         )
     }
 
-    return (
-        <View className="flex-row items-center rounded-md border border-border">
-            {TONE_CHOICES.map(choice => (
-                <ToneSwatch
-                    key={choice}
-                    tone={choice}
-                    label={`Skin tone ${choice === NEUTRAL_TONE ? 'default' : choice}`}
-                    testID={`emoji-tone-${choice}`}
-                    isActive={choice === tone}
-                    onPress={() => choose(choice)}
-                />
-            ))}
-        </View>
-    )
+    const swatches = TONE_CHOICES.map(choice => (
+        <ToneSwatch
+            key={choice}
+            tone={choice}
+            label={`Skin tone ${choice === NEUTRAL_TONE ? 'default' : choice}`}
+            testID={`emoji-tone-${choice}`}
+            isActive={choice === tone}
+            onPress={() => choose(choice)}
+        />
+    ))
+    return <View className="flex-row items-center rounded-md border border-border">{swatches}</View>
 }
 
 function ToneSwatch({

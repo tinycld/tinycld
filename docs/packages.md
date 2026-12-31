@@ -1656,7 +1656,7 @@ The registry has no function that shares it.
   in the panel when the window is 1360 px or wider and the screen hosts a
   panel; the component gets `ReportPanelProps` (`{ segments }`: the segments
   after `<slug>/<path>/`) and names the record with `usePanelTitle(title)`
-  (both from `@tinycld/core/client/reports/hooks/usePanelTitle`; outside the panel
+  (both from `@tinycld/core/client/reports/hooks/use-panel-title`; outside the panel
   the hook does nothing). Below 1360 px, and on a phone, the row pushes the
   path as before, so the package also serves the path as a screen, usually
   with the same component. The panel's header has **Open as full screen**
@@ -1780,7 +1780,7 @@ export default {
 
 `NewReportScreen` draws the builder for the source of `?source=<key>`. A screen of a
 package that offers its own list of sources reads them with `useReportCatalog()` of
-`@tinycld/core/client/reports/hooks/useReportCatalog`: `{ sources, byKey, isReady,
+`@tinycld/core/client/reports/hooks/use-report-catalog`: `{ sources, byKey, isReady,
 isError, retry }`.
 
 With `basePath`, a drill to another report opens `<basePath>/<id>`, Back from a

@@ -14,6 +14,7 @@ interface Account {
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Opens the app again after a time in which it was closed. */
+// full load: the subject is a load of the app with a dead session
 async function expectSignInForm(page: Page, { email, password }: Account, address = '/') {
     await page.goto(address)
     await expect(page.getByTestId('identifier')).toBeVisible()
@@ -26,6 +27,7 @@ async function expectSignInForm(page: Page, { email, password }: Account, addres
     await expectSignedInAs(page, email)
 }
 
+// full load: `about:blank` closes the app, so that the next load starts with what the browser kept
 test('a session whose cookie is gone leads to the sign-in form', async ({ page, newMember }) => {
     const member = await newMember()
     await loginAs(page, member.email, member.password)
@@ -34,6 +36,7 @@ test('a session whose cookie is gone leads to the sign-in form', async ({ page, 
     await expectSignInForm(page, member)
 })
 
+// full load: the app is closed (`about:blank`) while the clock of the server moves, and then loads again
 test('an expired session leads to the sign-in form', async ({ page, startSecondServer }) => {
     // A server of its own: the move of the clock ends each session of the server
     const server = await startSecondServer()
@@ -57,6 +60,7 @@ test('an expired session leads to the sign-in form', async ({ page, startSecondS
 })
 
 // An administrator ends the sessions of a user
+// full load: `about:blank` closes the app, so that the next load starts with what the browser kept
 test('a session that the server refuses leads to the sign-in form', async ({
     page,
     server,

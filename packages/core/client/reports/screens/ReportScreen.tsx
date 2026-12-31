@@ -12,13 +12,13 @@ import { ReportShareDialog } from '@tinycld/core/client/internal/reports/compone
 import {
     useBackToReports,
     useReportBack,
-} from '@tinycld/core/client/internal/reports/hooks/useBackToReports'
-import { useIsDrillPage } from '@tinycld/core/client/internal/reports/hooks/useDrillPanel'
-import { useHubActions } from '@tinycld/core/client/internal/reports/hooks/useHubActions'
-import { useReportHosts } from '@tinycld/core/client/internal/reports/hooks/useReportHosts'
-import { useReportRecord } from '@tinycld/core/client/internal/reports/hooks/useReportRecord'
-import { useReportTermsGate } from '@tinycld/core/client/internal/reports/hooks/useReportTermsGate'
-import { useReportView } from '@tinycld/core/client/internal/reports/hooks/useReportView'
+} from '@tinycld/core/client/internal/reports/hooks/use-back-to-reports'
+import { useIsDrillPage } from '@tinycld/core/client/internal/reports/hooks/use-drill-panel'
+import { useHubActions } from '@tinycld/core/client/internal/reports/hooks/use-hub-actions'
+import { useReportHosts } from '@tinycld/core/client/internal/reports/hooks/use-report-hosts'
+import { useReportRecord } from '@tinycld/core/client/internal/reports/hooks/use-report-record'
+import { useReportTermsGate } from '@tinycld/core/client/internal/reports/hooks/use-report-terms-gate'
+import { useReportView } from '@tinycld/core/client/internal/reports/hooks/use-report-view'
 import { copyTitle, MAX_TITLE } from '@tinycld/core/client/internal/reports/lib/hub-rows'
 import { HUB_BACK_LABEL } from '@tinycld/core/client/internal/reports/lib/report-back'
 import {
@@ -29,7 +29,7 @@ import {
 import { EDIT_KEY, FROM_KEY } from '@tinycld/core/client/internal/reports/lib/view-url'
 import { useReportUIStore } from '@tinycld/core/client/internal/reports/stores/report-ui-store'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
-import { useReportCatalog } from '@tinycld/core/client/reports/hooks/useReportCatalog'
+import { useReportCatalog } from '@tinycld/core/client/reports/hooks/use-report-catalog'
 import { PromptDialog } from '@tinycld/core/client/ui/PromptDialog'
 import {
     canCopyReport,

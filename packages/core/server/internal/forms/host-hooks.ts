@@ -161,6 +161,7 @@ export function formHostHooks({ reject, log }: HostHookDeps, host: FormHostDef):
                     { field: 'position', direction: 'asc' },
                     { field: 'id', direction: 'asc' },
                 ],
+                fields: ['position', 'definition'],
                 limit: SIBLING_PAGE,
             })
             for (const form of forms) {

@@ -475,6 +475,7 @@ test('500 comments show only the rows of the screen, on a phone', async ({
     const note = await notesOf(page).getAttribute('id')
     const headers = await authorizationOf(server, member)
     // Parts, because one transaction has a limit
+    // raw write: 500 comments, and a screen makes one at a time. The route of `notestub` makes them as the member
     for (let first = 1; first <= 500; first += 50) {
         const answer = await fetch(`${server.url}/api/notestub/many-comments`, {
             method: 'POST',

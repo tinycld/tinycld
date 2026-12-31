@@ -33,48 +33,58 @@ export function DataTableHeader<F extends string = string>({
 }: DataTableHeaderProps<F>) {
     const fgColor = useThemeColor('foreground')
 
+    const cells = columns.map((col, i) => {
+        const isSortable = col.sortField !== undefined && onSort !== undefined
+        const isActive = isSortable && sortField === col.sortField
+
+        const labelText = (
+            <Text className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {col.label}
+            </Text>
+        )
+
+        if (!isSortable) {
+            return (
+                <View key={col.label || `col-${i}`} style={{ flex: col.flex, width: col.width }}>
+                    {labelText}
+                </View>
+            )
+        }
+
+        return (
+            <Pressable
+                key={col.label || `col-${i}`}
+                onPress={() => col.sortField && onSort(col.sortField)}
+                accessibilityRole="button"
+                accessibilityLabel={`Sort by ${col.label}`}
+                style={{ flex: col.flex, width: col.width }}
+                className="flex-row items-center gap-1"
+            >
+                {labelText}
+                <SortChevron isVisible={isActive} direction={sortDirection} color={fgColor} />
+            </Pressable>
+        )
+    })
+
     return (
         <ScreenHeader>
             <View className="flex-row px-3 py-2">
                 {leadingWidth ? <View style={{ width: leadingWidth }} /> : null}
-                {columns.map((col, i) => {
-                    const isSortable = col.sortField !== undefined && onSort !== undefined
-                    const isActive = isSortable && sortField === col.sortField
-                    const Chevron = sortDirection === 'desc' ? ChevronDown : ChevronUp
-
-                    const labelText = (
-                        <Text className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            {col.label}
-                        </Text>
-                    )
-
-                    if (!isSortable) {
-                        return (
-                            <View
-                                key={col.label || `col-${i}`}
-                                style={{ flex: col.flex, width: col.width }}
-                            >
-                                {labelText}
-                            </View>
-                        )
-                    }
-
-                    return (
-                        <Pressable
-                            key={col.label || `col-${i}`}
-                            onPress={() => col.sortField && onSort(col.sortField)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Sort by ${col.label}`}
-                            style={{ flex: col.flex, width: col.width }}
-                            className="flex-row items-center gap-1"
-                        >
-                            {labelText}
-                            {isActive ? <Chevron size={12} color={fgColor} /> : null}
-                        </Pressable>
-                    )
-                })}
+                {cells}
                 {trailing}
             </View>
         </ScreenHeader>
     )
+}
+
+interface SortChevronProps {
+    isVisible: boolean
+    direction: 'asc' | 'desc' | undefined
+    color: string
+}
+
+function SortChevron({ isVisible, direction, color }: SortChevronProps) {
+    if (!isVisible) return null
+    const Chevron = direction === 'desc' ? ChevronDown : ChevronUp
+    return <Chevron size={12} color={color} />
 }

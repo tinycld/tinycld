@@ -1,4 +1,4 @@
-import { useWindowWidth } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useWindowWidth } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import type { Notice } from '@tinycld/core/shared/internal/reports/types'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'

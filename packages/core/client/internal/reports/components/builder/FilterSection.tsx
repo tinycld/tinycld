@@ -1,7 +1,7 @@
 import { useWatch } from '@tinycld/core/client/ui/form'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { BuilderSection } from './BuilderSection'
 import { ConditionTree } from './ConditionTree'
 

@@ -43,16 +43,18 @@ function NotificationSwitches() {
             />
         )
     }
+    const switchesOf = (infos: (typeof groups)[number]['types']) =>
+        infos.map(info => (
+            <TypeSwitch
+                key={info.type}
+                info={info}
+                isOn={!offTypes.has(info.type)}
+                onChange={isOn => setTypeOn(info.type, isOn)}
+            />
+        ))
     const sections = groups.map(group => (
         <SettingsGroup key={group.package} title={group.label}>
-            {group.types.map(info => (
-                <TypeSwitch
-                    key={info.type}
-                    info={info}
-                    isOn={!offTypes.has(info.type)}
-                    onChange={isOn => setTypeOn(info.type, isOn)}
-                />
-            ))}
+            {switchesOf(group.types)}
         </SettingsGroup>
     ))
     return (

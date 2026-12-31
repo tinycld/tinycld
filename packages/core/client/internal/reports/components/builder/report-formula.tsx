@@ -22,7 +22,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { useState } from 'react'
 import { Text } from 'react-native'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import type { FormulaDraft } from '../../lib/builder/draft'
 import { columnChoices, type FormulaPlace, formulaContext } from '../../lib/builder/formula-context'
 import { describeNode, linkLabel, sectionLabel } from '../../lib/builder/formula-describe'

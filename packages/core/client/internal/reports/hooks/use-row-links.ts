@@ -12,9 +12,9 @@ import { isRowShown, recordPanelParams, rowOpensInPanel } from '../lib/record-pa
 import { reportHref, useReportBase } from '../lib/report-base'
 import { RECORD_KEY, type SearchParams } from '../lib/view-url'
 import { type ReportUIScope, useReportUIStore } from '../stores/report-ui-store'
-import { type ReportHosts, useReportHosts } from './useReportHosts'
-import { useReportPanels } from './useReportPanels'
-import { useStable } from './useStable'
+import { type ReportHosts, useReportHosts } from './use-report-hosts'
+import { useReportPanels } from './use-report-panels'
+import { useStable } from './use-stable'
 
 /** The report a view shows, for its figures' drills, and whether its screen hosts a drill panel. */
 export interface RowDrill {

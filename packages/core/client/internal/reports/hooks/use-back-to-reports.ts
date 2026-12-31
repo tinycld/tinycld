@@ -2,7 +2,7 @@ import { openPage } from '@tinycld/core/client/lib/open-page'
 import { useNavigateBack } from '@tinycld/core/client/lib/use-navigate-back'
 import { reportBack } from '../lib/report-back'
 import { reportHref, useReportBase } from '../lib/report-base'
-import { useReportRecord } from './useReportRecord'
+import { useReportRecord } from './use-report-record'
 
 // A report is opened from the hub, which the history still holds. Going
 // back returns to it; a deep link with nothing to go back to lands on the hub.

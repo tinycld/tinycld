@@ -349,6 +349,16 @@
 }
 
 /*
+ * The same in each mode and theme: white text on a destructive fill, and a QR code, which many scanners cannot read
+ * inverted.
+ */
+@theme static {
+    --color-destructive-foreground: #ffffff;
+    --color-qr-paper: #ffffff;
+    --color-qr-ink: #000000;
+}
+
+/*
  * The colors of an avatar, by the names of AVATAR_COLORS in shared/lib/avatar.ts.
  * They are the same in light and dark, so a nested theme scope has nothing to
  * derive again, and they are not in the block above.

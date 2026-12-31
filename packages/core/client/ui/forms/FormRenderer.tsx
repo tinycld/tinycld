@@ -268,13 +268,8 @@ function Cell(props: CellProps) {
 
 function PageFields(props: PageProps) {
     const fields = visibleFieldsOf(props.definition, props.page, props.state, props.mode)
-    return (
-        <FormLayout>
-            {fields.map(f => (
-                <Cell key={f.key} {...props} field={f} />
-            ))}
-        </FormLayout>
-    )
+    const cells = fields.map(f => <Cell key={f.key} {...props} field={f} />)
+    return <FormLayout>{cells}</FormLayout>
 }
 
 function PageDescription({ text }: { text?: string }) {
@@ -372,17 +367,13 @@ function SubmitErrors({
 /** The design canvas: one measured block per page, every page shown. */
 function DesignSections(props: BodyProps) {
     const pages = props.definition.pages
+    const sections = pages.map(page => (
+        <DesignPage key={page.key} {...props} page={page} isTitleVisible={pages.length > 1} />
+    ))
     return (
         <>
             <SubmitErrors {...props} />
-            {pages.map(page => (
-                <DesignPage
-                    key={page.key}
-                    {...props}
-                    page={page}
-                    isTitleVisible={pages.length > 1}
-                />
-            ))}
+            {sections}
         </>
     )
 }
@@ -466,13 +457,10 @@ function pageRowElement(
             </Row>
         )
     }
+    const cells = row.fields.map(f => <Cell key={f.key} {...props} field={f} />)
     return (
         <Row key={row.key} className={className} testID={pageTestID}>
-            <FormLayout>
-                {row.fields.map(f => (
-                    <Cell key={f.key} {...props} field={f} />
-                ))}
-            </FormLayout>
+            <FormLayout>{cells}</FormLayout>
         </Row>
     )
 }

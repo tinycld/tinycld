@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+// The viewer adds a link to its style sheet, and there is no server to give the file
+// @vitest-environment-options {"settings":{"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { PdfPreview } from '@tinycld/core/client/internal/file-viewer/previews/PdfPreview'
 // Here, so that the first load of the module is before the test and not in it
@@ -23,12 +25,6 @@ vi.mock('react-pdf', () => ({
         useEffect(() => ask.current(() => {}, 1), [])
         return loading
     },
-}))
-
-// It adds a link, and happy-dom asks a server for the file
-vi.mock('@tinycld/core/client/lib/use-web-styles', async importOriginal => ({
-    ...(await importOriginal<object>()),
-    useWebStylesheet: () => {},
 }))
 
 afterEach(cleanup)

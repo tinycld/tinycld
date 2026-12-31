@@ -59,6 +59,8 @@ async function fillOwner(page: Page) {
     await page.getByTestId('setup-submit').click()
 }
 
+// full load: the server of this test is another one, and each `goto` is an address that a person opens: the setup link,
+// then typed addresses
 test('the first owner is made with the setup token', async ({ page, firstRun }) => {
     const { url, token } = firstRun
     await page.goto(`${url}/a/setup#token=${token}`)
@@ -77,8 +79,8 @@ test('the first owner is made with the setup token', async ({ page, firstRun }) 
     await page.goto(`${url}/a/settings`)
     await expect(page.getByTestId('shell-user')).toHaveText(OWNER)
 
-    // The server has an owner now, so nobody can take it. No screen can send this, so it goes directly to the route.
-    // The server refuses it and writes nothing.
+    // The server has an owner now, so nobody can take it.
+    // raw write: no screen can send this, so it goes directly to the route. The server refuses it and writes nothing
     const again = await page.request.post(`${url}/api/auth/setup`, {
         data: {
             token,
@@ -95,6 +97,7 @@ test('the first owner is made with the setup token', async ({ page, firstRun }) 
     await loginAs(page, OWNER, NEW_PASSWORD, { startAt: url, landed: setupStep(page, WORKSPACE) })
 })
 
+// full load: the setup link, in two browsers
 test('a setup form that is too late leads to the sign-in', async ({ page, firstRun, browser }) => {
     const { url, token } = firstRun
     const late = await browser.newPage()
@@ -111,6 +114,7 @@ test('a setup form that is too late leads to the sign-in', async ({ page, firstR
     await late.close()
 })
 
+// full load: the first load of another server
 test('a server with no owner asks for the setup token', async ({ page, firstRun }) => {
     const { url, token } = firstRun
     await page.goto(url)

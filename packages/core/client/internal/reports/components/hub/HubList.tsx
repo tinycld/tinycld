@@ -3,7 +3,7 @@ import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
 import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import type { HubRow, ReportsHubModel } from '../../hooks/useReportsHub'
+import type { HubRow, ReportsHubModel } from '../../hooks/use-reports-hub'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportRecentStore } from '../../stores/report-recent-store'
 

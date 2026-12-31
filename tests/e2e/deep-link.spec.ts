@@ -21,6 +21,7 @@ function recordEveryTestId() {
 }
 
 for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
+    // full load: the subject of each test is an address that a person opens from outside the app
     test.describe(`at ${viewport.width} px`, () => {
         test.use({ viewport })
 

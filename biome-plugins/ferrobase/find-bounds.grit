@@ -1,0 +1,24 @@
+// Flags a `find` of the database with no `limit` or no `fields`. One large row or many rows stop the full call. A read
+// that must give every row, and fail above the limit of Ferrobase, has a comment `// No limit: <reason>` in its options.
+// Options in a variable are not read: the call that wrote them has the rule. `biome.json` gives the plugin the server
+// code.
+language js
+
+JsCallExpression(callee = $callee, arguments = $arguments) as $call where {
+    $callee <: r"(?s)(?:(?:.*\.)?(?:db|tx|\w*Db)|(?:.*\.)?(?:db|admin)\.as\(.*\))\s*\.find",
+    or {
+        $arguments <: r"(?s)\(\s*[^,()]+,?\s*\)",
+        and {
+            $arguments <: r"(?s)\([^{]*,\s*\{.*\}\s*,?\s*\)",
+            or {
+                not $arguments <: r"(?s).*(?:[{,]\s*(?://[^\n]*\n\s*)*limit\s*[:,}]|// No limit: \S).*",
+                not $arguments <: r"(?s).*[{,]\s*(?://[^\n]*\n\s*)*fields\s*[:,}].*"
+            }
+        }
+    },
+    register_diagnostic(
+        span = $call,
+        message = "Give `find` a `limit` and name its `fields`. A read of all rows pages by a cursor, or has the comment `// No limit: <reason>` in its options.",
+        severity = "error"
+    )
+}

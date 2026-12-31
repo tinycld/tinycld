@@ -60,6 +60,8 @@ async function renameLabel(page: Page, before: string, after: string) {
 }
 
 /** A request to the data API of the server, as the seeded owner. */
+// raw write: for many rows, and for rows that no screen of core makes. "Raw writes of a signed-in user" in
+// docs/v1/test-harness.md names each setup
 async function askAsOwner(server: TestServer, path: string, body: unknown) {
     const auth = await ownerOf(server)
     const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
@@ -78,6 +80,7 @@ const insertAsOwner = (server: TestServer, collection: string, records: object[]
     })
 
 /** As a script does with an API token of the seeded owner. */
+// raw write: the log names a write of a program, and no screen writes with an API token
 async function insertWithToken(server: TestServer, collection: string, records: object[]) {
     const auth = await ownerOf(server)
     await auth.reauth({ password: TEST_USER_PASSWORD })
@@ -630,7 +633,7 @@ test('a member and a guest have no link, and the address gives a text', async ({
             settingsLink(page, 'Labels').or(settingsLink(page, 'Profile')).first()
         ).toBeVisible()
         await expect(settingsLink(page, 'Audit log')).toHaveCount(0)
-        // The person typed the address: the app has no link to it
+        // full load: the person typed the address, because the app has no link to it
         await page.goto('/a/settings/audit-log')
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(search(page)).toHaveCount(0)

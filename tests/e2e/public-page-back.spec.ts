@@ -42,6 +42,7 @@ const WAYS_BACK = {
 }
 
 test('with no page before it, the control of a public page opens the sign-in', async ({ page }) => {
+    // full load: the first load of a public page, with no page before it
     await page.goto('/a/connect')
     await page.getByTestId('connect-back').click()
     await expect(page.getByTestId('identifier')).toBeVisible()
