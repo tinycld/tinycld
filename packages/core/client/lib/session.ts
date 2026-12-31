@@ -9,8 +9,8 @@ import {
 import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
+import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
-import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-values'
 import { log } from '@tinycld/core/client/lib/logger'
@@ -104,7 +104,7 @@ const sharedPlainStorage = checkedStorage(plainStorage())
 const sharedTokenStorage = keepUnsavedValues(checkedStorage(tokenStorage))
 
 const authOf = (url: string, storage: TokenStorage): Auth =>
-    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: sessionFetch })
+    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: progressFetch })
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
 let runningSignIns = 0
@@ -343,8 +343,9 @@ export function subscribeSession(listener: () => void): () => void {
  * the user too. Each sign-out of the app goes through here. It never waits for the network and never rejects.
  *
  * `isEnded` tells later if the server did it. It is true when the server said so, and, without `everywhere`, when the
- * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of a request with no answer (30 seconds). Ferrobase renews the token before the sign-out, to see
- * whose the cookie is, so there are two requests and that can take 60 seconds.
+ * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of
+ * a request with no answer. Ferrobase renews the token before the sign-out, to see whose the cookie is, so there are two
+ * requests (25 and 30 seconds). On web they also wait for a renewal that runs, which can take 50 seconds.
  */
 export async function signOutOf(
     auth: Auth,
