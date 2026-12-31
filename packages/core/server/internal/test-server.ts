@@ -225,7 +225,8 @@ const MOST_ROUNDS = 200
  * An error that is no limit of time is a defect that the next try would hide, so it fails the test. A job with no more
  * tries fails it with each error, because its work never comes. `expected` is a part of the error that a test makes on
  * purpose, or a function that knows it. `rounds` is for a test of jobs with no end. With `delayed`, the name of a job, it
- * also moves the clock to each of these jobs that waits for its delay.
+ * also moves the clock to each of these jobs that waits for its delay. The limit of core for the function of a package is
+ * permitted for `SLOW_TRIES` of a job.
  *
  * A try that failed can have done a part of its work, so a list of the calls of a fake can have one call two times.
  * A test that must see the state between two tries uses `server.jobs.idle()`.
