@@ -74,6 +74,9 @@ export const useIsPageCovered = () => useLayers(({ layers }) => layers.length > 
 
 export const isPageCovered = (): boolean => useLayers.getState().layers.length > 0
 
+/** Tells a layer from the next one that comes in front of it. */
+export const frontLayerId = () => frontOf(useLayers.getState())?.id
+
 /** Calls `listener` one frame after the last layer goes: the page is hidden from a screen reader until then. */
 export function onPageUncovered(listener: () => void): () => void {
     return useLayers.subscribe(({ layers }, before) => {

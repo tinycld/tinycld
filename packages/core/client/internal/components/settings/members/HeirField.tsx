@@ -5,10 +5,12 @@ import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-targ
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { holdLayerFocus } from '@tinycld/core/client/ui/overlay/focus-holder'
+import { frontLayerId } from '@tinycld/core/client/ui/overlay/front-layer'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
-import { type Ref, useRef, useState } from 'react'
+import { type Ref, useEffect, useRef, useState } from 'react'
 import {
     Keyboard,
+    Platform,
     Pressable,
     Text,
     type TextInputInstance,
@@ -25,11 +27,15 @@ const spokenNameOf = (person: Person) => `${nameOf(person)}${person.isGuest ? ',
 const MOST_SHOWN = 5
 
 /**
- * The search field goes with the choice, and it had the focus. The keyboard closes and the sheet moves, so the cursor of
- * the screen reader comes after that. The layer takes the focus first, or Android gives it to a text of the dialog.
+ * The search field goes with the choice, and it had the focus. On native the keyboard closes and the sheet moves, so the
+ * cursor of the screen reader comes after that. The layer takes the focus first, or Android gives it to a text of the
+ * dialog. A question that opened above the dialog in that time keeps both.
  */
 function afterKeyboard(run: () => void) {
+    if (Platform.OS === 'web') return run()
+    const layer = frontLayerId()
     const land = () => {
+        if (frontLayerId() !== layer) return
         holdLayerFocus()
         requestAnimationFrame(run)
     }
@@ -40,6 +46,22 @@ function afterKeyboard(run: () => void) {
         })
     } else requestAnimationFrame(land)
     Keyboard.dismiss()
+}
+
+/**
+ * Moves the focus to the row of the chosen person, in the commit that shows the row. The choice also sends a request, and
+ * its answer can open the question for a proof. With a later move, the row would take the focus from that question.
+ */
+function useFocusAfterChoice(chosen: Person | undefined, focus: () => void) {
+    const isOwed = useRef(false)
+    useEffect(() => {
+        if (chosen === undefined || !isOwed.current) return
+        isOwed.current = false
+        afterKeyboard(focus)
+    })
+    return () => {
+        isOwed.current = true
+    }
 }
 
 function findPersons(persons: Person[], query: string) {
@@ -77,6 +99,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const input = useRef<TextInputInstance>(null)
     const chosenName = chosen ? `The new owner is ${spokenNameOf(chosen)}` : ''
     const chosenRow = useBoxFocus(chosenName)
+    const oweFocus = useFocusAfterChoice(chosen, chosenRow.focus)
     if (isError) return <PersonsFailure onRetry={retry} />
     if (!isReady) {
         return <Text className="text-sm text-muted-foreground">Loading the persons…</Text>
@@ -98,9 +121,9 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
         )
     }
     const choose = (person: Person) => {
+        // The pressed row goes away
+        oweFocus()
         onChange(person.id)
-        // The pressed row is gone
-        afterKeyboard(chosenRow.focus)
     }
     const found = findPersons(heirs, query)
     const rows = found
