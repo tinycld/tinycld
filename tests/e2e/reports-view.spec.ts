@@ -671,7 +671,7 @@ function nextRun(p: Page, isPeriod: (period: string) => boolean) {
     })
 }
 
-// The shipped "Stub calendar year" (register.go.txt `salesstub.calendar_year`):
+// The shipped "Stub calendar year" (`salesstub.calendar_year`):
 // its period opens on This calendar year (E1), and its spec header line prints
 // the stub's one floor row, which the run looks up (E2).
 test.describe('reports: calendar year and header lines', () => {
@@ -749,7 +749,7 @@ test.describe('reports: calendar year and header lines', () => {
     })
 })
 
-// The shipped "Stub empty text" (register.go.txt `salesstub.empty_text`): no sale
+// The shipped "Stub empty text" (`salesstub.empty_text`): no sale
 // matches its filter, so its run always has no row.
 test.describe('reports: own empty text', () => {
     test('a report with its own empty text shows it in place of "No rows" when no row matches', async ({

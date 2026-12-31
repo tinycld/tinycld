@@ -43,8 +43,8 @@ interface HopJoinProps {
 }
 
 // A link keeps the rows that have no linked record, or keeps only the rows that have
-// one (`with: required`, bind.go hopPlan.required). Child rows show the linked rows
-// there are, so a nest hop has none (bind.go hopProblem).
+// one (`with: required`). Child rows show the linked rows
+// there are, so a nest hop has none.
 function HopJoin({ hop, index, label, hops, onChange, id, where }: HopJoinProps) {
     if (hop.mode === 'nest') return null
     const isRequired = hop.with === 'required'
@@ -163,7 +163,7 @@ export function PathLeaf({ ctx, root, path, expr, set, id, where }: ReportLeafPr
     )
 }
 
-/** A field of the report's row, read inside a lookup (lookup.go lookupCtx.outerPath): to-one paths only. */
+/** A field of the report's row, read inside a lookup: to-one paths only. */
 export function OuterLeaf({ ctx, root, path, expr, set, id }: ReportLeafProps) {
     if (partOf(expr) !== 'outer') return null
     const here = contextAt(ctx, root, path)

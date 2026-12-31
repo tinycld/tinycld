@@ -145,7 +145,7 @@ describe('encodeDrillValue', () => {
     it('writes each JSON form as the URL writes a param', () => {
         expect(encodeDrillValue('paid')).toBe('paid')
         expect(encodeDrillValue(12)).toBe('12')
-        // An amount with no currency comes as an object (Go amountJSON), never bare cents.
+        // An amount with no currency comes as an object, never bare cents.
         expect(encodeDrillValue({ amount: 12000, currency: '' })).toBe('120.00')
         expect(encodeDrillValue({ preset: 'lastMonth' })).toBe('lastMonth')
         expect(encodeDrillValue({ from: '2026-01-01', to: '2026-01-31' })).toBe(

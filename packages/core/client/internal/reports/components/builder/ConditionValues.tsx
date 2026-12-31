@@ -486,7 +486,7 @@ function GroupOrderField({
     )
 }
 
-// The order of a grouped list's groups (spec.go GroupOrder): by name, in the group
+// The order of a grouped list's groups: by name, in the group
 // field's own order (only a select has one), or by the smallest value of a field
 // in each group. Name is the default, so it writes no order. The builder's schema
 // checks it (draft.ts groupOrderIssues) and the refusal shows below; a list with no
@@ -568,7 +568,7 @@ function GroupPickField({ ctx, item, path }: ValueProps) {
 
 const NATURAL_OPTIONS_LABEL = 'List numbers in the names by value (A-2 before A-10)'
 
-// A list's label is text (a label formula always is): bind.go optionSources refuses
+// A list's label is text (a label formula always is): the engine refuses
 // a natural order on any other.
 function hasTextLabel(ctx: FilterContext, from: OptionsFrom): boolean {
     if (from.labelFormula) return true
@@ -576,7 +576,7 @@ function hasTextLabel(ctx: FilterContext, from: OptionsFrom): boolean {
     return type === 'text' || type === 'select'
 }
 
-// The list's options in natural order (spec.go OptionsFrom.Natural): options.go
+// The list's options in natural order: the engine
 // orders them by the natural key of their label, a blank one still first. Offered
 // on a text label; turned on before the label stopped being text, it stays in view
 // with its refusal, so it can be turned off.
@@ -707,7 +707,7 @@ export function AboveMenu({ ctx, item, path, info }: ValueProps) {
     )
 }
 
-// An average's decimal places: whole cents for amounts (formula.go checkAggregate),
+// An average's decimal places: whole cents for amounts,
 // else the author's, starting at the number default.
 export function TotalPlaces({ ctx, item, path, info }: ValueProps) {
     if (item.subject !== 'total' || item.aggregate !== 'avg') return null

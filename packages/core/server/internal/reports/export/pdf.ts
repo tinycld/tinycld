@@ -1,4 +1,4 @@
-// The HTML of the PDF (GO export_pdf.go and export_pdf.html): a header, the notices, then the rows that the view shows
+// The HTML of the PDF: a header, the notices, then the rows that the view shows
 // in one table for each set of columns. `convert.file` makes the PDF from it. The layout needs all rows, so the
 // writer keeps their texts (a PDF has at most 10,000 rows) and gives the file at `finish`.
 

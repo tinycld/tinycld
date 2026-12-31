@@ -12,7 +12,7 @@ import { type FormulaTypes, formulaType } from './formula-type'
 
 // What a report formula may read where the builder edits it (OQ2): the place
 // decides the leaf ({col} or {subtotal}), the values offered, and whether totals,
-// running values and lookups fit there (formula.go, layout.go, lookup.go). The
+// running values and lookups fit there. The
 // type of each column's cells is here too, since a formula reads them by id.
 
 /**
@@ -72,8 +72,8 @@ export function readsSubtotal(node: SpecNode | undefined, id: string): boolean {
 }
 
 /**
- * The columns whose cells are a running value or a percent, or read one (formula.go
- * window): such a cell is not added up, sorted on, or read on a group row.
+ * The columns whose cells are a running value or a percent, or read one: such a
+ * cell is not added up, sorted on, or read on a group row.
  */
 export function windowColumns(columns: readonly ColumnDraft[]): ReadonlySet<string> {
     const byId = new Map(columns.map(c => [c.id, c]))
@@ -100,7 +100,7 @@ export function windowColumns(columns: readonly ColumnDraft[]): ReadonlySet<stri
 /**
  * The columns that are a Percent of a section's total. The engine fills their cells
  * after the statements run (R1), so no other formula and no computed row cell may
- * read or write them (bind.go sectionPercents).
+ * read or write them.
  */
 export function sectionPercentColumns(columns: readonly ColumnDraft[]): ReadonlySet<string> {
     return new Set(
@@ -118,7 +118,7 @@ function sectionsOf(draft: Pick<BuilderDraft, 'layout'>) {
 }
 
 // A total reads many rows: sum, count, average, and min or max of one value
-// (levels.go aggregateOp).
+// (as the engine does).
 function isAggregateNode(node: SpecNode): boolean {
     if (node.op === 'sum' || node.op === 'count' || node.op === 'countDistinct') return true
     if (node.op === 'avg') return true
@@ -128,8 +128,8 @@ function isAggregateNode(node: SpecNode): boolean {
 type LevelDraft = Pick<BuilderDraft, 'source' | 'columns'> & { groups: readonly GroupKey[] }
 
 /**
- * Whether a column has no one value on the rows of group level `index` (levels.go
- * readsRowValue): a field outside a total, a record of a group inside the level,
+ * Whether a column has no one value on the rows of group level `index`: a
+ * field outside a total, a record of a group inside the level,
  * or a column that reads one.
  */
 function rowValueReader(draft: LevelDraft, catalog: Catalog, index: number) {
@@ -184,8 +184,7 @@ function rowValueReader(draft: LevelDraft, catalog: Catalog, index: number) {
 
 /**
  * The columns that have one value on the rows of group level `index` and are not a
- * running value or a percent: what the level's label and having may read (levels.go
- * labelSQL, own).
+ * running value or a percent: what the level's label and having may read.
  */
 export function levelValueColumns(
     draft: LevelDraft,
@@ -271,14 +270,14 @@ export type ColumnChoice = ReturnType<typeof columnChoices>[number]
 
 /**
  * The columns whose total may add the rows shown: numbers and amounts, not child
- * rows, running values or percents (levels.go detailCell).
+ * rows, running values or percents.
  */
 export function rowsTotalColumns(
     choices: readonly ColumnChoice[],
     columns: readonly ColumnDraft[]
 ): ReadonlySet<string> {
     const windows = windowColumns(columns)
-    // A write-in column has no total (bind.go writeIn).
+    // A write-in column has no total.
     const writeIns = new Set(columns.filter(c => c.kind === 'writeIn').map(c => c.id))
     const adds = (c: ColumnChoice) =>
         c.isNumeric && !c.isNested && !windows.has(c.key) && !writeIns.has(c.key)
@@ -321,8 +320,8 @@ function caseResults(args: readonly SpecNode[]): SpecNode[] {
 }
 
 /**
- * Reads the record a column's cells point at, as the compiler finds it (alias.go
- * targetOf, nodeTarget): a path that ends at a to-one link or at id, a column a
+ * Reads the record a column's cells point at, as the compiler finds it: a
+ * path that ends at a to-one link or at id, a column a
  * formula names, a group's record, a lookup's value, or the first result of an if,
  * a case or a coalesce that points at one (the engine refuses results that point at
  * different sources).
@@ -344,7 +343,7 @@ function targetReader(draft: TargetDraft, catalog: Catalog) {
         if (column.kind === 'formula') return ofNode(draft.source, column.formula.node)
         return undefined
     }
-    // A bucketed date has no record (rows.go reads a target only unbucketed); with
+    // A bucketed date has no record (the engine reads a target only unbucketed); with
     // two groups of one id the first counts, as in the compiler.
     const ofGroup = (id: string): CatalogSource | undefined => {
         const group = draft.groups.find(g => g.id === id)
@@ -408,7 +407,7 @@ export function linkTarget(
 
 /**
  * The columns a sort key may name: not child rows, which keep their own order
- * (bind.go sort), nor a running value or a percent (run.go notASortKey).
+ * (the engine's rule), nor a running value or a percent.
  */
 export function sortColumns(
     choices: readonly ColumnChoice[],
@@ -444,10 +443,10 @@ function formulaParams(draft: FormulaDraftParts): FormulaParam[] {
     }))
 }
 
-// A computed row is worked out once for every column (layout.go), each section's
+// A computed row is worked out once for every column, each section's
 // subtotal taking that column's type; one amount column makes its subtotals
 // amounts, so a division of one keeps whole cents. The row and its cells read params
-// (Ruling 7, layout.go layoutCtx.param), and it may look values up (F16).
+// (Ruling 7), and it may look values up (F16).
 function layoutContext(
     draft: FormulaDraftParts,
     catalog: Catalog,
@@ -455,7 +454,7 @@ function layoutContext(
 ): ReportFormulaContext {
     const hasAmounts = columnChoices(draft, catalog).some(choice => choice.type === 'money')
     const type: FieldType = hasAmounts ? 'money' : 'number'
-    // A row inside a section adds to it, so it cannot read it (layout.go subtotal).
+    // A row inside a section adds to it, so it cannot read it.
     const place = draft.layout[index]
     const within = place?.kind === 'row' ? place.within : undefined
     const values = draft.layout
@@ -482,8 +481,8 @@ function layoutContext(
 }
 
 // The columns a level formula reads: on a level's label only those with one value
-// on its rows (levels.go labelSQL); in a sort anything but a running value or a
-// percent (run.go notASortKey). Elsewhere every column.
+// on its rows; in a sort anything but a running value or a percent. Elsewhere
+// every column.
 function levelOffer(
     draft: FormulaDraftParts,
     catalog: Catalog,
@@ -536,7 +535,7 @@ export function formulaContext(
         )
         .map(choice => ({ key: choice.key, label: choice.label, type: choice.type }))
     // A level's label reads its own group's record and outer ones, never an inner
-    // group's: a level row has no one record of a group inside it (levels.go:492).
+    // group's: a level row has no one record of a group inside it.
     const groups =
         place.kind === 'level' && place.index !== undefined
             ? draft.groups.slice(0, place.index + 1)
@@ -550,7 +549,7 @@ export function formulaContext(
         records: recordGroups({ ...draft, groups }, catalog),
         params: formulaParams(draft),
         totals: true,
-        // A running value or a percent reads the rows a column shows (formula.go window).
+        // A running value or a percent reads the rows a column shows.
         windows: place.kind === 'column',
         lookups: true,
         sections: sectionsOf(draft),

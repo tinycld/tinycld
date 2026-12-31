@@ -334,8 +334,8 @@ export function withOptionsGroup(
 
 /**
  * The orders a listed param's groups may take, in the order the builder lists them:
- * by name, in the group field's own order (only a select declares one: bind.go
- * groupOrder), or by a field. An ungrouped list has none.
+ * by name, in the group field's own order (only a select declares one), or
+ * by a field. An ungrouped list has none.
  */
 export function groupOrderChoices(catalog: Catalog, from: OptionsFrom): readonly GroupOrderBy[] {
     if (!from.group?.length) return []
@@ -344,8 +344,8 @@ export function groupOrderChoices(catalog: Catalog, from: OptionsFrom): readonly
 }
 
 /**
- * A param as a save writes it: optionsFrom's keys in the spec's order (spec.go
- * OptionsFrom), so a save writes what the engine reads back, and an empty group
+ * A param as a save writes it: optionsFrom's keys in the spec's
+ * order, so a save writes what the engine reads back, and an empty group
  * pick text (a cleared field, which means "All <group>") and a false natural flag
  * left out.
  */
@@ -367,7 +367,7 @@ export function tidyParam(param: ParamDef): ParamDef {
     return { ...param, optionsFrom }
 }
 
-// A group order's keys in the spec's order (spec.go GroupOrder).
+// A group order's keys in the spec's order.
 function tidyGroupOrder(order: GroupOrder): GroupOrder {
     return order.by === 'path' ? { by: order.by, path: order.path } : { by: order.by }
 }
@@ -417,7 +417,7 @@ const usesDay = (subject: ConditionSubject, type: FieldType) =>
     isDayType(type) && (subject === 'field' || subject === 'record')
 
 // The engine averages at a scale it is told: whole cents for amounts, else the
-// author's places or the number default (formula.go aggregateNode, checkAggregate).
+// author's places or the number default.
 function avgScale(c: ConditionDraft, field: FieldType | null): number {
     if (field === 'money') return 0
     return c.scale ?? avgScaleFor(field ?? 'number')
@@ -479,7 +479,7 @@ function conditionNode(draft: ConditionDraft, type: FieldType, scope: Scope): Sp
         case 'between':
             if (c.param && c.paramHigh)
                 return { op: 'between', args: [target, { param: c.param }, { param: c.paramHigh }] }
-            // A date range param reads the stored value's day itself (params.go).
+            // A date range param reads the stored value's day itself.
             if (c.param) return { op: 'between', args: [target, { param: c.param }] }
             return { op: 'between', args: [subject, leaf(c.value), leaf(c.high)] }
         case 'in':
