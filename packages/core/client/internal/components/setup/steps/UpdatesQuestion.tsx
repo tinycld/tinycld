@@ -10,6 +10,7 @@ export const WHAT_THE_SETUP_UPDATES =
 
 interface UpdatesQuestionProps {
     settings: UpdateSettings
+    readAt: number
     /** With apps above it, the question needs its own lead text: the one of the step is about them. */
     hasLead: boolean
     next: () => void
@@ -19,8 +20,8 @@ interface UpdatesQuestionProps {
  * Whether apps update by themselves, and the Continue of the step, which saves the answer. It has no hours: the settings
  * have them. With no change, Continue writes nothing.
  */
-export function UpdatesQuestion({ settings, hasLead, next }: UpdatesQuestionProps) {
-    const form = useUpdateForm(settings, { checksTimes: false, onSaved: next })
+export function UpdatesQuestion({ settings, readAt, hasLead, next }: UpdatesQuestionProps) {
+    const form = useUpdateForm(settings, readAt, { checksTimes: false, onSaved: next })
     return (
         <View className="mt-4">
             <Lead isVisible={hasLead} />
@@ -32,8 +33,9 @@ export function UpdatesQuestion({ settings, hasLead, next }: UpdatesQuestionProp
                 testID="setup-updates-auto"
             />
             <Refusal message={form.refusal} />
+            <Refusal message={form.leftOff} />
             <SetupContinueButton
-                onPress={form.isDirty ? form.save : next}
+                onPress={form.needsSave ? form.save : next}
                 isDisabled={form.isSaving}
             />
             {form.proofDialog}

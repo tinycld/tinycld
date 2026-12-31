@@ -128,7 +128,40 @@ test('a zone that the server refuses names the zone, and the setup can go on', a
     await expect(setupDone(page)).toBeVisible()
 })
 
-test('Skip writes nothing', async ({ page, startSecondServer }) => {
+test('after a lost answer, Continue turns the updates on again', async ({
+    page,
+    startSecondServer,
+}) => {
+    const server = await startSecondServer()
+    await openAppsStep(page, server)
+    await autoSwitch(page).click()
+    await continueSetupStep(page, APPS)
+    await expect(setupDone(page)).toBeVisible()
+    await reopenAppsStep(page)
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+
+    // The server turns them off, and the page gets no answer to that and to each read after it
+    let isCut = false
+    await page.route(`**${SETTINGS_ROUTE}/upgrades.auto`, async route => {
+        isCut = true
+        await route.fetch()
+        return route.abort()
+    })
+    await page.route(`**${SETTINGS_ROUTE}`, route => (isCut ? route.abort() : route.continue()))
+    await autoSwitch(page).click()
+    await continueSetupStep(page, APPS)
+    await expect(page.getByText('The server did not answer.')).toBeVisible()
+    await autoSwitch(page).click()
+    await expect(page.getByText('Automatic updates can be off now. Save again.')).toBeVisible()
+
+    await page.unrouteAll()
+    await continueSetupStep(page, APPS)
+    await expect(setupDone(page)).toBeVisible()
+    await reopenAppsStep(page)
+    await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
+})
+
+test('Skip writes nothing',async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     const writes = watchSettingWrites(page)
     await openAppsStep(page, server)
