@@ -13,7 +13,9 @@ vi.mock('react-native-webview', () => ({ WebView: () => null }))
 Object.assign(TextInput.State, {
     currentlyFocusedInput: () => {
         const focused = document.activeElement
-        return focused instanceof HTMLInputElement ? focused : null
+        return focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
+            ? focused
+            : null
     },
 })
 
@@ -65,6 +67,17 @@ test.each([
     expect(focusInput.isWanted()).toBe(isBefore)
 })
 
+test('on Android, a press takes the focus also with no field, so the keyboard opens before the page is there', async () => {
+    Platform.OS = 'android'
+    const { container } = render(h(EditorFocusInput))
+    await waitFor(() => expect(focusInput.isReady()).toBe(false))
+    act(() => {
+        focusInput.wantForPress()
+    })
+    const hidden = container.querySelector('textarea')
+    await waitFor(() => expect(document.activeElement).toBe(hidden))
+})
+
 test('on Android, the app knows when the window of a menu has the focus', () => {
     Platform.OS = 'android'
     render(h(EditorFocusInput))
@@ -89,7 +102,7 @@ test('the kit knows that the hidden input is no field of the user', () => {
     const { container, getByLabelText } = render(
         h('div', null, h(EditorFocusInput), h(TextInput, { 'aria-label': 'Above' }))
     )
-    const [hidden, field] = container.querySelectorAll('input')
+    const [hidden, field] = container.querySelectorAll('textarea, input')
     expect(field).toBe(getByLabelText('Above'))
     expect(isUserField(hidden)).toBe(false)
     expect(isUserField(field)).toBe(true)

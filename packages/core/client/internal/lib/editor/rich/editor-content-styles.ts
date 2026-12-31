@@ -342,6 +342,11 @@ export const EDITOR_CONTENT_STYLES = `
         0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
+/* Room for a label above the first line. The view that scrolls, and a web view, cut what is above the text. */
+.ProseMirror[data-has-carets] {
+    padding-top: 22px;
+}
+
 /* A remote peer's non-empty selection. Note the class here is NOT one of the
    collaboration-carets__* pair — y-tiptap's defaultSelectionBuilder emits
    ProseMirror-yjs-selection with the background color inline, so this rule only

@@ -1,11 +1,21 @@
 import { userOf } from '@tinycld/core/client/internal/lib/presence-people'
 import { colorForUser } from '@tinycld/core/shared/lib/util/color'
+import { Extension } from '@tiptap/core'
+import { Plugin } from '@tiptap/pm/state'
 import { relativePositionToAbsolutePosition } from '@tiptap/y-tiptap'
 import type { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import * as z from 'zod/mini'
 
 type State = Record<string, unknown>
+
+/** Marks the text of an editor in which other people can have a caret. The style sheet makes room above its first line. */
+export const RoomForCaretNames = Extension.create({
+    name: 'roomForCaretNames',
+    addProseMirrorPlugins: () => [
+        new Plugin({ props: { attributes: { 'data-has-carets': 'true' } } }),
+    ],
+})
 
 /**
  * The awareness that the carets of an editor read. Each client says what it wants about itself, also one that can only

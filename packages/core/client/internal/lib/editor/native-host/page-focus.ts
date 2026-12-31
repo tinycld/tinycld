@@ -15,6 +15,7 @@ interface PageFocusOptions {
         | 'endPresses'
         | 'hasWindow'
         | 'onWindowBack'
+        | 'takeEarly'
     >
     /** The place of the editor in the window, or null when it cannot be measured. */
     place: () => Promise<{ x: number; y: number } | null>
@@ -25,6 +26,8 @@ interface PageFocusOptions {
      * the state is the same: the wait for the page ends only then.
      */
     give: (position: FocusPosition, isFirst: boolean) => void
+    /** What the user typed before the page had the focus. It comes after `give`. */
+    giveEarly: (text: string) => void
 }
 
 /**
@@ -35,7 +38,7 @@ interface PageFocusOptions {
  * The hidden input is wanted from the first request to the end of the focus, with no gap. Each reason for it ends by an
  * event and not by a time: a slow device needs longer than each time that we could choose.
  */
-export function createPageFocus({ input, place, give }: PageFocusOptions) {
+export function createPageFocus({ input, place, give, giveEarly }: PageFocusOptions) {
     let wanted: FocusPosition | null = null
     let requests = 0
     /** The request that waits for the place of the editor. */
@@ -161,6 +164,9 @@ export function createPageFocus({ input, place, give }: PageFocusOptions) {
 
     /** The hidden input lost the focus. When the page did not get it from us, the user went to another input. */
     function noteInputBlur() {
+        // The focus of the page can be known before the blur that came with it
+        const text = isGiven || isFocused ? input.takeEarly() : ''
+        if (text) giveEarly(text)
         if (wanted === null && measured === null && !isGiven) endHold()
     }
 
