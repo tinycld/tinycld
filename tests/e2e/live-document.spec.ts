@@ -475,6 +475,7 @@ test('the server stores the text of the document', async ({ page, startSecondSer
     await typeAtEnd(page, 'Stored text.')
     // The server has all the text when another tab shows it. The empty status does not prove that
     const second = await page.context().newPage()
+    // full load: a new tab has no state of the first one, so its text comes from the server
     await second.goto(`${server.url}${path}`)
     await expect(body(second)).toContainText('Stored text.')
     await second.close()
