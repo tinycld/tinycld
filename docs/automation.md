@@ -232,7 +232,7 @@ the load of the server code, so you see it at the first start.
 |---|---|
 | One `accepts` or `owners` | 2 s |
 | The conditions of one rule for one record | 500 ms |
-| The conditions of all the personal rules of one person for one event | 1 s. The rules share the lower-case copy of a long text, so 100 rules with one search each fit, also with the longest text. A text that repeats one character can still use the time |
+| The conditions of all the personal rules of one person for one event | 1 s. The rules share the lower-case copy of a long text. On a development Mac, one search through 3,490,000 characters of English took about 5 ms, so about 200 searches fit. A text that repeats the first letter of the search takes about 25 ms |
 | One action | 8 s. Stop when `signal` aborts |
 | One transaction | 1 s of CPU time, and 3 s of the clock, so keep `write` short |
 | The texts of one record that starts rules | About 3,490,000 characters of ASCII, 1,490,000 when one of them is no ASCII, or 1,160,000 Chinese ones. Above that, no rule runs: see "An event that is slow" |
