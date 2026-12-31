@@ -423,10 +423,10 @@ interface TableListProps extends Omit<TableRowProps, 'item'> {
 // in its header again and take the focus off the chip that started the run), so the
 // scroll goes back to the top instead. Row keys carry the run: a row of the earlier
 // run (the same row in a new sort) must not pull the new run's scroll back down to
-// it through FlashList's anchor. They also carry the anchor's epoch
-// (useAnchorAwayFromTop), so no anchor taken before the anchor last turned on matches
-// a row.
-function useNewRunAtTop(runKey: string, anchorEpoch: number) {
+// it through FlashList's anchor. They change with nothing else: with new keys,
+// FlashList can draw a row in the element of another row, and the focus stays in
+// that element.
+function useNewRunAtTop(runKey: string) {
     const listRef = useRef<FlashListRef<VisibleRow>>(null)
     const shownKey = useRef(runKey)
     useLayoutEffect(() => {
@@ -434,23 +434,12 @@ function useNewRunAtTop(runKey: string, anchorEpoch: number) {
         shownKey.current = runKey
         listRef.current?.scrollToOffset({ offset: 0, animated: false })
     }, [runKey])
-    const keyExtractor = useCallback(
-        (item: VisibleRow) => `${runKey}:${anchorEpoch}:${item.row.id}`,
-        [runKey, anchorEpoch]
-    )
+    const keyExtractor = useCallback((item: VisibleRow) => `${runKey}:${item.row.id}`, [runKey])
     return { listRef, keyExtractor }
 }
 
 const ANCHOR_AT_TOP = { disabled: true }
 const ANCHOR_AWAY_FROM_TOP = { disabled: false }
-
-interface AnchorState {
-    isAtTop: boolean
-    /** Counts the times the anchor turned on: a part of every row key. */
-    epoch: number
-}
-
-const ANCHOR_START: AnchorState = { isAtTop: true, epoch: 0 }
 
 // FlashList keeps the row in view in place when rows are added above it. A live
 // re-run of the same run (same runKey) needs that while the reader is scrolled down,
@@ -459,25 +448,17 @@ const ANCHOR_START: AnchorState = { isAtTop: true, epoch: 0 }
 // at the top, showing them. Only offset 0 is the top: there the browser's own scroll
 // anchoring does nothing, and at any other offset FlashList's anchor is on and turns
 // the browser's off.
-// FlashList keeps the row it last anchored while its anchor is off, and corrects
-// against it when the anchor turns on: after a re-run added rows at the top, that
-// would jump the list down past them. So each time the anchor turns on, the epoch
-// in the row keys (useNewRunAtTop) changes in the same render: the old anchor's key
-// matches no row, FlashList corrects nothing, and it anchors the row in view now.
+// Our fork of FlashList forgets its anchored row while its anchor is off. So rows
+// that a re-run added at the top do not move the list when the anchor turns on.
 // The state changes only when the reader leaves or reaches the top, so a scroll does
 // not redraw the list.
 function useAnchorAwayFromTop() {
-    const [anchor, setAnchor] = useState(ANCHOR_START)
+    const [isAtTop, setIsAtTop] = useState(true)
     const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-        const isAtTop = e.nativeEvent.contentOffset.y <= 0
-        setAnchor(shown => {
-            if (shown.isAtTop === isAtTop) return shown
-            const epoch = isAtTop ? shown.epoch : shown.epoch + 1
-            return { isAtTop, epoch }
-        })
+        setIsAtTop(e.nativeEvent.contentOffset.y <= 0)
     }, [])
-    const maintainVisibleContentPosition = anchor.isAtTop ? ANCHOR_AT_TOP : ANCHOR_AWAY_FROM_TOP
-    return { onScroll, maintainVisibleContentPosition, anchorEpoch: anchor.epoch }
+    const maintainVisibleContentPosition = isAtTop ? ANCHOR_AT_TOP : ANCHOR_AWAY_FROM_TOP
+    return { onScroll, maintainVisibleContentPosition }
 }
 
 // What both list variants give FlashList: the rows, the sticky rows, the rows'
@@ -504,8 +485,8 @@ function useTableListProps({
         () => ({ columns, layout, format, onToggleGroup, links, rows }),
         [columns, layout, format, onToggleGroup, links, rows]
     )
-    const { onScroll, maintainVisibleContentPosition, anchorEpoch } = useAnchorAwayFromTop()
-    const { listRef, keyExtractor } = useNewRunAtTop(runKey, anchorEpoch)
+    const { onScroll, maintainVisibleContentPosition } = useAnchorAwayFromTop()
+    const { listRef, keyExtractor } = useNewRunAtTop(runKey)
     return {
         ref: listRef,
         data: rows,

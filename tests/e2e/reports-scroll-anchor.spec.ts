@@ -6,6 +6,7 @@ import {
     chooseOption,
     holdRuns,
     listScroller,
+    openReportStub,
     openReportsHub,
     SALES_SOURCE,
     saveNewReport,
@@ -355,6 +356,53 @@ function jumps(frames: Frame[]): Jumps {
 }
 
 test.describe('scroll position on web', () => {
+    test('a row keeps the focus when the list leaves the top', async ({ p }) => {
+        await groupedByDay(p)
+        const row = rowOf(p, dayOf(10))
+        await row.focus()
+        const last = rowOf(p, dayOf(GROUPS - 1))
+        await expect(last).not.toBeAttached()
+        await toTop(rowOf(p, dayOf(25)))
+        // The list draws the last row only in its render after the scroll
+        await expect(last).toBeAttached()
+        await expect(row).toBeFocused()
+    })
+
+    test('a new first row at the top does not move the list when it leaves the top', async ({
+        freshMember,
+    }) => {
+        const p = freshMember.page
+        const team = await seedAnchorSales(p)
+        const other = await p.context().newPage()
+        await other.goto('/a/settings')
+        await openReportStub(other)
+        await groupedByDay(p)
+        // The list holds a row only away from the top, so it goes away and back first
+        const list = await listScroller(rowOf(p, dayOf(0)))
+        await toTop(rowOf(p, dayOf(25)))
+        await expect(rowOf(p, dayOf(GROUPS - 1))).toBeAttached()
+        await list.evaluate(scroller => scroller.scrollTo(0, 0))
+        await expect(rowOf(p, dayOf(0))).toBeInViewport()
+        await seedStub(other, {
+            sales: [{ team, customer: 'Earlier', amount: 1, cost: 1, quantity: 1, day: dayOf(-1) }],
+        })
+        // A report runs again when the app comes back to the foreground
+        await p.evaluate(() => {
+            document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+        })
+        await expect(rowOf(p, dayOf(-1))).toBeInViewport()
+        const offsets = await list.evaluate(async scroller => {
+            const found: number[] = []
+            scroller.scrollBy(0, 30)
+            for (let i = 0; i < 30; i++) {
+                await new Promise(requestAnimationFrame)
+                found.push(scroller.scrollTop)
+            }
+            return found
+        })
+        expect(offsets).toEqual(offsets.map(() => 30))
+    })
+
     test('rows opening above a still list keep the row in view in place', async ({
         freshMember,
     }) => {
