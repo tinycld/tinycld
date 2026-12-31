@@ -158,7 +158,10 @@ for (const [when, pow] of [
         if (pow) await waitForChallenge(visitor)
         await page.getByTestId('web-form-enabled').click()
         await savePublication(page)
-        const answer = answerOfSubmit(visitor)
+        // With proof of work, a Send can ask for a proof again first, and then its refusal is the answer
+        const answer = visitor.waitForResponse(response =>
+            /\/(challenge|submit)$/.test(response.url())
+        )
         await sendOf(visitor).click()
         await answer
         await expect(visitor.getByTestId('web-form-gone')).toHaveText('This form is not available.')
