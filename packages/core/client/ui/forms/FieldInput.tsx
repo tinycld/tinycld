@@ -10,14 +10,15 @@ import type {
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import {
     type Control,
-    Controller,
     NumberInput,
     RadioInput,
     SelectInput,
     TextAreaInput,
     TextInput,
     Toggle,
+    useController,
 } from '@tinycld/core/client/ui/form'
+import { FieldCellContext, useFocusOnError } from '@tinycld/core/client/ui/form/use-field-focus'
 import type { CustomKind, FormField, SelectOption } from '@tinycld/core/shared/lib/forms/definition'
 import { resolveFragment } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -27,7 +28,7 @@ import {
     tableColumnsOf,
 } from '@tinycld/core/shared/lib/forms/values'
 import { CheckSquare, Square } from 'lucide-react-native'
-import type { ComponentType, ReactElement } from 'react'
+import { type ComponentType, type ReactElement, use } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { Pressable, Text, View } from 'react-native'
 import { type FieldKindProps, fieldKinds } from './field-kinds'
@@ -75,15 +76,10 @@ function Uncontrolled<T>({
     control: Control<FormValues>
     render: (value: T, onChange: (v: T) => void, isInvalid: boolean) => ReactElement
 }) {
-    return (
-        <Controller
-            control={control}
-            name={name}
-            render={({ field, fieldState }) =>
-                render(field.value as T, field.onChange, fieldState.invalid)
-            }
-        />
-    )
+    const { field, fieldState } = useController({ name, control })
+    const cellRef = use(FieldCellContext)
+    useFocusOnError(field, () => cellRef?.current ?? null)
+    return render(field.value as T, field.onChange, fieldState.invalid)
 }
 
 function CheckboxRow({

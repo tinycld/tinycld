@@ -107,6 +107,7 @@ test('adds, moves and deletes fields, and keeps the key of a field', async ({ pa
     await properties(page).getByTestId('form-option-add').click()
     await expect(propControl(page, 'options.1.value')).toHaveValue('option_1')
     await expect(propControl(page, 'options.2.value')).toHaveValue('option_3')
+    await expect(properties(page).getByTestId('form-option-add')).toBeFocused()
     await button(page, 'Move option Option 1 down').first().click()
     await expect(propControl(page, 'options.0.value')).toHaveValue('option_1')
     await expect(button(page, 'Remove option Option 3')).toBeVisible()
@@ -114,6 +115,10 @@ test('adds, moves and deletes fields, and keeps the key of a field', async ({ pa
     // A draft that is not valid keeps the last canvas
     await propControl(page, 'options.0.value').fill('')
     await expect(canvas(page).getByTestId('form-field-severity')).toBeVisible()
+    // The save refuses it, and brings the user to it
+    await page.getByTestId('form-save').click()
+    await expect(propControl(page, 'options.0.value')).toBeFocused()
+    await expect(propControl(page, 'options.0.value')).toBeInViewport({ ratio: 1 })
     await propControl(page, 'options.0.value').fill('option_1')
 
     // A drop on the place of the field changes nothing
@@ -382,6 +387,8 @@ test('builds a formula from its parts', async ({ page }) => {
     await number('root').fill('12,5')
     await page.getByTestId('form-save').click()
     await expect(page.getByTestId(`${formula}-error`)).toHaveText('Enter a number')
+    const focused = page.getByTestId('form-properties').locator(':focus')
+    await expect(focused).toHaveAttribute('data-testid', new RegExp(`^${formula}-root`))
     await expect(number('root')).toHaveValue('12,5')
     await number('root').fill('2.5')
     await propControl(page, 'decimals').fill('')

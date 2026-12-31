@@ -2,9 +2,10 @@ import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
-import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
 import { LiveNoteText } from './LiveNote'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -81,6 +82,8 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const focusRef = useFieldFocus<ViewInstance>(field)
+    const focused = options.find(option => option.value === field.value) ?? options[0]
 
     const { note, noteId: shownNoteId } = useInputNote({
         name,
@@ -121,6 +124,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                     return (
                         <Pressable
                             key={option.value}
+                            ref={option === focused ? focusRef : undefined}
                             accessibilityLabel={option.label}
                             onPress={() => choose(option.value)}
                             onKeyDown={pressOnSpace}

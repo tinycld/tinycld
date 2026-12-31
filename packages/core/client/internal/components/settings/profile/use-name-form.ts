@@ -37,6 +37,8 @@ export function useNameForm(profile: Profile) {
         // A text that the user typed and that is not saved stays
         values: { name: shown },
         resetOptions: { keepDirtyValues: true },
+        // It saves when the user leaves the field, and must not take them back
+        shouldFocusError: false,
     })
     // `reset` takes `resetOptions` too, and would keep the spaces that the user typed
     const show = (name: string) => reset({ name }, { keepDirtyValues: false })

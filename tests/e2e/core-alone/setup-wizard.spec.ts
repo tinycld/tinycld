@@ -238,6 +238,33 @@ test('after Skip and a Back, the focus is on the heading, and Space does not ski
     await expect(setupStep(page, WORKSPACE)).toBeVisible()
 })
 
+// The step does not fit in these low windows, as on a phone with its keyboard open
+for (const viewport of [
+    { width: 1280, height: 360 },
+    { ...PHONE, height: 420 },
+]) {
+    test(`Continue far below a bad name goes to the name, at ${viewport.width} px`, async ({
+        page,
+        startSecondServer,
+    }) => {
+        const server = await startSecondServer()
+        await openSetup(page, server)
+        await page.setViewportSize(viewport)
+        const name = setupWorkspaceName(page)
+        await name.fill('')
+        const next = setupStep(page, WORKSPACE).getByTestId(SETUP_CONTINUE_TEST_ID)
+        await next.scrollIntoViewIfNeeded()
+        await expect(name).not.toBeInViewport()
+        await next.click()
+        await expect(name).toBeFocused()
+        await expect(name).toBeInViewport({ ratio: 1 })
+        await expect(page.getByText('Enter a name')).toBeVisible()
+        await page.keyboard.type('Harbor Dental')
+        await continueSetupStep(page, WORKSPACE)
+        await expect(setupDone(page)).toContainText('Harbor Dental')
+    })
+}
+
 test('a step whose file does not come does not stop the setup', async ({
     page,
     startSecondServer,

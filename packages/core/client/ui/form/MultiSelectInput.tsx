@@ -2,12 +2,13 @@ import { pressOnSpace } from '@tinycld/core/client/internal/lib/press-on-space'
 import { describedBy, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Check } from 'lucide-react-native'
-import { useId } from 'react'
+import { type Ref, useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
-import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
 import { FieldError } from './FieldError'
 import { LiveNoteText } from './LiveNote'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -43,6 +44,7 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const focusRef = useFieldFocus<ViewInstance>(field)
     const { note, noteId } = useInputNote({
         name,
         label,
@@ -63,9 +65,10 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
                 {...groupA11y(label, !!error, describedBy(error ? errorId : undefined, noteId))}
                 className="flex-col gap-1"
             >
-                {options.map(option => (
+                {options.map((option, index) => (
                     <MultiSelectRow
                         key={option.value}
+                        ref={index === 0 ? focusRef : undefined}
                         label={option.label}
                         isChecked={selected.includes(option.value)}
                         onPress={() => onToggle(option.value)}
@@ -81,10 +84,12 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
 }
 
 function MultiSelectRow({
+    ref,
     label,
     isChecked,
     onPress,
 }: {
+    ref?: Ref<ViewInstance>
     label: string
     isChecked: boolean
     onPress: () => void
@@ -93,6 +98,7 @@ function MultiSelectRow({
     const boxClass = isChecked ? 'border-primary bg-primary' : 'border-border bg-transparent'
     return (
         <Pressable
+            ref={ref}
             accessibilityRole="checkbox"
             accessibilityLabel={label}
             accessibilityState={{ checked: isChecked }}

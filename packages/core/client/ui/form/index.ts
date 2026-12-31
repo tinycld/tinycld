@@ -6,7 +6,6 @@ export {
     type FieldErrors,
     type FieldValues,
     type Path,
-    useFieldArray,
     useWatch,
 } from 'react-hook-form'
 export { ButtonGroup, type ButtonGroupProps, type SelectOption } from './ButtonGroup'
@@ -21,5 +20,5 @@ export { SelectInput, type SelectInputProps } from './SelectInput'
 export { TextAreaInput, type TextAreaInputProps } from './TextAreaInput'
 export { TextInput, type TextInputProps } from './TextInput'
 export { Toggle, type ToggleProps } from './Toggle'
-export { Controller, useController, useForm } from './use-form'
+export { Controller, useController, useFieldArray, useForm } from './use-form'
 export { useFormErrors } from './use-form-errors'

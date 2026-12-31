@@ -88,6 +88,8 @@ function OpenPeriodBody({ def, value, resolved, onApply }: BodyProps) {
         resolver: zodResolver(periodSchema(def)),
         mode: 'onChange',
         defaultValues: periodDefaults(value, resolved),
+        // Each typed day applies, and the user can still be in the other one
+        shouldFocusError: false,
     })
     const [preset, from, to] = useWatch({ control: form.control, name: ['preset', 'from', 'to'] })
     const errors = form.formState.errors

@@ -131,6 +131,8 @@ test.describe('Rules', () => {
         await expect(summary).toBeVisible()
         await expect(builder(page)).toContainText('Name is required')
         await expect(builder(page)).toContainText('Trigger is required')
+        await expect(nameInput(page)).toBeFocused()
+        await expect(nameInput(page)).toBeInViewport({ ratio: 1 })
 
         await button(builder(page), 'Cancel').click()
         await expect(builder(page)).toHaveCount(0)

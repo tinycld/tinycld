@@ -4,6 +4,7 @@ import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
 import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
 import { type Control, useController, useWatch } from '@tinycld/core/client/ui/form'
+import { FieldCellContext, useFocusOnError } from '@tinycld/core/client/ui/form/use-field-focus'
 import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
 import type { HostRowKind } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
@@ -15,7 +16,7 @@ import {
     replaceRows,
 } from '@tinycld/core/shared/lib/forms/table-rows'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { use, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
 import { type HostInstance, Platform } from 'react-native'
 
@@ -191,6 +192,21 @@ export function useTableField(input: UseTableFieldInput) {
         textEntries.current.add(ownKey(key))
         return refFor(ownKey(key))
     }
+    // A submit found a bad value: the first wrong cell, or the field around the table when the table itself is wrong
+    const cellRef = use(FieldCellContext)
+    useFocusOnError(field, () => {
+        for (const [index, row] of rows.entries()) {
+            const wrong = editableKeysOf(row).find(
+                key => control.getFieldState(`${name}.${index}.${key}`).invalid
+            )
+            if (wrong === undefined) continue
+            const key = cellKey(row.id, wrong)
+            const own = targets.current.get(ownKey(key))
+            const target = own ?? targets.current.get(key)
+            if (target) return target
+        }
+        return cellRef?.current ?? null
+    })
     const applyPendingFocus = () => {
         const request = pendingFocus.current
         if (!request || request.rowIds !== null) return
