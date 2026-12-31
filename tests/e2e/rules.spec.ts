@@ -863,8 +863,33 @@ test.describe('Rules', () => {
         await expect.poll(order).toEqual(['Third', 'First', 'Second'])
 
         // The same without a drag
+        const before = saves.length
         await button(page, 'Move Third down').click()
         await expect.poll(order).toEqual(['First', 'Third', 'Second'])
+        await expect.poll(() => saves.length).toBeGreaterThan(before)
+    })
+
+    // The server refuses a write whose checks take too long, such as a new order of very many rules
+    test('a new order that the server has no time for says so, and the old order is back', async ({
+        page,
+        newMember,
+    }) => {
+        const writes = await holdWrites(page)
+        const { email, password } = await newMember('member')
+        await loginAs(page, email, password)
+        await openRules(page)
+        for (const name of ['First', 'Second']) await createManualRule(page, name)
+        const order = async () =>
+            (await rows(page).allInnerTexts()).map(text => text.trim().split('\n')[0])
+        await expect.poll(order).toEqual(['First', 'Second'])
+
+        writes.start()
+        await button(page, 'Move Second up').click()
+        await expect.poll(order).toEqual(['Second', 'First'])
+        await writes.refuse('hook_timeout')
+
+        await expect(page.getByText('The server took too long and changed nothing.')).toBeVisible()
+        await expect.poll(order).toEqual(['First', 'Second'])
     })
 
     test('PickMenu: arrow keys, Enter and Escape', async ({ page }) => {
