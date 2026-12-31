@@ -32,6 +32,8 @@ export interface MatcherContext {
      * way; see `handleKey` (dispatch.ts).
      */
     only?: 'scoped' | 'global'
+    /** The key is held, and this is not its first press. */
+    isRepeat?: boolean
 }
 
 /**
@@ -189,7 +191,7 @@ export function createMatcher() {
         const exact = findExactMatch(candidate, ctx)
         if (exact) {
             reset()
-            exact.run({ keys: candidate })
+            if (!(ctx.isRepeat && exact.isOncePerPress)) exact.run({ keys: candidate })
             return true
         }
 

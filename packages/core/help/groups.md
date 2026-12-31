@@ -25,6 +25,8 @@ not come back to them with a new role.
 5. In **Add a person**, type a part of a name or an email.
 6. Choose **Add** next to the person.
 
+A name has 100 characters at most, and a description 500.
+
 To change the name or the description, open the group and choose **Edit group**.
 
 ## Remove a person from a group
@@ -64,6 +66,9 @@ You can change the role or remove the group in the same place.
 
 The members lose all that is shared with the group. They keep what is shared
 with them directly.
+
+A delete of a large group goes in parts. If it stops before the end, the group
+has fewer members. Choose **Delete** again to go on.
 
 If an app needs the group, you see the message **This group is in use**. Remove
 the group from that app first.

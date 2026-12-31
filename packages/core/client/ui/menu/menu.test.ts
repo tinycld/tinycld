@@ -80,6 +80,29 @@ describe('Menu (web)', () => {
         expect(getByTestId('no').getAttribute('aria-disabled')).toBe('true')
     })
 
+    // The page below has one-key shortcuts, which it reads on `window`
+    it('keeps each printable key from the page below, also one that no row starts with', () => {
+        const { getByTestId } = render(
+            h(
+                Menu,
+                {
+                    isOpen: true,
+                    onOpenChange: noop,
+                    anchor: { x: 10, y: 10 },
+                    presentation: 'popover',
+                },
+                h(Menu.Item, { label: 'Rename', onSelect: noop, testID: 'rename' })
+            )
+        )
+        const seen = vi.fn()
+        const listen = (event: KeyboardEvent) => seen(event.key)
+        window.addEventListener('keydown', listen)
+        for (const key of ['r', 'z', '/', ' ']) fireEvent.keyDown(getByTestId('rename'), { key })
+        fireEvent.keyDown(getByTestId('rename'), { key: 's', metaKey: true })
+        window.removeEventListener('keydown', listen)
+        expect(seen.mock.calls).toEqual([['s']])
+    })
+
     it('moves focus with the arrow keys, wrapping, and skips disabled rows', () => {
         const { container } = render(
             h(

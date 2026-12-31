@@ -21,6 +21,8 @@ export function useInviteLink(userId: string, first: MemberLink | undefined, lin
     }
     const makeLink = useMutation({
         mutationKey: ['members', 'new-invite-link'],
+        // The answer is a secret, which must not stay in the cache after the drawer
+        gcTime: 0,
         mutationFn: async () =>
             linkOf(await inviteStep(auth => auth.admin.inviteAgain(userId)), null),
         onSuccess: showLink,

@@ -3,6 +3,8 @@ import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { isGone, saved, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
+import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
+import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import schema from '@tinycld/core/schema'
@@ -17,7 +19,7 @@ const useAccessRows = () => usePackage('core').collection(schema.org_pkg_access)
 export function useMemberPackages({ id, role }: { id: string; role?: string }) {
     const access = useAccessRows()
     const installed = usePackages()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+    const { data, isReady, isLoadingError, isCrashed, collection } = useLiveQuery({
         queryKey: ['package-access', id],
         query: q => q.from({ row: access }).where(({ row }) => eq(row.user, id)),
     })
@@ -30,7 +32,10 @@ export function useMemberPackages({ id, role }: { id: string; role?: string }) {
             return { name, label: nav?.label ?? name, choice, defaultLevel: defaultAccessOf(role) }
         })
         .sort((a, b) => a.label.localeCompare(b.label))
-    return { packages, isReady, isError: isLoadingError || isCrashed }
+    const retry = () => {
+        reloadQuery(access, collection).catch(error => logFailure('core.package-access', error))
+    }
+    return { packages, isReady, isError: isLoadingError || isCrashed, retry }
 }
 
 export type MemberPackage = ReturnType<typeof useMemberPackages>['packages'][number]

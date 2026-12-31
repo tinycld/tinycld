@@ -95,6 +95,8 @@ test('the last label can be changed and deleted, and the focus follows it', asyn
     ]) {
         await page.setViewportSize(viewport)
         await openLabels(page)
+        // The count is 0 until the list has drawn
+        await expect(rows(page).first()).toBeVisible()
         expect(await rows(page).count()).toBeLessThan(60)
 
         await scrollTo(page, row(page, last))

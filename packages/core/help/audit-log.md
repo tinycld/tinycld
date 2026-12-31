@@ -15,9 +15,9 @@ Only an owner or an admin can open the audit log. Nobody can change it.
 
 Each row has the person, the action, the type of the record, its name and the time. The time is in the time zone of your device.
 
-- **System** made a change that no person started.
+- **System** made a change that no person started. When a person becomes a guest, the app removes them from their groups. These changes also show **System**, so their entries do not name who changed the role.
 - **Unknown person** is a person that the server did not find.
-- A deleted person keeps the name that they had at the time of the change. **Deleted person** had no name.
+- A deleted person still shows by name. A person who never had a name shows as **Deleted person**, also in the details of a change.
 - **Hidden** is a value that the log does not show, for example a password. **Empty** is a field with no value.
 - The log shows only the start of a long text. When only the end changed, the old and the new value look the same.
 - A personal label or a personal rule shows with no name, because only its owner can see it.
@@ -26,6 +26,7 @@ Some changes have the name of a person who did not make them in their own sessio
 
 - **with an API token:** a program made the change with a token of the person.
 - **by an administrator who worked as this person:** a person who manages the server made the change.
+- **in a session that an app started:** an app made the change in a session that it started for the person.
 
 Changes from before this version do not have these texts.
 

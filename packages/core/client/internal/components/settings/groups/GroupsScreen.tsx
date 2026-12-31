@@ -20,7 +20,7 @@ export function GroupsScreen() {
 }
 
 function GroupManager() {
-    const { groups, isReady, isError } = useGroups()
+    const { groups, isReady, isError, retry } = useGroups()
     // Two, so that the new group does not change the `key` of the form: the form must close, and not go away with its focus
     const form = useDialogs('create')
     const drawer = useDialogs<'group', string>('group')
@@ -57,6 +57,7 @@ function GroupManager() {
                 groups={groups}
                 isReady={isReady}
                 isError={isError}
+                onRetry={retry}
                 onOpen={openGroup}
                 openedRow={openedRow}
                 openedId={groupId}
