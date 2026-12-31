@@ -656,6 +656,9 @@ test('a source that gives only its currency also has its watched collections in 
     expect(closed.topics).toEqual(['zoo/meals', 'zoo/settings'])
     const open = await setUp(spec, { entries, options: { expandAll: true } }).run()
     expect(open.topics).toEqual(['zoo/meals', 'zoo/pens', 'zoo/settings'])
+    const quiet = entries.with(1, { ...entries[1], notLive: true })
+    const byHand = await setUp(spec, { entries: quiet }).run()
+    expect(byHand).toMatchObject({ topics: [], manual: true })
 })
 
 describe('the largest number that a cell shows', () => {
