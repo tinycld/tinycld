@@ -18,6 +18,9 @@ export class TooSlowError extends Error {
     override name = 'TooSlowError'
 }
 
+/** The texts of one record in lower case, by the key of the field, each with the value that it is made of. */
+export type FoldedTexts = Map<string, { value: unknown; text: string }>
+
 /** What the search in a text needs. */
 interface TextSearch {
     foldedOf: (key: string) => string
@@ -31,19 +34,22 @@ interface TextSearch {
  *
  * `isLate` is asked before each condition and during the search of a long text. When it says yes, the evaluation throws
  * a `TooSlowError`.
+ *
+ * Give the same `made` for each rule of one record, so that they share the texts in lower case.
  */
 export function evaluateConditions(
     ast: ConditionsAst,
     fields: ExposedFields | null,
     now: number,
-    isLate: () => boolean = () => false
+    isLate: () => boolean = () => false,
+    made: FoldedTexts = new Map()
 ): boolean {
     if (ast.groups.length === 0) return true
     if (!fields) return false
     const checkTime = () => {
         if (isLate()) throw new TooSlowError()
     }
-    const search = { foldedOf: foldedTexts(fields), checkTime }
+    const search = { foldedOf: foldedTexts(fields, made), checkTime }
     return combine(
         ast.match,
         ast.groups,
@@ -67,12 +73,19 @@ function includesText(text: string, want: string, checkTime: () => void): boolea
     return false
 }
 
-/** The text of a field in lower case. It makes it one time: the text can be long, and many conditions can ask for it. */
-function foldedTexts(fields: ExposedFields) {
-    const made = new Map<string, string>()
+/**
+ * The text of a field in lower case. It makes it one time for all that share `made`: that takes most of the time of a
+ * condition on a long text, and many conditions can ask for it. A field with another value gets another text.
+ */
+function foldedTexts(fields: ExposedFields, made: FoldedTexts) {
     return (key: string) => {
-        const text = made.get(key) ?? fold(fields.get(key)?.value ?? null)
-        made.set(key, text)
+        const value = fields.get(key)?.value ?? null
+        const known = made.get(key)
+        if (known !== undefined && known.value === value) return known.text
+        const lower = fold(value)
+        // A text that is in lower case already needs no second copy in the memory
+        const text = lower === value ? value : lower
+        made.set(key, { value, text })
         return text
     }
 }

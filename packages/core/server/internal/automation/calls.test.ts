@@ -624,7 +624,9 @@ describe('conditions that take too long', () => {
             expect(rules.find(rule => rule.id === id)).toMatchObject({ failed_runs: 1 })
         }
         // These did not run, so they did not fail
-        const noTime = { ...TOO_LONG, error: 'Your other rules used the time for this event.' }
+        const error =
+            'Your other rules used the time for this event. Turn on fewer rules that search in long texts.'
+        const noTime = { ...TOO_LONG, error }
         for (const id of [...slow.slice(2), ownNormal]) {
             expect(all.filter(({ rule }) => rule === id)).toMatchObject([noTime])
             expect(rules.find(rule => rule.id === id)).toMatchObject({ failed_runs: 0 })

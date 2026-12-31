@@ -15,7 +15,12 @@ import {
     type SignedInClient,
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
-import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
+import {
+    addPage,
+    changeCore,
+    makeScratchApp,
+    type ScratchApp,
+} from '@tinycld/core/server/internal/scratch-app'
 import {
     settleJobs,
     startWithJobs,
@@ -25,12 +30,15 @@ import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-si
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const SCHEMA = `
-import { and, bool, collection, defineSchema, eq, json, relation, text, user } from '@ferrobase/client/schema'
+import { and, bool, collection, defineSchema, eq, json, or, relation, text, user } from '@ferrobase/client/schema'
 export default defineSchema({
     notes: collection({
-        fields: { title: text(), body: text(), secret: text(), extra: json(), owner: relation('users'), is_open: bool() },
-        rules: { read: row => eq(row.owner, user.id) },
-        fieldRules: { secret: { read: row => eq(row.is_open, true) } },
+        fields: { title: text(), body: text(), secret: text(), own: text(), extra: json(), owner: relation('users'), reader: relation('users'), is_open: bool() },
+        rules: { read: row => or(eq(row.owner, user.id), eq(row.reader, user.id)) },
+        fieldRules: {
+            secret: { read: row => eq(row.is_open, true) },
+            own: { read: row => eq(row.owner, user.id) },
+        },
     }),
     entries: collection({ fields: { title: text(), answer: text() } }),
     copies: collection({
@@ -68,6 +76,8 @@ provideAutomation(
             { id: 'note-added', label: 'Added', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
             // With no function for the end of a run, so 100 runs do not make 100 more jobs
             { id: 'note-listed', label: 'Listed', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'secret'] },
+            // For two persons, and only one of them reads \`own\`
+            { id: 'note-read', label: 'Read', collection: 'widgets/notes', on: 'create', fields: ['title', 'body', 'own'] },
             // Its function needs a JSON value
             { id: 'note-shared', label: 'Shared', collection: 'widgets/notes', on: 'create', fields: ['title'] },
             // As a form: the answers are no fields of the row, and the function of the trigger gives them
@@ -96,8 +106,10 @@ provideAutomation(
                     title: { type: 'text' },
                     body: { type: 'text' },
                     secret: { type: 'text', hasReadRule: true },
+                    own: { type: 'text', hasReadRule: true },
                     extra: { type: 'json' },
                     owner: { type: 'relation', target: 'users' },
+                    reader: { type: 'relation', target: 'users' },
                     is_open: { type: 'boolean' },
                 },
             },
@@ -107,6 +119,10 @@ provideAutomation(
         triggers: {
             'entry-sent': {
                 fields: ({ record }) => [{ key: 'answer', label: 'Answer', type: 'text', value: record.answer }],
+            },
+            'note-read': {
+                ownerFields: ['owner', 'reader'],
+                owners: record => [record.owner, record.reader],
             },
             'note-shared': {
                 ownerFields: ['owner', 'extra'],
@@ -132,7 +148,7 @@ provideAutomation(
     }
 )
 
-rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret, ofJson = 0 }, ctx) => {
+rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tail = '', title = 'a note', body, secret, own = null, reader = null, ofJson = 0 }, ctx) => {
     if (op === 'get') return kv.get(key)
     if (op === 'two') {
         const textOf = ({ char, count }) => char.repeat(count)
@@ -147,7 +163,7 @@ rpc.define('widgets.probe', async ({ op, key, id, owner, char, count, field, tai
     // With no record back: a large one does not fit in the call, and the write then throws \`written_not_sent\`
     if (op === 'send') return void (await ctx.admin.db.create('widgets/entries', { answer: char.repeat(count) }, { record: false }))
     const extra = ofJson === 0 ? null : { list: ['z'.repeat(ofJson)] }
-    await ctx.admin.db.create('widgets/notes', { id, owner, title, is_open: true, extra, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
+    await ctx.admin.db.create('widgets/notes', { id, owner, reader, own, title, is_open: true, extra, [field]: char.repeat(count) + tail + ' the end.' }, { record: false })
 })
 `
 
@@ -160,6 +176,10 @@ beforeAll(async () => {
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
+    // A slow server has a quarter of the speed, so the rules of a person must fit in a quarter of their time here
+    changeCore(app, 'automation/condition-time.ts', [
+        ['export const OWNER_TIME = 1_000\n', 'export const OWNER_TIME = 250\n'],
+    ])
     // The probe is the code of a package with full authority in a call
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     server = await startWithJobs(() =>
@@ -209,7 +229,15 @@ async function addRule(client: SignedInClient, values: Row) {
 
 async function addNote(
     client: SignedInClient,
-    text: { char: string; count: number; tail?: string; title?: string; ofJson?: number },
+    text: {
+        char: string
+        count: number
+        tail?: string
+        title?: string
+        ofJson?: number
+        own?: string
+        reader?: string
+    },
     field = 'body'
 ) {
     await probe(client, { op: 'add', id: newId(), owner: client.id, field, ...text })
@@ -379,10 +407,71 @@ test('a long Latin text beside a title that is not Latin does not fill the memor
     expect(await runOf(member, rule)).toMatchObject({ error: null, results: [{ status: 'ok' }] })
 })
 
-// The job keeps the plans until its transaction, up to `PLANS_COST`
+/** With a capital in it, the copy in lower case is a second text in the memory. */
+const withCapitals = [
+    { what: 'Latin with capitals', char: 'Ab c', count: Math.floor(MAX_ROW_READ / 12) - 100 },
+    { what: 'Cyrillic with capitals', char: 'Жд', count: Math.floor(MAX_ROW_READ / 16) - 100 },
+]
+
 test.each(
-    longest
-)('the plans of the longest rules fit beside the longest text, $what', async given => {
+    withCapitals
+)('the rules of two persons and of the organization fit beside the longest text, $what', async given => {
+    const [boss, owner, reader] = [
+        await clients.signIn('owner'),
+        await clients.signIn('member'),
+        await clients.signIn('member'),
+    ]
+    const values = {
+        trigger_ref: 'widgets:note-read',
+        conditions: endsWith('body', 'THE END'),
+        actions: [change('nothing')],
+    }
+    const ofOrg = await addRule(boss, { ...values, scope: 'org' })
+    const ofOwner = [await addRule(owner, values), await addRule(owner, values)]
+    const ofReader = [await addRule(reader, values), await addRule(reader, values)]
+    await addNote(owner, { ...given, reader: reader.id })
+    expect(await runOf(boss, ofOrg)).toMatchObject({ matched: true, error: null })
+    for (const [person, rules] of [
+        [owner, ofOwner],
+        [reader, ofReader],
+    ] as const) {
+        for (const rule of rules) {
+            expect(await runOf(person, rule)).toMatchObject({ matched: true, error: null })
+        }
+    }
+    await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: ofOrg }])
+})
+
+test('the rules of a person get no field that only the person before may read', async () => {
+    const [owner, reader] = [await clients.signIn('member'), await clients.signIn('member')]
+    const values = {
+        trigger_ref: 'widgets:note-read',
+        conditions: endsWith('own', 'only mine'),
+        actions: [change('nothing')],
+    }
+    const addTwo = async (person: SignedInClient) => [
+        await addRule(person, values),
+        await addRule(person, values),
+    ]
+    const [ofOwner, ofReader] = [await addTwo(owner), await addTwo(reader)]
+    await addNote(owner, { char: 'x', count: 10, own: 'Only Mine', reader: reader.id })
+    for (const rule of ofOwner) {
+        const run = await runOf(owner, rule)
+        expect(run).toMatchObject({ matched: true, error: null })
+        expect(JSON.stringify(run)).toContain('Only Mine')
+    }
+    for (const rule of ofReader) {
+        const run = await runOf(reader, rule)
+        expect(run).toMatchObject({ matched: false, error: null })
+        expect(JSON.stringify(run)).not.toContain('Only Mine')
+    }
+})
+
+// The job keeps the plans until its transaction, up to `PLANS_COST`
+test.each([
+    ...longest,
+    ...withCapitals,
+])('the plans of the longest rules fit beside the longest text, $what', async given => {
     const member = await clients.signIn('member')
     const actions = [change('nothing'), { ...keep('body'), params: { text: '漢'.repeat(65_000) } }]
     const conditions = endsWith('body', 'the end')
