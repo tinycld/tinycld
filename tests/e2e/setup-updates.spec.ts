@@ -135,7 +135,7 @@ test('after a lost answer, Continue turns the updates on again', async ({
     await openAppsStep(page, server)
     await autoSwitch(page).click()
     await continueSetupStep(page, APPS)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
     await reopenAppsStep(page)
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 
@@ -155,7 +155,7 @@ test('after a lost answer, Continue turns the updates on again', async ({
 
     await page.unrouteAll()
     await continueSetupStep(page, APPS)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
     await reopenAppsStep(page)
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 })

@@ -65,7 +65,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await input(page, 'bucket').fill('crew-backups')
         await input(page, 'accessKeyId').fill('AKEXAMPLE')
         await input(page, 'secretAccessKey').fill('secret-of-the-test')
-        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
+        await askForProof(page, `${SETTINGS_ROUTE}/*`)
         await save(page).click()
         await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
         await page.getByTestId('reauth-submit').click()

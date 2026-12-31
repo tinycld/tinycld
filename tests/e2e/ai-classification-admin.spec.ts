@@ -212,7 +212,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(command(page)).toHaveCount(0)
 
         await keyInput(page).fill('first-key-of-the-test')
-        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
+        await askForProof(page, `${SETTINGS_ROUTE}/*`)
         await saveKey(page).click()
         await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
         await page.getByTestId('reauth-submit').click()

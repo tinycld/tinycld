@@ -82,7 +82,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await input(page, 'security').click()
         await page.getByTestId('mail-security-tls').click()
         // The server asks for the password again, and the save then goes on
-        await askForProof(page, `${SETTINGS_ROUTE}/*`, { ofWrite: true })
+        await askForProof(page, `${SETTINGS_ROUTE}/*`)
         await save(page).click()
         await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
         await page.getByTestId('reauth-submit').click()
@@ -178,7 +178,7 @@ test('a cancelled password in the middle of the writes says what is stored', asy
 }) => {
     const server = await startSecondServer()
     await open(page, server.url)
-    await askForProof(page, `${SETTINGS_ROUTE}/mail.from`, { ofWrite: true })
+    await askForProof(page, `${SETTINGS_ROUTE}/mail.from`)
     await fillServer(page)
     await save(page).click()
     await page.getByTestId('reauth-password').waitFor()
