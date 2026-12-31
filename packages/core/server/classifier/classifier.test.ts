@@ -162,6 +162,8 @@ provideClassification('widgets', {
         const isFirst = before.length === 0
         if (part.mode === 'result throws' || (part.mode === 'result throws one time' && isFirst)) failWith(part)
         if (part.mode === 'result throws for an owner' && user.role === 'owner') failWith(part)
+        if (part.mode === 'archives after a throw' && isFirst) failWith(part)
+        if (part.mode === 'archives after a throw' && !preview) return 'archive'
         if (part.mode === 'result hangs one time' && isFirst) await new Promise(() => {})
         if (part.mode === 'archives one time') return isFirst ? 'archive' : undefined
         if (part.mode === 'gives a text') return 'Archived ' + part.title
@@ -993,6 +995,24 @@ describe('a job that runs again', () => {
         expect(asked).toHaveLength(1)
         expect(await usage()).toMatchObject([{ calls: 1 }])
         expect(await savedOf(id)).toMatchObject([{ label_name: 'Junk', error: null }])
+    })
+
+    test('for `onResult` still gives the real result after a preview took its row', async () => {
+        const id = await start({ subject: SURE, mode: 'archives after a throw' })
+        // Not `finish`: the next try must wait until the preview has its result
+        await server.jobs.idle()
+        expect(await toldOf(id)).toMatchObject([{ preview: false }])
+        await ask({ recordId: id, users: [boss.id], preview: true })
+        await server.jobs.idle()
+        expect(await savedOf(id)).toMatchObject([{ preview: true }])
+        await finish(id, RESULT_FAILS)
+        expect(await toldOf(id)).toMatchObject([
+            { preview: false },
+            { preview: true },
+            { preview: false },
+        ])
+        // The name of the action is not of the row of the preview
+        expect(await savedOf(id)).toMatchObject([{ preview: true, applied_action: null }])
     })
 })
 

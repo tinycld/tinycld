@@ -176,7 +176,9 @@ The steps of core:
   see "What runs one time, and what can run again" in `docs/automation.md`. After an error it runs again, 5 times at most, and then the log has one line. An
   error for one user does not stop the others, and the saved result stays. When a
   newer result of the same record and user is saved, the older one is not given
-  any more.
+  any more. A preview is the exception: a real result whose `onResult` waits for
+  its next try still comes after a preview took its row. `applied_action` then
+  stays empty, because the row is of the preview.
 - **`applied_action`** of the row is what `onResult` gives: the name of what the
   package did by itself, at most 64 characters of `A-Z a-z 0-9 _ . : -`. A later
   run that gives nothing does not remove the name.

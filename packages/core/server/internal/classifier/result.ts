@@ -20,9 +20,9 @@ export interface ResultPayload extends ClassifiedRecord, UserResult {
 /** The user reads it in the row, so it is no free text. */
 const ACTION_NAME = /^[\w.:-]{1,64}$/
 
-/** The saved row of the payload, or null when a newer result took its place: the package then hears of that one only. */
-async function savedRow(db: Pick<Db, 'find'>, payload: ResultPayload) {
-    const { collection, recordId, user, created } = payload
+/** The row that the user has for the record of the payload now. A newer result can have taken it. */
+async function rowOf(db: Pick<Db, 'find'>, payload: ResultPayload) {
+    const { collection, recordId, user } = payload
     const [row] = await db.find('core/classifications', {
         where: {
             collection: { _eq: collection },
@@ -31,7 +31,17 @@ async function savedRow(db: Pick<Db, 'find'>, payload: ResultPayload) {
         },
         limit: 1,
     })
-    return row?.created === created ? row : null
+    return row
+}
+
+/**
+ * Whether the package must still hear of the payload. After a newer real result it hears of that one only. A preview
+ * only shows: it must not take away a real result on which the package did not act yet.
+ */
+async function isWanted(db: Pick<Db, 'find'>, payload: ResultPayload) {
+    const row = await rowOf(db, payload)
+    if (row === undefined) return false
+    return row.created === payload.created || (row.preview === true && !payload.preview)
 }
 
 export async function giveResult({ payload, job, db }: JobContext<ResultPayload>): Promise<void> {
@@ -43,7 +53,7 @@ export async function giveResult({ payload, job, db }: JobContext<ResultPayload>
         return
     }
     const [user] = await activePersons(db, [payload.user])
-    if (user === undefined || (await savedRow(db, payload)) === null) return
+    if (user === undefined || !(await isWanted(db, payload))) return
 
     let action: unknown
     try {
@@ -67,8 +77,10 @@ export async function giveResult({ payload, job, db }: JobContext<ResultPayload>
     }
     await db.transaction(
         async tx => {
-            const row = await savedRow(tx, payload)
-            if (row) await tx.update('core/classifications', row.id, { applied_action: action })
+            const row = await rowOf(tx, payload)
+            // Only on the row of this result: the action is not of the result that took its place
+            if (row?.created !== payload.created) return
+            await tx.update('core/classifications', row.id, { applied_action: action })
         },
         // An own key, so that the writes of the package keep their numbers
         { key: 'classifier-applied-action' }
