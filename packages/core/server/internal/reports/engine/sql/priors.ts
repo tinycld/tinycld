@@ -23,7 +23,8 @@ export type FiltersOf = (table: Table) => FieldFilter[][]
 
 function* tablesIn(shape: Shape): Iterable<Table> {
     if (shape.type === 'table') yield shape
-    const parts = shape.type === 'list' ? shape.items : shape.type === 'text' ? shape.parts : []
+    const textParts = shape.type === 'text' ? shape.parts : []
+    const parts = shape.type === 'list' ? shape.items : textParts
     for (const part of parts) if (isFragment(part)) yield* tablesIn(part.shape)
 }
 

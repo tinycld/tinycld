@@ -8,7 +8,11 @@ interface Filter {
     readonly [key: string]: unknown
 }
 
-const compare = (a: Value, b: Value) => (a === b ? 0 : (a ?? '') < (b ?? '') ? -1 : 1)
+function compare(a: Value, b: Value) {
+    if (a === b) return 0
+    return (a ?? '') < (b ?? '') ? -1 : 1
+}
+
 const TESTS: Readonly<Record<string, (value: Value, given: never) => boolean>> = {
     _eq: (value, given: Value) => value === given,
     _neq: (value, given: Value) => value !== given,

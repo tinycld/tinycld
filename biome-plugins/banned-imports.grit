@@ -1,0 +1,109 @@
+// Flags an import that has a replacement in core, or that the app does not have.
+//
+// It is a plugin and not `noRestrictedImports`: an override of that rule
+// replaces all of its options, so each exception would repeat the whole list.
+// Here each exception is beside its ban. `scripts/banned-imports-rule.test.mjs`
+// has the imports that the rule must know.
+//
+// It does not find a name through `import * as`.
+language js
+
+or {
+    // The wrapper of the stores is the one place that imports the library
+    or {
+        JsModuleSource() as $span where { $span <: r"['\x22]zustand(?:/.*)?['\x22]" },
+        `import($span)` where { $span <: r"['\x22]zustand(?:/.*)?['\x22]" },
+        `require($span)` where { $span <: r"['\x22]zustand(?:/.*)?['\x22]" }
+    } where {
+        $filename <: not r".*/packages/core/client/lib/store\.ts",
+        register_diagnostic(
+            span = $span,
+            message = "Import create, createStore, persist, useShallow and useStore from @tinycld/core/client/lib/store.",
+            severity = "error"
+        )
+    },
+    or {
+        JsModuleSource() as $span where { $span <: r"['\x22](?:expo(?:[-/].*)?|@expo/.*)['\x22]" },
+        `import($span)` where { $span <: r"['\x22](?:expo(?:[-/].*)?|@expo/.*)['\x22]" }
+    } where {
+        register_diagnostic(
+            span = $span,
+            message = "The app has no Expo module: use the module of the root package.json (docs/v1/native-modules.md).",
+            severity = "error"
+        )
+    },
+    // A name of a library: in an import, or passed on by an export
+    or {
+        JsShorthandNamedImportSpecifier() as $spec,
+        JsNamedImportSpecifier() as $spec,
+        JsExportNamedFromSpecifier() as $spec
+    } where {
+        // The name in the library, before a `type` or an `as`
+        $spec <: r"(?s)(?:type\s+)?([A-Za-z0-9_$]+)(?:\s.*)?"($name),
+        $spec <: within or { JsImport(), JsExportNamedFromClause() } as $statement,
+        or {
+            // The overlay engine of core is made from it
+            and {
+                $name <: r"Modal",
+                $statement <: contains r"['\x22]react-native['\x22]",
+                $filename <: not r".*/client/ui/popover/index\.tsx",
+                register_diagnostic(
+                    span = $spec,
+                    message = "Use Dialog, Popover, Menu or Sheet of @tinycld/core/client/ui: core has one engine for each overlay.",
+                    severity = "error"
+                )
+            },
+            // `MarkdownImage` measures a picture before it shows it, which the part of core cannot do. The other files call
+            // only a function of `Image` and show no picture
+            and {
+                $name <: r"Image",
+                $statement <: contains r"['\x22]react-native['\x22]",
+                $filename <: not or {
+                    r".*/client/internal/lib/markdown/MarkdownImage\.tsx",
+                    r".*/client/internal/lib/help/use-help-body\.ts",
+                    r".*/client/internal/lib/help/help-hooks\.test\.ts",
+                    r".*/client/internal/lib/reencode-picture\.native\.ts"
+                },
+                register_diagnostic(
+                    span = $spec,
+                    message = "Show a picture with Image of @tinycld/core/client/components/Image: it keeps a signed file when its address changes.",
+                    severity = "error"
+                )
+            },
+            and {
+                $name <: r"KeyboardAvoidingView",
+                $statement <: contains r"['\x22]react-native['\x22]",
+                register_diagnostic(
+                    span = $spec,
+                    message = "Use KeyboardScrollView of the UI kit for a page with a field.",
+                    severity = "error"
+                )
+            },
+            and {
+                $name <: r"useMutation",
+                $statement <: contains r"['\x22]@tanstack/react-query['\x22]",
+                $filename <: not r".*/client/lib/mutations\.ts",
+                register_diagnostic(
+                    span = $spec,
+                    message = "Use useMutation of @tinycld/core/client/lib/mutations.",
+                    severity = "error"
+                )
+            },
+            and {
+                $name <: r"useYjsDocument",
+                register_diagnostic(span = $spec, message = "Use useDocumentRoom of core.", severity = "error")
+            },
+            // Without the fixtures a spec has no server and no user
+            and {
+                $name <: r"test|expect",
+                $statement <: contains r"['\x22]@playwright/test['\x22]",
+                $filename <: r".*\.spec\.ts",
+                register_diagnostic(
+                    span = $spec,
+                    message = "Import test and expect from the test fixtures: @tinycld/core/e2e-helpers in a package, ./harness/test in core.",
+                    severity = "error"
+                )
+            }
+        }
+    }
+}

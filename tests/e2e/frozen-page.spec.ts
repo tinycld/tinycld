@@ -1074,8 +1074,7 @@ base.describe('the harness', () => {
         await early.goto(server.url)
         await freeze(early, info)
     })
-    base('puts the records with each of these tests, which pass', async ({ browserName }) => {
-        base.skip(browserName !== 'chromium')
+    base('puts the records with each of these tests, which pass', async () => {
         expect(ended.map(({ status }) => status)).toEqual(['passed', 'passed', 'passed'])
         for (const { attachments } of ended) {
             expect(attachments.map(({ name }) => name)).toContain('frozen-page')

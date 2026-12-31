@@ -290,6 +290,11 @@ export const steps = [
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['SQL text of the reports', () => run(process.execPath, ['scripts/sql-text.mjs'])],
+    [
+        'words and help links',
+        () =>
+            run(process.execPath, ['scripts/app-text.mjs', ...(only === undefined ? [] : [only])]),
+    ],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]

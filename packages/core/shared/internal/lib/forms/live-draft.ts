@@ -190,8 +190,10 @@ function outcomeOf(change: SentChange, save: Save, outcomes: Outcomes): Outcome 
             outcome === 'changed' && isMine(id) ? 'notTaken' : outcome,
         ])
     )
-    const rowOf = (c: SentChange) =>
-        c.kind === 'cell' ? c.row : c.kind === 'value' || c.kind === 'order' ? undefined : c.row.id
+    const rowOf = (c: SentChange) => {
+        if (c.kind === 'cell') return c.row
+        return c.kind === 'value' || c.kind === 'order' ? undefined : c.row.id
+    }
     const own = ofSave.get(rowOf(change) ?? '')
     if (own) return own
     const named = new Set(save.changes.map(rowOf))

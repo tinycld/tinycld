@@ -269,7 +269,8 @@ export type IsUsed = (name: Name) => boolean
 
 function addNames(names: Set<string>, { shape }: AnyFragment) {
     if (shape.type === 'alias') names.add(shape.name)
-    const parts = shape.type === 'list' ? shape.items : shape.type === 'text' ? shape.parts : []
+    const textParts = shape.type === 'text' ? shape.parts : []
+    const parts = shape.type === 'list' ? shape.items : textParts
     for (const part of parts) if (isFragment(part)) addNames(names, part)
 }
 

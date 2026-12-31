@@ -1,0 +1,12 @@
+// Flags SQL text that is not a template of a tag. A tag binds each value; a call takes a string, which can hold a
+// value. `biome.json` gives the plugin the server code.
+language js
+
+JsCallExpression(callee = $callee) as $call where {
+    $callee <: r"(?s)(?:(?:.*\.)?sql(?:\.raw)?|.*\.raw)",
+    register_diagnostic(
+        span = $call,
+        message = "Write SQL as a tagged template (sql`…`), which binds each value. Do not give SQL text as a string.",
+        severity = "error"
+    )
+}

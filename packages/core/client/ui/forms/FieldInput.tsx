@@ -254,7 +254,8 @@ export function rendersOwnLabel(
 }
 
 function labelsOf(value: unknown, opts: { value: string; label: string }[]): string {
-    const chosen = Array.isArray(value) ? value : value ? [value] : []
+    const single = value ? [value] : []
+    const chosen = Array.isArray(value) ? value : single
     return chosen.map(v => opts.find(o => o.value === v)?.label ?? String(v)).join(', ')
 }
 

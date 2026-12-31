@@ -50,11 +50,9 @@ vi.mock('one', () => ({
                     ? [file.height, file.width]
                     : [file.width, file.height]
                 const { resize } = options
-                const scale = resize?.width
-                    ? resize.width / width
-                    : resize?.height
-                      ? resize.height / height
-                      : 1
+                let scale = 1
+                if (resize?.width) scale = resize.width / width
+                else if (resize?.height) scale = resize.height / height
                 const size = {
                     width: Math.round(width * scale),
                     height: Math.round(height * scale),
