@@ -230,6 +230,22 @@ test('an upload that fails names the reason and keeps the old file', async ({ pa
     await expectFiles(page, ['second.txt'])
 })
 
+test('a pick after a failed upload keeps the files that failed', async ({ page }) => {
+    await login(page)
+    const name = await openNewWidget(page, { isMultiple: true })
+    await page.route('**/api/files', route =>
+        route.fulfill({ status: 507, json: { error: { code: 'no_space', message: 'full' } } })
+    )
+    await choose(page, [textFile('one.txt'), textFile('two.txt')])
+    await expect(field(page)).toContainText('The server has no space left for this file.')
+
+    await page.unroute('**/api/files')
+    await choose(page, textFile('three.txt'))
+    await expectFiles(page, ['one.txt', 'two.txt', 'three.txt'])
+    await reopen(page, name)
+    await expectFiles(page, ['one.txt', 'two.txt', 'three.txt'])
+})
+
 test('a lost answer makes no second file', async ({ page }) => {
     const writes = await holdWrites(page)
     await login(page)

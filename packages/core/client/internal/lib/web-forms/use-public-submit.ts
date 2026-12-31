@@ -14,6 +14,10 @@ import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pen
 import { solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import { sendFile } from '@tinycld/core/client/internal/lib/web-forms/send-file'
 import {
+    ticketsOfSubmit,
+    type Upload,
+} from '@tinycld/core/client/internal/lib/web-forms/tickets-of-submit'
+import {
     FormGoneError,
     fetchPublicForm,
     type PublicForm,
@@ -144,11 +148,6 @@ interface Ticket {
     at: number
 }
 
-interface Upload {
-    field: string
-    id: string
-}
-
 /**
  * The uploads of one page. A ticket is kept by its submission and the local id of its file, so that a second Send sends
  * only the files that did not arrive. The server takes a ticket only for the submission that it was made for.
@@ -264,16 +263,15 @@ export function usePublicSubmit(o: {
         const content = JSON.stringify({ answers, picked })
         const clientId = ids.of(content)
         const all = picked.flatMap(({ key, ids }) => ids.map(id => ({ field: key, id })))
-        await uploads.send(clientId, all, async () => {
+        const headersOfUpload = async (): Promise<Record<string, string>> => {
             const proof = await pow.fresh()
             const stamped = { 'x-form-stamp': stamp }
             return proof ? { ...stamped, 'x-form-proof': JSON.stringify(proof) } : stamped
-        })
-        const files = Object.fromEntries(
-            picked.map(({ key, ids }) => [
-                key,
-                ids.map(id => uploads.ticketOf(clientId, id)).filter(ticket => ticket !== null),
-            ])
+        }
+        const files = await ticketsOfSubmit(
+            all,
+            id => uploads.ticketOf(clientId, id),
+            () => uploads.send(clientId, all, headersOfUpload)
         )
         // Again: the uploads can take longer than the life of a proof
         const proof = await pow.fresh()

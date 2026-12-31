@@ -2,6 +2,7 @@
 // record, and the field shows it again when they come back.
 import type { PickedFile } from '@tinycld/core/client/file-viewer/picked-file'
 import type { SentCache } from '@tinycld/core/client/internal/lib/forms/record-files'
+import { guardUnload } from '@tinycld/core/client/internal/lib/unload-guard'
 import { create } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
 
@@ -39,6 +40,9 @@ export const useFileUploads = create<FileUploadsState>()(set => ({
             return { uploads: rest }
         }),
 }))
+
+// A closed tab loses each file that is not stored, also the one of a failed upload
+guardUnload(() => Object.keys(useFileUploads.getState().uploads).length > 0)
 
 // An upload that runs would go on with no field to show it, and after it a write in the name of the user before
 resetOnUserChange({

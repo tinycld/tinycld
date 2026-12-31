@@ -4,6 +4,7 @@ import {
     NOT_SAVED_MEANWHILE,
 } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { withoutFilled } from '@tinycld/core/client/internal/lib/forms/missing-values'
+import { type FieldIssue, wrongKeysOf } from '@tinycld/core/client/internal/lib/forms/wrong-keys'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
 import { isRecord } from '@tinycld/core/client/lib/errors'
 import { useFormsOfHost } from '@tinycld/core/client/lib/forms/use-forms-of-host'
@@ -67,7 +68,8 @@ import { pathOfSize, withRecordSizeLimit } from './with-record-size-limit'
  * value, and a save writes the value of the user.
  *
  * `patch()` validates only the changed keys and returns null when one is
- * invalid. It does not mark anything saved: the host writes the result, then
+ * invalid. A form that saves itself leaves out the wrong keys and saves the
+ * others. It does not mark anything saved: the host writes the result, then
  * calls `markSaved(result.written)` in the mutation's `onSuccess`, and gives
  * `onError` to the mutation, whose variables are the result. A host that catches
  * the error itself calls `markFailed(result.written, error)`. After `unknown_outcome` the
@@ -343,7 +345,24 @@ export function useEditFromChoices(
         return false
     }
 
-    const plan = async (by: SavedBy): Promise<PatchResult | null> => {
+    /** The errors of the record as `values` would save it. */
+    const issuesOf = async (def: FormDefinition, values: FormValues): Promise<FieldIssue[]> => {
+        const { known, state, recordOf, sizeProblem } = writeOf(def, values)
+        const schema = withRecordSizeLimit(
+            buildSchema(def, host, state, schemas, recordSchema, recordOf, known),
+            sizeProblem
+        )
+        const { error } = await schema.safeParseAsync(values)
+        return (error?.issues ?? []).map(({ path, message }) => ({
+            key: String(path[0] ?? ''),
+            id: JSON.stringify([path, message]),
+        }))
+    }
+
+    const plan = async (
+        by: SavedBy,
+        onWrong?: (labels: string[]) => void
+    ): Promise<PatchResult | null> => {
         if (!definition) return null
         const reading = live.readLost()
         if (reading && !(await canGoOn(reading, by))) return null
@@ -351,11 +370,8 @@ export function useEditFromChoices(
         const typed = copyValues(live.typed())
         const first = writeOf(definition, typed)
         // No save would ever end the lost change of a field that a rule hides, or that left the form
-        const { known, state, recordOf, dirtyKeys, split, unsaved, sizeProblem } = live.endLost(
-            new Set(first.unsent)
-        )
-            ? writeOf(definition, typed)
-            : first
+        const whole = live.endLost(new Set(first.unsent)) ? writeOf(definition, typed) : first
+        const { known, state, recordOf, dirtyKeys, sizeProblem } = whole
         const schema = buildSchema(definition, host, state, schemas, recordSchema, recordOf, known)
         schemaRef.current = withRecordSizeLimit(schema, sizeProblem)
         // Only the dirty keys are validated: a field an admin tightened later must not
@@ -375,13 +391,27 @@ export function useEditFromChoices(
         // Also when another field stops the save: the check took the message above the form away
         const keys = definition.fields.map(f => f.key)
         sayLostChanges(live.newLostFields(typed, keys))
-        if (!isOk) return null
+        let toWrite = whole
+        if (!isOk) {
+            // A form that saves itself has no button: without this, one wrong field would keep all others unsaved
+            if (by === 'user') return null
+            const wrong = await wrongKeysOf(dirtyKeys, typed, known, values =>
+                issuesOf(definition, values)
+            )
+            if (wrong.size === 0) return null
+            const stored = Object.fromEntries([...wrong].map(key => [key, known[key]]))
+            toWrite = writeOf(definition, { ...typed, ...stored })
+            onWrong?.(definition.fields.filter(f => wrong.has(f.key)).map(f => f.label ?? f.key))
+        }
+        const { split, unsaved } = toWrite
         sayUnsaved(unsaved, typed, by)
-        const written: FormValues = Object.fromEntries(dirtyKeys.map(key => [key, typed[key]]))
-        const tableWrites = tableWritesOf(definition, host, known, split, key =>
+        const written: FormValues = Object.fromEntries(
+            toWrite.dirtyKeys.map(key => [key, typed[key]])
+        )
+        const tableWrites = tableWritesOf(definition, host, toWrite.known, split, key =>
             live.possiblePositions(key, (tables[key] ?? checklists[key])?.positions ?? {})
         )
-        if (dirtyKeys.length > 0)
+        if (toWrite.dirtyKeys.length > 0)
             live.noteSent(known, {
                 written,
                 values: complete(written),
@@ -400,9 +430,20 @@ export function useEditFromChoices(
         /** For `useAutoPatch`: the name of the record in the order of its saves, and the draft that they save. */
         recordKey,
         recordDraft: live.draft,
-        /** A second call at the same time waits for the first and plans after it. `useAutoPatch` gives `'form'`. */
-        patch: (by: SavedBy = 'user') => live.inTurn(() => plan(by)),
-        markSaved: live.noteSaved,
+        /**
+         * A second call at the same time waits for the first and plans after it. `useAutoPatch` gives `'form'`: the
+         * result then has the correct changes only, and `onWrong` gets the labels of the fields that it leaves out.
+         */
+        patch: (by: SavedBy = 'user', onWrong?: (labels: string[]) => void) =>
+            live.inTurn(() => plan(by, onWrong)),
+        markSaved: (written: FormValues) => {
+            const isOfLeft = live.isOfLeftRecord(written)
+            live.noteSaved(written)
+            // The server took a save, so what it refused before is over. A field with no input has no other moment
+            if (isOfLeft) return
+            for (const { key } of definition?.fields ?? [])
+                if (form.getFieldState(key).error?.type === 'server') form.clearErrors(key)
+        },
         markFailed: live.noteFailed,
         /** For `useAutoPatch`: a save from `now` does not send what the server refused with `error` in a save from here. */
         lostSource,

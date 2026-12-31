@@ -175,7 +175,12 @@ function useUpload(props: FileFieldProps, field: FieldFiles | null) {
     }
     return {
         upload,
-        start: (picked: FileUpload['picked']) => start(picked, new Map()),
+        start: (picked: FileUpload['picked']) => {
+            // A field with many files must not lose the ones that failed, and their second try
+            const failed = useFileUploads.getState().uploads[key]
+            if (!props.multiple || failed?.phase !== 'failed') return start(picked, new Map())
+            start([...failed.picked, ...picked], failed.sent)
+        },
         retry: () => upload && start(upload.picked, upload.sent),
         discard: () => useFileUploads.getState().end(key),
     }
