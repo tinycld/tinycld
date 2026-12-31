@@ -165,8 +165,8 @@ export interface LazyEditorProps {
 
 /**
  * Shows a text, and the one editor of the app in its place when someone edits it. It loses no text that is in the editor:
- * each edit ends with a save, a cancel of the user, or a text that is kept. On Android, the keys that come before the
- * editor has the focus go into the text too. On iOS they are lost while the editor goes from one surface to another,
+ * each edit ends with a save, a cancel of the user, or a text that is kept. On Android, most keys that come before
+ * the editor has the focus go into the text too: not those of the first 0.1 to 0.3 s after the press. On iOS they are lost while the editor goes from one surface to another,
  * about 200 ms, because the keyboard has no text to write to (G22).
  *
  * The device has a copy of the text of an open edit. After a reload, a record shows its saved text with a row below it,

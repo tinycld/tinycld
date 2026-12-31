@@ -1,5 +1,4 @@
 import type { Editor } from '@tiptap/core'
-import { Fragment, Slice } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 
 /**
@@ -9,12 +8,48 @@ import type { Transaction } from '@tiptap/pm/state'
 export function createEarlyKeys(editor: Editor) {
     let place: { from: number; to: number } | null = null
 
-    const noteTransaction = ({ transaction: { mapping } }: { transaction: Transaction }) => {
-        if (!place) return
-        // Before a key at this place, and not after it
-        place = { from: mapping.map(place.from, -1), to: mapping.map(place.to, -1) }
+    const noteTransaction = ({ transaction }: { transaction: Transaction }) => {
+        if (!place || !transaction.docChanged) return
+        const { pos, deletedAcross } = transaction.mapping.mapResult(place.from, -1)
+        if (deletedAcross) {
+            // An edit of another person replaces the whole document. Yjs puts the selection back, and knows no other place
+            const { from, to } = transaction.selection
+            place = { from, to }
+        } else {
+            // Before a key at this place, and not after it. That key took the place of the selected text
+            place = { from: pos, to: pos }
+        }
     }
     editor.on('transaction', noteTransaction)
+
+    /** In one step, and with no move of the caret: the keyboard can be in a word that it writes after this place. */
+    function insertLine(line: string, from: number, to: number): number {
+        const tr = editor.state.tr.insertText(line, from, to)
+        editor.view.dispatch(tr.scrollIntoView())
+        return tr.mapping.map(to)
+    }
+
+    /** Each Enter is the one of the editor: a new item in a list, a new line in code. */
+    function insertLines(lines: string[], from: number, to: number): number {
+        const { selection } = editor.state
+        let caret = selection.to
+        const follow = ({ transaction }: { transaction: Transaction }) => {
+            caret = transaction.mapping.map(caret)
+        }
+        editor.on('transaction', follow)
+        if (selection.from !== from || selection.to !== to) {
+            editor.commands.setTextSelection({ from, to })
+        }
+        for (const [i, line] of lines.entries()) {
+            if (i > 0) editor.commands.keyboardShortcut('Enter')
+            if (line) editor.view.dispatch(editor.state.tr.insertText(line))
+        }
+        editor.off('transaction', follow)
+        const end = editor.state.selection.to
+        if (caret !== end) editor.commands.setTextSelection(caret)
+        editor.commands.scrollIntoView()
+        return end
+    }
 
     return {
         /** The host put the caret in the text. */
@@ -26,18 +61,11 @@ export function createEarlyKeys(editor: Editor) {
             // The text can be locked in the meantime
             if (!editor.isEditable) return
             const { from, to } = place ?? editor.state.selection
-            place = null
-            const { tr, doc, schema } = editor.state
             const lines = text.split('\n')
-            const isCode = doc.resolve(from).parent.type.spec.code === true
-            if (lines.length === 1 || isCode) tr.insertText(text, from, to)
-            else {
-                const blocks = lines.map(line =>
-                    schema.nodes.paragraph.create(null, line ? schema.text(line) : null)
-                )
-                tr.replace(from, to, new Slice(Fragment.from(blocks), 1, 1))
-            }
-            editor.view.dispatch(tr.scrollIntoView())
+            const end =
+                lines.length === 1 ? insertLine(text, from, to) : insertLines(lines, from, to)
+            // The app can send the rest later
+            place = { from: end, to: end }
         },
     }
 }

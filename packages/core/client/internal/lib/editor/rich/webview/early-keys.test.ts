@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
+import { encodeUpdate, YJS_UPDATE } from '@tinycld/core/client/lib/editor/rich/webview/protocol'
 import type { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { PageConfig } from './messages'
+import * as Y from 'yjs'
+import type { PageConfig, PageContent } from './messages'
 import { startEditorPage } from './page'
 
 const CONFIG: PageConfig = {
@@ -31,8 +33,10 @@ afterEach(() => {
 const send = (type: string, payload: unknown) =>
     page.receive(JSON.stringify(makeMessage('app', type, payload)))
 
-function start(text: string, config: Partial<PageConfig> = {}): Editor {
-    const content = { is: 'text', format: 'markdown', text }
+const start = (text: string, config?: Partial<PageConfig>) =>
+    startWith({ is: 'text', format: 'markdown', text }, config)
+
+function startWith(content: PageContent, config: Partial<PageConfig> = {}): Editor {
     send('init', { generation: 1, config: { ...CONFIG, ...config }, content })
     const dom: (HTMLElement & { editor?: Editor }) | null = document.querySelector('.ProseMirror')
     if (!dom?.editor) throw new Error('the page has no editor')
@@ -75,6 +79,59 @@ test('an Enter in code is a line of the same code', () => {
     send('typed', '\ntwo')
     expect(code.getText()).toBe('one\ntwo')
     expect(code.state.doc.firstChild?.type.name).toBe('codeBlock')
+})
+
+test('an Enter in a list is a new item, and the keys of the page stay behind it', () => {
+    const editor = start('- one')
+    send('focus', 'end')
+    press(editor, 'o')
+    send('typed', ' a\ntw')
+    expect(editor.getHTML()).toMatch(/<li><p>one a<\/p><\/li><li><p>two<\/p><\/li>/)
+    press(editor, '!')
+    expect(editor.getText()).toContain('two!')
+})
+
+test('the rest of the early keys comes before a key of the page too', () => {
+    const editor = start('Note')
+    send('focus', 'end')
+    send('typed', ' he')
+    press(editor, 'o')
+    send('typed', 'll')
+    expect(editor.getText()).toBe('Note hello')
+})
+
+test('a key of the page that took the place of the selected text stays', () => {
+    const editor = start('one two')
+    editor.commands.setTextSelection({ from: 1, to: 4 })
+    send('focus', 'keep')
+    press(editor, 'x')
+    send('typed', 'si')
+    expect(editor.getText()).toBe('six two')
+})
+
+test('an edit of another person between the focus and the early keys does not move them', () => {
+    const doc = new Y.Doc()
+    const block = new Y.XmlElement('paragraph')
+    const words = new Y.XmlText('Note')
+    block.insert(0, [words])
+    doc.getXmlFragment('prosemirror').insert(0, [block])
+    const editor = startWith({
+        is: 'shared',
+        field: 'prosemirror',
+        state: encodeUpdate(Y.encodeStateAsUpdate(doc)),
+        user: { id: 'u-ann', name: 'Ann', color: '#305500' },
+    })
+    send('focus', 'end')
+    const before = Y.encodeStateVector(doc)
+    const other = new Y.XmlElement('paragraph')
+    other.insert(0, [new Y.XmlText('Other')])
+    doc.getXmlFragment('prosemirror').insert(0, [other])
+    const update = encodeUpdate(Y.encodeStateAsUpdate(doc, before))
+    page.receive(JSON.stringify(makeMessage('yjs', YJS_UPDATE, { update })))
+    expect(editor.getHTML()).toContain('Other')
+    send('typed', ' hel')
+    press(editor, 'lo')
+    expect(editor.getHTML()).toBe('<p>Other</p><p>Note hello</p>')
 })
 
 test('the early keys take the place of the selected text', () => {

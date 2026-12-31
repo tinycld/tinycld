@@ -2103,12 +2103,13 @@ Faults, both corrected and proved on a device:
 
 | Fault | Cause and correction | Proof |
 |---|---|---|
-| **Android: the first keys after a press on a text are lost.** With a keyboard that is open, or a hardware keyboard, a person can meet it | The hidden input had the focus and dropped each key until the page had the focus: 0.13 to 0.19 s, and about 1.7 s in the first edit after a start. In that edit, the load of the editor also kept JS busy before the hidden input got the focus. Now it gets the focus first, also with no other input, so the keyboard opens sooner. It keeps the keys, and the page puts them before the keys that it got itself (`early-keys.ts`) | Letters, spaces and Enter from 0.35 s after the press: complete in the first edit 2 of 2, in the next edit and from a text field 1 of 1 each. The on-screen keyboard, with a load that was held for 14 s: a word in work, Enter and Backspace, 1 of 1 |
+| **Android: the first keys after a press on a text are lost.** With a keyboard that is open, or a hardware keyboard, a person can meet it | The hidden input had the focus and dropped each key until the page had the focus: 0.13 to 0.19 s, and about 1.7 s in the first edit after a start. In that edit, the load of the editor also kept JS busy before the hidden input got the focus. Now it gets the focus first, also with no other input, so the keyboard opens sooner. It keeps the keys, and the page puts them before the keys that it got itself (`early-keys.ts`) | Letters, spaces and Enter from 0.35 s after the press: complete in the first edit 2 of 2, in the next edit and from a text field 1 of 1 each. The on-screen keyboard, with a load that was held for 14 s: a word in work, Enter and Backspace, 1 of 1. After the run, `early-keys.ts` changed: an Enter is now the one of the editor (a new item in a list), and an edit of another person in the same moment does not move the keys. This has unit tests only |
 | **The name above the caret of another person is cut** on the first line, on the web too | The view that scrolls, and the web view, cut what is above the text. Now a shared text has 22 px above its first line | seen on both and in the browser |
 
 Limits that stay:
 
 - A key that comes before the hidden input has the focus, 0.1 to 0.3 s after the press in a debug app, goes into the field that had the focus, or nowhere.
+- Backspace before the page has the focus deletes only early keys, and not the text that was there before.
 - The keyboard writes no capital at the start of these early keys, because it does not see the text of the page.
 - A name near the right side of the text is cut there.
 - On iOS, the software keyboard opens only with the focus of the page, and "hello quick fox" in the first edit was complete, 1 of 1. A hardware keyboard did not run.
