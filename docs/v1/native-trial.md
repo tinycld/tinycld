@@ -2071,11 +2071,14 @@ Simulator iPhone 17, debug binary, `ferrobase dev`, a new data directory, and th
 | The colors of a switch that is off | passed. Contrast to the page: 4.76:1 light, 3.78:1 dark |
 | The list of the elements with an open sheet, drawer, menu or dialog | passed. Only the elements of the layer are in it |
 
-Faults:
+Faults. The corrections ran on the simulator and on an Android emulator (API 37) on the same day:
 
-- **Remove a person:** with the keyboard open, the results of "Find the new owner" are behind the button row. The body of a sheet does not scroll to what is below the field. Android shows only the top of the first result.
-- **The first setup of the authenticator:** the page keeps its scroll place, so the heading "Save your recovery codes" is behind the title bar. On Android, TalkBack then goes to "Back to the settings".
-- **Android, the choice of the new owner:** the search field goes away with the focus of the input, and Android gives that focus to a text of the dialog. The cursor of TalkBack goes with it.
-- **Android, a layer is open and the user starts the app again from its icon:** the keyboard opens with no field on the screen. The hidden input that holds the focus of the layer is the cause. With the list of the recent apps, it does not open.
-- **Android:** the button **Turn off** can show only "Turn".
-- **Members on iOS:** a search with the keyboard open does not scroll to its last rows.
+| Fault | Cause and correction | Proof on a device |
+|---|---|---|
+| **Remove a person:** with the keyboard open, the results of "Find the new owner" are behind the button row | The body of a sheet and of a dialog did not scroll to what is below the field. Now it does, also after a turn of the phone (`internal/components/LayerScrollView.tsx`) | passed on both |
+| **The first setup of the authenticator:** the heading "Save your recovery codes" is behind the title bar. On Android, TalkBack goes to "Back to the settings" | The page keeps its scroll place, and a reader gives no cursor to a view that is out of sight. Now the heading comes into sight, and a scroll of TalkBack in the next 500 ms is taken back (`internal/lib/show-in-scroll.ts`) | TalkBack: 4 of 4. In sight on iOS |
+| **Android, the choice of the new owner:** the cursor of TalkBack goes to another text of the dialog | The search field goes away with the focus. React Native makes each text that changes focusable for a moment (`resetDelegate` in `ReactTextViewManager.updateExtraData`), and Android gives the focus to such a text when no view has it. Now the hidden input of the layer takes the focus first (`holdLayerFocus` in `ui/overlay/focus-holder.tsx`). To wait for the end of the keyboard alone was correct in only 2 of 4 runs | TalkBack: 10 of 10 |
+| **Android, a layer is open and the user starts the app again from its icon:** the keyboard opens with no field on the screen | Android opens it for the hidden input that holds the focus of the layer. Now the app closes it | 5 of 5, and 5 of 5 that a field gets its keyboard back |
+| **Members and the audit log:** a search with the keyboard open does not scroll to its last rows | The list did not make room for the keyboard | passed on both |
+
+Only a real phone can prove: the speech and the cursor of VoiceOver, the offer of a password manager, an authenticator app on the same phone, a push, the airplane mode, and how the drag feels.
