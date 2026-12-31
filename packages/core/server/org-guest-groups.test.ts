@@ -401,6 +401,13 @@ routes.post('/role', async (request, { admin: { db } }) => {
     else await db.update('users', id, { role })
     return Response.json(null)
 }, open)
+// As the job for old entries of the audit log deletes them
+routes.post('/forget', async (request, { admin: { db } }) => {
+    const { id } = await request.json()
+    const entries = await db.find('core/audit_logs', { where: { resource_id: { _eq: id } } })
+    await db.batch(entries.map(entry => ({ delete: 'core/audit_logs', id: entry.id })))
+    return Response.json(entries.length)
+}, open)
 routes.post('/add', async (request, { admin: { db } }) => {
     await db.create('group_members', { ...(await request.json()), id: idOfNow() })
     return Response.json(null)
@@ -515,6 +522,23 @@ routes.post('/add', async (request, { admin: { db } }) => {
         const group = await makeGroup(owner)
         const membership = { ...seat(group, id), id: `7${newId().slice(1)}` }
         await insert(owner, 'group_members', membership)
+        await update(owner, 'user_groups', group, { description: 'locked' })
+        await giveRole(id, 'guest', false)
+        await giveRole(id, 'member', false)
+        await update(owner, 'user_groups', group, { description: null })
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+        expect(await groupsOf(owner, id)).toEqual([])
+    })
+
+    // No id of server code has a time of the future, so a client wrote this row, and its entry is gone
+    test('also when the job for old entries deleted the entry of that membership', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        const group = await makeGroup(owner)
+        const membership = { ...seat(group, id), id: `7${newId().slice(1)}` }
+        await insert(owner, 'group_members', membership)
+        const forgotten = await post('forget', { id: membership.id })
+        expect(await forgotten.json()).toBe(1)
         await update(owner, 'user_groups', group, { description: 'locked' })
         await giveRole(id, 'guest', false)
         await giveRole(id, 'member', false)

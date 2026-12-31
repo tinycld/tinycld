@@ -112,7 +112,7 @@ These parts wait for no gap, and are not built: the start of a demo (G10 is merg
 | 10 | Native: when a layer closes below one that is still open, the control that opened it does not get the cursor of a screen reader back. |
 | 11 | A write of a rule gives no audit entry. The write of an app password does not say so. The `metadata` of `auditEvent` is not cut. |
 | 12 | The id of the last user stays on the device after the server ended the session. |
-| 13 | `core/audit_logs` keeps each entry for ever. |
+| 13 | Void: the owner sets the time (90 days, 1 year, 3 years, never). |
 | 14 | Each update of a user, also a new avatar color, makes each open picker of persons read again. |
 | 15 | More than 10,000 access rows of one user stop the removal of that user (`offboard/account.ts`). |
 | 16 | A press beside the dialog of a new app password closes it, and the password does not show again. |
