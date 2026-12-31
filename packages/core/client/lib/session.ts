@@ -343,8 +343,10 @@ export function subscribeSession(listener: () => void): () => void {
  * the user too. Each sign-out of the app goes through here. It never waits for the network and never rejects.
  *
  * `isEnded` tells later if the server did it. It is true when the server said so, and, without `everywhere`, when the
- * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of a request with no answer (30 seconds). Ferrobase renews the token before the sign-out, to see
- * whose the cookie is, so there are two requests and that can take 60 seconds.
+ * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of a
+ * request with no answer. Ferrobase renews the token before the sign-out, to see whose the cookie is, so there are two
+ * requests: the renewal has 25 seconds (`REFRESH_TIMEOUT_MS`) and the sign-out has 30 (`REQUEST_TIMEOUT_MS`). On web, the
+ * sign-out first waits for a request of this browser that signs in, signs out or renews.
  */
 export async function signOutOf(
     auth: Auth,

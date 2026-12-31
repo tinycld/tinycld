@@ -1202,12 +1202,12 @@ No screen of core uses `LazyEditor` now. Since 2026-12-31, the hidden input give
 | Way | Result | State |
 |---|---|---|
 | The key store answers a read later than the 10 s of Ferrobase, or fails one time | The sign-in form showed for about 1 s or more, and then the app opened | corrected: the form shows only after two failures one after the other. A unit test; not run on a device |
-| The app stops after the server renewed the session, and before it saved the new token | With the next request 10 s after the lost one, the user stays signed in. After 31 s: **signed out for good.** Both in a test with a real server. Also seen on the emulator, with a proxy that held the answer and 2 min 13 s before the next request: the server answered 401, and its session has the end reason `reuse` | open: G114 |
-| The same, two times, and a third start 20 s after the first renewal | Signed out for good, in a test with a real server | open: G114 |
-| The server renews the session, and the answer never comes | The user can be signed out for good: it depends on the time of the network. In a test with a real server, the second request came after 30 s and got 401 | on native, corrected in core for one lost answer: a second request goes out after 15 s beside the first one, and the user stays signed in. Tests with a real server, also with real waits; not run on a device. Open, G114: two lost answers, two requests that are cut fast, and a second request that needs 17 s to reach the server. **On the web, a lost answer can still sign a web user out** |
+| The app stops after the server renewed the session, and before it saved the new token | The next request with the previous token keeps the session | corrected in Ferrobase: G114 |
+| The same, more times in a row | The session stays for some lost answers in a row, and then ends | corrected in Ferrobase: G114 |
+| The server renews the session, and the answer never comes | The client stops the request after 25 s and sends it one more time | corrected in Ferrobase: G114 |
 | The server answers 500, 503, 429, 502 with HTML, or 401 with another code | The session stays, and the app shows that the server does not answer | no defect |
 
-G114 in `FERROBASE-GAPS.md` has the reason. Ferrobase accepted it. Until it merges, core sends a renewal with no answer after 15 s a second time, on native only. This corrects only the case of one answer that is slow or never comes, and it has one known fault: a stopped second request that reaches the server after the 30 s ends a good session. It was forced in two runs in Node, and it is probably rare. iOS has the same code. On the web the token is in a cookie, which the server takes 5 more times and not only one, so two stops do not sign the user out there. The forced starts did not run on iOS or on the web.
+G114 (Ferrobase #172) closed the three first ways. The previous refresh token stays good until the server sees the new one, for at most `auth.refreshPreviousMaxSeconds` (7 days). Ferrobase states these bounds: a phone stays signed in after 3 to 7 lost answers in a row, and a browser after 3 to 23. Core has no second request of its own. These results are from Ferrobase: no forced start ran again with this pin, and none on a device.
 
 ## Safe area
 
