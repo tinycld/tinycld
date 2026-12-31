@@ -129,6 +129,11 @@ test('an admin sees the backups, and no setting', async ({ page, newMember }) =>
     await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
     await expect(input(page, 'schedule')).toHaveCount(0)
     await expect(save(page)).toHaveCount(0)
+    await openSettings(page)
+    await expect(page.getByTestId('settings-link-backups')).toBeVisible()
+    for (const id of ['system-mail', 'system-error-reports', 'system-packages']) {
+        await expect(page.getByTestId(`settings-link-${id}`)).toHaveCount(0)
+    }
 })
 
 const SETS = {
