@@ -196,7 +196,11 @@ test('a loss of the connection keeps the text, and the save works when it is bac
     await setupWorkspaceName(page).fill('Harbor Dental')
     await down.start()
     const next = setupStep(page, WORKSPACE).getByTestId(SETUP_CONTINUE_TEST_ID)
-    await expect(next).toBeDisabled()
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(next).toBeDisabled({ timeout: 500 })
+    }).toPass()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await down.stop()
     // Each step puts the clock past the next try of the app, at most 30 s
