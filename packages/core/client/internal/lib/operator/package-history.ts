@@ -20,39 +20,46 @@ const STATES: Readonly<Record<string, string>> = {
     interrupted: 'Stopped before its end',
 }
 
-const NOT_FITTING = 'The apps do not fit each other.'
+const NOT_STORED = 'The server could not write what it needed for the operation.'
+const NOT_BUILT = 'The server could not build the apps.'
+const NOT_STARTED = 'The server could not start the new versions.'
+const NO_MEMORY = 'The server did not have enough memory.'
 
+// Only the codes that can end a row. A plan that the server refuses makes no row.
 const PROBLEMS: Readonly<Record<string, string>> = {
-    package_origin_app: 'The app comes with the server, so only the server can change it.',
-    package_installed: 'The app was installed already.',
-    package_not_installed: 'The app was not installed.',
-    not_an_upgrade: 'The version was not higher than the one in use.',
-    not_a_downgrade: 'The version was not lower than the one in use.',
-    rust_version_fixed: 'This app has only the version that comes with the server.',
-    package_required_by: 'Another app needs this one.',
-    peer_missing: 'An app that is needed was absent.',
-    peer_conflict: NOT_FITTING,
-    dependency_cycle: NOT_FITTING,
+    storage: NOT_STORED,
+    writer: NOT_STORED,
+    build_failed: NOT_BUILT,
+    load_failed: NOT_STARTED,
+    open_failed: 'The server could not open the database for the change.',
+    operation_failed: 'The server could not change the data.',
+    shape_mismatch: 'The data did not have the form that the new versions need.',
+    operation_panicked: 'The operation stopped because of a fault of the server.',
+    memory_read_failed: 'The server could not find out how much memory is free.',
+    sessions_not_ended: 'The change is done, but some users of an app are still signed in to it.',
+    stop_failed: 'The server could not close the database after the change.',
+    backup_failed: 'The server could not make a backup, so it changed nothing.',
+    release_failed: 'The server could not send the new version to mobile devices.',
+    native_line_retire_failed: 'The server could not stop the old updates of mobile devices.',
     downgrade_diverged: 'The older version does not fit the data.',
     no_down: 'The change of the data cannot be undone.',
     irreversible_migration: 'The change of the data cannot be undone.',
     uninstall_needs_down: 'The app cannot remove its data, so it cannot be removed.',
     uninstall_left_objects: 'The app did not remove all of its data, so nothing was changed.',
     data_loss_needs_permission: 'The change deletes data, and nobody permitted that.',
-    not_enough_memory: 'The server did not have enough memory.',
-    operation_running: 'Another operation was in progress.',
-    seed_running: 'The server was filling in sample data.',
-    package_source_gone: 'The files of the app were not found.',
+    not_enough_memory: NO_MEMORY,
     plan_stale: 'An app changed before the operation could start.',
-    operation_bad_state: 'The operation could not continue.',
-    plan_internal_error: 'The server could not plan the operation.',
+    plan_internal_error: 'The server could not prepare the operation.',
     swap_failed: 'The server could not run the new versions.',
     stopped: 'The server stopped during the operation.',
+    interrupted: 'The server stopped during the operation.',
     interrupted_after_commit: 'The server stopped after it stored the change.',
     prebuilt_native_stale: 'Some mobile devices get no new data until the app is built again.',
 }
 
 const UNKNOWN_PROBLEM = 'The operation had an error.'
+/** The fetch of the files of an app has a code for each reason, and each starts so. */
+const NPM_PROBLEM = 'The server could not get the files of an app.'
 
 const COMMAND = 'By a command on the server'
 
@@ -85,8 +92,9 @@ function changeText({ package: name, from, to }: Change): string {
 
 function problemOf(error: unknown): string | undefined {
     if (error === null || error === undefined) return undefined
-    const code = errorSchema.safeParse(error).data?.code
-    return PROBLEMS[code ?? ''] ?? UNKNOWN_PROBLEM
+    const code = errorSchema.safeParse(error).data?.code ?? ''
+    if (code.startsWith('npm_')) return NPM_PROBLEM
+    return PROBLEMS[code] ?? UNKNOWN_PROBLEM
 }
 
 export function operationText(op: PackageOp) {

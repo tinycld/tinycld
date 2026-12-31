@@ -52,11 +52,28 @@ describe('the text of an operation', () => {
     })
 
     test('says a known error, and never the message of the server', () => {
-        const error = { code: 'peer_conflict', step: 'plan', message: '/srv/secret/path' }
+        const error = { code: 'build_failed', step: 'build', message: '/srv/secret/path' }
         const { problem } = operationText(op({ state: 'failed', error }))
-        expect(problem).toBe('The apps do not fit each other.')
+        expect(problem).toBe('The server could not build the apps.')
         const unknown = { code: 'a_later_code', message: '/srv/secret/path' }
         expect(operationText(op({ error: unknown })).problem).toBe('The operation had an error.')
+    })
+
+    // The codes of operation/live.rs, operation/steps.rs, operation/base_set.rs, the run of
+    // the migrations and the fetch from npm that can end a row of the history
+    test.each([
+        ...['backup_failed', 'build_failed', 'data_loss_needs_permission', 'downgrade_diverged'],
+        ...['interrupted', 'interrupted_after_commit', 'irreversible_migration', 'load_failed'],
+        ...['memory_read_failed', 'native_line_retire_failed', 'no_down', 'not_enough_memory'],
+        ...['npm_fetch_failed', 'npm_not_found', 'npm_auth', 'npm_integrity_missing'],
+        ...['open_failed', 'operation_failed', 'operation_panicked', 'plan_internal_error'],
+        ...['plan_stale', 'prebuilt_native_stale', 'release_failed', 'sessions_not_ended'],
+        ...['shape_mismatch', 'stop_failed', 'stopped', 'storage', 'swap_failed'],
+        ...['uninstall_left_objects', 'uninstall_needs_down', 'writer'],
+    ])('has a text for the code %s', code => {
+        expect(operationText(op({ error: { code } })).problem).not.toBe(
+            'The operation had an error.'
+        )
     })
 
     test('stands with a plan of a form that this app does not know', () => {

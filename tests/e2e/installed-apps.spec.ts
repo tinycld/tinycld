@@ -60,7 +60,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         const failed = operation('2', {
             kind: 'upgrade',
             state: 'failed',
-            error: { code: 'peer_conflict', message: 'of-the-server-7' },
+            error: { code: 'build_failed', message: 'of-the-server-7' },
             plan: { changes: [{ package: 'shop', from: '1.0.0', to: '2.0.0' }] },
         })
         await page.route(OPS_ROUTE, route => {
@@ -77,7 +77,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(operations(page)).toContainText('Update')
         await expect(operations(page)).toContainText('Failed')
         await expect(operations(page)).toContainText('shop: 1.0.0 → 2.0.0')
-        await expect(operations(page)).toContainText('The apps do not fit each other.')
+        await expect(operations(page)).toContainText('The server could not build the apps.')
         await expect(page.getByText('of-the-server-7')).toHaveCount(0)
 
         await more(page).click()
@@ -101,6 +101,31 @@ test('a history that did not load says so, and loads after another try', async (
     isRefused = false
     await failure.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByText('No app was installed or changed yet.')).toBeVisible()
+})
+
+test('a history that did not load again reads it again at another try', async ({ page }) => {
+    let answer: 'first' | 'refused' | 'second' = 'first'
+    await page.route(OPS_ROUTE, route => {
+        if (answer === 'refused') {
+            const error = { code: 'internal', message: 'no' }
+            return route.fulfill({ status: 500, json: { error } })
+        }
+        const ops = [operation('1', {})]
+        if (answer === 'second') ops.unshift(operation('2', { kind: 'uninstall' }))
+        return route.fulfill({ json: { ops, next: null } })
+    })
+    await login(page)
+    await openSettingsItem(page, 'Installed apps')
+    await expect(operations(page)).toHaveCount(1)
+    answer = 'refused'
+    await openSettingsItem(page, 'Profile')
+    await openSettingsItem(page, 'Installed apps')
+    const failure = page.getByTestId('package-operations-failure')
+    await expect(failure).toContainText('did not load')
+    answer = 'second'
+    await failure.getByRole('button', { name: 'Try again' }).click()
+    await expect(operations(page)).toHaveCount(2)
+    await expect(failure).toHaveCount(0)
 })
 
 test('an admin has no link, and the page refuses', async ({ page, newMember }) => {

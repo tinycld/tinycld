@@ -17,7 +17,7 @@ function usePackageHistory() {
         operations: read.data?.pages.flatMap(page => page.ops.map(operationText)),
         // Of the first page, or of a later one
         isError: read.isError,
-        retry: () => void (read.data ? read.fetchNextPage() : read.refetch()),
+        retry: () => void (read.isFetchNextPageError ? read.fetchNextPage() : read.refetch()),
         hasMore: read.hasNextPage,
         isReading: read.isFetching,
         readMore: () => void read.fetchNextPage(),
