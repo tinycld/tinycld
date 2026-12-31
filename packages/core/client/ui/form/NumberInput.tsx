@@ -21,6 +21,7 @@ import { FieldError } from './FieldError'
 import { iosInputCenteringStyle } from './ios-input-style'
 import { LiveNoteText } from './LiveNote'
 import { numberKeyboardType, parseNumberText, plainNumber } from './number-input-text'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -173,6 +174,7 @@ function FieldNumberInput<T extends FieldValues>(
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const inputRef = useFieldFocus(field, { callerRef: props.inputRef, isEditable: !disabled })
 
     const [typed, setTyped] = useState<TypedText | null>(null)
 
@@ -217,6 +219,7 @@ function FieldNumberInput<T extends FieldValues>(
     return (
         <NumberInputView
             {...props}
+            inputRef={inputRef}
             note={note}
             noteId={noteId}
             displayValue={displayValue}

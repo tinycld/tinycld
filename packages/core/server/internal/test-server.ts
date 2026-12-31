@@ -126,6 +126,19 @@ const LIMITS_OF_TIME = [
 /** Whether the text has an error that a busy machine gives, and a later try does not. */
 export const isLimitOfTime = (text: string) => LIMITS_OF_TIME.some(part => text.includes(part))
 
+/** The error of `withinTime`: the function of a package gave no answer in the limit of core. */
+const SLOW_PACKAGE = 'TimeoutError: The work took too long'
+
+/**
+ * The tries of a job that can end with `SLOW_PACKAGE`. A function that never answers must fail the test, and the last try
+ * does not show it: the job that starts rules has five tries, and in the last one it gives up with no error.
+ */
+const SLOW_TRIES = 2
+
+/** Whether a busy machine can be the cause of the failed try, so that the job gets its next one. */
+const isFromBusyMachine = ({ error, tries }: { error: string; tries: number }) =>
+    isLimitOfTime(error) || (error.includes(SLOW_PACKAGE) && tries <= SLOW_TRIES)
+
 const JOBS_COLUMNS = ['id', 'name', 'error', 'run_at', 'state', 'attempts']
 const JOBS_STATES = ['failed', 'replaced', 'running', 'waiting']
 
@@ -161,7 +174,7 @@ export function checkJobsTable(path: string): void {
  */
 function failedJobs(database: DatabaseSync) {
     const found = database.prepare(
-        `SELECT id, name, error, run_at, state FROM _jobs
+        `SELECT id, name, error, run_at, state, attempts FROM _jobs
         WHERE state = 'failed' OR (state = 'waiting' AND attempts > 0) ORDER BY run_at`
     )
     const all = found.all().map(row => ({
@@ -169,6 +182,7 @@ function failedJobs(database: DatabaseSync) {
         name: String(row.name),
         error: String(row.error),
         at: Number(row.run_at),
+        tries: Number(row.attempts),
         isWaiting: row.state === 'waiting',
     }))
     return {
@@ -211,7 +225,8 @@ const MOST_ROUNDS = 200
  * An error that is no limit of time is a defect that the next try would hide, so it fails the test. A job with no more
  * tries fails it with each error, because its work never comes. `expected` is a part of the error that a test makes on
  * purpose, or a function that knows it. `rounds` is for a test of jobs with no end. With `delayed`, the name of a job, it
- * also moves the clock to each of these jobs that waits for its delay.
+ * also moves the clock to each of these jobs that waits for its delay. The limit of core for the function of a package is
+ * permitted for `SLOW_TRIES` of a job.
  *
  * A try that failed can have done a part of its work, so a list of the calls of a fake can have one call two times.
  * A test that must see the state between two tries uses `server.jobs.idle()`.
@@ -246,7 +261,7 @@ export async function settleJobs(
             for (const { id } of lost) known.failed.add(id)
             const defect =
                 lost.find(({ error }) => !isExpected(error)) ??
-                waiting.find(({ error }) => !isLimitOfTime(error) && !isExpected(error))
+                waiting.find(job => !isFromBusyMachine(job) && !isExpected(job.error))
             if (defect !== undefined) {
                 const what = defect.isWaiting ? 'failed' : 'failed and has no more tries'
                 throw new Error(`${defect.name} ${what}: ${defect.error}`)

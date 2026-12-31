@@ -1,4 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
@@ -43,12 +44,14 @@ import {
     type Ref,
     type RefObject,
     useContext,
+    useRef,
     useState,
 } from 'react'
 import {
     Platform,
     Pressable,
     ScrollView,
+    type ScrollViewInstance,
     StyleSheet,
     Text,
     useWindowDimensions,
@@ -524,8 +527,11 @@ interface DialogBodyProps {
  * `full` dialog is the exception: its body fills the fixed height.
  */
 function DialogBody({ children, contentClassName, testID }: DialogBodyProps) {
+    const scrollRef = useRef<ScrollViewInstance>(null)
+    useShowsField(scrollRef)
     return (
         <ScrollView
+            ref={scrollRef}
             testID={testID}
             bounces={false}
             keyboardShouldPersistTaps="handled"

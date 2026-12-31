@@ -4,6 +4,7 @@ import {
     useRevealBelowField,
 } from '@tinycld/core/client/internal/components/reveal-below-field'
 import { ScrollAboveKeyboard } from '@tinycld/core/client/internal/components/ScrollAboveKeyboard'
+import { useShowsField } from '@tinycld/core/client/internal/components/show-field'
 import { useKeyboardCover } from '@tinycld/core/client/ui/sheet/keyboard-cover'
 import { type ComponentProps, useMemo } from 'react'
 import { Platform, ScrollView, View } from 'react-native'
@@ -47,6 +48,7 @@ function PhoneScrollView({
         isOff,
     })
     const ownRef = reveal.ref
+    useShowsField(ownRef, { hostRef: keyboard.hostRef, overlap: keyboard.cover?.overlap, isOff })
     const mergedRef = useMemo(() => mergeRefs([ref ?? null, ownRef]), [ref, ownRef])
     const Scroller = Platform.OS === 'ios' ? ScrollWithInset : ScrollAboveKeyboard
     return (

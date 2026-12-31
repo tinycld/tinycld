@@ -4,10 +4,11 @@ import { useCoveredInputProps } from '@tinycld/core/client/ui/overlay/covered'
 import { autoFocusDataSet } from '@tinycld/core/client/ui/overlay/focus'
 import { type ComponentType, useId } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
-import type { TextInputProps as RNTextInputProps } from 'react-native'
+import type { TextInputProps as RNTextInputProps, TextInputInstance } from 'react-native'
 import { TextInput as RNTextInput, Text, View, type ViewProps } from 'react-native'
 import { FieldError } from './FieldError'
 import { LiveNoteText } from './LiveNote'
+import { useFieldFocus } from './use-field-focus'
 import { useController } from './use-form'
 import { useInputNote } from './use-input-note'
 
@@ -79,6 +80,9 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
         field,
         fieldState: { error },
     } = useController({ name, control })
+    const ref = useFieldFocus<TextInputInstance>(field, {
+        isEditable: inputProps.editable !== false,
+    })
 
     const placeholderColor = useThemeColor('field-placeholder')
     const focusProps = useCoveredInputProps(inputProps)
@@ -102,6 +106,7 @@ export function TextAreaInput<T extends FieldValues = Record<string, unknown>>(
                 {...inputProps}
                 {...focusProps}
                 disableFullscreenUI
+                ref={ref}
                 dataSet={autoFocusDataSet({ ...inputProps, ...focusProps })}
                 multiline
                 numberOfLines={numberOfLines}
