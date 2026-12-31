@@ -6,6 +6,7 @@ import {
     type SignedIn,
     type TokenStorage,
 } from '@ferrobase/client/auth'
+import { SERVER_BACK_GAP_MS } from '@tinycld/core/client/internal/lib/connection-monitor'
 import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
@@ -152,11 +153,13 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
     let timer: ReturnType<typeof setTimeout> | undefined
     // The server did not answer the health check of a retry, and no retry got an answer since
     let wasAway = false
+    let lastBackAt = Number.NEGATIVE_INFINITY
 
     /**
      * The request of a retry. The first retry that the server answers again after an outage ends the wait of the client:
      * the client can else wait more than a minute. Only a health check that failed counts: a server that answers it and
-     * loses the answers of renewals must get no extra one.
+     * loses the answers of renewals must get no extra one. Health checks can also fail and answer in turn, so this
+     * happens at most one time in a minute.
      */
     async function retryRenewal(): Promise<void> {
         const isAnswered = await probeServer(url, HEALTH_TIMEOUT_MS).then(
@@ -164,8 +167,9 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
             () => false
         )
         if (isClosed) return
-        const isBack = isAnswered && wasAway
+        const isBack = isAnswered && wasAway && Date.now() - lastBackAt >= SERVER_BACK_GAP_MS
         wasAway = !isAnswered
+        if (isBack) lastBackAt = Date.now()
         await (isBack ? auth.renewNow() : auth.accessToken())
     }
 

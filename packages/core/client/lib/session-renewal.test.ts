@@ -227,11 +227,33 @@ test('a start during an outage renews at the first health check that answers', a
 test('two answers that are cut at once keep the user, and the next request goes out after a wait', async () => {
     const { seen, session } = await startWith(answerCut, answerCut)
     await untilDone(seen, 2)
-    await advance(3_000)
+    await passTime(3_000)
     expect(seen.sent).toBe(2)
     expect(session.auth.state).toBe('unknown')
     await untilSignedIn(session)
     expect(seen.statuses).toEqual([200, 200, 200])
+})
+
+test('health checks that fail and answer in turn end the wait of the client one time', async () => {
+    const storage = memoryStorage()
+    await open(storage).signIn(EMAIL, PASSWORD)
+    let healthChecks = 0
+    const { fetch } = globalThis
+    const requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (String(input).endsWith('/api/auth/refresh')) throw new TypeError('no network')
+        healthChecks += 1
+        if (healthChecks % 2 === 1) throw new TypeError('no network')
+        return fetch(input, init)
+    })
+    onTestFinished(() => requests.mockRestore())
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const session = open(storage)
+    releaseTimersAtEnd()
+    const renewals = vi.spyOn(session.auth, 'renewNow')
+
+    await passTime(50_000)
+    expect(healthChecks).toBeGreaterThanOrEqual(4)
+    expect(renewals).toHaveBeenCalledTimes(1)
 })
 
 test('the user stays signed in when no request reached the server, and the network comes back', async () => {

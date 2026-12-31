@@ -10,7 +10,8 @@ import {
 export const MONITOR_TICK_MS = 500
 /** One failed check can be a short loss of the network. */
 const DOWN_AFTER_FAILURES = 2
-const SERVER_BACK_GAP_MS = 60_000
+/** The least time between two ends of a wait of the client, also for the retries of a start. */
+export const SERVER_BACK_GAP_MS = 60_000
 
 interface MonitorOptions {
     /** The status of the connection for live changes. It has no event for a loss, so the monitor asks for it. */
