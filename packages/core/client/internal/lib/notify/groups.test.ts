@@ -37,13 +37,8 @@ describe('notificationGroups', () => {
     })
 })
 
-/** Nothing sends these yet, and a switch for them would do nothing. The code that sends one adds its switch. */
-const WITHOUT_SENDER = ['core.web_form.delivery_failed']
-
-test('core gives a switch for each kind that something sends and a user can switch off', () => {
-    const mutable = CORE_KINDS.filter(
-        ({ type, isMutable }) => isMutable && !WITHOUT_SENDER.includes(type)
-    )
+test('core gives a switch for each kind that a user can switch off', () => {
+    const mutable = CORE_KINDS.filter(({ isMutable }) => isMutable)
     const types = CORE_NOTIFICATIONS.types.map(({ type }) => type)
     expect(types.toSorted()).toEqual([...mutable.map(({ type }) => type), SHARED_TYPE].toSorted())
     const administrators = CORE_NOTIFICATIONS.types.filter(type => type.isForAdministrators)

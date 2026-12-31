@@ -1,4 +1,4 @@
-// An interim: it can go when the client of Ferrobase does this itself. After a write of a token that failed, or that
+// An interim (G153 in `FERROBASE-GAPS.md`): it can go when the client of Ferrobase does this itself. After a write of a token that failed, or that
 // still runs, the client reads the store again and gets the old token. The server permits one second use of a token in a
 // short time, and then ends the session. So a read gives the last value that was asked for until the store has it, also
 // null after a sign-out.

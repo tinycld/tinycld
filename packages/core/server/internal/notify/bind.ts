@@ -107,6 +107,13 @@ const MOST_USERS = 5000
  */
 const ADMINISTRATORS_TRIES = 12
 
+/**
+ * A push job holds its place while a push service gives no answer. The server has 4 places for each shared thread, so 4 on
+ * the smallest one: with 2, the other jobs have places then too. More would gain nothing, because the server sends to 16
+ * devices at one time, which is the `MAX_PUSHES` of 2 jobs. The limit is of one job name, so each package has its own.
+ */
+const PUSH_JOBS_AT_ONCE = 2
+
 /** It makes the deliveries to the owner and each active admin. */
 async function deliverToAdministrators(
     call: Call,
@@ -161,7 +168,7 @@ export function bindNotifications(server: NotifyServer, pkg: string): Notificati
     jobs.define<PushPayload>(
         pushJob(pkg),
         ({ payload, job, db }) => sendPushes(payload, job.attempt, db, pkg, server),
-        { attempts: PUSH_RUNS }
+        { attempts: PUSH_RUNS, concurrency: PUSH_JOBS_AT_ONCE }
     )
     jobs.define<WithdrawPayload>(withdrawJob(pkg), ({ payload, db }) => withdraw(payload, db))
     jobs.define<WithdrawMentionsPayload>(
