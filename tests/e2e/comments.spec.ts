@@ -306,6 +306,7 @@ test('a thread that another browser resolves stays while its field is open', asy
     await expect(replyField(other.page)).toHaveValue('Half an answer')
     // Also after the drawer was closed
     await other.page.keyboard.press('Escape')
+    await expect(drawer(other.page)).toHaveCount(0)
     await openComments(other.page)
     await expect(replyField(other.page)).toHaveValue('Half an answer')
 
