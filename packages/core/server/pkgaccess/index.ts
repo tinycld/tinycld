@@ -136,8 +136,9 @@ export async function requirePackageWrite(
 const strictRow = (row: Row): Row =>
     new Proxy(row, {
         get(fields, key) {
-            // A field with the value `undefined` is absent too, and so is a name that an object inherits
-            const value = Object.hasOwn(fields, key) ? Reflect.get(fields, key) : undefined
+            // A field with the value `undefined` is absent too, and so is a name that each object inherits
+            const isInherited = key in Object.prototype && !Object.hasOwn(fields, key)
+            const value = isInherited ? undefined : Reflect.get(fields, key)
             if (typeof key === 'string' && value === undefined) {
                 throw new Error(`the share function reads "${key}", which the row does not have`)
             }

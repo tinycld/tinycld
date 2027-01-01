@@ -202,10 +202,11 @@ test('a share function that trusts a field of the row is a problem', async () =>
 })
 
 test('a share function that permits a row with no field is a problem', async () => {
-    const check = shared("row => !('part' in row)")
-    assert.deepEqual(await problemsOf(check, ['parts', 'tools'], true), [
-        'widgets/parts: its share function of update permits a guest with no share',
-    ])
+    const permits = ['widgets/parts: its share function of update permits a guest with no share']
+    const none = shared("row => !('part' in row)")
+    assert.deepEqual(await problemsOf(none, ['parts', 'tools'], true), permits)
+    const trusted = shared("(row, { user }) => !('part' in row) && row.owner === user.id")
+    assert.deepEqual(await problemsOf(trusted, ['parts', 'tools'], true), permits)
 })
 
 test('a share function that fails over an empty database is a problem', async () => {

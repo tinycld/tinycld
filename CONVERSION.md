@@ -2379,7 +2379,7 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/boards', 'widgets/car
 - A write with no function is refused. Only `true` passes, and an error refuses. The rules of the collection run as before.
 - The function runs for the row before the write and for the row after it. So a guest cannot move a row into a share or out of one.
 - It gets the row and `{ user, db }`. `db` reads with the rights of the user. It runs only for a guest with no row.
-- The row of a create has only the fields that the user sent. A read of a field that the row does not have throws, and the write is refused. For a field that can be absent, ask `'field' in row` first, and refuse when it is not there. A `null` is a value: never put one in a query as the id of a share.
+- The row of a create has only the fields that the user sent. A read of a field that the row does not have throws, and the write is refused. For a field that can be absent, ask `'field' in row` first, and refuse when it is not there. A `null` is a value: never put one in a query as the id of a share. Do not copy the row: a read of a copy does not throw.
 - It reads the data from before the write. So in one batch, a guest cannot make a container and then a row in it. A share that ends while a write is on its way can still let that write pass, as a change of the level can.
 - The manifest gives `'core.guestShares'` a module with `export default true satisfies GuestShares` (`@tinycld/core/client/lib/members/guest-shares`). The app then opens the package for such a guest. With nothing shared, the package shows its empty state.
 - `pnpm run check` fails for a package with one half, and for a function that gives `true` over an empty database.

@@ -140,11 +140,7 @@ const emptyDb = {
 }
 
 /** Each field is the id of the guest, so that a function that trusts a field of the row says so. */
-const probeRow = () => {
-    const field = { value: GUEST, configurable: true, enumerable: true, writable: true }
-    const traps = { get: () => GUEST, has: () => true, getOwnPropertyDescriptor: () => field }
-    return new Proxy({ id: GUEST }, traps)
-}
+const probeRow = isThere => new Proxy({ id: GUEST }, { get: () => GUEST, has: () => isThere })
 
 /** The answer of the guard for the guest and one row: `undefined` when it lets the write pass. */
 async function refusalOf({ run, operation }, row) {
@@ -161,13 +157,16 @@ async function refusalOf({ run, operation }, row) {
 async function shareFault(guard) {
     const { operation } = guard
     const permits = `its share function of ${operation} permits a guest with no share`
-    const error = await refusalOf(guard, probeRow())
+    const error = await refusalOf(guard, probeRow(true))
     if (error === undefined) return permits
     if (error.code !== 'package_no_access') {
         return `its share function of ${operation} fails over an empty database: ${error.message}`
     }
-    // A row with almost no field, for a function that asks if a field is there. A failure here also refuses
-    if ((await refusalOf(guard, { id: GUEST })) === undefined) return permits
+    // For a function that asks if a field is there: with almost no field, then with fields that `in` does not see. A
+    // failure here also refuses
+    for (const row of [{ id: GUEST }, probeRow(false)]) {
+        if ((await refusalOf(guard, row)) === undefined) return permits
+    }
 }
 
 async function shareProblems(name, hasShareSlot) {
