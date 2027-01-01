@@ -104,6 +104,93 @@ describe('useDragGesture (native)', () => {
         expect(onDragCancel).not.toHaveBeenCalled()
     })
 
+    it.each([undefined, 250])('calls onTap for a tap (longPressMs %s)', longPressMs => {
+        const onTap = vi.fn()
+        const onDragEnd = vi.fn()
+        const { result } = renderHook(() => useDragGesture({ onTap, onDragEnd, longPressMs }))
+        const h = handlersOf(result)
+        act(() => {
+            h.onPanResponderGrant(event(10, 10))
+            h.onPanResponderMove(event(11, 10), moved(1, 0))
+            h.onPanResponderRelease(event(11, 10), moved(1, 0))
+        })
+        expect(onTap).toHaveBeenCalledTimes(1)
+        expect(onTap).toHaveBeenCalledWith(
+            expect.objectContaining({
+                pointer: expect.objectContaining({ x: 11, y: 10 }),
+                deltaX: 1,
+                deltaY: 0,
+            })
+        )
+        expect(onDragEnd).not.toHaveBeenCalled()
+    })
+
+    it('does not call onTap after a long press that engaged', () => {
+        const onTap = vi.fn()
+        const onDragEnd = vi.fn()
+        const { result } = renderHook(() => useDragGesture({ onTap, onDragEnd, longPressMs: 250 }))
+        const h = handlersOf(result)
+        act(() => {
+            h.onPanResponderGrant(event(10, 10))
+            vi.advanceTimersByTime(250)
+            h.onPanResponderRelease(event(10, 10), moved(0, 0))
+        })
+        expect(onDragEnd).toHaveBeenCalledTimes(1)
+        expect(onTap).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        undefined,
+        250,
+    ])('does not call onTap after a move past the threshold (longPressMs %s)', longPressMs => {
+        const onTap = vi.fn()
+        const onDragStart = vi.fn(() => false)
+        const { result } = renderHook(() => useDragGesture({ onTap, onDragStart, longPressMs }))
+        const h = handlersOf(result)
+        act(() => {
+            h.onPanResponderGrant(event(10, 10))
+            h.onPanResponderMove(event(10, 30), moved(0, 20))
+            // The pointer came back: this is still not a tap.
+            h.onPanResponderRelease(event(10, 10), moved(0, 0))
+            // A release far from the start, with no move event before it.
+            h.onPanResponderGrant(event(10, 10))
+            h.onPanResponderRelease(event(10, 30), moved(0, 20))
+        })
+        expect(onTap).not.toHaveBeenCalled()
+    })
+
+    it('does not call onTap after a termination', () => {
+        const onTap = vi.fn()
+        const { result } = renderHook(() => useDragGesture({ onTap, longPressMs: 250 }))
+        const h = handlersOf(result)
+        act(() => {
+            h.onPanResponderGrant(event(10, 10))
+            h.onPanResponderTerminate(event(10, 10), moved(0, 0))
+        })
+        expect(onTap).not.toHaveBeenCalled()
+    })
+
+    it('does not take the gesture or call onTap when disabled', () => {
+        const onTap = vi.fn()
+        const { result, rerender } = renderHook(
+            ({ disabled }) => useDragGesture({ onTap, disabled }),
+            { initialProps: { disabled: true } }
+        )
+        const h = handlersOf(result)
+        expect(h.onStartShouldSetPanResponderCapture(event(10, 10))).toBe(false)
+
+        // Disabled while the finger is down.
+        rerender({ disabled: false })
+        act(() => {
+            h.onPanResponderGrant(event(10, 10))
+        })
+        rerender({ disabled: true })
+        act(() => {
+            h.onPanResponderRelease(event(10, 10), moved(0, 0))
+        })
+        expect(onTap).not.toHaveBeenCalled()
+    })
+
     it('blocks the native responder only without longPressMs', () => {
         const plain = renderHook(() => useDragGesture({}))
         const held = renderHook(() => useDragGesture({ longPressMs: 250 }))
