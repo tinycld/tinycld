@@ -11,6 +11,7 @@ export default defineManifest({
         nav: { label: 'Shortcut Stub', icon: 'lightbulb', order: 999 },
         slots: {
             'core.eventSources': 'client/event-sources',
+            'core.mailSenders': 'client/mail-sender',
             'core.packageKey': 'client/package-key',
         },
     },

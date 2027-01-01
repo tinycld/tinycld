@@ -58,6 +58,29 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
     })
 }
 
+// `shortcutstub` and `notestub` give an entry to the slot `core.mailSenders`, and the other fixtures give none
+const USES_STEP = 'Shortcut Stub sends its messages with the settings of this step.'
+const USES_OWN = 'Note Stub sends its messages with its own settings.'
+const senders = (page: Page) => page.getByTestId('setup-mail-sender')
+
+test('the step names the apps that send mail', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    await openEmailStep(page, server)
+    await expect(senders(page)).toHaveText([USES_STEP, USES_OWN])
+})
+
+test('the step does not name an app that is off', async ({ page, startSecondServer }) => {
+    const server = await startSecondServer()
+    await login(page, { startAt: `${server.url}/`, landed: setupStep(page, WORKSPACE) })
+    await skipSetupStep(page, WORKSPACE)
+    const app = page.getByRole('checkbox', { name: 'Note Stub', exact: true })
+    await app.click()
+    await expect(app).not.toBeChecked()
+    await continueSetupStep(page, APPS)
+    await expectSetupStep(page, EMAIL)
+    await expect(senders(page)).toHaveText([USES_STEP])
+})
+
 test('Continue with no change writes nothing', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     const writes = watchSettingWrites(page)

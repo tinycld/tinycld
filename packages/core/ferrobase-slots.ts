@@ -6,23 +6,24 @@ import type { FormHostContribution as T2 } from './client/lib/forms/host-ui.ts'
 import type { GroupDrawerPanel as T3 } from './client/lib/groups/group-panel.ts'
 import type { GroupMemberRemovalNotice as T4 } from './client/lib/groups/removal-notice.ts'
 import type { IssueAddress as T5 } from './client/lib/help/types.ts'
-import type { MemberDrawerPanel as T6 } from './client/lib/members/member-panel.ts'
-import type { NotificationTypes as T7 } from './client/lib/notify/notification-types.ts'
-import type { PackageNotifyEvents as T8 } from './client/lib/notify/registry.ts'
-import type { PackageKey as T9 } from './client/lib/shortcuts/package-key.ts'
-import type { PreviewContribution as T10 } from './client/file-viewer/types.ts'
-import type { ReportHostContribution as T11 } from './client/reports/lib/report-hosts.ts'
-import type { ReportPanelContribution as T12 } from './client/reports/lib/report-panels.ts'
-import type { SearchContribution as T13 } from './shared/lib/search/types.ts'
-import type { SetupStep as T14 } from './client/lib/setup/types.ts'
-import type { SetupTeamPart as T15 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T16 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { MailSender as T6 } from './client/lib/setup/types.ts'
+import type { MemberDrawerPanel as T7 } from './client/lib/members/member-panel.ts'
+import type { NotificationTypes as T8 } from './client/lib/notify/notification-types.ts'
+import type { PackageNotifyEvents as T9 } from './client/lib/notify/registry.ts'
+import type { PackageKey as T10 } from './client/lib/shortcuts/package-key.ts'
+import type { PreviewContribution as T11 } from './client/file-viewer/types.ts'
+import type { ReportHostContribution as T12 } from './client/reports/lib/report-hosts.ts'
+import type { ReportPanelContribution as T13 } from './client/reports/lib/report-panels.ts'
+import type { SearchContribution as T14 } from './shared/lib/search/types.ts'
+import type { SetupStep as T15 } from './client/lib/setup/types.ts'
+import type { SetupTeamPart as T16 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T17 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T18 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T19 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T20 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T21 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T22 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T22 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T23 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.contactSuggestions': T0
@@ -31,22 +32,23 @@ declare module 'ferrobase:packages' {
         'core.groupDrawer': T3
         'core.groupMemberRemoval': T4
         'core.issueAddress': T5
-        'core.memberDrawer': T6
-        'core.notificationTypes': T7
-        'core.notifyEvents': T8
-        'core.packageKey': T9
-        'core.previews': T10
-        'core.reportHost': T11
-        'core.reportPanels': T12
-        'core.search': T13
-        'core.setupSteps': T14
-        'core.setupTeam': T15
-        'core.sidebarAfterCalendars': T16
-        'core.sidebarAfterLabels': T17
-        'core.sidebarAfterNavigation': T18
-        'core.sidebarAfterNew': T19
-        'core.sidebarAfterReports': T20
-        'core.sidebarAfterTree': T21
-        'core.terms': T22
+        'core.mailSenders': T6
+        'core.memberDrawer': T7
+        'core.notificationTypes': T8
+        'core.notifyEvents': T9
+        'core.packageKey': T10
+        'core.previews': T11
+        'core.reportHost': T12
+        'core.reportPanels': T13
+        'core.search': T14
+        'core.setupSteps': T15
+        'core.setupTeam': T16
+        'core.sidebarAfterCalendars': T17
+        'core.sidebarAfterLabels': T18
+        'core.sidebarAfterNavigation': T19
+        'core.sidebarAfterNew': T20
+        'core.sidebarAfterReports': T21
+        'core.sidebarAfterTree': T22
+        'core.terms': T23
     }
 }
