@@ -9,6 +9,8 @@ The server can send invitations, links and other messages by mail. Only an owner
 
 While sending is off, no mail goes out. Invitations and links show in the app, and you give them to the person.
 
+The **Email** step of the setup names the apps that send mail. It says which apps use these settings, and which apps have their own.
+
 ## To turn sending on
 
 1. Open **Settings → Mail sending**.

@@ -30,6 +30,7 @@ export default defineManifest({
             groupDrawer: 'client/lib/groups/group-panel#GroupDrawerPanel',
             groupMemberRemoval: 'client/lib/groups/removal-notice#GroupMemberRemovalNotice',
             issueAddress: 'client/lib/help/types#IssueAddress',
+            mailSenders: 'client/lib/setup/types#MailSender',
             memberDrawer: 'client/lib/members/member-panel#MemberDrawerPanel',
             notificationTypes: 'client/lib/notify/notification-types#NotificationTypes',
             notifyEvents: 'client/lib/notify/registry#PackageNotifyEvents',

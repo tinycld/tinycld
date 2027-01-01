@@ -7,6 +7,7 @@ import {
 } from '@tinycld/core/client/internal/components/settings/server-settings/mail-fields'
 import { ServerSettingsForm } from '@tinycld/core/client/internal/components/settings/server-settings/ServerSettingsForm'
 import { useServerSettings } from '@tinycld/core/client/internal/components/settings/server-settings/use-server-settings'
+import { MailSenders } from '@tinycld/core/client/internal/components/setup/steps/MailSenders'
 import { storedValueOf } from '@tinycld/core/client/internal/lib/operator/server-form'
 import { holdsGroup } from '@tinycld/core/client/internal/lib/operator/setting-state'
 import { useOperatorGroups } from '@tinycld/core/client/internal/lib/operator/use-operator'
@@ -45,6 +46,7 @@ export default function EmailStep({ next }: SetupStepProps) {
                 lead="Invitations can go out by mail. Without it, the app shows each link, and you give it to the person."
                 helpTopic="core:mail-sending"
             />
+            <MailSenders />
             <MailForm next={next} />
         </View>
     )

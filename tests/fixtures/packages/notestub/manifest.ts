@@ -10,6 +10,7 @@ export default defineManifest({
         nav: { label: 'Note Stub', icon: 'notebook', order: 1000 },
         slots: {
             'core.eventSources': 'client/event-sources',
+            'core.mailSenders': 'client/mail-sender',
             'core.notificationTypes': 'client/notification-types',
             'core.notifyEvents': 'client/notify-events',
             'core.sidebarAfterNavigation': 'sidebar/note',
