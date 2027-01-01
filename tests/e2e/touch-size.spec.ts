@@ -9,10 +9,12 @@ import {
     layoutSizeOf,
     login,
     loginAs,
+    navigateToPackage,
     newInvitedUser,
     openAccountSecurity,
     openMembers,
     openSettingsItem,
+    openUserMenu,
     PHONE,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
@@ -135,6 +137,49 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         test('no button is 44 px high', ({ page }) => visitButtons(page, isSmall))
     })
 }
+
+async function openStubSidebar(page: Page) {
+    await login(page)
+    await navigateToPackage(page, 'automationstub')
+    return button(page, 'Gizmo labels')
+}
+
+/** A control of one icon only needs the size in both directions. */
+async function expectTouchSquare(target: Locator) {
+    await expectTouchSize(target)
+    expect.soft((await layoutSizeOf(target)).width, String(target)).toBeGreaterThanOrEqual(44)
+}
+
+test.describe('the frame with a finger', () => {
+    test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true })
+    test('an item of a sidebar and the menu of the user take a finger', async ({ page }) => {
+        await expectTouchSize(await openStubSidebar(page))
+        await expectTouchSquare(button(page, 'User menu'))
+    })
+})
+
+test.describe('the menu of a phone with a finger', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+    test('its close button takes a finger', async ({ page }) => {
+        await login(page)
+        await openUserMenu(page)
+        await expectTouchSquare(button(page, 'Close menu'))
+    })
+})
+
+test('an item of a sidebar and the menu of the user stay small with a mouse', async ({ page }) => {
+    await isSmall(await openStubSidebar(page))
+    await isSmall(button(page, 'User menu'))
+})
+
+test.describe('the menu of a phone with a mouse', () => {
+    test.use({ viewport: PHONE })
+    test('its close button stays small', async ({ page }) => {
+        await login(page)
+        await openUserMenu(page)
+        await isSmall(button(page, 'Close menu'))
+    })
+})
 
 // The track of a switch stays 28 px high. A finger can also press 4 px above it and 12 px below it. More above it would lie
 // over a switch of the row before.

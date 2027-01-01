@@ -95,6 +95,20 @@ test('keeps an old manifest that is beside a schema', async () => {
     assert.equal(fileOf('veg', 'manifest.ts'), OLD)
 })
 
+// The file is in no repo, and `ferrobase schema print` of the isolation check refuses a package without it
+test('writes the project file that a feature extends and git does not have', async () => {
+    const tsconfig = '{ "extends": ["./tsconfig.ferrobase.json"] }'
+    await cloneFeatures({
+        appDir,
+        read: reader([{ name: 'fruit' }], { fruit: 200 }),
+        clone: cloneWith({
+            fruit: { 'manifest.ts': PLAIN, 'schema.ts': SCHEMA, 'tsconfig.json': tsconfig },
+        }),
+        print: () => {},
+    })
+    assert.equal(fileOf('fruit', 'tsconfig.ferrobase.json'), '{}\n')
+})
+
 test('does not touch a clone that is there', async () => {
     mkdirSync(join(appDir, 'packages/fruit'), { recursive: true })
     const read = reader([{ name: 'fruit' }], { fruit: 200 })
