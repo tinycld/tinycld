@@ -11,7 +11,8 @@ export interface SwipeAction {
     icon: LucideIcon
     label: string
     onPress: () => void
-    backgroundColor: string
+    /** The fill of the button. The component picks the text color that goes with it. */
+    tone: keyof typeof TONES
 }
 
 interface SwipeableRowContextValue {
@@ -48,6 +49,30 @@ export function SwipeableRowProvider({ children }: { children: ReactNode }) {
     return <SwipeableRowContext.Provider value={value}>{children}</SwipeableRowContext.Provider>
 }
 
+// Each fill has its own text color: one color for all is not readable on each of them
+const TONES = {
+    primary: { fill: 'bg-primary', text: 'text-primary-foreground', icon: 'primary-foreground' },
+    danger: { fill: 'bg-danger', text: 'text-danger-foreground', icon: 'danger-foreground' },
+    success: { fill: 'bg-success', text: 'text-success-foreground', icon: 'success-foreground' },
+    warning: { fill: 'bg-warning', text: 'text-warning-foreground', icon: 'warning-foreground' },
+    info: { fill: 'bg-info', text: 'text-info-foreground', icon: 'info-foreground' },
+} as const
+
+function ActionButton({ action, onPress }: { action: SwipeAction; onPress: () => void }) {
+    const { fill, text, icon } = TONES[action.tone]
+    const iconColor = useThemeColor(icon)
+    return (
+        <Pressable
+            className={`w-[72px] justify-center items-center gap-1 ${fill}`}
+            accessibilityRole="button"
+            onPress={onPress}
+        >
+            <action.icon size={20} color={iconColor} />
+            <Text className={`text-[10px] font-semibold ${text}`}>{action.label}</Text>
+        </Pressable>
+    )
+}
+
 function RightActions({
     actions,
     onActionPress,
@@ -55,20 +80,8 @@ function RightActions({
     actions: SwipeAction[]
     onActionPress: (action: SwipeAction) => void
 }) {
-    const iconColor = useThemeColor('primary-foreground')
     const buttons = actions.map(action => (
-        <Pressable
-            key={action.label}
-            className="w-[72px] justify-center items-center gap-1"
-            style={{ backgroundColor: action.backgroundColor }}
-            accessibilityRole="button"
-            onPress={() => onActionPress(action)}
-        >
-            <action.icon size={20} color={iconColor} />
-            <Text className="text-primary-foreground text-[10px] font-semibold">
-                {action.label}
-            </Text>
-        </Pressable>
+        <ActionButton key={action.label} action={action} onPress={() => onActionPress(action)} />
     ))
     return <View className="flex-row">{buttons}</View>
 }
