@@ -103,6 +103,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         unwritable: new Set<string>(),
         /** How many times a user was read, which each check of the access of a rule does. */
         userReads: 0,
+        /** The people who cannot read the record. */
+        unreadable: new Set<string>(),
+        /** Where the server ends the attempt: no code of the job runs after it, also no `catch`. */
+        stops: (_key: string, _attempt: number): 'before' | 'after' | undefined => undefined,
     }
     const card = async () => world.card
     registry.provideAutomation(
@@ -123,7 +127,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                 hooks: { beforeCommit: vi.fn(), after: vi.fn() },
                 db: {
                     get: card,
-                    as: () => ({ get: async () => (world.isReadable ? world.card : null) }),
+                    as: ({ id }: { id: string }) => ({
+                        get: async () =>
+                            world.isReadable && !world.unreadable.has(id) ? world.card : null,
+                    }),
                 },
                 rpc: { define: vi.fn() },
             } as never,
@@ -245,9 +252,11 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                 return answer
             }
             const transaction = (...given: Parameters<typeof commit>) => {
+                const stop = world.stops(given[1].key, attempt)
+                if (stop === 'before') return hang()
                 const turn = writer.then(() => commit(...given))
                 writer = turn.catch(() => {})
-                return turn
+                return stop === 'after' ? turn.then(hang) : turn
             }
             const ended = new Promise<never>((_, reject) => {
                 endAttempt = reject
@@ -820,13 +829,28 @@ describe('when a function of the package fails', () => {
             ) as TestRule[]
         const ofPeople = { accepts: broken, owners: () => people }
 
+        /** `writes` has the number of rows of each write that was tried, which its key says. */
         async function startCounting(rules: readonly TestRule[]) {
             const started = await start(rules, ofPeople)
-            const writes: string[] = []
+            const writes: number[] = []
             started.world.beforeTransaction = key => {
-                if (key.startsWith('broken-trigger-of-')) writes.push(key)
+                if (!key.startsWith('broken-trigger-of-')) return
+                writes.push(Number(/^broken-trigger-of-(\d+)-/.exec(key)?.[1] ?? 1))
             }
             return { ...started, writes }
+        }
+
+        /** Rules of one person with ids as long as those that the server makes. */
+        const longOfAda = (count: number) =>
+            many(count, id => of('ada', `ada-rule-of-ten-digits-${id}`))
+
+        /** Each row takes 100 ms, and a job has 5 s. */
+        function slowDown(world: { onCreate: () => void }) {
+            let now = 0
+            vi.spyOn(Date, 'now').mockImplementation(() => now)
+            world.onCreate = () => {
+                now += 100
+            }
         }
 
         test('are one write for each person, with one read of their access', async () => {
@@ -836,19 +860,53 @@ describe('when a function of the package fails', () => {
             await many.runAll()
 
             expect(many.runs).toHaveLength(12)
-            expect(many.writes).toHaveLength(3)
+            expect(many.writes).toEqual([4, 4, 4])
             expect(many.world.userReads).toBe(one.world.userReads)
         })
 
         test('are in parts of 100 for a person with more rules', async () => {
-            // As long as an id that the server makes
-            const rules = many(250, id => of('ada', `ada-rule-of-ten-digits-${id}`))
+            const rules = longOfAda(250)
             const { runAll, runs, writes, log } = await startCounting(rules)
             await runAll()
 
             expect(runs.map(({ rule }) => rule)).toEqual(idsOf(rules))
-            expect(writes).toHaveLength(3)
+            expect(writes).toEqual([100, 100, 50])
             expect(log.warn).not.toHaveBeenCalled()
+        })
+
+        test('keep the smaller size after a part that fails, also in the next jobs', async () => {
+            const rules = longOfAda(250)
+            const { world, runAll, runs, writes, brokenJobs } = await startCounting(rules)
+            slowDown(world)
+            world.fits = 30
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule)).toEqual(idsOf(rules))
+            expect(writes).toEqual([100, 50, ...Array(10).fill(25)])
+            expect(brokenJobs.length).toBeGreaterThan(2)
+        })
+
+        test('are in parts of 100 again after the one rule that cannot be written', async () => {
+            const rules = longOfAda(250)
+            const { world, runAll, runs, writes } = await startCounting(rules)
+            const bad = 'ada-rule-of-ten-digits-005'
+            world.unwritable.add(bad)
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule)).toEqual(idsOf(rules).filter(id => id !== bad))
+            // The attempts of the job try the rule again, and the last one goes to the end
+            expect(writes.slice(0, 11)).toEqual([100, 50, 25, 12, 6, 3, 3, 1, 1, 1, 100])
+        })
+
+        test('go on at the right rule in a next job, inside the rules of a person', async () => {
+            const rules = longOfAda(250)
+            const { world, runAll, runs, writes, brokenJobs } = await startCounting(rules)
+            slowDown(world)
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule)).toEqual(idsOf(rules))
+            expect(writes).toEqual([100, 100, 50])
+            expect(brokenJobs.length).toBeGreaterThan(2)
         })
 
         test('are written one by one, and the log says it, when a part fails', async () => {
@@ -864,31 +922,36 @@ describe('when a function of the package fails', () => {
             })
         })
 
-        test.each(['before', 'after'])('are there one time with a stop %s a write', async at => {
+        test.each([
+            'before',
+            'after',
+        ] as const)('are there one time when the job ends %s the write of the second person', async at => {
             const rules = rulesEach(4)
-            const { world, runAll, runs } = await start(rules, ofPeople)
-            let writes = 0
-            // The stop is at the write of the second person, so between two people
-            const stop = (key: string, attempt: number) => {
-                if (attempt > 1 || !key.startsWith('broken-trigger-of-')) return
-                writes += 1
-                if (writes >= 2) throw new Error('a stop')
-            }
-            if (at === 'before') world.beforeTransaction = stop
-            else world.afterTransaction = stop
+            const { world, runAll, runs, attemptsOfBroken } = await start(rules, ofPeople)
+            world.stops = (key, attempt) =>
+                attempt === 1 && key === 'broken-trigger-of-4-bob-0' ? at : undefined
             await runAll()
 
-            expect(runs.map(({ rule }) => rule).sort()).toEqual(idsOf(rules).sort())
+            expect(runs.map(({ rule }) => rule)).toEqual(idsOf(rules))
+            expect(attemptsOfBroken).toEqual([2])
         })
 
-        test('are not there for a person who lost the access during the job', async () => {
+        test('are not there for a person without access, and the others have theirs', async () => {
+            const { world, runAll, runs } = await start(rulesEach(2), ofPeople)
+            world.unreadable.add('bob')
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule)).toEqual(['ada-0', 'ada-1', 'cleo-0', 'cleo-1'])
+        })
+
+        test('are not there for a person who loses the access during the job', async () => {
             const { world, runAll, runs } = await start(rulesEach(2), ofPeople)
             world.afterTransaction = key => {
-                if (key.startsWith('broken-trigger-of-')) world.isReadable = false
+                if (key === 'broken-trigger-of-2-ada-0') world.unreadable.add('bob')
             }
             await runAll()
 
-            expect(runs.map(({ rule }) => rule)).toEqual(['ada-0', 'ada-1'])
+            expect(runs.map(({ rule }) => rule)).toEqual(['ada-0', 'ada-1', 'cleo-0', 'cleo-1'])
         })
     })
 

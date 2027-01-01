@@ -71,6 +71,8 @@ export interface BrokenTriggerPayload
     firedAt: number
     /** Not in the first job. */
     place?: BrokenPlace
+    /** The most rows of one transaction, when a larger one failed in an earlier job. */
+    room?: number
 }
 
 /** At most one time each day for a trigger. */
@@ -114,6 +116,10 @@ interface Progress {
     /** The rules whose row could not be written. */
     failed: string[]
     failure?: { error: unknown }
+    /** The most rows of one transaction. */
+    room: number
+    /** This attempt made `room` smaller than it was. */
+    isSmaller: boolean
 }
 
 const markOf = ({ id }: RuleHead) => `automation.broken-trigger-row:${id}`
@@ -159,12 +165,6 @@ async function writeRowsOfPart(
     return rules.length
 }
 
-/** The rules of a group in the parts that one transaction takes. */
-const partsOf = (rules: readonly RuleHead[]) =>
-    Array.from({ length: Math.ceil(rules.length / MAX_RUNS) }, (_, index) =>
-        rules.slice(index * MAX_RUNS, (index + 1) * MAX_RUNS)
-    )
-
 /** Moves the place of `progress` after a part, of which `written` rules have their row. */
 function goPast(progress: Progress, ofGroup: Place, rules: readonly RuleHead[], written: number) {
     const last = rules.at(-1)
@@ -184,35 +184,41 @@ async function writeRows(
     isLate: () => boolean
 ): Promise<boolean> {
     for (const { place: ofGroup, rules } of groups) {
-        const parts = partsOf(rules)
-        for (let part = parts.shift(); part !== undefined; part = parts.shift()) {
-            // Not before the first one, so each job does a part
+        let start = 0
+        while (start < rules.length) {
+            // Not before the first one, so each job does a part. A smaller size for the next job is a part too
             const isStarted = progress.isUseful || progress.failed.length > 0
-            if (isStarted && isLate()) return false
+            if ((isStarted || progress.isSmaller) && isLate()) return false
+            const part = rules.slice(start, start + progress.room)
             try {
                 const written = await writeRowsOfPart(part, change, owners, walk)
                 progress.isUseful = true
                 goPast(progress, ofGroup, part, written)
             } catch (error) {
-                // One by one: one rule that cannot be written, or too many for the time, holds back no other one
+                // Smaller: one rule that cannot be written, or too many for the time, holds back no other one
                 if (part.length > 1) {
-                    // The rows can all get there one by one, so only this line says that the parts do not work
+                    progress.room = Math.floor(part.length / 2)
+                    progress.isSmaller = true
+                    // The rows can all get there in smaller parts, so only this line says that a size does not work
                     walk.server.log.warn(
                         'automation.dispatch',
-                        'the errors of a part go one by one',
+                        'the errors of a part go in smaller parts',
                         {
                             trigger: walk.trigger.ref,
                             rules: part.length,
                             ...kindOfError(error),
                         }
                     )
-                    parts.unshift(...part.map(rule => [rule]))
                     continue
                 }
                 progress.failure ??= { error }
                 progress.failed.push(...part.map(({ id }) => id))
                 goPast(progress, ofGroup, part, 0)
+                // One rule alone failed, so the rule was the cause, and not the size
+                progress.room = MAX_RUNS
+                progress.isSmaller = false
             }
+            start += part.length
         }
     }
     return true
@@ -346,7 +352,13 @@ async function writePart(
     const { log, jobs } = server
     const { triggerRef, firedAt } = payload
     const start = payload.place ?? { isOrgDone: false, change: 0, done: 0 }
-    const progress: Progress = { place: start, isUseful: false, failed: [] }
+    const progress: Progress = {
+        place: start,
+        isUseful: false,
+        failed: [],
+        room: payload.room ?? MAX_RUNS,
+        isSmaller: false,
+    }
     let isEnd = false
     try {
         // No full rule: the row in the history needs none, and a large one would end this job for all the others
@@ -362,7 +374,8 @@ async function writePart(
     const { failure, failed, place, isUseful } = progress
     if (failure !== undefined && !isLast) throw failure.error
 
-    const isStopped = !isEnd && !isUseful
+    // A smaller size gets further, and it cannot get smaller without end
+    const isStopped = !isEnd && !isUseful && !progress.isSmaller
     if (failure !== undefined) {
         // No attempt comes after this one, so this line is all that says it
         log.error('automation.dispatch', 'the error of some rules is not in their history', {
@@ -374,7 +387,9 @@ async function writePart(
         })
     }
     if (!isEnd && !isStopped) {
-        const next: BrokenTriggerPayload = { ...payload, place }
+        const { room: _before, ...same } = payload
+        const { room } = progress
+        const next: BrokenTriggerPayload = { ...same, place, ...(room < MAX_RUNS && { room }) }
         await db.transaction(async () => void (await jobs.enqueue(BROKEN_TRIGGER_JOB, next)), {
             key: NEXT_KEY,
         })
