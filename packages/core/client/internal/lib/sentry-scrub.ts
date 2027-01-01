@@ -94,12 +94,16 @@ function cut(text: string): string {
 }
 
 // A screen keeps what a person typed in the query of its address (`?q=`), and no list can name each such param. So in
-// an address each value goes and each name stays. No screen puts text after `#`, so that part stays.
+// an address each value goes and each name stays. The same for a `#` part with `name=`: a screen of any package, or a
+// link from outside, can put a text there. `#section-token` has no `=` and stays.
 
 const EQUALS = /=|%(?:25)*3D/i
-const ESCAPED_MARK = /%(?:25)*3F/i
+// The start of a query or of a `#` part that is escaped inside another address
+const ESCAPED_MARK = /%(?:25)*(?:3F|23)/i
+// Between params. A `;` is also a part of a value, so it counts only before `name=`.
+const SEPARATOR = /(&amp;|&|;(?=[^=&;]{1,100}=))/
 // Between the params of an address that is escaped inside another one
-const ESCAPED_SEPARATOR = /(&|%(?:25)*(?:26|3F))/i
+const ESCAPED_SEPARATOR = /(&|%(?:25)*(?:26|3F|23))/i
 // Text that comes after an address in a sentence. A `]` is the end of `[Filtered]`.
 const AFTER_ADDRESS = new Set([')', '}', "'", '\\', '.', ',', ';', ':'])
 // A param with no `=` can be the text that a person typed, unless it looks like a name
@@ -131,11 +135,11 @@ const hideParams = (query: string, separator: RegExp): string =>
         .map((part, place) => (place % 2 === 0 ? hideParam(part) : part))
         .join('')
 
+const hasName = (params: string): boolean => (EQUALS.exec(params)?.index ?? 0) > 0
+
 /** `?` makes an address after a path, or before `name=`. Else it is the mark of a question, as in "why?". */
 function isQuery(before: string, query: string): boolean {
-    return (
-        before.includes('/') || /%(?:25)*2F/i.test(before) || (EQUALS.exec(query)?.index ?? 0) > 0
-    )
+    return before.includes('/') || /%(?:25)*2F/i.test(before) || hasName(query)
 }
 
 function hideEscapedQuery(part: string): string {
@@ -143,7 +147,8 @@ function hideEscapedQuery(part: string): string {
     if (mark === null) return part
     const before = part.slice(0, mark.index)
     const query = part.slice(mark.index + mark[0].length)
-    if (!isQuery(before, query)) return part
+    const isFragment = mark[0].endsWith('23')
+    if (isFragment ? !hasName(query) : !isQuery(before, query)) return part
     return `${before}${mark[0]}${hideParams(query, ESCAPED_SEPARATOR)}`
 }
 
@@ -154,13 +159,44 @@ function hideQuery(part: string): string {
     const before = part.slice(0, mark)
     const query = part.slice(mark + 1)
     if (!isQuery(before, query)) return hideEscapedQuery(part)
-    return `${hideEscapedQuery(before)}?${hideParams(query, /(&)/)}`
+    return `${hideEscapedQuery(before)}?${hideParams(query, SEPARATOR)}`
 }
 
-const hideInAddress = (address: string): string => address.split('#').map(hideQuery).join('#')
+/** What comes after a `#`. */
+function hideFragment(part: string): string {
+    const mark = part.indexOf('?')
+    const head = mark === -1 ? part : part.slice(0, mark)
+    const hidden = hasName(head) ? hideParams(head, SEPARATOR) : hideEscapedQuery(head)
+    return mark === -1 ? hidden : `${hidden}?${hideParams(part.slice(mark + 1), SEPARATOR)}`
+}
+
+const hideInAddress = (address: string): string =>
+    address
+        .split('#')
+        .map((part, place) => (place === 0 ? hideQuery(part) : hideFragment(part)))
+        .join('#')
+
+// `:line:column` of a place in a script. Only a stack keeps it: elsewhere the digits can be what a person typed.
+const PLACE = /:\d{1,9}:\d{1,9}\)?$/
+const STACK_LINE = /^\s*at /
+
+/** `hide` for a script address with its line and column, which stay. */
+function keepPlace(address: string, hide: (rest: string) => string): string {
+    const place = PLACE.exec(address)
+    const rest = place === null ? address : address.slice(0, place.index)
+    // With no value before it, the digits are the value
+    if (place === null || /(?:=|%(?:25)*3D)$/i.test(rest)) return hide(address)
+    return `${hide(rest)}${place[0]}`
+}
 
 // In a text, an address ends at a space, a quote or an angle bracket
-const hideInText = (text: string): string => text.replace(/[^\s"<>`]+/g, hideInAddress)
+const hideInWords = (text: string): string => text.replace(/[^\s"<>`]+/g, hideInAddress)
+
+const hideInText = (text: string): string =>
+    text
+        .split('\n')
+        .map(line => (STACK_LINE.test(line) ? keepPlace(line, hideInWords) : hideInWords(line)))
+        .join('\n')
 
 /** `text` with no secret, at any length. A test checks its time with it: `cut` would hide a slow pattern. */
 export const removeSecrets = (text: string): string =>
@@ -171,7 +207,10 @@ const scrubText = (text: string): string => removeSecrets(cut(text))
 // The keys under which a report carries one whole address. In such a value a space is a part of the address.
 const ADDRESS_KEY = /^(?:url|href|from|to|referr?er|location|url\.full|http\.url)$/i
 const QUERY_KEY = /^(?:query_string|http\.query|url\.query)$/i
-const ADDRESS_START = /^(?:[a-z][a-z0-9+.-]{0,30}:\/\/|\/|\.{1,2}\/|\?)/i
+// A scheme, a path, or a first word that has a `?` or a `#` with more after it. A sentence has a space there.
+const ADDRESS_START = /^(?:[a-z][a-z0-9+.-]{0,30}:(?=\S)|\/|\.{1,2}\/|[^\s?#]*[?#](?=\S))/i
+// The keys of a stack frame that name its script
+const FRAME_KEY = /^(?:filename|abs_path)$/
 
 const scrubAddress = (address: string): string =>
     ADDRESS_START.test(address) ? removeSecrets(hideInAddress(cut(address))) : scrubText(address)
@@ -180,7 +219,7 @@ const scrubAddress = (address: string): string =>
 function scrubQuery(query: unknown): unknown {
     if (typeof query === 'string') {
         const mark = query.startsWith('?') ? '?' : ''
-        return `${mark}${removeSecrets(hideParams(cut(query.slice(mark.length)), /(&)/))}`
+        return `${mark}${removeSecrets(hideParams(cut(query.slice(mark.length)), SEPARATOR))}`
     }
     if (Array.isArray(query)) {
         return query.map(pair =>
@@ -227,6 +266,7 @@ function scrubEntry(key: string, value: unknown, walk: Walk, depth: number): unk
     if (walk.isPrivate(key)) return FILTERED
     if (QUERY_KEY.test(key)) return scrubQuery(value)
     if (typeof value === 'string' && ADDRESS_KEY.test(key)) return scrubAddress(value)
+    if (typeof value === 'string' && FRAME_KEY.test(key)) return keepPlace(value, scrubText)
     return scrubValue(value, walk, depth)
 }
 

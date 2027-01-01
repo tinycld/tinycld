@@ -386,6 +386,64 @@ describe('scrub', () => {
         })
     })
 
+    it('removes the values of a `#` part, and keeps its names', () => {
+        expect(scrub('/a/x#q=private&embed&from=ada')).toBe(
+            '/a/x#q=[Filtered]&embed&from=[Filtered]'
+        )
+        expect(scrub('/a/x#/list?q=private')).toBe('/a/x#/list?q=[Filtered]')
+        expect(scrub('/a/x#q=private?from=ada')).toBe('/a/x#q=[Filtered]?from=[Filtered]')
+        expect(scrub({ url: 'x#q=private words' })).toEqual({ url: 'x#q=[Filtered]' })
+        expect(scrub('at %2Fa%23q%3Dprivate%26from%3Dada')).toBe(
+            'at %2Fa%23q%3D[Filtered]%26from%3D[Filtered]'
+        )
+        for (const text of ['/a/x#section-token', '/a/x#/list', 'see #5, and a=1']) {
+            expect(scrub(text)).toBe(text)
+        }
+    })
+
+    it('removes the values of a relative address with no `/` at its start', () => {
+        for (const base of ['api/x', 'x', 'tinycld:a', 'blob:https://x.test/a']) {
+            expect(scrub({ url: `${base}?q=a SEKRET` })).toEqual({ url: `${base}?q=[Filtered]` })
+        }
+        for (const text of ['why? a=1', 'note: why? a=1', 'no page x? y=2']) {
+            expect(scrub({ url: text })).toEqual({ url: text })
+        }
+    })
+
+    it('keeps the line and the column only in a stack', () => {
+        const script = 'https://x.test/index.bundle?platform=ios&dev='
+        const clean = 'https://x.test/index.bundle?platform=[Filtered]&dev=[Filtered]'
+        const stack = `Error: no\n    at send (${script}true:10:23)\n    at ${script}true:4:5`
+        expect(scrub(stack)).toBe(`Error: no\n    at send (${clean}:10:23)\n    at ${clean}:4:5`)
+        for (const key of ['filename', 'abs_path']) {
+            const event = { exception: { frames: [{ [key]: `${script}true:10:23` }] } }
+            expect(scrubEvent(event)).toEqual({
+                exception: { frames: [{ [key]: `${clean}:10:23` }] },
+            })
+        }
+        expect(scrub('/a/x?q=10:23')).toBe('/a/x?q=[Filtered]')
+        expect(scrub('/a/x?q=word:10:23')).toBe('/a/x?q=[Filtered]')
+        expect(scrub('    at /a/x?q=10:23')).toBe('    at /a/x?q=[Filtered]')
+    })
+
+    it('removes each value of params with `;` or `&amp;` between them', () => {
+        expect(scrub('/a/x?a=one;q=two&amp;from=three')).toBe(
+            '/a/x?a=[Filtered];q=[Filtered]&amp;from=[Filtered]'
+        )
+        // A `;` that is a part of a value
+        expect(scrub('/a/x?q=one;private')).toBe('/a/x?q=[Filtered]')
+    })
+
+    it('removes a value in other letters, and in an address of each scheme', () => {
+        for (const value of ['Прогноз', '秘密', '🙂🙂', 'é%20x']) {
+            expect(scrub(`/a/x?q=${value}`)).toBe('/a/x?q=[Filtered]')
+            expect(scrub(`/a/x?${value}`)).toBe('/a/x?[Filtered]')
+        }
+        for (const base of ['exp://192.168.0.2:8081/--/a', 'file:///var/mobile/a.html']) {
+            expect(scrub(`opened ${base}?q=private`)).toBe(`opened ${base}?q=[Filtered]`)
+        }
+    })
+
     it('keeps a text with `?` or `=` that is no address', () => {
         const texts = [
             'why? a=1',
@@ -414,6 +472,10 @@ describe('scrub', () => {
         ].map(part => part.repeat(60_000))
         long.push(`/x?q=${')'.repeat(180_000)}a`, `/x?${'a'.repeat(180_000)}`)
         long.push(`%${'25'.repeat(90_000)}`, `/x?${'&a=b'.repeat(45_000)}`)
+        long.push(`/x?a=1${';a'.repeat(90_000)}`, `/x?${';a='.repeat(60_000)}`)
+        long.push('#a='.repeat(60_000), `/x#${'a=b?'.repeat(45_000)}`, '%23a%3D'.repeat(30_000))
+        long.push(`at ${':1'.repeat(90_000)}`, 'at /x?a=b:1:2\n'.repeat(12_000))
+        long.push(`${' '.repeat(180_000)}at`)
         for (const text of long) {
             const started = performance.now()
             removeSecrets(text)
