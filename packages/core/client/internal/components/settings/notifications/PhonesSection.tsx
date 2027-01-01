@@ -8,7 +8,6 @@ import {
 } from '@tinycld/core/client/internal/lib/notify/this-phone'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { isSessionEnd } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -109,7 +108,6 @@ interface PhoneRowProps {
 }
 
 function PhoneRow({ phone, isFirst, onRemoved }: PhoneRowProps) {
-    const touchTarget = useTouchTarget()
     const accountStep = useAccountStep()
     // In the row, so that two phones can go at the same time
     const remove = useMutation({
@@ -132,7 +130,6 @@ function PhoneRow({ phone, isFirst, onRemoved }: PhoneRowProps) {
             <ServerActionButton
                 variant="outline"
                 size="sm"
-                className={touchTarget}
                 // Two phones can have the same name
                 accessibilityLabel={`${label} ${phone.name}, ${text}`}
                 onPress={() => {

@@ -6,10 +6,7 @@ import {
     FormulaValuePick,
 } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
 import { RULE_INPUT_CLASS } from '@tinycld/core/client/internal/components/forms-builder/rule-parts'
-import {
-    useTouchInputStyle,
-    useTouchTarget,
-} from '@tinycld/core/client/internal/lib/use-touch-target'
+import { useTouchInputStyle } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { useWatch } from '@tinycld/core/client/ui/form'
@@ -388,13 +385,11 @@ interface SmallButtonProps {
 }
 
 function SmallButton({ isVisible, text, label, onPress, testID }: SmallButtonProps) {
-    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
-            className={target}
             onPress={onPress}
             accessibilityLabel={label}
             testID={testID}

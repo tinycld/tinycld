@@ -162,12 +162,11 @@ function Note({ text, isVisible }: { text: string; isVisible: boolean }) {
 }
 
 function LoadError({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => void }) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <View className="gap-2 items-start">
             <Text className="text-danger text-sm">The submissions did not load.</Text>
-            <Button variant="outline" size="sm" className={target} onPress={onRetry}>
+            <Button variant="outline" size="sm" onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>
@@ -266,13 +265,12 @@ interface ShowMoreProps {
 }
 
 function ShowMore({ isVisible, isDisabled, onPress }: ShowMoreProps) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
-            className={`self-start ${target}`}
+            className="self-start"
             onPress={onPress}
             isDisabled={isDisabled}
             testID="web-form-submissions-more"
@@ -431,10 +429,9 @@ function RowCells({ cells }: { cells: Cell[] }) {
 }
 
 function ShowMoreRows({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
-        <Button variant="outline" size="sm" className={`self-start ${target}`} onPress={onPress}>
+        <Button variant="outline" size="sm" className="self-start" onPress={onPress}>
             <ButtonText>Show more rows</ButtonText>
         </Button>
     )
@@ -457,7 +454,6 @@ const download = ({ file, name, size }: FileRow) =>
     downloadFile({ fileId: file, displayName: name, mimeType: '', size })
 
 function FileList({ files }: { files: FileRow[] }) {
-    const target = useFingerTarget()
     if (files.length === 0) return null
     const rows = files.map(file => (
         <View key={file.id} className="flex-row items-center justify-between gap-2">
@@ -467,7 +463,6 @@ function FileList({ files }: { files: FileRow[] }) {
             <Button
                 variant="outline"
                 size="sm"
-                className={target}
                 onPress={() => void download(file)}
                 accessibilityLabel={`Download ${file.name}`}
             >
@@ -506,17 +501,10 @@ function DeleteSubmission({
     onDeleted: () => void
 }) {
     const d = useDeleteConfirm(submissionId, onDeleted)
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <>
-            <Button
-                variant="outline"
-                size="sm"
-                className={target}
-                onPress={d.ask}
-                testID="web-form-delete-submission"
-            >
+            <Button variant="outline" size="sm" onPress={d.ask} testID="web-form-delete-submission">
                 <ButtonText>Delete</ButtonText>
             </Button>
             <ConfirmDialog

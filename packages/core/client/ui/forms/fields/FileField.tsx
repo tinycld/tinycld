@@ -20,7 +20,6 @@ import {
     writeFieldFiles,
 } from '@tinycld/core/client/internal/lib/forms/write-record-files'
 import { hasCode, showRefusal } from '@tinycld/core/client/internal/lib/refusals'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { errorToString } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -279,7 +278,6 @@ function FailedUpload({
     onDiscard: () => void
     testID: string
 }) {
-    const target = useFingerTarget()
     if (upload?.phase !== 'failed') return null
     const names = upload.picked.map(file => file.name).join(', ')
     const lines = [
@@ -302,13 +300,7 @@ function FailedUpload({
                     testID={`${testID}-retry`}
                 />
 
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    onPress={onDiscard}
-                    testID={`${testID}-discard`}
-                    className={target}
-                >
+                <Button variant="ghost" size="sm" onPress={onDiscard} testID={`${testID}-discard`}>
                     <ButtonText>Discard</ButtonText>
                 </Button>
             </View>
@@ -325,10 +317,9 @@ function RetryButton({
     onPress: () => void
     testID: string
 }) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
-        <Button variant="outline" size="sm" onPress={onPress} testID={testID} className={target}>
+        <Button variant="outline" size="sm" onPress={onPress} testID={testID}>
             <ButtonText>Try again</ButtonText>
         </Button>
     )

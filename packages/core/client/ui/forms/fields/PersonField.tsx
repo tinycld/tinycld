@@ -144,7 +144,6 @@ interface ManyProps extends SharedProps {
 function ManyPersons(props: ManyProps) {
     const { ids, onChange, nameOf, label, testID, isInvalid, errorId, isDisabled } = props
     const [isOpen, setOpen] = useState(false)
-    const touchTarget = useTouchTarget()
     const removeButtons = useRef(new Map<string, HostInstance>())
     const addButton = useRef<HostInstance | null>(null)
     // The pressed button goes away: the focus goes to the next person, else to the button that adds one
@@ -177,7 +176,7 @@ function ManyPersons(props: ManyProps) {
             ref={setAddButton as unknown as Ref<never>}
             variant="outline"
             size="sm"
-            className={`self-start ${touchTarget}`}
+            className="self-start"
             isDisabled={isDisabled}
             accessibilityLabel={`Add person to ${label}`}
             testID={`${testID}-button`}
@@ -330,16 +329,10 @@ function NoneItem({ isVisible, onSelect }: { isVisible: boolean; onSelect: () =>
 
 /** It keeps the menu open, for the rows that then come. */
 function TryAgain({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <Menu.Custom className="px-3 pb-2">
-            <Button
-                variant="outline"
-                size="sm"
-                className={`self-start ${touchTarget}`}
-                onPress={onPress}
-            >
+            <Button variant="outline" size="sm" className="self-start" onPress={onPress}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </Menu.Custom>

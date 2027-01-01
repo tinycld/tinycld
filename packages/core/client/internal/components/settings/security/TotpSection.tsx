@@ -7,7 +7,6 @@ import { RecoveryCodesPanel } from '@tinycld/core/client/internal/components/set
 import { TotpSetupPanel } from '@tinycld/core/client/internal/components/settings/security/TotpSetupPanel'
 import { useTotp } from '@tinycld/core/client/internal/components/settings/security/use-totp'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { useLayoutEffect, useRef } from 'react'
 import { Text, View } from 'react-native'
@@ -106,16 +105,10 @@ export function TotpSection() {
 }
 
 function OffView({ isVisible, onStart }: { isVisible: boolean; onStart: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <View className="flex-row">
-            <ServerActionButton
-                testID="totp-start"
-                size="sm"
-                className={touchTarget}
-                onPress={onStart}
-            >
+            <ServerActionButton testID="totp-start" size="sm" onPress={onStart}>
                 <ButtonText>Set up an authenticator app</ButtonText>
             </ServerActionButton>
         </View>
@@ -129,7 +122,6 @@ interface SetupViewProps {
 }
 
 function SetupView({ setup, onConfirm, onCancel }: SetupViewProps) {
-    const touchTarget = useTouchTarget()
     if (setup === null) return null
     return (
         <View className="gap-3">
@@ -139,13 +131,7 @@ function SetupView({ setup, onConfirm, onCancel }: SetupViewProps) {
             </ContentHeading>
             <TotpSetupPanel setup={setup} onConfirm={onConfirm} isReusable />
             <View className="flex-row justify-center">
-                <Button
-                    testID="totp-cancel"
-                    variant="outline"
-                    size="sm"
-                    className={touchTarget}
-                    onPress={onCancel}
-                >
+                <Button testID="totp-cancel" variant="outline" size="sm" onPress={onCancel}>
                     <ButtonText>Cancel</ButtonText>
                 </Button>
             </View>
@@ -169,7 +155,6 @@ interface OnViewProps {
 const codesText = (count: number) => (count === 1 ? '1 recovery code' : `${count} recovery codes`)
 
 function OnView({ isVisible, isRequired, codesLeft, onRegenerate, onDisable }: OnViewProps) {
-    const className = useTouchTarget()
     if (!isVisible) return null
     return (
         <View className="gap-3">
@@ -177,13 +162,7 @@ function OnView({ isVisible, isRequired, codesLeft, onRegenerate, onDisable }: O
                 {`On. You have ${codesText(codesLeft)} left.`}
             </Text>
             <View className="flex-row flex-wrap gap-2">
-                <Button
-                    testID="totp-regenerate"
-                    variant="outline"
-                    size="sm"
-                    className={className}
-                    onPress={onRegenerate}
-                >
+                <Button testID="totp-regenerate" variant="outline" size="sm" onPress={onRegenerate}>
                     <ButtonText>New recovery codes</ButtonText>
                 </Button>
                 <DisableButton isVisible={!isRequired} onPress={onDisable} />
@@ -194,16 +173,9 @@ function OnView({ isVisible, isRequired, codesLeft, onRegenerate, onDisable }: O
 }
 
 function DisableButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const className = useTouchTarget()
     if (!isVisible) return null
     return (
-        <Button
-            testID="totp-disable"
-            variant="outline"
-            size="sm"
-            className={className}
-            onPress={onPress}
-        >
+        <Button testID="totp-disable" variant="outline" size="sm" onPress={onPress}>
             <ButtonText className="text-danger">Turn off</ButtonText>
         </Button>
     )

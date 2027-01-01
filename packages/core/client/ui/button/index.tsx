@@ -7,6 +7,7 @@ import {
     type VariantProps,
     withStyleContext,
 } from '@gluestack-ui/utils/nativewind-utils'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
 import React from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
@@ -142,11 +143,13 @@ type IButtonProps = Omit<React.ComponentPropsWithoutRef<typeof UIButton>, 'conte
     VariantProps<typeof buttonStyle> & { className?: string }
 const Button = React.forwardRef<React.ElementRef<typeof UIButton>, IButtonProps>(
     ({ className, variant = 'default', size = 'default', ...props }, ref) => {
+        // After the size of the variant, so that it wins for a finger
+        const touchTarget = useTouchTarget()
         return (
             <UIButton
                 ref={ref}
                 {...props}
-                className={buttonStyle({ variant, size, class: className })}
+                className={buttonStyle({ variant, size, class: [touchTarget, className] })}
                 context={{ variant, size }}
             />
         )

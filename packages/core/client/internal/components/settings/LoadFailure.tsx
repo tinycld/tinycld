@@ -1,6 +1,5 @@
 import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { useIsAfter } from '@tinycld/core/client/internal/lib/use-is-after'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type ReactNode, useState } from 'react'
 import { Text, View } from 'react-native'
@@ -20,7 +19,6 @@ interface LoadFailureProps {
 export function LoadFailure(props: LoadFailureProps) {
     const { testID, what = 'setting', isVisible, onRetry } = props
     const { text = `This ${what} did not load.` } = props
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <View
@@ -30,7 +28,7 @@ export function LoadFailure(props: LoadFailureProps) {
             <Text accessibilityRole="alert" className="flex-1 text-sm text-foreground">
                 {text}
             </Text>
-            <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
+            <Button variant="outline" size="sm" onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>

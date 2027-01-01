@@ -1,5 +1,4 @@
 import { HelpIcon } from '@tinycld/core/client/components/help/HelpIcon'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import type { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -19,7 +18,6 @@ interface EmbedCodeProps {
 }
 
 function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
-    const target = useFingerTarget()
     if (!code) return <Text className="text-muted-foreground">Save to get the embed code.</Text>
     return (
         <View className="gap-2">
@@ -32,13 +30,12 @@ function EmbedCode({ code, isCopied, onCopy, onRegenerate }: EmbedCodeProps) {
                 {code}
             </Text>
             <View className="flex-row flex-wrap gap-2">
-                <Button size="sm" className={target} onPress={onCopy} testID="web-form-copy">
+                <Button size="sm" onPress={onCopy} testID="web-form-copy">
                     <ButtonText>{isCopied ? 'Copied' : 'Copy embed code'}</ButtonText>
                 </Button>
                 <Button
                     size="sm"
                     variant="outline"
-                    className={target}
                     onPress={onRegenerate}
                     testID="web-form-regenerate"
                 >
@@ -78,7 +75,6 @@ export function PublishTab({ isVisible, ...props }: PublishTabProps) {
 
 function PublishPanel({ formId, formName, publication: p }: Omit<PublishTabProps, 'isVisible'>) {
     const regenerate = useRegenerate(p)
-    const target = useFingerTarget()
     const { control } = p.form
     const powHint = p.powAvailable
         ? "The visitor's browser does about one second of work before it sends. Stops bulk spam."
@@ -138,7 +134,7 @@ function PublishPanel({ formId, formName, publication: p }: Omit<PublishTabProps
             <Button
                 onPress={p.save}
                 isDisabled={p.isSaving || !p.canSave}
-                className={`self-start ${target}`}
+                className="self-start"
                 testID="web-form-save"
             >
                 <ButtonText>{p.isSaving ? 'Saving…' : 'Save'}</ButtonText>

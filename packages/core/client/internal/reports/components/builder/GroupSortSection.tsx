@@ -1,4 +1,3 @@
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { SelectInput, Toggle, useWatch } from '@tinycld/core/client/ui/form'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
@@ -46,7 +45,6 @@ function AddButton({
     onPress: () => void
 }) {
     const shortcut = useBuilderShortcut('l')
-    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <ShortcutButton
@@ -56,7 +54,7 @@ function AddButton({
             variant="outline"
             size="sm"
             onPress={onPress}
-            className={`self-start ${target}`}
+            className="self-start"
         />
     )
 }

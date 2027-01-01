@@ -5,7 +5,6 @@ import { getIcon } from '@tinycld/core/client/internal/components/workspace/pack
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { mergeOrder } from '@tinycld/core/client/internal/lib/package-order'
 import { useSavedPackageOrder } from '@tinycld/core/client/internal/lib/use-saved-package-order'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type NavPackage, useSortedPackages } from '@tinycld/core/client/lib/packages'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
@@ -57,7 +56,6 @@ function AppRow({ entry, isDisabled }: { entry: NavPackage; isDisabled: boolean 
 }
 
 function ResetButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
@@ -65,7 +63,7 @@ function ResetButton({ isVisible, onPress }: { isVisible: boolean; onPress: () =
             variant="outline"
             size="sm"
             onPress={onPress}
-            className={`m-4 self-start ${touchTarget}`}
+            className="m-4 self-start"
         >
             <ButtonIcon as={RotateCcw} />
             <ButtonText>Reset to Default</ButtonText>

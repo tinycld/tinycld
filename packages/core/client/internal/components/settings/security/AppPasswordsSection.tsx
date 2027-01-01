@@ -12,7 +12,6 @@ import {
 import { useSecretDialogs } from '@tinycld/core/client/internal/components/settings/use-secret-dialogs'
 import { WhenGone } from '@tinycld/core/client/internal/components/settings/WhenGone'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
@@ -33,7 +32,6 @@ export function AppPasswordsSection() {
         CreatedAppPassword
     >('create')
     const createButton = useRef<ViewInstance>(null)
-    const touchTarget = useTouchTarget()
 
     const revoked = dialog.row
     const isOpen = (kind: typeof dialog.kind) => dialog.isOpen && dialog.kind === kind
@@ -59,7 +57,6 @@ export function AppPasswordsSection() {
                         testID="app-password-create"
                         variant="outline"
                         size="sm"
-                        className={touchTarget}
                         onPress={() => open('create')}
                     >
                         <ButtonText>Create an app password</ButtonText>
@@ -210,7 +207,6 @@ function CreatedDialog({ created, isOpen, onClose, onGone, onRestoreFocus }: Cre
 }
 
 function CreatedPassword({ created: { name, password } }: { created: CreatedAppPassword }) {
-    const touchTarget = useTouchTarget()
     // The mutation has no password in it: its data and its variables stay in a cache
     const copy = useMutation({ mutationFn: () => copyText(password) })
     const isCopied = copy.isSuccess
@@ -229,12 +225,7 @@ function CreatedPassword({ created: { name, password } }: { created: CreatedAppP
                 </Text>
             </View>
             <View className="flex-row">
-                <Button
-                    testID="app-password-copy"
-                    size="sm"
-                    className={touchTarget}
-                    onPress={() => copy.mutate()}
-                >
+                <Button testID="app-password-copy" size="sm" onPress={() => copy.mutate()}>
                     <ButtonIcon as={isCopied ? Check : Copy} />
                     <ButtonText>{isCopied ? 'Copied' : 'Copy password'}</ButtonText>
                 </Button>

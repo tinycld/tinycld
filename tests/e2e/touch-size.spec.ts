@@ -57,6 +57,13 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
     await page.getByTestId('app-password-revoke').click()
     await expect(button(page, 'Revoke Sizes')).toHaveCount(0)
 
+    // Screens that give their buttons no size of their own: the button of core has it
+    await openSettingsItem(page, 'Branding')
+    await check(page.getByTestId('org-name-save'))
+    await check(page.getByTestId('brand-color-save'))
+    await openSettingsItem(page, 'Storage')
+    await check(button(page, 'Save Limit'))
+
     await openSettingsItem(page, 'Account access')
     await check(page.getByTestId('account-delete'))
 

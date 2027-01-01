@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import type { LucideIcon } from 'lucide-react-native'
 import type React from 'react'
@@ -20,6 +21,7 @@ export const ToolbarIconButton = forwardRef<PressableInstance, ToolbarIconButton
     function ToolbarIconButton({ icon: Icon, label, onPress, size = 18, color, disabled }, ref) {
         const mutedColor = useThemeColor('muted-foreground')
         const iconColor = color ?? mutedColor
+        const touchTarget = useTouchTarget()
 
         if (Platform.OS === 'web') {
             return (
@@ -53,7 +55,7 @@ export const ToolbarIconButton = forwardRef<PressableInstance, ToolbarIconButton
                         cursor: disabled ? 'default' : 'pointer',
                         opacity: disabled ? 0.4 : 1,
                     }}
-                    className="hover:bg-hover-background active:bg-hover-background"
+                    className={`hover:bg-hover-background active:bg-hover-background ${touchTarget}`}
                 >
                     <Icon size={size} color={iconColor} />
                 </button>
@@ -63,7 +65,7 @@ export const ToolbarIconButton = forwardRef<PressableInstance, ToolbarIconButton
         return (
             <Pressable
                 ref={ref}
-                className="p-3 rounded-full hover:bg-hover-background active:bg-hover-background"
+                className={`p-3 items-center justify-center rounded-full hover:bg-hover-background active:bg-hover-background ${touchTarget}`}
                 style={{ opacity: disabled ? 0.4 : 1 }}
                 onPress={onPress}
                 accessibilityRole="button"

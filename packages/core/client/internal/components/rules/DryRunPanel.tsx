@@ -4,7 +4,6 @@ import { recordValues } from '@tinycld/core/client/internal/lib/automation/rule-
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { explained } from '@tinycld/core/client/internal/lib/refusals'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { errorToString, logDefect } from '@tinycld/core/client/lib/errors'
 import { type ButtonShortcut, ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type {
@@ -54,7 +53,6 @@ interface DryRunProps {
 
 function DryRun({ request, fields, check }: DryRunProps) {
     const { dryRun } = useRuleMutations()
-    const touchTarget = useTouchTarget()
     const test = async () => {
         if (!(await check())) return
         dryRun.mutate(request, { onError: error => logDefect('automation.dry-run', error) })
@@ -69,7 +67,6 @@ function DryRun({ request, fields, check }: DryRunProps) {
                 shortcut={TEST_SHORTCUT}
                 variant="outline"
                 size="sm"
-                className={touchTarget}
                 isDisabled={dryRun.isPending}
                 onPress={() => void test()}
             />

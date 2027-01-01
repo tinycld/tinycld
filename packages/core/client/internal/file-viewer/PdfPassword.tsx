@@ -1,4 +1,3 @@
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { TextInput, useForm, z, zodResolver } from '@tinycld/core/client/ui/form'
 import { LockKeyhole } from 'lucide-react-native'
@@ -16,7 +15,6 @@ interface PdfPasswordProps {
 
 /** Asks for the password of a PDF, in the place of its pages. */
 export function PdfPassword({ isWrong, onPassword, onCancel }: PdfPasswordProps) {
-    const touchTarget = useTouchTarget()
     const { control, handleSubmit } = useForm({
         resolver: zodResolver(passwordSchema),
         defaultValues: { password: '' },
@@ -43,10 +41,10 @@ export function PdfPassword({ isWrong, onPassword, onCancel }: PdfPasswordProps)
                 onSubmitEditing={() => submit()}
             />
             <View className="flex-row justify-end gap-3">
-                <Button variant="outline" className={touchTarget} onPress={onCancel}>
+                <Button variant="outline" onPress={onCancel}>
                     <ButtonText>Cancel</ButtonText>
                 </Button>
-                <Button className={touchTarget} onPress={() => submit()}>
+                <Button onPress={() => submit()}>
                     <ButtonText>Open the PDF</ButtonText>
                 </Button>
             </View>
