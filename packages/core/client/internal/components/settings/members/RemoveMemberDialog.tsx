@@ -19,7 +19,6 @@ import {
     useRemoveMember,
 } from '@tinycld/core/client/internal/lib/members/use-remove-member'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { errorToString } from '@tinycld/core/client/lib/errors'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
@@ -284,7 +283,6 @@ function Counting({ isVisible }: { isVisible: boolean }) {
 }
 
 function PreviewFailure({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
-    const touchTarget = useTouchTarget()
     if (error === null) return null
     // Empty when the manager closed the dialog that asks for the password
     const text = errorToString(error) || 'The work is not counted, because you gave no proof.'
@@ -292,7 +290,7 @@ function PreviewFailure({ error, onRetry }: { error: Error | null; onRetry: () =
         <View className="gap-2">
             <Refusal message={text} />
             <View className="flex-row">
-                <Button size="sm" variant="outline" className={touchTarget} onPress={onRetry}>
+                <Button size="sm" variant="outline" onPress={onRetry}>
                     <ButtonText>Count again</ButtonText>
                 </Button>
             </View>

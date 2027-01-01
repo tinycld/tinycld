@@ -15,7 +15,6 @@ import type {
     CommentDrawerGroup,
     DrawerRow,
 } from '@tinycld/core/client/internal/lib/comments/drawer-rows'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import type { WrittenComment } from '@tinycld/core/client/lib/use-comment-mutations'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -314,7 +313,6 @@ interface ReplyButtonProps {
 }
 
 function ReplyButton({ isVisible, label, buttonRef, onPress }: ReplyButtonProps) {
-    const className = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
@@ -324,7 +322,6 @@ function ReplyButton({ isVisible, label, buttonRef, onPress }: ReplyButtonProps)
             variant="outline"
             accessibilityLabel={label}
             onPress={onPress}
-            className={className}
         >
             <ButtonText>Reply</ButtonText>
         </Button>
@@ -340,7 +337,6 @@ interface ResolveButtonProps {
 }
 
 function ResolveButton({ isResolved, name, onResolve, onReopen }: ResolveButtonProps) {
-    const className = useTouchTarget()
     const text = isResolved ? 'Reopen' : 'Resolve'
     return (
         <ServerActionButton
@@ -348,7 +344,6 @@ function ResolveButton({ isResolved, name, onResolve, onReopen }: ResolveButtonP
             variant="ghost"
             accessibilityLabel={`${text} the thread of ${name}`}
             onPress={isResolved ? onReopen : onResolve}
-            className={className}
         >
             <ButtonText>{text}</ButtonText>
         </ServerActionButton>

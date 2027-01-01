@@ -7,7 +7,6 @@ import type {
     HiddenDraft,
     HiddenReason,
 } from '@tinycld/core/client/internal/lib/comments/hidden-drafts'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Platform, ScrollView, Text, View } from 'react-native'
@@ -47,7 +46,6 @@ function whyOf(reason: HiddenReason, isReply: boolean): string {
 
 function Hidden({ draftKey, reason, onDiscard }: HiddenDraft & { onDiscard: () => void }) {
     const body = useCommentDraftStore(({ drafts }) => drafts[draftKey]?.body ?? '')
-    const touchTarget = useTouchTarget()
     const isReply = isReplyKey(draftKey)
     const discard = () => {
         onDiscard()
@@ -63,7 +61,7 @@ function Hidden({ draftKey, reason, onDiscard }: HiddenDraft & { onDiscard: () =
             </Text>
             <CommentText body={body} />
             <View className="flex-row justify-end">
-                <Button size="sm" variant="outline" onPress={discard} className={touchTarget}>
+                <Button size="sm" variant="outline" onPress={discard}>
                     <ButtonText>{isReply ? 'Discard reply' : 'Discard change'}</ButtonText>
                 </Button>
             </View>

@@ -16,7 +16,6 @@ import {
     useResetMfa,
 } from '@tinycld/core/client/internal/lib/members/use-member-account'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
@@ -53,14 +52,13 @@ export function SignInHelpSection({
 
 /** The actions of the section need an answer of the server, so a null here is a later read that failed. */
 function MfaStatus({ isEnrolled, onRetry }: { isEnrolled: boolean | null; onRetry: () => void }) {
-    const touchTarget = useTouchTarget()
     if (isEnrolled === null) {
         return (
             <View testID="member-mfa-unknown" className="flex-row items-center gap-3">
                 <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
                     The state of two-step verification is not known now, because it did not load.
                 </Text>
-                <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
+                <Button variant="outline" size="sm" onPress={onRetry}>
                     <ButtonText>Try again</ButtonText>
                 </Button>
             </View>
@@ -205,14 +203,12 @@ function HelpButtons(props: HelpButtonsProps) {
 }
 
 function MakeLinkButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <ServerActionButton
             testID="member-make-reset"
             variant="outline"
             size="sm"
-            className={touchTarget}
             accessibilityHint="An older link then stops"
             onPress={onPress}
         >
@@ -232,7 +228,6 @@ interface DialogButtonProps {
 }
 
 function DialogButton({ isVisible, buttonRef, testID, icon, label, onPress }: DialogButtonProps) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
@@ -241,7 +236,6 @@ function DialogButton({ isVisible, buttonRef, testID, icon, label, onPress }: Di
             testID={testID}
             variant="outline"
             size="sm"
-            className={touchTarget}
             onPress={onPress}
         >
             <ButtonIcon as={icon} />

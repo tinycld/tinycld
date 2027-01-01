@@ -16,7 +16,6 @@ import { firstPeople } from '@tinycld/core/client/internal/lib/setup/first-peopl
 import { SETUP_INVITE_SEND_TEST_ID } from '@tinycld/core/client/internal/lib/setup/step-ids'
 import { useAnnouncement } from '@tinycld/core/client/internal/lib/use-announcement'
 import { useShownSecret } from '@tinycld/core/client/internal/lib/use-shown-secret'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { InviteRole } from '@tinycld/core/client/lib/members/invite-schema'
 import { type NewInvite, useInviteMember } from '@tinycld/core/client/lib/members/use-invite-member'
 import { useSeatUsage } from '@tinycld/core/client/lib/quota/use-seat-usage'
@@ -90,7 +89,6 @@ export default function TeamStep({ next }: SetupStepProps) {
     const seats = useSeatUsage()
     const { invite, announcement, onInvited } = useNewInvite()
     const isGone = useIsGone(invite?.person.id, people)
-    const touchTarget = useTouchTarget()
     const form = useInviteMember({
         isAtLimit: seats.isAtLimit,
         onInvited,
@@ -114,7 +112,7 @@ export default function TeamStep({ next }: SetupStepProps) {
             <ServerActionButton
                 testID={SETUP_INVITE_SEND_TEST_ID}
                 variant="outline"
-                className={`mb-6 self-start ${touchTarget}`}
+                className="mb-6 self-start"
                 onPress={form.send}
             >
                 <ButtonText>{form.isBusy ? 'Inviting…' : 'Invite'}</ButtonText>

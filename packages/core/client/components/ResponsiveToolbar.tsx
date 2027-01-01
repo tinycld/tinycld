@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import type { Placement } from '@tinycld/core/client/ui/popover'
@@ -311,11 +312,12 @@ function MoreSeparator({ isVisible }: { isVisible: boolean }) {
 const MoreButton = forwardRef<PressableInstance, { label: string; onPress?: () => void }>(
     function MoreButton({ label, onPress }, ref) {
         const mutedColor = useThemeColor('muted-foreground')
+        const touchTarget = useTouchTarget()
         return (
             <Pressable
                 ref={ref}
                 onPress={onPress}
-                className="p-2 rounded-full"
+                className={`items-center justify-center p-2 rounded-full ${touchTarget}`}
                 accessibilityRole="button"
                 accessibilityLabel={label}
                 testID="toolbar-more-button"

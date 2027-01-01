@@ -2,7 +2,6 @@ import { DeleteAccountDialog } from '@tinycld/core/client/internal/components/se
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
@@ -35,7 +34,6 @@ function HandOver() {
 
 function DeleteAccountSection() {
     const { dialog, open, close } = useDialogs<'delete', never>('delete')
-    const touchTarget = useTouchTarget()
     return (
         <SettingsGroup title="Delete the account">
             <View className="gap-3 p-4">
@@ -52,7 +50,6 @@ function DeleteAccountSection() {
                         testID="account-delete"
                         variant="outline"
                         size="sm"
-                        className={touchTarget}
                         onPress={() => open('delete')}
                     >
                         <ButtonText className="text-danger">Delete my account</ButtonText>

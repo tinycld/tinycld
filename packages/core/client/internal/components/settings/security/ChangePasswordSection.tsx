@@ -4,7 +4,6 @@ import { SettingsGroup } from '@tinycld/core/client/internal/components/settings
 import { useRefreshSecurity } from '@tinycld/core/client/internal/components/settings/security/use-security-state'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useReauth } from '@tinycld/core/client/lib/use-reauth'
@@ -20,7 +19,6 @@ export function ChangePasswordSection() {
     const [isChanged, setIsChanged] = useState(false)
     const refresh = useRefreshSecurity()
     const button = useRef<ViewInstance>(null)
-    const touchTarget = useTouchTarget()
     return (
         <SettingsGroup title="Password">
             <View className="p-4">
@@ -35,7 +33,6 @@ export function ChangePasswordSection() {
                         testID="change-password"
                         variant="outline"
                         size="sm"
-                        className={touchTarget}
                         onPress={() => {
                             setIsChanged(false)
                             open('change')

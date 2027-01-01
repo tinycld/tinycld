@@ -477,7 +477,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A secret that the answer of a form gives, such as a link or a password, is never in that row. Use `useSecretDialogs` (`use-secret-dialogs.ts` in the same directory): the secret goes away with the dialog and with the page, and an answer that comes after the user left is dropped.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
-- A small button is 44 px for a finger, at each width, and stays small for a mouse. Give a `size="sm"` button the classes of `useTouchTarget` (`@tinycld/core/client/lib/use-touch-target`). `RowAction` (of core only) and the buttons of `Dialog.Footer` do it already. Do not use the width of the window for this: a phone on its side and a tablet are wide. `hitSlop` has no effect in a browser.
+- A small button is 44 px for a finger, at each width, and stays small for a mouse. Use core's `Button`, which has the size. Give a pressable of your own the classes of `useTouchTarget` (`@tinycld/core/client/lib/use-touch-target`). Do not use the width of the window for this: a phone on its side and a tablet are wide. `hitSlop` has no effect in a browser.
 - The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/internal/lib/refusals.ts`).
 - For a role that can open the screen but may not read the rows, show one sentence in place of the list.
 - When a row has a list of its own, such as the members of a group, a press on the row opens a `Drawer` (`GroupDrawer.tsx` in `packages/core/client/internal/components/settings/groups/`, with the spec `tests/e2e/groups.spec.ts`). Take the row of the drawer from the live query, so that the drawer closes when another user deletes the row. Put the dialogs of the drawer inside its `DrawerContent`: on a phone, the drawer covers a sheet that is outside it. Give `onRestoreFocus` also to the drawer.
@@ -3971,14 +3971,14 @@ test('each button of the orders is 44 px high', async ({ page, server }) => {
 })
 ```
 
-The buttons of `Dialog.Footer` and of a `PickMenu` have the size already. A `Button` and a pressable of your own do not: give them the classes of `useTouchTarget` of `@tinycld/core/client/lib/use-touch-target`:
+Use core's `Button` (also `ServerActionButton` and `ShortcutButton`): it has the size already, as do the buttons of `Dialog.Footer` and of a `PickMenu`. Do not set a size on it. Only a pressable of your own needs the classes of `useTouchTarget` of `@tinycld/core/client/lib/use-touch-target`:
 
 ```tsx
 const touchTarget = useTouchTarget()
 return (
-    <Button size="sm" className={touchTarget} onPress={onAdd}>
-        <ButtonText>Add</ButtonText>
-    </Button>
+    <Pressable accessibilityRole="button" className={`justify-center px-3 ${touchTarget}`} onPress={onAdd}>
+        <Text className="text-foreground">Add</Text>
+    </Pressable>
 )
 ```
 

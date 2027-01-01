@@ -5,7 +5,6 @@ import {
 } from '@tinycld/core/client/internal/components/settings/profile/use-email-section'
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { type Ref, useRef } from 'react'
@@ -14,7 +13,6 @@ import { Text, View, type ViewInstance } from 'react-native'
 export function EmailSection({ profile }: { profile: Profile }) {
     const { email, isConfirmed, dialog, note, ...actions } = useEmailSection(profile)
     const changeButton = useRef<ViewInstance>(null)
-    const className = useTouchTarget()
     const label = email === null ? 'Add email' : 'Change email'
     return (
         <SettingsGroup title="Email">
@@ -27,14 +25,12 @@ export function EmailSection({ profile }: { profile: Profile }) {
                         testID="profile-change-email"
                         variant="outline"
                         size="sm"
-                        className={className}
                         onPress={actions.openDialog}
                     >
                         <ButtonText>{label}</ButtonText>
                     </Button>
                     <VerifyButton
                         isVisible={email !== null && !isConfirmed}
-                        className={className}
                         onPress={actions.sendVerification}
                     />
                 </View>
@@ -77,7 +73,6 @@ function EmailState({ email, isConfirmed }: { email: string | null; isConfirmed:
 
 interface VerifyButtonProps {
     isVisible: boolean
-    className: string
     onPress: () => void
 }
 

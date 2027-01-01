@@ -9,7 +9,6 @@ import {
 } from '@tinycld/core/client/internal/components/settings/security/use-security-state'
 import { showRefusal } from '@tinycld/core/client/internal/lib/refusals'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { SignInError, useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -111,14 +110,12 @@ interface SignOutButtonProps {
 }
 
 function SignOutButton({ isVisible, isBusy, name, onPress }: SignOutButtonProps) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     const label = isBusy ? 'Signing out…' : 'Sign out'
     return (
         <ServerActionButton
             variant="outline"
             size="sm"
-            className={touchTarget}
             accessibilityLabel={`${label} ${name}`}
             onPress={onPress}
         >

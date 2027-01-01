@@ -17,7 +17,6 @@ import {
 } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { deviceName } from '@tinycld/core/client/internal/components/settings/security/security-format'
 import { eventFacts, eventName } from '@tinycld/core/client/internal/lib/audit/auth-event-text'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useDb } from '@tinycld/core/client/lib/data-context'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
@@ -90,7 +89,6 @@ type AuthEventList = ReturnType<typeof useAuthEvents>
 
 function Header({ list }: { list: AuthEventList }) {
     const { isSuperuser } = useCurrentRole()
-    const touchTarget = useTouchTarget()
     const scope = isSuperuser
         ? 'You manage the server, so you see the events of each account.'
         : 'You see your own events, and those of each person who does not manage the server, also of other owners and admins.'
@@ -105,7 +103,7 @@ function Header({ list }: { list: AuthEventList }) {
                 <Button
                     variant="outline"
                     size="sm"
-                    className={`self-start ${touchTarget}`}
+                    className="self-start"
                     onPress={list.refresh}
                     testID="auth-events-refresh"
                 >

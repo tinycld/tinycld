@@ -4,7 +4,6 @@ import type { Rule } from '@tinycld/core/client/internal/lib/automation/draft'
 import { actionLabels, resultsOf } from '@tinycld/core/client/internal/lib/automation/run-results'
 import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useDeliveries } from '@tinycld/core/client/internal/lib/web-forms/use-deliveries'
 import { useDestinations } from '@tinycld/core/client/internal/lib/web-forms/use-destinations'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -61,12 +60,11 @@ export function DeliveryFailure({
     isVisible: boolean
     onRetry: () => void
 }) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <View className="gap-2 items-start">
             <Text className="text-danger text-sm">The delivery state did not load.</Text>
-            <Button variant="outline" size="sm" className={target} onPress={onRetry}>
+            <Button variant="outline" size="sm" onPress={onRetry}>
                 <ButtonText>Load again</ButtonText>
             </Button>
         </View>
@@ -166,13 +164,12 @@ interface RetryButtonProps {
 /** The new run shows here by itself: the count of the runs changes. */
 function RetryButton({ isVisible, ruleId, recordId }: RetryButtonProps) {
     const { retry } = useRuleMutations()
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <ServerActionButton
             variant="outline"
             size="sm"
-            className={`self-start ${target}`}
+            className="self-start"
             isDisabled={retry.isPending}
             onPress={() => retry.mutate({ ruleId, recordId })}
             testID={`web-form-retry-${ruleId}`}

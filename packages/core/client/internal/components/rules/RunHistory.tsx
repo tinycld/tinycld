@@ -19,7 +19,6 @@ import {
 import { useRule } from '@tinycld/core/client/internal/lib/automation/use-rule'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -127,13 +126,12 @@ interface LoadMoreProps {
 }
 
 function LoadMore({ isVisible, isLoading, onPress }: LoadMoreProps) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
-            className={`self-center ${touchTarget}`}
+            className="self-center"
             isDisabled={isLoading}
             onPress={onPress}
         >
@@ -247,13 +245,12 @@ interface RunAgainProps {
 /** Runs the rule for the same record. The new run comes at the top of the list. */
 function RunAgain({ isVisible, ruleId, recordId }: RunAgainProps) {
     const { retry } = useRuleMutations()
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <ServerActionButton
             variant="outline"
             size="sm"
-            className={`self-start ${touchTarget}`}
+            className="self-start"
             isDisabled={retry.isPending}
             onPress={() => retry.mutate({ ruleId, recordId })}
         >

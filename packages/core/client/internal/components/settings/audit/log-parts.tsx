@@ -1,5 +1,4 @@
 // The parts that the two tabs of the audit log have in common.
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -41,14 +40,12 @@ interface MoreButtonProps {
 /** The way to older rows, below a list. */
 export function MoreButton({ isVisible, isLoading = false, ...rest }: MoreButtonProps) {
     const { label, testID, onPress } = rest
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <View className="min-h-14 items-center justify-center">
             <Button
                 variant="outline"
                 size="sm"
-                className={touchTarget}
                 // Not disabled: a browser takes the focus from a disabled button
                 onPress={isLoading ? undefined : onPress}
                 testID={testID}
