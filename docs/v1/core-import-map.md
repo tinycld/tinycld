@@ -232,8 +232,8 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 | `lib/contacts/use-contact-suggestions` | `lib` | `contacts`, after G5, G25 and G35 |
 | `lib/proxy-image-urls` | `lib` | `mail` |
 | `lib/setup/wizard-logic` | `shell` | `books`: the type `WizardSummary` is in `client/lib/setup/types`. See "Setup step" in `CONVERSION.md` |
-| `lib/packages/derive-components` | `shell` | 1g, with the setup steps of a package. The setup step of `mail` uses it. `slot` of `ferrobase:packages` takes its place: see "Client slot" in `CONVERSION.md` |
-| The name `SlotContribution` of `components/sidebar-primitives/SidebarSlot`. The path itself is there, so the rewrite of the imports changes it with no message, and `tsc` then finds the name | `shell` | 1g, with the setup steps of a package. Only the setup step of `mail` uses it, for tabs with the `label` of each entry. The label goes in the default export of the entry, and `SlotEntryBoundary` of `components/SlotEntries` goes around the part: see "What the old slot had" in `CONVERSION.md` |
+| `lib/packages/derive-components` | `shell` | `mail`: its setup step uses it. `slot` of `ferrobase:packages` takes its place: see "Client slot" in `CONVERSION.md` |
+| The name `SlotContribution` of `components/sidebar-primitives/SidebarSlot`. The path itself is there, so the rewrite of the imports changes it with no message, and `tsc` then finds the name | `shell` | `mail`. Only its setup step uses it, for tabs with the `label` of each entry. The label goes in the default export of the entry, and `SlotEntryBoundary` of `components/SlotEntries` goes around the part: see "What the old slot had" in `CONVERSION.md` |
 | `lib/use-mail-host`, `lib/use-managed-settings` | `shell` | `mail`: no replacement in core |
 | `lib/event-sources/` (`registry`, `types`, `use-event-source-module`) | `shell` | 1e |
 | `lib/stores/comments-drawer-store` | `shell` | 1e: it is there now. See "Comments" in `CONVERSION.md` |

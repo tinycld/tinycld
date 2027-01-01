@@ -71,6 +71,9 @@ vi.mock('@tinycld/core/client/internal/lib/use-org-branding', () => ({
     useOrgBranding: () => setup.branding,
 }))
 vi.mock('@tinycld/core/client/internal/lib/closed-packages', () => ({ useOpenApps: () => [] }))
+vi.mock('@tinycld/core/client/internal/lib/members/use-members', () => ({
+    useMemberRows: () => ({ data: undefined }),
+}))
 
 function Fields({ next }: SetupStepProps) {
     const [text, setText] = useState('')

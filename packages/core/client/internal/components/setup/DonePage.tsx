@@ -1,5 +1,6 @@
 import { PageHeading } from '@tinycld/core/client/internal/components/setup/PageHeading'
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
+import { useMemberRows } from '@tinycld/core/client/internal/lib/members/use-members'
 import {
     SETUP_DONE_OPEN_TEST_ID,
     SETUP_DONE_TEST_ID,
@@ -12,9 +13,11 @@ import { Text, View } from 'react-native'
 
 const LATER = 'You can change each of these choices at any time in the settings.'
 
-function summaryOf(appCount: number): string {
-    if (appCount === 0) return LATER
-    return `${appCount === 1 ? '1 app is' : `${appCount} apps are`} ready. ${LATER}`
+/** A count of 0 is left out: the people are also 0 while their read runs, and after it failed. */
+function summaryOf(appCount: number, peopleCount: number): string {
+    const apps = appCount === 1 ? '1 app is ready.' : `${appCount} apps are ready.`
+    const people = `Your organization has ${peopleCount === 1 ? '1 person' : `${peopleCount} people`}.`
+    return [appCount > 0 && apps, peopleCount > 0 && people, LATER].filter(Boolean).join(' ')
 }
 
 interface DonePageProps {
@@ -30,6 +33,7 @@ export function DonePage({ onOpenApp, savesEnd, isBusy }: DonePageProps) {
     const OpenButton = savesEnd ? ServerActionButton : Button
     const { branding } = useOrgBranding()
     const appCount = useOpenApps().length
+    const peopleCount = useMemberRows().data?.length ?? 0
     const onPrimary = useThemeColor('primary-foreground')
     return (
         <View testID={SETUP_DONE_TEST_ID} className="items-center gap-6 py-6">
@@ -42,7 +46,7 @@ export function DonePage({ onOpenApp, savesEnd, isBusy }: DonePageProps) {
                     className="text-center"
                 />
                 <Text className="text-center text-base text-muted-foreground">
-                    {summaryOf(appCount)}
+                    {summaryOf(appCount, peopleCount)}
                 </Text>
             </View>
             <OpenButton
@@ -52,7 +56,7 @@ export function DonePage({ onOpenApp, savesEnd, isBusy }: DonePageProps) {
                 onPress={onOpenApp}
                 isDisabled={isBusy}
             >
-                <ButtonText>Open the app</ButtonText>
+                <ButtonText numberOfLines={1}>{`Open ${branding?.name || 'the app'}`}</ButtonText>
             </OpenButton>
         </View>
     )

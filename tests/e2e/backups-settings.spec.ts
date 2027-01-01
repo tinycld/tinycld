@@ -211,6 +211,35 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
     })
 }
 
+const HOUR_MS = 3_600_000
+
+for (const [what, hours, text] of [
+    ['a new backup', [30, 3], 'Last backed up 3h ago'],
+    ['an old backup', [24 * 8], /^Last backed up .+, more than 7 days ago\.$/],
+    ['only a set from before a change of the database', [], 'No backup yet.'],
+] as const) {
+    test(`says when the last backup was: ${what}`, async ({ page }) => {
+        await page.route(BACKUPS_ROUTE, route => {
+            const isTarget =
+                new URL(route.request().url()).searchParams.get('from') !== 'pre-migration'
+            const sets = hours.map(ago => ({
+                id: `set-${ago}`,
+                kind: 'scheduled',
+                at: Date.now() - ago * HOUR_MS,
+                bytes: 1024,
+                blobs: 0,
+            }))
+            // Newer than each backup, and no backup
+            const before = { ...SETS['pre-migration'][0], at: Date.now() }
+            return route.fulfill({ json: { sets: isTarget ? sets : [before] } })
+        })
+        await login(page)
+        await openSettingsItem(page, 'Backups')
+        await expect(page.getByTestId('backup-last')).toHaveText(text)
+        await expect(page.getByTestId('backup-set')).toHaveCount(hours.length + 1)
+    })
+}
+
 for (const [code, status, text] of [
     [
         'backup_not_ready',
@@ -226,6 +255,7 @@ for (const [code, status, text] of [
         await login(page)
         await openSettingsItem(page, 'Backups')
         await expect(page.getByText(text).first()).toBeVisible()
+        await expect(page.getByTestId('backup-last')).toHaveCount(0)
         await expect(page.getByText('secret-detail-7')).toHaveCount(0)
     })
 }

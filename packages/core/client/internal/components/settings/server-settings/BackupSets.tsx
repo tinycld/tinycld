@@ -7,7 +7,7 @@ import {
     useRefreshOperator,
 } from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { isRecord } from '@tinycld/core/client/lib/errors'
-import { formatBytes } from '@tinycld/core/shared/lib/format-utils'
+import { formatBytes, formatTimeAgo } from '@tinycld/core/shared/lib/format-utils'
 import { useFocusEffect } from 'one'
 import { Text, View } from 'react-native'
 
@@ -45,8 +45,8 @@ function useBackupSets() {
     }, [refresh])
     return {
         sets,
-        // A read that fails after a good one keeps its old list
-        isWhole: reads.every(read => read.data !== undefined && !read.isError),
+        // A read that fails after a good one keeps its old list, which can be without the newest set
+        placed: target.isError ? undefined : target.data?.sets,
         isPending: reads.some(read => read.isPending),
         refusals: [...new Set(reads.map(read => refusalOf(read.error)))].filter(
             text => text !== undefined
@@ -59,7 +59,7 @@ function useBackupSets() {
 }
 
 export function BackupSets() {
-    const { sets, isWhole, isPending, refusals, isFailure, retry } = useBackupSets()
+    const { sets, placed, isPending, refusals, isFailure, retry } = useBackupSets()
     const notes = refusals.map(text => (
         <Text key={text} className="p-4 text-sm text-foreground">
             {text}
@@ -70,7 +70,7 @@ export function BackupSets() {
         <SettingsGroup title="Sets">
             {notes}
             <Waiting isVisible={isPending || isFailure} isError={isFailure} onRetry={retry} />
-            <NoSet isVisible={isWhole && sets.length === 0} />
+            <LastBackup sets={placed} />
             {rows}
         </SettingsGroup>
     )
@@ -94,10 +94,26 @@ function Waiting({ isVisible, isError, onRetry }: WaitingProps) {
     )
 }
 
-/** Only with both lists: with one of them absent, there can be a set. */
-function NoSet({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
-    return <Text className="p-4 text-sm text-muted-foreground">No backup yet.</Text>
+const OLD_MS = 7 * 86_400_000
+
+/**
+ * The age of the newest set in the place of the backups. A set from before a change of the database does not count: it
+ * stays on the disk of the server, and most have no files. Nothing shows while the list is not known.
+ */
+function LastBackup({ sets }: { sets: readonly BackupSet[] | undefined }) {
+    if (sets === undefined) return null
+    const last = Math.max(...sets.map(set => set.at))
+    const isOld = Date.now() - last > OLD_MS
+    const text = sets.length === 0 ? 'No backup yet.' : `Last backed up ${formatTimeAgo(last)}`
+    return (
+        <View testID="backup-last" className={`p-4 ${isOld ? 'bg-warning-soft' : ''}`}>
+            <Text
+                className={`text-sm ${isOld ? 'text-warning-soft-foreground' : 'text-muted-foreground'}`}
+            >
+                {isOld && sets.length > 0 ? `${text}, more than 7 days ago.` : text}
+            </Text>
+        </View>
+    )
 }
 
 function SetRow({ set }: { set: BackupSet }) {
