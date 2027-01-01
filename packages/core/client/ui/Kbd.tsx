@@ -11,14 +11,8 @@ interface KbdProps {
  * "$mod+Enter", parts are joined with "+" inside a single badge.
  */
 export function Kbd({ keys }: KbdProps) {
-    const groups = formatKeys(keys)
-    return (
-        <View className="flex-row items-center gap-1">
-            {groups.map(parts => (
-                <KbdBadge key={parts.join('+')} parts={parts} />
-            ))}
-        </View>
-    )
+    const badges = formatKeys(keys).map(parts => <KbdBadge key={parts.join('+')} parts={parts} />)
+    return <View className="flex-row items-center gap-1">{badges}</View>
 }
 
 function KbdBadge({ parts }: { parts: string[] }) {

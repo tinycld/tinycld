@@ -1,6 +1,6 @@
 // The secrets of the actions of rules. A rule holds only `SAVED_SECRET`, and no client reads `core/rule_secrets`.
 
-import { type BatchOperation, reject, type Tx } from 'ferrobase:server'
+import { type BatchOperation, type Rec, reject, type Tx } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { ownValue } from '@tinycld/core/server/internal/automation/checks'
 import { secretParamOf } from '@tinycld/core/server/internal/automation/entries'
@@ -10,8 +10,24 @@ import {
     SECRET_MAX,
 } from '@tinycld/core/shared/internal/lib/automation/api'
 
-const secretsOf = (tx: Tx, ruleId: string) =>
-    tx.find('core/rule_secrets', { where: { rule: { _eq: ruleId } } })
+const PAGE = 200
+
+/** All secrets of the rule, without their values. */
+async function secretsOf(tx: Tx, ruleId: string) {
+    const all: Pick<Rec<'core/rule_secrets'>, 'id' | 'action_uid'>[] = []
+    for (let after = ''; ; ) {
+        const page = await tx.find('core/rule_secrets', {
+            where: { rule: { _eq: ruleId }, action_uid: { _gt: after } },
+            orderBy: [{ field: 'action_uid', direction: 'asc' }],
+            fields: ['action_uid'],
+            limit: PAGE,
+        })
+        all.push(...page)
+        const last = page.at(-1)
+        if (last === undefined || page.length < PAGE) return all
+        after = last.action_uid
+    }
+}
 
 const deleteOf = ({ id }: { id: string }) => ({ delete: 'core/rule_secrets' as const, id })
 
@@ -63,7 +79,8 @@ export async function takeSecrets(
         } else if (stored?.ref !== ref || row === undefined) {
             throw reject('secret_missing', 'Enter the secret again.', { field })
         }
-        params[key] = SAVED_SECRET
+        // A new object: the params of a parsed action can be those of the caller
+        action.params = { ...params, [key]: SAVED_SECRET }
         keep.add(uid)
     }
     // A new secret takes the row of one that goes, with another uid and value: one write in place of two

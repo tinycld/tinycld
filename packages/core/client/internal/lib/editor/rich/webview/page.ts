@@ -38,6 +38,7 @@ import { commandsOf } from '../editor-commands'
 import { EscapeKey } from '../escape-key'
 import { buildRichEditorExtensions } from '../extensions'
 import { isDragOfText, shareFiles, withoutLocalPictures } from '../extract-image-files'
+import { NATIVE_MAX_WORK } from '../markdown-fallback'
 import { mentionsAsText } from '../mention-node'
 import { createEarlyKeys, type EarlyKeys } from './early-keys'
 import { createKeptSelection, type KeptSelection } from './kept-selection'
@@ -286,6 +287,7 @@ export function startEditorPage({ root, post: postNow, onError }: EditorPageOpti
                 })),
                 collab: shared?.collab,
                 onMarkdownError: (error, { problem }) => onError(`Markdown: ${problem}`, error),
+                maxMarkdownWork: NATIVE_MAX_WORK,
             }),
             EscapeKey.configure({
                 onEscape: () => {

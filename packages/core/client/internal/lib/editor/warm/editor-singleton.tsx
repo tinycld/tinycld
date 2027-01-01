@@ -4,6 +4,7 @@ import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
 import { carryIntoOverlays } from '@tinycld/core/client/ui/overlay/carried-contexts'
 import {
+    type ComponentProps,
     type ComponentType,
     createContext,
     type ReactNode,
@@ -100,9 +101,23 @@ export function EditorSingletonProvider({ children }: { children?: ReactNode }) 
     return (
         <EditorSingletonContext.Provider value={value}>
             {children}
-            {Booted && <Booted key={userKey} store={store} options={options} built={built} />}
+            <LoadedEditor
+                Booted={Booted}
+                userKey={userKey}
+                store={store}
+                options={options}
+                built={built}
+            />
         </EditorSingletonContext.Provider>
     )
+}
+
+type LoadedEditorProps = ComponentProps<Booted> & { Booted: Booted | null; userKey: string | null }
+
+/** The editor after its load. A new user gets a new one. */
+function LoadedEditor({ Booted, userKey, ...props }: LoadedEditorProps) {
+    if (!Booted) return null
+    return <Booted key={userKey} {...props} />
 }
 
 /** One load at a time, with one message when it fails. */

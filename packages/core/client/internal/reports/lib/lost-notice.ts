@@ -1,5 +1,5 @@
 // What an open builder of a saved report lost since it opened. It stays open with its draft, and says this above it.
-import type { RecordState } from '../hooks/useReportRecord'
+import type { RecordState } from '../hooks/use-report-record'
 
 const KEEP = 'Your changes are kept here. “Save as…” puts them in a new report.'
 

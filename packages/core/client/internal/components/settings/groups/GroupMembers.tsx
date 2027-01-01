@@ -1,5 +1,6 @@
+import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import { Avatar } from '@tinycld/core/client/components/Avatar'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
     type Group,
@@ -7,6 +8,7 @@ import {
     useGroupMembers,
     useGroupMutations,
 } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     DisabledMark,
     SearchField,
@@ -14,7 +16,7 @@ import {
 import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
-import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
+import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { X } from 'lucide-react-native'
 import { type ReactNode, type Ref, useState } from 'react'
 import { Text, type TextInputInstance, View, type ViewInstance } from 'react-native'
@@ -36,15 +38,83 @@ interface GroupMembersProps {
     searchInput: Ref<TextInputInstance>
     /** The last removal that the user asked for. */
     removal: Removal | undefined
-    /** Get the buttons of the two rows of `removal`, while these rows are there. */
+    /** Get the buttons of the two rows of `removal`, while these rows are in the page. */
     removeButton: Ref<ViewInstance>
     nextButton: Ref<ViewInstance>
+    list: Ref<FlashListRef<GroupMember>>
+    /** What is above the search, and below the members. Each scrolls with them. */
+    above: ReactNode
+    below: ReactNode
 }
 
-/** The search that adds a person, and the members by name. It brings no scroll view. */
+const NO_MEMBERS: GroupMember[] = []
+
+/**
+ * The search that adds a person, and the members by name, in a list of its own. Only the rows on the screen are in the
+ * page: a group can have 10,000 members.
+ */
 export function GroupMembers(props: GroupMembersProps) {
-    const { group, onAdded, searchInput, ...list } = props
-    const { members, isReady, isError } = useGroupMembers(group.id)
+    const { group, onRemove, removal, removeButton, nextButton, list, above, below } = props
+    const { members, isReady, isError, retry } = useGroupMembers(group.id)
+    const sorted =
+        isReady && !isError
+            ? members.toSorted((a, b) => nameOfMember(a).localeCompare(nameOfMember(b)))
+            : NO_MEMBERS
+    const last = sorted.length - 1
+    const refOf = (id: string) => {
+        if (id === removal?.member.id) return removeButton
+        return id === removal?.nextId ? nextButton : undefined
+    }
+    const header = (
+        <>
+            {above}
+            <AddMember
+                {...props}
+                members={members}
+                isReady={isReady}
+                isError={isError}
+                onRetry={retry}
+            />
+        </>
+    )
+    return (
+        <FlashList<GroupMember>
+            ref={list}
+            data={sorted}
+            extraData={removal}
+            keyExtractor={({ id }) => id}
+            renderItem={({ item, index }) => (
+                <MemberRow
+                    // Else the list gives the row to another member, and a button that has the focus changes its label
+                    key={item.id}
+                    ref={refOf(item.id)}
+                    member={item}
+                    isFirst={index === 0}
+                    isLast={index === last}
+                    onRemove={() => onRemove({ member: item, nextId: sorted[index + 1]?.id })}
+                />
+            )}
+            ListHeaderComponent={<View>{header}</View>}
+            ListEmptyComponent={<NoMembers isVisible={isReady && !isError} />}
+            // The space is here: an empty slot adds only this at the end
+            ListFooterComponent={<View className="gap-6 pt-6">{below}</View>}
+            // Else the list scrolls when a person comes into the header, and hides them
+            maintainVisibleContentPosition={{ disabled: true }}
+            // On a device, the first tap after a search would only close the keyboard
+            keyboardShouldPersistTaps="handled"
+        />
+    )
+}
+
+type AddMemberProps = Pick<GroupMembersProps, 'group' | 'onAdded' | 'searchInput'> & {
+    members: GroupMember[]
+    isReady: boolean
+    isError: boolean
+    onRetry: () => void
+}
+
+function AddMember(props: AddMemberProps) {
+    const { group, onAdded, searchInput, members, isReady, isError, onRetry } = props
     const { addMember } = useGroupMutations()
     const [query, setQuery] = useState('')
     // On a phone, the keyboard would cover the members
@@ -55,9 +125,9 @@ export function GroupMembers(props: GroupMembersProps) {
         onAdded()
     }
     // Without the members, the search would offer persons who are in the group
-    if (isError) return <MembersFailure groupId={group.id} />
+    if (isError) return <MembersFailure groupId={group.id} onRetry={onRetry} />
     return (
-        <View className="gap-3">
+        <View className="gap-3 pb-3">
             <SearchField
                 inputRef={searchInput}
                 label="Add a person"
@@ -67,7 +137,6 @@ export function GroupMembers(props: GroupMembersProps) {
                 autoFocus={!isMobile}
             />
             <Candidates isVisible={isReady} query={query} members={members} onAdd={add} />
-            <MemberList isVisible={isReady} members={members} {...list} />
         </View>
     )
 }
@@ -75,10 +144,19 @@ export function GroupMembers(props: GroupMembersProps) {
 // The server refuses to give more rows for one query
 const MOST_MEMBERS = 10_000
 
-function MembersFailure({ groupId }: { groupId: string }) {
+function MembersFailure({ groupId, onRetry }: { groupId: string; onRetry: () => void }) {
     const count = useMemberCount(groupId)
     const isTooLarge = count !== undefined && count > MOST_MEMBERS
-    if (!isTooLarge) return <Note text="The members did not load." />
+    if (!isTooLarge) {
+        return (
+            <LoadFailure
+                testID="group-members-failure"
+                text="The members did not load."
+                isVisible
+                onRetry={onRetry}
+            />
+        )
+    }
     return (
         <Note text="This group has more than 10,000 members. That is too many to show or change them here." />
     )
@@ -107,7 +185,16 @@ function Candidates({ isVisible, query, members, onAdd }: CandidatesProps) {
     // Not from `users`: only this list leaves out who is disabled for each role that may read it
     const { persons, isReady, isError, retry } = usePersons()
     if (!isVisible || query.trim() === '') return null
-    if (isError) return <LoadFailure onRetry={retry} />
+    if (isError) {
+        return (
+            <LoadFailure
+                testID="group-persons-failure"
+                text="The persons did not load."
+                isVisible
+                onRetry={retry}
+            />
+        )
+    }
     if (!isReady) return null
     const candidates = candidatesOf(persons, members, query)
     if (candidates.length === 0) return <Note text="No person found" />
@@ -116,23 +203,13 @@ function Candidates({ isVisible, query, members, onAdd }: CandidatesProps) {
             key={person.id}
             testID={`group-candidate-${person.email}`}
             person={person}
-            isFirst={index === 0}
+            className={index === 0 ? '' : 'border-t border-border'}
         >
             <AddButton name={person.name || person.email || ''} onPress={() => onAdd(person)} />
         </PersonRow>
     ))
-    return <Rows>{rows}</Rows>
-}
-
-function LoadFailure({ onRetry }: { onRetry: () => void }) {
-    const touchTarget = useTouchTarget()
     return (
-        <View className="flex-row items-center justify-between gap-3">
-            <Note text="The persons did not load." />
-            <Button size="sm" variant="outline" className={touchTarget} onPress={onRetry}>
-                <ButtonText>Try again</ButtonText>
-            </Button>
-        </View>
+        <View className="overflow-hidden rounded-xl border border-border bg-surface">{rows}</View>
     )
 }
 
@@ -151,42 +228,38 @@ function AddButton({ name, onPress }: { name: string; onPress: () => void }) {
     )
 }
 
-type MemberListProps = { isVisible: boolean; members: GroupMember[] } & Pick<
-    GroupMembersProps,
-    'onRemove' | 'removal' | 'removeButton' | 'nextButton'
->
+interface MemberRowProps {
+    ref: Ref<ViewInstance> | undefined
+    member: GroupMember
+    isFirst: boolean
+    isLast: boolean
+    onRemove: () => void
+}
 
-function MemberList(props: MemberListProps) {
-    const { isVisible, members, onRemove, removal, removeButton, nextButton } = props
-    if (!isVisible) return null
-    if (members.length === 0) return <Note text="No members yet" />
-    const sorted = members.toSorted((a, b) => nameOfMember(a).localeCompare(nameOfMember(b)))
-    const refOf = (id: string) => {
-        if (id === removal?.member.id) return removeButton
-        return id === removal?.nextId ? nextButton : undefined
-    }
-    const rows = sorted.map((member, index) => (
+function MemberRow({ ref, member, isFirst, isLast, onRemove }: MemberRowProps) {
+    const top = isFirst ? 'rounded-t-xl border-t' : 'border-t'
+    const bottom = isLast ? 'rounded-b-xl border-b' : ''
+    return (
         <PersonRow
-            key={member.id}
             testID={`group-member-${member.user?.email}`}
             person={{ ...member.user, id: member.userId, name: nameOfMember(member) }}
             isDisabled={member.user?.disabled}
-            isFirst={index === 0}
+            className={`border-x border-border bg-surface ${top} ${bottom}`}
         >
             <RowAction
-                ref={refOf(member.id)}
+                ref={ref}
                 label={`Remove ${nameOfMember(member)}`}
                 icon={X}
-                onPress={() => onRemove({ member, nextId: sorted[index + 1]?.id })}
+                onPress={onRemove}
             />
         </PersonRow>
-    ))
-    return <Rows>{rows}</Rows>
+    )
 }
 
-const Rows = ({ children }: { children: ReactNode }) => (
-    <View className="overflow-hidden rounded-xl border border-border bg-surface">{children}</View>
-)
+function NoMembers({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return <Note text="No members yet" />
+}
 
 const Note = ({ text }: { text: string }) => (
     <Text className="py-2 text-sm text-muted-foreground">{text}</Text>
@@ -196,16 +269,17 @@ interface PersonRowProps {
     testID: string
     person: { id: string; name: string; email?: string | null }
     isDisabled?: boolean
-    isFirst: boolean
+    /** The lines around the row. */
+    className: string
     /** The button at the end. */
     children: ReactNode
 }
 
-function PersonRow({ testID, person, isDisabled = false, isFirst, children }: PersonRowProps) {
+function PersonRow({ testID, person, isDisabled = false, className, children }: PersonRowProps) {
     return (
         <View
             testID={testID}
-            className={`min-h-14 flex-row items-center gap-3 py-1.5 pl-3 pr-2 ${isFirst ? '' : 'border-t border-border'}`}
+            className={`min-h-14 flex-row items-center gap-3 py-1.5 pl-3 pr-2 ${className}`}
         >
             <View aria-hidden>
                 <Avatar user={person} size={28} dimmed={isDisabled} />

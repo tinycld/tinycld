@@ -1,6 +1,11 @@
-import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
+import type { FlashListRef } from '@shopify/flash-list'
 import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
+import { AboveKeyboard } from '@tinycld/core/client/internal/components/AboveKeyboard'
+import {
+    showRow,
+    useFocusTarget,
+} from '@tinycld/core/client/internal/components/labels/use-focus-target'
 import { GroupFormDialog } from '@tinycld/core/client/internal/components/settings/groups/GroupFormDialog'
 import {
     GroupMembers,
@@ -63,7 +68,8 @@ function OpenedGroup({ group }: Pick<GroupDrawerProps, 'group'>) {
     const closeButton = useRef<ViewInstance>(null)
     const searchInput = useRef<TextInputInstance>(null)
     const removeButton = useRef<ViewInstance>(null)
-    const nextButton = useRef<ViewInstance>(null)
+    const next = useFocusTarget()
+    const list = useRef<FlashListRef<GroupMember>>(null)
     const isMobile = useBreakpoint() === 'mobile'
     if (group === undefined) return null
     // On a phone, the focus in the search opens the keyboard, which covers the members
@@ -76,24 +82,28 @@ function OpenedGroup({ group }: Pick<GroupDrawerProps, 'group'>) {
         searchInput.current?.blur()
         if (closeButton.current) moveFocus(closeButton.current)
     }
+    const focusClose = () => {
+        if (closeButton.current) moveFocus(closeButton.current)
+    }
+    // The row of the next member can be out of the page: the list then brings it, and it takes the focus
+    const focusNext = (nextId: string | undefined) => {
+        if (nextId === undefined || !showRow(list.current, nextId)) return focusClose()
+        next.focus()
+    }
     const focusAfterRemoval = () => {
         // The removal takes the row away, with the button that opened the dialog. A refusal brings a new row and button
-        const button = removeButton.current
-        const whenGone = isMobile ? (nextButton.current ?? closeButton.current) : null
-        const target = button ?? whenGone
-        if (target) moveFocus(target)
+        if (removeButton.current) moveFocus(removeButton.current)
         // A field takes the focus itself on both platforms
         else if (!isMobile) searchInput.current?.focus()
+        else focusNext(dialog.row?.nextId)
     }
     // The dialogs are inside the drawer, which draws above each sheet that is not
     return (
         <DrawerContent aria-label={group.name}>
             <GroupHeader name={group.name} closeButton={closeButton} />
             {/* Not `DrawerBody`: the keyboard of Android would cover the persons that the search finds */}
-            <KeyboardScrollView className="mt-4 flex-1">
-                <Description text={group.description} />
-                {/* The gap is only between children: an empty slot adds no space */}
-                <View className="gap-6">
+            <View className="mt-4 flex-1">
+                <AboveKeyboard>
                     <GroupMembers
                         group={group}
                         onAdded={focusAfterAdd}
@@ -101,11 +111,15 @@ function OpenedGroup({ group }: Pick<GroupDrawerProps, 'group'>) {
                         searchInput={searchInput}
                         removal={dialog.row}
                         removeButton={removeButton}
-                        nextButton={nextButton}
+                        nextButton={next.ref}
+                        list={list}
+                        above={<Description text={group.description} />}
+                        below={
+                            <SlotEntries name="core.groupDrawer" props={{ groupId: group.id }} />
+                        }
                     />
-                    <SlotEntries name="core.groupDrawer" props={{ groupId: group.id }} />
-                </View>
-            </KeyboardScrollView>
+                </AboveKeyboard>
+            </View>
             <GroupActions onEdit={() => open('edit')} onDelete={() => open('delete')} />
             <GroupDialog
                 key={dialog.id}

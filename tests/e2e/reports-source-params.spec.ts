@@ -512,7 +512,7 @@ test.describe('params from a source, headings and unpublished shipped reports', 
         await expect(table.getByText('Sol', { exact: true })).toHaveCount(0)
 
         // The group pick can have its own text, with {group} for the group's name.
-        // The pick is in the address. Writing it there does not leave the unsaved draft
+        // the address is the subject: the pick is written there, which does not leave the unsaved draft
         await expect(p).toHaveURL(/[?&]p-team=/)
         await expect(p.getByText('Discard changes?')).toHaveCount(0)
         const groupText = p.getByTestId('report-builder-filter-0-group-label')
@@ -601,7 +601,7 @@ test.describe('params from a source, headings and unpublished shipped reports', 
     // E1: "A field" orders the regions by the smallest value of a field among each
     // region's teams; a new one starts at the options' label field, the name
     // (ConditionValues.tsx orderFor). A region's smallest value is read over every
-    // team it holds, not only the searched ones (options.go rankedOptionsSQL), and
+    // team it holds, not only the searched ones, and
     // every signed-in user reads every stub team (salesstub_teams listRule). So these
     // names start with '!', which sorts before the letter every other spec's team
     // name starts with (uniqueName): each region's smallest name is then this

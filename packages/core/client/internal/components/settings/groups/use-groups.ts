@@ -12,6 +12,7 @@ import {
     showRefusal,
     textOfUse,
 } from '@tinycld/core/client/internal/lib/refusals'
+import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { useAuthForm } from '@tinycld/core/client/internal/lib/use-auth-form'
 import { isSessionEnd, isUnreached, logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
@@ -27,11 +28,14 @@ const useMemberships = () => useFerrobaseCollection({ collection: ferrobaseSchem
 /** Each group, by name. `useMemberCount` gives the number of its members, and `useGroupMembers` gives them. */
 export function useGroups() {
     const groups = useUserGroups()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+    const { data, isReady, isLoadingError, isCrashed, collection } = useLiveQuery({
         queryKey: ['settings-groups'],
         query: q => q.from({ group: groups }).orderBy(({ group }) => group.name),
     })
-    return { groups: data ?? [], isReady, isError: isLoadingError || isCrashed }
+    const retry = () => {
+        reloadQuery(groups, collection).catch(error => logFailure('core.groups', error))
+    }
+    return { groups: data ?? [], isReady, isError: isLoadingError || isCrashed, retry }
 }
 
 export type Group = ReturnType<typeof useGroups>['groups'][number]
@@ -43,7 +47,7 @@ export type Group = ReturnType<typeof useGroups>['groups'][number]
 export function useGroupMembers(groupId: string) {
     const memberships = useMemberships()
     const users = useUsers()
-    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
+    const { data, isReady, isLoadingError, isCrashed, collection } = useLiveQuery({
         queryKey: ['group-members', groupId],
         query: q =>
             q
@@ -60,7 +64,10 @@ export function useGroupMembers(groupId: string) {
                     ),
                 })),
     })
-    return { members: data ?? [], isReady, isError: isLoadingError || isCrashed }
+    const retry = () => {
+        reloadQuery(memberships, collection).catch(error => logFailure('core.groups', error))
+    }
+    return { members: data ?? [], isReady, isError: isLoadingError || isCrashed, retry }
 }
 
 export type GroupMember = ReturnType<typeof useGroupMembers>['members'][number]
@@ -69,7 +76,7 @@ export type GroupMember = ReturnType<typeof useGroupMembers>['members'][number]
 export function useGroupsOfMember(userId: string) {
     const memberships = useMemberships()
     const groups = useUserGroups()
-    const { data } = useLiveQuery({
+    const { data, isLoadingError, isCrashed, collection } = useLiveQuery({
         queryKey: ['groups-of-member', userId],
         query: q =>
             q
@@ -84,9 +91,14 @@ export function useGroupsOfMember(userId: string) {
                     ),
                 })),
     })
-    return (data ?? [])
+    const retry = () => {
+        reloadQuery(memberships, collection).catch(error => logFailure('core.groups', error))
+    }
+    const found = (data ?? [])
         .flatMap(({ group }) => (group ? [{ id: group.id, name: group.name }] : []))
         .sort((a, b) => a.name.localeCompare(b.name))
+    /** With `isError`, `groups` can be empty or old. */
+    return { groups: found, isError: isLoadingError || isCrashed, retry }
 }
 
 // The name is the only unique field, and the error names it

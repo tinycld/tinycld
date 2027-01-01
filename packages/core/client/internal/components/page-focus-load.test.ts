@@ -14,7 +14,6 @@ vi.mock('@tinycld/core/client/lib/use-url', () => ({
     useUrl: () => ({ pathname: url.rendered, params: {}, href: url.rendered }),
     useReadCommittedUrl: () => () => ({ pathname: url.committed }),
 }))
-vi.mock('@tinycld/core/client/lib/auth', () => ({ useAuth: () => ({ user: null }) }))
 
 const setRegion = (node: HTMLElement | null) => setPageRegion(node as unknown as HostInstance)
 const list = () => h('div', null, h(PageHeading, null, 'List'), h('a', { id: 'row', href: '#' }))

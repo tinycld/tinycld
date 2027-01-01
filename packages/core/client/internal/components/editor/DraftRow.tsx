@@ -1,7 +1,7 @@
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native'
 
 export interface DraftRowAction {
     label: string
@@ -64,10 +64,13 @@ function WaitingText({ name, text }: Pick<DraftRowProps, 'name' | 'text'>) {
     if (text === undefined) return null
     return (
         <ScrollView
-            role="region"
-            accessibilityLabel={name ? `Your text: ${name}` : 'Your text'}
-            // The keyboard can scroll it
-            tabIndex={0}
+            // Only on web: on Android the label of a container takes the place of its text for TalkBack. The keyboard can
+            // scroll it.
+            {...(Platform.OS === 'web' && {
+                role: 'region',
+                accessibilityLabel: name ? `Your text: ${name}` : 'Your text',
+                tabIndex: 0,
+            })}
             nestedScrollEnabled
             className="my-1 max-h-40 w-full grow-0 rounded-md border border-border bg-background web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-ring"
         >

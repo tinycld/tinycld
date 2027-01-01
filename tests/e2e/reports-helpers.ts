@@ -24,15 +24,6 @@ export const SHIPPED_TITLE = 'Stub larger side'
 export const TEAM_TOTALS_TITLE = 'Stub team totals'
 export const TEAM_BALANCE_TITLE = 'Stub team balance'
 export const STUB_HEADING = 'Stub Sales Co'
-/** The formula column of "Stub larger side" (the fourth column, `larger`). */
-export const SHIPPED_FORMULA = {
-    op: 'if',
-    args: [
-        { op: 'gt', args: [{ col: 'amount' }, { col: 'cost' }] },
-        { col: 'amount' },
-        { col: 'cost' },
-    ],
-}
 /** Two reports with drills, and the report that they open. */
 export const DRILLED_TITLE = 'Stub drilled sales'
 export const DRILLED_PIVOT_TITLE = 'Stub drilled by month'
@@ -72,6 +63,8 @@ async function insertAs(
     // The server limits the size of one body
     const size = 50
     for (let start = 0; start < ops.length; start += size) {
+        // raw write: a setup of reports and shares that a test is not about. The builder makes one report at a time,
+        // and none of a source that does not exist
         const response = await writer.fetch('/api/ferrobase/v1/records/write', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': newRowId() },
@@ -570,6 +563,7 @@ export async function saveNewReport(page: Page, title: string) {
     await page.getByTestId('report-builder-title').fill(title)
     await page.getByTestId('report-builder-save').click()
     await expect(page.getByTestId('report-builder')).toBeHidden()
+    // the address is the subject: the saved report has an address of its own, which a reload and a copied link open
     await expect(page).toHaveURL(/\/a\/reports\/[0-9A-HJKMNP-TV-Z]{26}(\?|$)/)
     await expect(page.getByTestId('report-title')).toHaveText(title)
 }
@@ -610,11 +604,8 @@ export function xlsxRows(bytes: Uint8Array): Map<number, string[]> {
         for (const cell of (row[2] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
             const [, attributes = '', body = ''] = cell
             const value = /<v>([^<]*)<\/v>/.exec(body)?.[1]
-            const text = /\bt="s"/.test(attributes)
-                ? (shared[Number(value)] ?? '')
-                : /\bt="inlineStr"/.test(attributes)
-                  ? xmlText(body)
-                  : (value ?? '')
+            const ownText = /\bt="inlineStr"/.test(attributes) ? xmlText(body) : (value ?? '')
+            const text = /\bt="s"/.test(attributes) ? (shared[Number(value)] ?? '') : ownText
             if (text !== '') cells.push(text)
         }
         rows.set(Number(row[1]), cells)

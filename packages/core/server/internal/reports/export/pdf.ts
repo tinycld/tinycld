@@ -1,4 +1,4 @@
-// The HTML of the PDF (GO export_pdf.go and export_pdf.html): a header, the notices, then the rows that the view shows
+// The HTML of the PDF: a header, the notices, then the rows that the view shows
 // in one table for each set of columns. `convert.file` makes the PDF from it. The layout needs all rows, so the
 // writer keeps their texts (a PDF has at most 10,000 rows) and gives the file at `finish`.
 
@@ -82,7 +82,7 @@ const classes = (names: readonly string[]) =>
 // `docs/v1/call-memory.md` has what the largest reports need
 const MOST_ROW_BYTES = 2 * 1024 * 1024
 const MOST_HTML = 2.5 * 1024 * 1024
-/** The cells of all tables. The converter needs about 12 KiB for each one. */
+/** The cells of all tables. The converter needs about 12 KiB for each one: an interim for G170 of FERROBASE-GAPS.md. */
 const MOST_CELLS = 50_000
 /** The length of the text that becomes bytes at one time. */
 const PART = 32 * 1024
@@ -122,7 +122,7 @@ body { margin: 0; }
 .line { margin: 2px 0 0 0; color: #444444; }
 .notice { margin: 0 0 4px 0; color: #444444; }
 .empty { margin: 12px 0 0 0; color: #444444; }
-/* With collapsed borders, the head has its line on the first page only. */
+/* With collapsed borders, the head has its line on the first page only: an interim for G168. */
 table { width: 100%; border-collapse: separate; border-spacing: 0; }
 table.next { page-break-before: always; }
 thead { display: table-header-group; }

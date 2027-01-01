@@ -1,4 +1,5 @@
 import { GroupShareSection } from '@tinycld/core/client/components/groups/GroupShareSection'
+import { useTouchInputStyle } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useRecord } from '@tinycld/core/client/lib/use-record'
 import { useUsers } from '@tinycld/core/client/lib/use-users'
@@ -9,11 +10,12 @@ import { Switch } from '@tinycld/core/client/ui/switch'
 import { Trash2 } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { type ReportShares, useReportShares } from '../../hooks/useReportShares'
+import { type ReportShares, useReportShares } from '../../hooks/use-report-shares'
 import { SHARE_ROLES, type ShareRole } from '../../lib/access'
 import { REPORT_TAP_TARGET } from '../../lib/tap-target'
 import { useReportUIStore } from '../../stores/report-ui-store'
 import { MessageBody } from '../MessageBody'
+import { RemoveShareDialog } from './RemoveShareDialog'
 import { UnpublishDialog } from './UnpublishDialog'
 
 type DirectShare = ReportShares['direct'][number]
@@ -43,6 +45,7 @@ function UserName({ userId, className }: { userId: string; className: string }) 
 
 function SearchRow({ share }: { share: ReportShares }) {
     const muted = useThemeColor('muted-foreground')
+    const touchStyle = useTouchInputStyle()
     return (
         <View className="flex-row items-center gap-2 px-5 pb-3">
             <PlainInput
@@ -53,6 +56,7 @@ function SearchRow({ share }: { share: ReportShares }) {
                 accessibilityLabel="Add people by name"
                 testID="report-share-search"
                 className="flex-1 rounded-md border border-border px-3 py-2 text-sm text-foreground"
+                style={touchStyle}
             />
             <PickMenu
                 label={roleLabel(share.role)}
@@ -239,6 +243,11 @@ function Sharing({ share }: { share: ReportShares }) {
                 onRemove={share.groups.onRemove}
             />
             <PublishRow share={share} />
+            <RemoveShareDialog
+                loss={share.removeLoss}
+                onClose={share.cancelRemove}
+                onConfirm={share.confirmRemove}
+            />
             <Text testID="report-share-note" className="text-sm text-muted-foreground">
                 Each person sees only the data they can access.
             </Text>

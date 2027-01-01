@@ -2,7 +2,7 @@ import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { DETAIL_PANEL_WIDTH } from '@tinycld/core/client/lib/detail-surface'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
-import { PanelTitleProvider } from '@tinycld/core/client/reports/hooks/usePanelTitle'
+import { PanelTitleProvider } from '@tinycld/core/client/reports/hooks/use-panel-title'
 import { LayerEscape } from '@tinycld/core/client/ui/overlay'
 import { Maximize2, X } from 'lucide-react-native'
 import { useParams } from 'one'
@@ -15,9 +15,9 @@ import {
     type RecordPanelModel,
     useDrillPanel,
     useRecordPanel,
-} from '../hooks/useDrillPanel'
-import type { ReportViewModel } from '../hooks/useReportView'
-import { useTableLayout } from '../hooks/useTableLayout'
+} from '../hooks/use-drill-panel'
+import type { ReportViewModel } from '../hooks/use-report-view'
+import { useTableLayout } from '../hooks/use-table-layout'
 import { firstOf } from '../lib/drill'
 import { layoutNoticeOf } from '../lib/notices'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
@@ -29,6 +29,7 @@ import { hostRetry } from './ReportFrame'
 import { ReportBackLink } from './ReportHeader'
 import { ReportManualBand } from './ReportManualBand'
 import { ReportNotices } from './ReportNotices'
+import { ReportRefreshFailed } from './ReportRefreshFailed'
 import { ReportBody } from './ReportView'
 
 // Beside the report under a left border, or over it as a page: style values only,
@@ -209,6 +210,7 @@ function DrillReport({ view, targetId }: { view: ReportViewModel; targetId: stri
         <View className="min-h-0 flex-1">
             <ReportControls model={view} isSortMenuShown={table.layout.kind === 'blocks'} />
             <ReportManualBand run={view.run} idPrefix="report-drill" />
+            <ReportRefreshFailed run={view.run} idPrefix="report-drill" />
             <ReportNotices
                 notices={view.notices}
                 layoutNotice={layoutNotice}

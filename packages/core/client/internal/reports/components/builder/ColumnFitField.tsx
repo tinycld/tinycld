@@ -2,8 +2,8 @@ import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
 import type { ColumnFit } from '@tinycld/core/shared/internal/reports/definition/schema'
 import { X } from 'lucide-react-native'
 import { Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { type ColumnDraft, columnWithFit } from '../../lib/builder/draft'
 import { defaultFlexGrow } from '../../lib/column-measure'
 import { FieldError, IconButton } from './parts'
@@ -64,7 +64,7 @@ function useColumnFit(
         isSelected: item.minWidth === fit.minWidth,
         onSelect: () => setFit({ ...fit, minWidth: item.minWidth }),
     }))
-    // One line drops the word setting: it goes only with a wrap (fit.go columnFit).
+    // One line drops the word setting: it goes only with a wrap.
     const longText: PickItem[] = LONG_TEXT.map(item => ({
         id: item.id,
         label: item.label,

@@ -112,7 +112,7 @@ test('another group or another person in the same screen gives the rows of that 
     const { rerender, until } = renderLiveHook(
         ({ group, user }: { group: string; user: string }) => ({
             members: useGroupMembers(group).members.map(({ userId }) => userId),
-            groups: useGroupsOfMember(user).map(({ id }) => id),
+            groups: useGroupsOfMember(user).groups.map(({ id }) => id),
             summary: useGroupSummary(group),
         }),
         { db, initialProps: { group: first.id, user: person.id } }

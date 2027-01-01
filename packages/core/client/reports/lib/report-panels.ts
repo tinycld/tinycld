@@ -1,5 +1,5 @@
 import type { LoadPart } from '@tinycld/core/client/file-viewer/types'
-import type { ReportPanelProps } from '@tinycld/core/client/reports/hooks/usePanelTitle'
+import type { ReportPanelProps } from '@tinycld/core/client/reports/hooks/use-panel-title'
 
 /**
  * The default export of an entry of the slot `core.reportPanels`: the component that a report shows beside itself for a

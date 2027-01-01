@@ -122,6 +122,7 @@ export const TABLE_COLUMN_KINDS = [
     'toggle',
     'date',
     'select',
+    'user',
     'computed',
 ] as const
 
@@ -159,6 +160,8 @@ export const columnSchema = z.discriminatedUnion('kind', [
         kind: z.literal('select'),
         options: z.array(optionSchema).min(1),
     }),
+    // One person: a cell has no room for a list
+    z.object({ ...columnBase, kind: z.literal('user') }),
     z.object({
         ...columnBase,
         kind: z.literal('computed'),
@@ -500,7 +503,7 @@ export function definitionIssues(def: CheckedDefinition): DefinitionIssue[] {
 
 // The kinds with no input yet: a form would show "not available yet", and a required one would block each new record.
 // Task 15 of the forms lane builds them and takes them out of this list
-const KINDS_NOT_BUILT: readonly CustomKind[] = ['user', 'richtext', 'markdown']
+const KINDS_NOT_BUILT: readonly CustomKind[] = ['richtext', 'markdown']
 
 /**
  * False for a custom kind that a form of this host cannot have. The files of a record are rows of a collection of the
@@ -510,6 +513,31 @@ export function hostAllowsKind(host: FormHostDef, kind: CustomKind): boolean {
     if (KINDS_NOT_BUILT.includes(kind)) return false
     if (kind === 'file' && host.files === undefined) return false
     return host.kinds?.includes(kind) ?? true
+}
+
+/**
+ * A column of persons needs the right that a field of persons needs: a form that visitors fill gives no list and no name
+ * of a member. The other column kinds are of each host that has tables.
+ */
+export function hostAllowsColumnKind(host: FormHostDef, kind: TableColumn['kind']): boolean {
+    return kind !== 'user' || hostAllowsKind(host, 'user')
+}
+
+function refusedColumnIssues(
+    columns: readonly TableColumn[],
+    host: FormHostDef,
+    path: (string | number)[]
+): DefinitionIssue[] {
+    return columns.flatMap((column, j) =>
+        hostAllowsColumnKind(host, column.kind)
+            ? []
+            : [
+                  {
+                      path: [...path, j, 'kind'],
+                      message: `${KIND_NAMES.user} columns are not allowed in ${host.label}`,
+                  },
+              ]
+    )
 }
 
 function refusedKind(host: FormHostDef, kind: CustomKind): string {
@@ -553,6 +581,10 @@ export function validateDefinitionForHost(
         }
         if (!hostAllowsKind(host, f.kind))
             issues.push({ path: ['fields', i, 'kind'], message: refusedKind(host, f.kind) })
+        if (f.kind === 'table') {
+            const refused = refusedColumnIssues(f.columns, host, ['fields', i, 'columns'])
+            for (const issue of refused) issues.push(issue)
+        }
         if (builtins.has(f.key))
             issues.push({
                 path: ['fields', i, 'key'],

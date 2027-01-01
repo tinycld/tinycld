@@ -62,6 +62,7 @@ async function holdInvite(page: Page, held: 'request' | 'answer') {
 /** The list of members in a second page of the same user, while the step stays open in the first one. */
 async function openMembersBeside(page: Page, server: TestServer): Promise<Page> {
     const beside = await page.context().newPage()
+    // full load: the first load of a second tab
     await beside.goto(`${server.url}/a/settings`)
     await openMembers(beside)
     return beside
@@ -300,10 +301,11 @@ test('an admin invites only members', async ({ page, browser, startSecondServer 
 
     const context = await browser.newContext()
     const admin = await context.newPage()
+    // full load: the link of the invite, in a new browser context
     await admin.goto(`${server.url}${path}`)
     await acceptInvite(admin, user.name)
     await expect(appShell(admin)).toBeVisible()
-    // The start of an admin is the app, and no link of it leads to a step
+    // full load: the start of an admin is the app, and no link of it leads to a step
     await admin.goto(`${server.url}/a/setup/core~team`)
     await expectSetupStep(admin, TEAM)
     await expect(role(admin, 'Member')).toBeChecked()

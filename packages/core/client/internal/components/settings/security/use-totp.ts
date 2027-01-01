@@ -33,6 +33,9 @@ const ALREADY_ON =
 const NEW_CODES_LOST =
     'The answer of the server did not arrive, so your old recovery codes may have stopped. Select “New recovery codes” again.'
 
+const NEW_CODES_NOT_SHOWN =
+    'Your new recovery codes did not show, so they are lost, and the old ones stopped. Select “New recovery codes” to make new ones.'
+
 const hasCode = (error: unknown, code: string) =>
     error instanceof SignInError && error.code === code
 
@@ -71,7 +74,8 @@ export function useTotp() {
             const { recoveryCodes } = await withProof(() =>
                 accountStep(auth => auth.confirmMfaEnrol(code))
             )
-            show({ kind: 'codes', codes: recoveryCodes })
+            // The server gives the codes one time, so codes that do not show are lost
+            if (!show({ kind: 'codes', codes: recoveryCodes })) setMessage(CODES_LOST)
         } catch (error) {
             if (isCancelled(error)) throw error
             // The server can have turned it on although its answer did not arrive. The next code then gets
@@ -115,11 +119,16 @@ export function useTotp() {
         dialog,
         openDialog: open,
         closeDialog: close,
-        disable: (step: AccountStep) => step(auth => auth.disableMfa()),
+        // An old message goes at the start of a change, and not at its end: the change can set a new one
+        disable: (step: AccountStep) => {
+            setMessage(null)
+            return step(auth => auth.disableMfa())
+        },
         regenerate: async (step: AccountStep) => {
+            setMessage(null)
             try {
                 const codes = await step(auth => auth.newRecoveryCodes())
-                show({ kind: 'codes', codes })
+                if (!show({ kind: 'codes', codes })) setMessage(NEW_CODES_NOT_SHOWN)
             } catch (error) {
                 // On the page too: the user can close the dialog and keep codes that do not work
                 if (isAnswerLost(error)) setMessage(NEW_CODES_LOST)
@@ -128,7 +137,6 @@ export function useTotp() {
         },
         onChanged: () => {
             close()
-            setMessage(null)
             void refresh()
         },
     }

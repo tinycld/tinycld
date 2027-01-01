@@ -161,6 +161,8 @@ function putImagesInLines(node: JSONContent): JSONContent {
 
 interface MarkdownWithImagesOptions extends MarkdownExtensionOptions {
     onError: ReportMarkdown
+    /** See `MarkdownReader.maxWork`. */
+    maxWork?: number
 }
 
 export const MarkdownWithImages = Markdown.extend<MarkdownWithImagesOptions>({
@@ -179,7 +181,7 @@ export const MarkdownWithImages = Markdown.extend<MarkdownWithImagesOptions>({
         const { manager } = this.storage
         nestMarks(manager)
         const { schema } = this.editor
-        const { onError } = this.options
+        const { onError, maxWork } = this.options
         const placeImages = schema.nodes.image?.isInline ? putImagesInLines : separateImages
         const parse = manager.parse.bind(manager)
         const reader = {
@@ -192,6 +194,7 @@ export const MarkdownWithImages = Markdown.extend<MarkdownWithImagesOptions>({
                 manager.instance.lexer(markdown).map(({ raw }) => raw.trimEnd()),
             schema,
             onError,
+            maxWork,
         }
         manager.parse = markdown => readMarkdown(markdown, reader)
         if (!isMarkdown) return

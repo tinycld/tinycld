@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { renderHook } from '@testing-library/react'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
+import { useFrontLayer } from '@tinycld/core/client/ui/overlay/front-layer'
 import type { HostInstance } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -42,6 +44,25 @@ describe('moveFocus', () => {
         vi.advanceTimersToNextFrame()
         expect(send).toHaveBeenCalledWith(el, 'focus')
         expect(focus).not.toHaveBeenCalled()
+    })
+
+    it('leaves the cursor in a layer that opened before the frame', () => {
+        native.Platform.OS = 'android'
+        moveFocus(target().el)
+        const layer = renderHook(() => useFrontLayer(true, 'root'))
+        vi.advanceTimersToNextFrame()
+        expect(send).not.toHaveBeenCalled()
+        layer.unmount()
+    })
+
+    it('moves the cursor when the front layer only goes before the frame', () => {
+        native.Platform.OS = 'android'
+        const layer = renderHook(() => useFrontLayer(true, 'root'))
+        const { el } = target()
+        moveFocus(el)
+        layer.unmount()
+        vi.advanceTimersToNextFrame()
+        expect(send).toHaveBeenCalledWith(el, 'focus')
     })
 
     // The view of a new target is not there yet: React Native mounts it at the end of this task

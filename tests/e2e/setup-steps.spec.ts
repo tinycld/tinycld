@@ -208,10 +208,12 @@ for (const { layout, options, isPhone } of [
             await openSetup(page, server)
             const card = page.getByRole('checkbox', { name: 'Terms Stub', exact: true })
             // The Apps step opens the terms of such an app and does not hide it. The settings do.
+            // full load: the screen of the setup has no link to the settings
             await page.goto(`${server.url}/a/settings/apps`)
             await card.click()
             await expect(card).not.toBeChecked()
             await expect.poll(() => saves).toHaveLength(1)
+            // full load: the next start of the app goes on with the setup, and no link of the app does
             await page.goto(`${server.url}/`)
             await skipSetupStep(page, WORKSPACE)
             await expectSetupStep(page, APPS)
@@ -261,6 +263,7 @@ test('the start does not ask about terms that the owner saw in the setup, until 
     await completeSetupBySkipping(page)
     await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
     await expect.poll(() => saves.at(-1)).toContain('completedAt')
+    // full load: the subject is what the next load asks
     await page.goto(`${server.url}/`)
     await expect(termsList(page)).toBeVisible()
 })
@@ -337,6 +340,7 @@ test('an admin does steps of the setup, and the owner still gets the next one', 
     await expect(page.getByTestId(/^pkg-active-/)).toBeVisible()
     await expect(anySetupStep(page)).toHaveCount(0)
 
+    // full load: no link of the app leads an admin to a step
     await page.goto(`${server.url}/a/setup/next`)
     await expectSetupStep(page, WORKSPACE)
     await setupWorkspaceName(page).fill('Harbor Dental')
@@ -351,6 +355,8 @@ test('an admin does steps of the setup, and the owner still gets the next one', 
     expect(saves.join()).not.toContain('completedAt')
 })
 
+// full load: a person types the address of a step
+// the address is the subject: the app leads away from the address of a step
 test('a server that a seed made has no setup, also at its address', async ({
     page,
     startSecondServer,

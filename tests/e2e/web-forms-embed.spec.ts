@@ -9,10 +9,12 @@ import type { Page } from '@playwright/test'
 import { nextAddress } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
+    answerOfSubmit,
     buildAndPublish,
     CONFIRMATION,
     otherSite,
     postSubmissions,
+    sendAndWait,
     visitAnonymously,
     visitorErrors,
 } from './public-form-helpers'
@@ -27,7 +29,7 @@ async function openHostPage(site: Page, address: string, embedCode: string): Pro
     await site.route(address, route =>
         route.fulfill({ contentType: 'text/html', body: `<!doctype html>${embedCode}${listen}` })
     )
-    // The one legitimate goto: the first load of a new context
+    // full load: the first load of a page of another website
     await site.goto(address)
 }
 
@@ -53,7 +55,9 @@ test('an allowed site frames the form, sizes it and hears the submission', async
     const withForm = await heightOf()
 
     await name.fill('Ada')
+    const answer = answerOfSubmit(site)
     await form.getByTestId('form-wizard-next').click()
+    await answer
     await expect(form.getByText(CONFIRMATION)).toBeVisible()
     // The event names the form
     await expect(site).toHaveTitle(/^sent embed_/)
@@ -100,12 +104,12 @@ test('with a signed-in session the page asks nothing as that person, and shows t
     const url = await buildAndPublish(page, 'Signed')
     const shownOn = async (visitor: Page) => {
         const requests = watchRequests(visitor)
-        // The one legitimate goto: the first load of a new tab
+        // full load: the first load of a public page in a new tab
         await visitor.goto(url)
         await expect(visitor.getByLabel('Name', { exact: true })).toBeVisible()
         const text = await visitor.getByTestId('web-form').innerText()
         await visitor.getByLabel('Name', { exact: true }).fill('Ada')
-        await visitor.getByTestId('form-wizard-next').click()
+        await sendAndWait(visitor)
         await expect(visitor.getByText(CONFIRMATION)).toBeVisible()
         return { text, ...requests }
     }
@@ -137,7 +141,9 @@ test('a visitor over the limit of their network reads when to try again, and kee
     const name = visitor.getByLabel('Name', { exact: true })
     await name.fill('Ada')
     // Send from the field, which the lock of the form during a send takes the focus from
+    const answer = answerOfSubmit(visitor)
     await name.press('Enter')
+    await answer
 
     await expect(visitor.getByTestId('form-error-summary')).toContainText(
         'Too many submissions from your network. Try again in 10 minutes.'

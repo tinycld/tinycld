@@ -1,8 +1,10 @@
 import { FormulaPlacesPick } from '@tinycld/core/client/internal/components/forms-builder/FormulaEditor'
+import { useTouchInputStyle } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { PressableChoice } from '@tinycld/core/client/ui/choice'
 import { TextInput } from '@tinycld/core/client/ui/form'
+import { numberKeyboardType } from '@tinycld/core/client/ui/form/number-input-text'
 import { DateField } from '@tinycld/core/client/ui/forms/fields/DateField'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -27,10 +29,10 @@ import {
 } from '@tinycld/core/shared/internal/reports/params'
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import { X } from 'lucide-react-native'
-import { Pressable, Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import { useParamOptionLabels } from '../../hooks/useParamOptions'
-import { useReportHosts } from '../../hooks/useReportHosts'
+import { Platform, Pressable, Text, View } from 'react-native'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import { useParamOptionLabels } from '../../hooks/use-param-options'
+import { useReportHosts } from '../../hooks/use-report-hosts'
 import {
     avgScaleFor,
     columnHint,
@@ -311,6 +313,7 @@ function OneValue({ ctx, item, path, info, part }: ValueProps & { part: 'value' 
     const label = part === 'high' ? `${info.label}, to` : `${info.label} value`
     const onChange = (text: string | null) => setCondition(ctx, path, { [part]: text ?? '' })
     const type = info.field.type
+    const touchStyle = useTouchInputStyle()
     if (type === 'date' || type === 'datetime') {
         return (
             <DateField
@@ -322,7 +325,10 @@ function OneValue({ ctx, item, path, info, part }: ValueProps & { part: 'value' 
             />
         )
     }
-    const keyboardType = NUMERIC_TYPES.has(type) ? 'decimal-pad' : 'default'
+    // A filter takes a number under 0 too, and the decimal pad of a phone has no minus key
+    const keyboardType = NUMERIC_TYPES.has(type)
+        ? numberKeyboardType({ allowDecimal: true }, Platform.OS)
+        : 'default'
     return (
         <PlainInput
             value={item[part]}
@@ -331,6 +337,7 @@ function OneValue({ ctx, item, path, info, part }: ValueProps & { part: 'value' 
             keyboardType={keyboardType}
             testID={testID}
             className="min-w-24 flex-1 rounded-md border border-border px-2 py-2 text-sm text-foreground"
+            style={touchStyle}
         />
     )
 }
@@ -482,7 +489,7 @@ function GroupOrderField({
     )
 }
 
-// The order of a grouped list's groups (spec.go GroupOrder): by name, in the group
+// The order of a grouped list's groups: by name, in the group
 // field's own order (only a select has one), or by the smallest value of a field
 // in each group. Name is the default, so it writes no order. The builder's schema
 // checks it (draft.ts groupOrderIssues) and the refusal shows below; a list with no
@@ -564,7 +571,7 @@ function GroupPickField({ ctx, item, path }: ValueProps) {
 
 const NATURAL_OPTIONS_LABEL = 'List numbers in the names by value (A-2 before A-10)'
 
-// A list's label is text (a label formula always is): bind.go optionSources refuses
+// A list's label is text (a label formula always is): the engine refuses
 // a natural order on any other.
 function hasTextLabel(ctx: FilterContext, from: OptionsFrom): boolean {
     if (from.labelFormula) return true
@@ -572,7 +579,7 @@ function hasTextLabel(ctx: FilterContext, from: OptionsFrom): boolean {
     return type === 'text' || type === 'select'
 }
 
-// The list's options in natural order (spec.go OptionsFrom.Natural): options.go
+// The list's options in natural order: the engine
 // orders them by the natural key of their label, a blank one still first. Offered
 // on a text label; turned on before the label stopped being text, it stays in view
 // with its refusal, so it can be turned off.
@@ -703,7 +710,7 @@ export function AboveMenu({ ctx, item, path, info }: ValueProps) {
     )
 }
 
-// An average's decimal places: whole cents for amounts (formula.go checkAggregate),
+// An average's decimal places: whole cents for amounts,
 // else the author's, starting at the number default.
 export function TotalPlaces({ ctx, item, path, info }: ValueProps) {
     if (item.subject !== 'total' || item.aggregate !== 'avg') return null

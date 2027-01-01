@@ -437,6 +437,7 @@ test('a member has no item for it, and does not open it at its address', async (
     await expect(page.getByTestId('settings-role-loading')).toHaveCount(0)
     await expect(page.getByText(ITEM, { exact: true })).toHaveCount(0)
 
+    // full load: the test is of the address that a person types, because the app has no link to it for a member
     await page.goto('/a/settings/ai-classification')
     await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
     await expect(budget(page)).toHaveCount(0)

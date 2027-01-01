@@ -53,7 +53,8 @@ function statementsBefore(statement: Statement, found = new Set<Statement>()) {
                 visit(prior.statement.shape)
             }
         }
-        const parts = shape.type === 'list' ? shape.items : shape.type === 'text' ? shape.parts : []
+        const textParts = shape.type === 'text' ? shape.parts : []
+        const parts = shape.type === 'list' ? shape.items : textParts
         for (const part of parts) if (isFragment(part)) visit(part.shape)
     }
     visit(statement.shape)

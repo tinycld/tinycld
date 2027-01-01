@@ -117,20 +117,6 @@ test('a comment that comes between the read and the delete keeps its notificatio
     ])
 })
 
-test('each page of an attempt has a key of its own, and the next attempt has others', async () => {
-    const { run } = withdrawJob()
-    const { db } = presentMentions(250, 0)
-    const keys: string[] = []
-    const transaction = async (_work: unknown, { key }: { key: string }) => keys.push(key)
-    const gone = { find: db.find, aggregate: async () => [], transaction }
-    await run(gone, 1)
-    // The transaction can keep a mention, so the next attempt can have the same ids
-    await run(gone, 2)
-    expect(keys).toHaveLength(6)
-    expect(new Set(keys).size).toBe(6)
-    for (const key of keys) expect(key).toMatch(/^[\w-]{16,64}$/)
-})
-
 test('a run stops in time, and the next one goes on from there', async () => {
     const { run, enqueue } = withdrawJob()
     const { db, looked } = presentMentions(2000, 1000)

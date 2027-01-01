@@ -24,11 +24,14 @@ export type MultiSelectInputProps<T extends FieldValues = Record<string, unknown
 
 // Keeps the stored order equal to the options' order, so the same choice
 // always saves the same array.
-function toggled(options: SelectOption[], current: string[], value: string) {
+export function toggled(options: SelectOption[], current: string[], value: string) {
     const next = new Set(current)
     if (next.has(value)) next.delete(value)
     else next.add(value)
-    return options.map(o => o.value).filter(v => next.has(v))
+    const offered = options.map(o => o.value)
+    // A stored value that is no option has no checkbox, so a toggle must not remove it
+    const others = [...next].filter(v => !offered.includes(v))
+    return [...offered.filter(v => next.has(v)), ...others]
 }
 
 export function MultiSelectInput<T extends FieldValues = Record<string, unknown>>({
@@ -57,6 +60,15 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
     const errorId = useId()
     const selected: string[] = Array.isArray(field.value) ? field.value : []
     const onToggle = (value: string) => field.onChange(toggled(options, selected, value))
+    const rows = options.map((option, index) => (
+        <MultiSelectRow
+            key={option.value}
+            ref={index === 0 ? focusRef : undefined}
+            label={option.label}
+            isChecked={selected.includes(option.value)}
+            onPress={() => onToggle(option.value)}
+        />
+    ))
 
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
@@ -65,15 +77,7 @@ export function MultiSelectInput<T extends FieldValues = Record<string, unknown>
                 {...groupA11y(label, !!error, describedBy(error ? errorId : undefined, noteId))}
                 className="flex-col gap-1"
             >
-                {options.map((option, index) => (
-                    <MultiSelectRow
-                        key={option.value}
-                        ref={index === 0 ? focusRef : undefined}
-                        label={option.label}
-                        isChecked={selected.includes(option.value)}
-                        onPress={() => onToggle(option.value)}
-                    />
-                ))}
+                {rows}
             </View>
             <HintText isVisible={options.length === 0 && !!emptyText} text={emptyText ?? ''} />
             <HintText isVisible={!!hint && !error} text={hint ?? ''} />

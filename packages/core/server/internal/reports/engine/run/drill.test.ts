@@ -137,7 +137,8 @@ function randomReport(random: Random) {
     const range = { range: { from: yearBefore('from'), to: yearBefore('to') } }
     const isBefore = form === 'year before'
     const isWhole = isBefore || form === 'pivot'
-    const period = isBefore ? range : isWhole ? undefined : param('period')
+    const wholePeriod = isBefore ? range : undefined
+    const period = isWhole ? wholePeriod : param('period')
     const pivot = { ...field('day'), bucket: 'month', cell: 'figure' }
     return {
         params: PARAMS.filter(({ id }) => id !== 'species'),

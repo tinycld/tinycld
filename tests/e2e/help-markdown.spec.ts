@@ -392,9 +392,11 @@ for (const { how, press } of PRESSES) {
                 const opened = context.waitForEvent('page')
                 await press(link(page, name))
                 const tab = await opened
-                await tab.waitForURL(target => target.href.startsWith(url.split('#')[0]))
+                // the address is the subject: the tab opens the address of the link
+                await expect(tab).toHaveURL(new RegExp(`^${RegExp.escape(url.split('#')[0])}`))
                 expect(await tab.evaluate(() => Reflect.get(window, 'firstAddress'))).toBe(url)
                 await tab.close()
+                // the address is the subject: the press leaves the topic where it is
                 await expect(page).toHaveURL(address)
                 await expect(heading(page, 'Servers')).toBeVisible()
             }

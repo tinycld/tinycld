@@ -61,6 +61,7 @@ function ComposeFooter({ send }: { send: () => void }) {
 
 - The keys press the button. They do nothing while the button is disabled or, with `serverAction`, while a write cannot reach the server.
 - The label is the description in the help list.
+- A held key presses the button one time. The first press can open a dialog, and a repeat must not answer it. The app still takes the key, so the browser does not. A shortcut that is not of a button, such as undo or an arrow, repeats.
 - Outside a dialog, a button that is not `global` needs `scopeOwner`, or a `ScopeProvider` above it. Without the owner it never fires. A `Dialog` and a `Sheet` give the owner to their content.
 - On the web, the button shows its keys while ⌘ or Ctrl is held alone for 400 ms, with no change of size. A tooltip shows the label and the keys, and the button has `aria-keyshortcuts`.
 - On native there is no hint, because React Native does not report a modifier that is held alone. `accessibilityHint` names the shortcut.

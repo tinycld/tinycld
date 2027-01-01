@@ -11,22 +11,23 @@ interface RecordListProps {
 }
 
 export function RecordList({ id, newLabel, records, onNew, onOpen }: RecordListProps) {
+    const rows = records.map(record => (
+        <Button
+            key={record.id}
+            variant="link"
+            onPress={() => onOpen?.(record.id)}
+            testID={`${id}-${record.id}`}
+        >
+            <Text className="text-link text-sm">{record.name}</Text>
+        </Button>
+    ))
     return (
         <View className="gap-2 items-start">
             <Button variant="outline" onPress={onNew} testID={`${id}-new`}>
                 <ButtonText>{newLabel}</ButtonText>
             </Button>
             <View testID={`${id}-list`} className="gap-1 items-start">
-                {records.map(record => (
-                    <Button
-                        key={record.id}
-                        variant="link"
-                        onPress={() => onOpen?.(record.id)}
-                        testID={`${id}-${record.id}`}
-                    >
-                        <Text className="text-link text-sm">{record.name}</Text>
-                    </Button>
-                ))}
+                {rows}
             </View>
         </View>
     )

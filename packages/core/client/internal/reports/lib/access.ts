@@ -97,6 +97,36 @@ export function canChangeShare(
     return editors.some(share => share.id !== shareId && isSurelyMine(share))
 }
 
+export type RemoveLoss = 'deletes-report' | 'loses-access'
+
+/**
+ * What the removal of one share takes, so the dialog asks first. A draft whose owner is removed goes with its last share.
+ * A reader who is not its owner loses a draft with their last share of it. A published report stays for both.
+ */
+export function removeLoss(
+    shareId: string,
+    input: {
+        isOwner: boolean
+        userId: string
+        published: boolean
+        ownerRemoved: boolean
+        /** Each share of the report that the reader can read: a reader who may remove one reads them all. */
+        shares: readonly Share[]
+        /** The groups of the reader. Null until they are loaded. */
+        groupIds: ReadonlySet<string> | null
+    }
+): RemoveLoss | null {
+    const { isOwner, userId, published, ownerRemoved, shares, groupIds } = input
+    if (published) return null
+    const target = shares.find(share => share.id === shareId)
+    if (target === undefined) return null
+    if (ownerRemoved && shares.length === 1) return 'deletes-report'
+    const isMine = ({ user, group_id }: Share) =>
+        user === userId || (group_id !== null && (groupIds?.has(group_id) ?? true))
+    if (isOwner || !isMine(target)) return null
+    return shares.some(share => share.id !== shareId && isMine(share)) ? null : 'loses-access'
+}
+
 /** A reader's share roles per report: one report may hold a direct and a group share. */
 export function rolesByReport(
     shares: readonly { report: string; role: ShareRole }[]

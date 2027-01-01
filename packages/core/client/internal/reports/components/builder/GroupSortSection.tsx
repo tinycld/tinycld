@@ -1,10 +1,11 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { SelectInput, Toggle, useWatch } from '@tinycld/core/client/ui/form'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
-import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderShortcut } from '../../hooks/use-builder-shortcut'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { MAX_GROUP_LEVELS, nextColumnId } from '../../lib/builder/columns'
 import { type BuilderDraft, type GroupLevelDraft, groupTarget } from '../../lib/builder/draft'
 import { aboveOf, emptyGroup } from '../../lib/builder/filter'
@@ -45,6 +46,7 @@ function AddButton({
     onPress: () => void
 }) {
     const shortcut = useBuilderShortcut('l')
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <ShortcutButton
@@ -54,7 +56,7 @@ function AddButton({
             variant="outline"
             size="sm"
             onPress={onPress}
-            className="self-start"
+            className={`self-start ${target}`}
         />
     )
 }

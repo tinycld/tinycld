@@ -139,6 +139,7 @@ for (const { layout, viewport } of [
         await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
         await expect(confirmButton(page)).toBeEnabled()
         await page.getByRole('button', { name: 'Choose another person', exact: true }).click()
+        await expect(find).toBeFocused()
 
         await find.fill(TEST_USER_EMAIL)
         await page.getByTestId(`heir-${TEST_USER_EMAIL}`).click()
@@ -261,6 +262,8 @@ test('a chosen person who is disabled is not chosen any more', async ({
     await page.getByTestId(`heir-${heir.email}`).click()
     await expect(preview(page)).toContainText('owns no work')
     await expect(confirmButton(page)).toBeEnabled()
+    // Also after the count: the poll above passes before a second read
+    expect(reads).toBe(1)
 
     await disableUser(server, heir.id)
     await expect(page.getByTestId('heir-chosen')).toHaveCount(0)
@@ -316,12 +319,13 @@ test('with no new owner, a published report goes to the owner, and a draft with 
     server,
     newMember,
 }) => {
-    // Only an owner or an admin publishes. No screen makes or shows a report yet, so the routes of `notestub` do it, as the
-    // user: this test does not cover the write of a report
     const { id, email } = await newMember('admin')
     const reader = await newMember()
     const leaver = await server.signInAs(email)
     const [published, draft] = [`Published ${id}`, `Draft ${id}`]
+    // Only an owner or an admin publishes.
+    // raw write: no screen makes or shows a report yet, so the routes of `notestub` do it, as the user: this test does not
+    // cover the write of a report
     for (const report of [
         { title: published, published: true },
         { title: draft, published: false },
@@ -363,9 +367,9 @@ test('a count of the drafts that failed says so, and the button stays on', async
     newMember,
 }) => {
     const { email } = await newMember()
-    // No screen makes a report yet, so the route of `notestub` does it, as the user
     const leaver = await server.signInAs(email)
     const body = JSON.stringify({ title: `A draft of ${email}`, published: false })
+    // raw write: no screen makes a report yet, so the route of `notestub` does it, as the user
     const { status } = await leaver.fetch('/api/notestub/reports', { method: 'POST', body })
     expect(status).toBe(200)
 

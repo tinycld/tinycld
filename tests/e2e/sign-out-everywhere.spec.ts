@@ -95,6 +95,16 @@ async function holdRequest(
     return resolve
 }
 
+/** The page is shown or hidden for the app, as after a change of the tab. */
+const showPage = (page: Page, state: DocumentVisibilityState) =>
+    page.evaluate(state => {
+        Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            get: () => state,
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+
 /** The page hears of the changes of another tab only after `releaseTabEvents`. */
 const holdTabEvents = (page: Page) =>
     page.addInitScript(() => {
@@ -113,6 +123,7 @@ const holdTabEvents = (page: Page) =>
         }
     })
 
+// full load: the first load of a second tab of the browser
 test.describe('another tab of the browser is signed out, and has no text at the end', () => {
     test('when it hears of the sign-out before the server ends its session', async ({
         page,
@@ -221,6 +232,7 @@ test('a double press sends one request, and gives one text', async ({ page, newM
     expect(sent).toEqual(['/api/auth/refresh', '/api/auth/sign-out-all'])
 })
 
+// full load: the first load of a second tab of the browser
 test.describe('a sign-out in another tab while the dialog is open', () => {
     /** The dialog is open on `page`, and `tab` is of the same user. */
     async function openDialogAndTab(page: Page, { email, password }: NewMember): Promise<Page> {
@@ -301,14 +313,24 @@ test.describe('a sign-out in another tab while the dialog is open', () => {
         await loginAs(otherPage, member.email, member.password)
         await holdTabEvents(page)
         const tab = await openDialogAndTab(page, member)
-        const endSession = await holdRequest(tab, 'continue', SIGN_OUT)
+        const onItsWay = Promise.withResolvers<void>()
+        const ended = Promise.withResolvers<boolean>()
+        const isHeld = Promise.withResolvers<void>()
+        // The press stops the request of the tab (gap G186), so a request that is already on its way to the server is
+        // the one that can end the session first: the test sends it itself, with `route.fetch()`
+        await tab.route(SIGN_OUT, async route => {
+            isHeld.resolve()
+            await onItsWay.promise
+            ended.resolve(route.fetch().then(answer => answer.ok()))
+        })
         const sendPress = await holdRequest(page, 'continue')
         await signOut(tab)
+        // A press that comes while the tab still renews its token would stop the sign-out before it goes out
+        await isHeld.promise
         await confirm(page).click()
         await expect(notice(page)).toHaveText(WAITING)
-        const isEnded = tab.waitForResponse(SIGN_OUT)
-        endSession()
-        expect((await isEnded).ok()).toBe(true)
+        onItsWay.resolve()
+        expect(await ended.promise).toBe(true)
         sendPress()
         await expect(notice(page)).toHaveText(NOT_ENDED)
         await expectOnlyForm(page)
@@ -346,25 +368,102 @@ test('with no answer of the server, the form says that the other devices can sti
     await expect(notice(page)).toHaveText(ENDED)
 })
 
-test('a user who is signed in again before the failure reads it in the app', async ({
+/**
+ * A press of `page` whose request is held, and then a sign-in in another tab while `page` is hidden. The sign-in stops
+ * the request (gap G175), and the text on the form goes away with the form. The answer is the other tab.
+ */
+async function signInElsewhereDuringPress(
+    page: Page,
+    { email, password }: NewMember
+): Promise<Page> {
+    await loginAs(page, email, password)
+    const tab = await page.context().newPage()
+    // full load: the other tab of the same browser starts the app
+    await tab.goto('/a/settings')
+    await expect(appShell(tab)).toBeVisible()
+    await openAccountSecurity(page)
+    // Never released: a sign-in does not wait for it
+    await holdRequest(page, 'abort')
+    await button(page).click()
+    await confirm(page).click()
+    await expect(notice(page)).toHaveText(WAITING)
+    // The person goes to the other tab. A browser of a test hides no tab, so the page says it itself
+    await showPage(page, 'hidden')
+    await signInWith(tab, email, password)
+    await expect(appShell(tab)).toBeVisible()
+    await expect(appShell(page)).toBeVisible()
+    return tab
+}
+
+const FAILURE = 'The server did not confirm that your other devices are signed out'
+
+test('a sign-in in another tab while the request is held leaves the failure in the app', async ({
+    page,
+    newMember,
+}) => {
+    await signInElsewhereDuringPress(page, await newMember())
+    const toast = page.getByTestId('toast-card')
+    // A message in a hidden tab would end before anyone reads it
+    await expect(toast).toHaveCount(0)
+    await showPage(page, 'visible')
+    await expect(toast).toContainText(FAILURE)
+})
+
+test('the failure waits for the next sign-in when the hidden page is signed out before it shows', async ({
+    page,
+    newMember,
+}) => {
+    const member = await newMember()
+    const tab = await signInElsewhereDuringPress(page, member)
+    await signOut(tab)
+    await expect(form(page)).toBeVisible()
+    await showPage(page, 'visible')
+    await signInWith(page, member.email, member.password)
+    await expect(page.getByTestId('toast-card')).toContainText(FAILURE)
+})
+
+test('a later press of another tab that the server confirms takes the failure away', async ({
+    page,
+    newMember,
+}) => {
+    const member = await newMember()
+    const tab = await signInElsewhereDuringPress(page, member)
+    await openAccountSecurity(tab)
+    await button(tab).click()
+    await confirm(tab).click()
+    await expect(notice(tab)).toHaveText(ENDED)
+    await signInWith(tab, member.email, member.password)
+    await expect(appShell(page)).toBeVisible()
+    await showPage(page, 'visible')
+    // A message would show before this page is open
+    await openSettingsItem(page, 'Profile')
+    // One look, with no wait: a message goes away by itself after some seconds
+    expect(await page.getByTestId('toast-card').count()).toBe(0)
+    // Nothing of the user stays in the store of the browser for this
+    const keys = await page.evaluate(() => Object.keys(localStorage))
+    expect(keys.filter(key => key.startsWith('tinycld_signed_out_everywhere'))).toEqual([])
+})
+
+test('a user who is signed in again while the request is held reads the failure in the app', async ({
     page,
     newMember,
 }) => {
     const { email, password } = await newMember()
     await loginAs(page, email, password)
     await openAccountSecurity(page)
-    const fail = await holdRequest(page, 'abort')
+    // Never released: a sign-in does not wait for it
+    await holdRequest(page, 'abort')
     await button(page).click()
     await confirm(page).click()
     await expect(notice(page)).toHaveText(WAITING)
     await signInWith(page, email, password)
     await expect(appShell(page)).toBeVisible()
-    await expect(page.getByTestId('toast-card')).toHaveCount(0)
+    // The sign-in stops the held request (Ferrobase, gap G175), so the failure is known at once
+    const toast = page.getByTestId('toast-card')
+    await expect(toast).toBeVisible()
     // Away from Security, to see that the button of the message opens it
     await openSettingsItem(page, 'Profile')
     await expect(button(page)).toHaveCount(0)
-    fail()
-    const toast = page.getByTestId('toast-card')
     await expect(toast).toContainText(
         'The server did not confirm that your other devices are signed out'
     )

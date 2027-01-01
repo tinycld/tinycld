@@ -45,6 +45,7 @@ import {
     rendersOwnLabel,
 } from './FieldInput'
 import { FormLayout } from './FormLayout'
+import { PersonNote } from './fields/PersonField'
 import { ownErrorOf } from './own-error'
 import { type SubmitSummaryKind, submitSummary } from './submit-summary'
 import { useContainerWidth } from './use-container-width'
@@ -201,12 +202,15 @@ function Cell(props: CellProps) {
     useEffect(() => {
         if (reveal?.key === field.key && cellRef.current) revealField(cellRef.current, scrollRef)
     }, [reveal, field.key, scrollRef])
+    const kind = drawnKind(host, field, ui)
+    // A person note reads the names of the other value, which no other note needs
+    const Note = kind === 'user' ? PersonNote : FieldNote
     const note = (
-        <FieldNote
+        <Note
             control={form.control}
             name={field.key}
             label={field.label}
-            kind={drawnKind(host, field, ui)}
+            kind={kind}
             options={fieldState?.options ?? (field.kind === 'select' ? field.options : undefined)}
             id={noteId}
             testID={`form-field-${field.key}-note`}
@@ -253,6 +257,7 @@ function Cell(props: CellProps) {
                         computed={props.computed}
                         pendingFiles={props.pendingFiles}
                         isInvalid={Boolean(error)}
+                        isRequired={fieldState?.required}
                         errorId={describedBy(isBare || !error ? undefined : errorId, shownNoteId)}
                     />
                 </FieldCellContext>
@@ -263,13 +268,8 @@ function Cell(props: CellProps) {
 
 function PageFields(props: PageProps) {
     const fields = visibleFieldsOf(props.definition, props.page, props.state, props.mode)
-    return (
-        <FormLayout>
-            {fields.map(f => (
-                <Cell key={f.key} {...props} field={f} />
-            ))}
-        </FormLayout>
-    )
+    const cells = fields.map(f => <Cell key={f.key} {...props} field={f} />)
+    return <FormLayout>{cells}</FormLayout>
 }
 
 function PageDescription({ text }: { text?: string }) {
@@ -367,17 +367,13 @@ function SubmitErrors({
 /** The design canvas: one measured block per page, every page shown. */
 function DesignSections(props: BodyProps) {
     const pages = props.definition.pages
+    const sections = pages.map(page => (
+        <DesignPage key={page.key} {...props} page={page} isTitleVisible={pages.length > 1} />
+    ))
     return (
         <>
             <SubmitErrors {...props} />
-            {pages.map(page => (
-                <DesignPage
-                    key={page.key}
-                    {...props}
-                    page={page}
-                    isTitleVisible={pages.length > 1}
-                />
-            ))}
+            {sections}
         </>
     )
 }
@@ -461,13 +457,10 @@ function pageRowElement(
             </Row>
         )
     }
+    const cells = row.fields.map(f => <Cell key={f.key} {...props} field={f} />)
     return (
         <Row key={row.key} className={className} testID={pageTestID}>
-            <FormLayout>
-                {row.fields.map(f => (
-                    <Cell key={f.key} {...props} field={f} />
-                ))}
-            </FormLayout>
+            <FormLayout>{cells}</FormLayout>
         </Row>
     )
 }

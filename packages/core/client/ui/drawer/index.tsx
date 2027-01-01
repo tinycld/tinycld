@@ -541,6 +541,18 @@ const DrawerBackdrop = React.forwardRef<
     )
 })
 
+function enteringAnimationOf(anchor: unknown) {
+    if (anchor === 'left') return SlideInLeft.duration(200).easing(Easing.in(Easing.cubic))
+    if (anchor === 'right') return SlideInRight.duration(200)
+    return anchor === 'top' ? SlideInUp.duration(200) : SlideInDown.duration(200)
+}
+
+function exitingAnimationOf(anchor: unknown) {
+    if (anchor === 'left') return SlideOutLeft.duration(EXIT_MS)
+    if (anchor === 'right') return SlideOutRight.duration(EXIT_MS)
+    return anchor === 'top' ? SlideOutUp.duration(EXIT_MS) : SlideOutDown.duration(EXIT_MS)
+}
+
 const DrawerContent = React.forwardRef<
     React.ComponentRef<typeof UIDrawer.Content>,
     IDrawerContentProps
@@ -614,23 +626,8 @@ const DrawerContent = React.forwardRef<
             ? `top-0 ${parentAnchor === 'left' ? 'left-0' : 'right-0'}`
             : `left-0 ${parentAnchor === 'top' ? 'top-0' : 'bottom-0'}`
 
-    const enteringAnimation =
-        parentAnchor === 'left'
-            ? SlideInLeft.duration(200).easing(Easing.in(Easing.cubic))
-            : parentAnchor === 'right'
-              ? SlideInRight.duration(200)
-              : parentAnchor === 'top'
-                ? SlideInUp.duration(200)
-                : SlideInDown.duration(200)
-
-    const exitingAnimation =
-        parentAnchor === 'left'
-            ? SlideOutLeft.duration(EXIT_MS)
-            : parentAnchor === 'right'
-              ? SlideOutRight.duration(EXIT_MS)
-              : parentAnchor === 'top'
-                ? SlideOutUp.duration(EXIT_MS)
-                : SlideOutDown.duration(EXIT_MS)
+    const enteringAnimation = enteringAnimationOf(parentAnchor)
+    const exitingAnimation = exitingAnimationOf(parentAnchor)
 
     return (
         <GestureDetector gesture={gesture}>

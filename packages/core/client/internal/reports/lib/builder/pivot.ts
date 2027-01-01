@@ -4,7 +4,7 @@ import type { BuilderDraft } from './draft'
 
 // "Show every <bucket> of <date range param>" (spec §4 P2): a pivot over a date with
 // a bucket may have a column for every bucket a date range param's from..to touches
-// (bind.go pivotRange refuses it anywhere else).
+// (the engine refuses it anywhere else).
 
 export interface PivotRangeChoice {
     value: string

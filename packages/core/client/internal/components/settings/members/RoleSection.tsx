@@ -50,10 +50,12 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
             </MemberSection>
         )
     }
+    // A null is a state that is not known, so there can be an invite
+    const canBeInvited = member.state === 'invited' || member.state === null
     const choose = (option: Role) => {
-        // The server ends an open invite, so the person would have a link that does not work. A null is a state that is
-        // not known, so there can be an invite.
-        if (member.state === 'invited' || member.state === null) {
+        // The server ends an open invite, so the person would have a link that does not work. A guest leaves all
+        // groups, and another role does not bring them back.
+        if (canBeInvited || option === 'guest') {
             setAsked({ role: option, isOpen: true })
         } else {
             changeRole.mutate(option)
@@ -90,10 +92,11 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
                 isDisabled={isDisabled}
                 className="gap-1"
             />
-            <InvitedRoleDialog
+            <RoleDialog
                 name={memberName(member)}
                 role={asked?.role ?? role}
                 isInvited={member.state === 'invited'}
+                canBeInvited={canBeInvited}
                 isOpen={asked?.isOpen === true}
                 isSubmitting={changeRole.isPending}
                 onClose={close}
@@ -106,26 +109,39 @@ export function RoleSection({ member, roles, reason }: RoleSectionProps) {
 
 const LEAVES_GROUPS = 'A guest is in no group, so this person leaves all groups.'
 
-interface InvitedRoleDialogProps {
+interface RoleDialogProps {
     name: string
     role: Role
     /** False when it is not known. */
     isInvited: boolean
+    /** True when there is an invite, or when it is not known. */
+    canBeInvited: boolean
     isOpen: boolean
     isSubmitting: boolean
     onClose: () => void
     onConfirm: () => void
 }
 
-function InvitedRoleDialog({ name, role, isInvited, ...dialog }: InvitedRoleDialogProps) {
-    const effect = isInvited
-        ? 'The invite link that was sent stops at once. After the change, make a new link and send it.'
-        : 'If this person did not join yet, the invite link that was sent stops at once. Then make a new link and send it.'
+/** What the change does to a link that was sent. */
+function linkEffect(isInvited: boolean, canBeInvited: boolean) {
+    if (isInvited) {
+        return 'The invite link that was sent stops at once. After the change, make a new link and send it.'
+    }
+    if (!canBeInvited) return null
+    return 'If this person did not join yet, the invite link that was sent stops at once. Then make a new link and send it.'
+}
+
+function RoleDialog({ name, role, isInvited, canBeInvited, ...dialog }: RoleDialogProps) {
+    const message = [
+        `The new role of ${name} is ${ROLE_LABELS[role]}.`,
+        role === 'guest' ? LEAVES_GROUPS : null,
+        linkEffect(isInvited, canBeInvited),
+    ]
     return (
         <ConfirmDialog
             {...dialog}
             title="Change the role"
-            message={`The new role of ${name} is ${ROLE_LABELS[role]}. ${role === 'guest' ? `${LEAVES_GROUPS} ` : ''}${effect}`}
+            message={message.filter(Boolean).join(' ')}
             confirmLabel="Change role"
         />
     )

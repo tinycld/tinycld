@@ -1,5 +1,7 @@
 import {
     type PopoverRect,
+    type TriggerPopoverPayload,
+    type TriggerPopoverSelection,
     triggerPopoverKind,
     UI_POPOVER_EXITED,
     UI_POPOVER_RESULT,
@@ -30,8 +32,9 @@ export interface TriggerBridgeDeps {
     editorInstanceId: string
 }
 
+const selectionSchema: z.ZodMiniType<TriggerPopoverSelection> = z.object({ itemId: z.string() })
 const resultSchema = z.discriminatedUnion('action', [
-    z.object({ action: z.literal('select'), payload: z.object({ itemId: z.string() }) }),
+    z.object({ action: z.literal('select'), payload: selectionSchema }),
     z.object({ action: z.literal('dismiss') }),
 ])
 
@@ -67,7 +70,9 @@ export function createTriggerBridgeRender(
             if (requestId === null) return
             postToHost(makeMessage('ui', type, { ...payload, editorInstanceId }, requestId))
         }
-        const contents = () => ({ payload: { items, query, selectedIndex } })
+        const contents = () => ({
+            payload: { items, query, selectedIndex } satisfies TriggerPopoverPayload,
+        })
         const select = (index: number) => {
             selectedIndex = index
             post(UI_POPOVER_UPDATE, contents())

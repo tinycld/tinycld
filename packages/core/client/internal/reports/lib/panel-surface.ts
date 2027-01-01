@@ -1,4 +1,4 @@
-import type { Breakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import type { Breakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 
 /**
  * Where a report's side panel (the builder, Customize) draws: a sheet over the

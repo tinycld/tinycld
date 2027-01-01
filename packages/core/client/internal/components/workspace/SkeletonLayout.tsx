@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useEffect, useRef } from 'react'
 import { Animated, type DimensionValue, Platform, View } from 'react-native'

@@ -1,4 +1,5 @@
 import { PressableLink } from '@tinycld/core/client/components/PressableLink'
+import { OptionalIcon } from '@tinycld/core/client/internal/components/OptionalIcon'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { ChevronRight, type LucideIcon } from 'lucide-react-native'
 import type { Href } from 'one'
@@ -49,7 +50,7 @@ interface SettingsLinkProps {
 }
 
 /** A row that opens one settings screen. */
-export function SettingsLink({ label, href, testID, icon: Icon }: SettingsLinkProps) {
+export function SettingsLink({ label, href, testID, icon }: SettingsLinkProps) {
     const color = useThemeColor('muted-foreground')
     return (
         <PressableLink
@@ -57,7 +58,7 @@ export function SettingsLink({ label, href, testID, icon: Icon }: SettingsLinkPr
             testID={testID}
             className="flex-row items-center gap-3 px-4 py-3.5"
         >
-            {Icon ? <Icon size={18} color={color} /> : null}
+            <OptionalIcon icon={icon} size={18} color={color} />
             <Text className="flex-1 text-base text-foreground">{label}</Text>
             <ChevronRight size={18} color={color} />
         </PressableLink>

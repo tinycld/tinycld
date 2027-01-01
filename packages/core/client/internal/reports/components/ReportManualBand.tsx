@@ -2,7 +2,7 @@ import type { ScopeOwner } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import { Text, View } from 'react-native'
-import type { ReportRun } from '../hooks/useReportRun'
+import type { ReportRun } from '../hooks/use-report-run'
 
 export const MANUAL_NOTE =
     'This report does not update by itself. Press Refresh to see new changes.'

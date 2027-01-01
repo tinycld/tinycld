@@ -94,7 +94,8 @@ export function withDatabase<T>(server: TestServer, run: (database: DatabaseSync
     if (known === undefined) throw new Error('withDatabase needs a server of startWithJobs')
     const database = new DatabaseSync(known.path)
     try {
-        database.exec('PRAGMA busy_timeout = 5000')
+        // A job of the server can hold the writer, and with no wait SQLite fails at once
+        database.exec('PRAGMA busy_timeout = 20000')
         addUserFunctions(database)
         return run(database)
     } finally {
@@ -125,6 +126,12 @@ const LIMITS_OF_TIME = [
 
 /** Whether the text has an error that a busy machine gives, and a later try does not. */
 export const isLimitOfTime = (text: string) => LIMITS_OF_TIME.some(part => text.includes(part))
+
+const CODES_OF_TIME = 'hook_timeout|server_busy|transaction_closed|thread_abandoned|timeout'
+const LOGGED_CODE_OF_TIME = new RegExp(`\\\\?"code\\\\?":\\\\?"(?:${CODES_OF_TIME})\\\\?"`)
+
+/** As `isLimitOfTime`, for a line of the log with the kind of an error: it has the code, and not the text. */
+export const isLoggedLimitOfTime = (line: string) => LOGGED_CODE_OF_TIME.test(line)
 
 /** The error of `withinTime`: the function of a package gave no answer in the limit of core. */
 const SLOW_PACKAGE = 'TimeoutError: The work took too long'
@@ -230,6 +237,8 @@ const MOST_ROUNDS = 200
  *
  * A try that failed can have done a part of its work, so a list of the calls of a fake can have one call two times.
  * A test that must see the state between two tries uses `server.jobs.idle()`.
+ *
+ * `onStep` gets the name of each wait that ended, so a test can say where its time went.
  */
 export async function settleJobs(
     server: TestServer,
@@ -237,10 +246,12 @@ export async function settleJobs(
         expected,
         rounds = MOST_ROUNDS,
         delayed,
+        onStep,
     }: {
         expected?: string | ((error: string) => boolean)
         rounds?: number
         delayed?: string
+        onStep?: (step: string) => void
     } = {}
 ): Promise<void> {
     const known = databases.get(server)
@@ -255,8 +266,12 @@ export async function settleJobs(
         for (let round = 0; round < rounds; round++) {
             const before = versionOf(database)
             await server.hooks.settled()
+            onStep?.(`round ${round}: the hooks settled`)
             await server.jobs.idle()
             const { waiting, ended } = failedJobs(database)
+            onStep?.(
+                `round ${round}: the jobs are idle, these wait: ${waiting.map(job => job.name)}`
+            )
             const lost = ended.filter(({ id }) => !known.failed.has(id))
             for (const { id } of lost) known.failed.add(id)
             const defect =

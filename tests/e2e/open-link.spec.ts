@@ -11,6 +11,7 @@ const webLink = (page: Page) => page.getByRole('link', { name: 'Continue in the 
 const linkOfApp = (server: string, name: string, token: string) =>
     `tinycld://a/${name}?server=${encodeURIComponent(server)}#token=${token}`
 
+// full load: the page of the server that a link of a mail opens
 test('an invite link opens the app, or goes on in the browser', async ({ page, server }) => {
     const { email, token, openPath } = await inviteAsOwner(server, 'member')
     await page.goto(openPath)
@@ -21,6 +22,7 @@ test('an invite link opens the app, or goes on in the browser', async ({ page, s
     await expect(appShell(page)).toBeVisible()
 })
 
+// full load: the page of the server that a link of a mail opens
 test('a reset link opens the app, or goes on in the browser', async ({ page, server }) => {
     const { openPath } = await resetLinkAsOwner(server)
     const token = openPath.split('#token=')[1]
@@ -31,6 +33,7 @@ test('a reset link opens the app, or goes on in the browser', async ({ page, ser
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('')
 })
 
+// full load: the page of the server that a link of a mail opens
 for (const [name, path, token] of [
     ['setup', '/a/setup', 'fb_setup_abc'],
     ['verify', '/a/verify-email', 'fb_verify_abc'],

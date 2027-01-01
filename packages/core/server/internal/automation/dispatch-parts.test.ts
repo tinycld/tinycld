@@ -366,7 +366,8 @@ test('the rules of a person have one time for their conditions, also in many job
     const { world, runAll, runs } = await start(ofAda(100, () => ({ conditions })))
     world.fits = 25
     await runAll()
-    const noTime = 'Your other rules used the time for this event.'
+    const noTime =
+        'Your other rules used the time for this event. Turn on fewer rules that search in long texts.'
     const isLate = runs.map(({ error }) => error === noTime)
     expect(runs).toHaveLength(100)
     expect(isLate.slice(0, 26)).not.toContain(true)

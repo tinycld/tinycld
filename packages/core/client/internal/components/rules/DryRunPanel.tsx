@@ -25,6 +25,8 @@ export function DryRunPanel({ form, trigger }: DryRunPanelProps) {
     // Such a trigger has no records
     if (trigger === undefined || trigger.synthetic !== undefined) return null
     const { triggerConfig, conditions, scope } = form.draft
+    // A test of other conditions than the stored ones would say something false
+    if (conditions.unread !== undefined) return null
     const request: DryRunRequest = {
         trigger: trigger.ref,
         triggerConfig,
@@ -105,9 +107,10 @@ function TestResult({ result, fields }: TestResultProps) {
     }
     const shown = matches.slice(0, MAX_MATCHES).map(({ id, summary }) => {
         const values = recordValues(summary, fields).slice(0, MAX_VALUES)
+        const line = values.map(({ text }) => text).join(' · ') || id
         return (
             <Text key={id} className="text-sm text-muted-foreground" numberOfLines={2}>
-                {values.map(({ text }) => text).join(' · ') || id}
+                {line}
             </Text>
         )
     })

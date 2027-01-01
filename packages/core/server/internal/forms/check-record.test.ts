@@ -348,6 +348,15 @@ describe('the kind of a value', () => {
         ['when', '2026-1-31', 'When must be a date (YYYY-MM-DD)'],
         ['when', '2026-01-31 09:30', 'When must be a date (YYYY-MM-DD)'],
         ['when', 5, 'When must be a date (YYYY-MM-DD)'],
+        ['when', '2026-02-30', 'When must be a date (YYYY-MM-DD)'],
+        ['when', '2026-99-99', 'When must be a date (YYYY-MM-DD)'],
+        ['when', '2026-02-30T09:30', 'When must be a date (YYYY-MM-DD)'],
+        ['size', Number.POSITIVE_INFINITY, 'Size must be a number'],
+        ['size', Number.NaN, 'Size must be a number'],
+        ['todo', [{ id: '1', text: { a: 1 }, done: false }], 'Todo has a bad item'],
+        ['todo', [{ id: '1', text: 'a', done: 'yes' }], 'Todo has a bad item'],
+        ['todo', [{ id: '1', text: 'a', done: false, x: 'y' }], 'Todo has a bad item'],
+        ['todo', [{ id: '1', done: false }], 'Todo has a bad item'],
         ['ghost', 1, 'Unknown field ghost'],
         // A name of `Object.prototype` is a key as any other
         ['constructor', 1, 'Unknown field constructor'],
@@ -358,8 +367,20 @@ describe('the kind of a value', () => {
         })
     })
 
-    test.each(['2026-01-31', '2026-01-31T09:30'])('takes the date %s', async when => {
+    test.each(['2026-01-31', '2026-01-31T09:30', '2028-02-29'])('takes the date %s', async when => {
         expect(await errorsOf({ definition: form, record: { fields: { when } } })).toEqual({})
+    })
+
+    test('limits the text of an item of a checklist', async () => {
+        const todo = [{ id: '1', text: 'a'.repeat(10_001), done: false }]
+        expect(await errorsOf({ definition: form, record: { fields: { todo } } })).toEqual({
+            'fields.todo': 'Todo is too long: at most 10,000 characters',
+        })
+    })
+
+    test('takes the items of a checklist as the input makes them', async () => {
+        const todo = [{ id: '1', text: 'Buy paint', done: true }]
+        expect(await errorsOf({ definition: form, record: { fields: { todo } } })).toEqual({})
     })
 
     test('refuses custom fields that are no object', async () => {
@@ -618,6 +639,60 @@ describe('the persons of a write', () => {
             { key: 'fields.helpers', label: 'Helpers', ids: ['c'] },
         ])
         expect(await peopleOf({ who: '', helpers: null })).toEqual([])
+    })
+})
+
+describe('the persons of the cells of a table', () => {
+    const crew = field('crew', 'Crew', 'table', {
+        columns: [column('who', 'Who', 'user'), column('note', 'Note', 'text')],
+    })
+    const form = formOf({ fields: [field('lead', 'Lead', 'user'), crew] })
+    const run = (fields: Row, old: Row | null = null) =>
+        check({ definition: form, old, record: { fields } })
+
+    test('are those of the new and the changed cells', async () => {
+        const rows = [
+            { id: '1', who: 'a' },
+            { id: '2', who: 'gone' },
+            { id: '3', who: null },
+            { id: '4', who: 'a' },
+        ]
+        expect((await run({ crew: rows })).people).toEqual([
+            { key: 'fields.crew', label: 'Crew', ids: ['a', 'gone'] },
+        ])
+        // A person who left does not block a save of the rows that they are in
+        const next = [
+            { id: '1', who: 'b' },
+            { id: '2', who: 'gone', note: 'x' },
+            { id: '5', who: 'c' },
+        ]
+        expect((await run({ crew: next }, { fields: { crew: rows } })).people).toEqual([
+            { key: 'fields.crew', label: 'Crew', ids: ['b', 'c'] },
+        ])
+    })
+
+    test('count with those of the fields, at most 100', async () => {
+        const rows = Array.from({ length: 100 }, (_, i) => ({ id: `${i}`, who: `u${i}` }))
+        expect((await run({ crew: rows })).errors).toEqual({})
+        expect((await run({ lead: 'x', crew: rows })).errors).toEqual({
+            'fields.crew': 'Crew: one save can add at most 100 persons',
+        })
+    })
+
+    test('a cell is one id', async () => {
+        expect((await run({ crew: [{ id: '1', who: ['a'] }] })).errors).toEqual({
+            'fields.crew': 'Crew: Who must be an id',
+        })
+    })
+
+    test('a list of persons has each one time', async () => {
+        const many = formOf({
+            fields: [field('helpers', 'Helpers', 'user', { multiple: true })],
+        })
+        const record = { fields: { helpers: ['a', 'a'] } }
+        expect(await errorsOf({ definition: many, record })).toEqual({
+            'fields.helpers': 'Helpers names a person two times',
+        })
     })
 })
 

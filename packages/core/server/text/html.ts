@@ -11,7 +11,10 @@ export {
     MAX_NODES,
 } from '@tinycld/core/server/internal/text/parse'
 
-/** The longest text that `plainText` reads with no timer, so that a hook, which has 100 ms, can call it. */
+/**
+ * The longest text that `plainText` reads with no timer, so that a hook, which has 100 ms, can call it. One such text
+ * takes about half of that time on a slow server, so a hook reads one. Two texts of this length can pass the limit.
+ */
 export const MAX_HTML_LENGTH_IN_HOOK = 8000
 
 /**

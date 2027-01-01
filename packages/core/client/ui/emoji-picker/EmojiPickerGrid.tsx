@@ -130,20 +130,21 @@ function EmojiRowCells({
     onSelect: (glyph: string) => void
 }) {
     const isFull = emoji.length === perRow
+    const cells = emoji.map(record => (
+        <EmojiCell
+            key={record.u}
+            record={record}
+            category={category}
+            tone={tone}
+            onSelect={onSelect}
+        />
+    ))
     return (
         <View
             className={`flex-row ${isFull ? 'justify-between' : ''}`}
             style={{ height: ROW_HEIGHT }}
         >
-            {emoji.map(record => (
-                <EmojiCell
-                    key={record.u}
-                    record={record}
-                    category={category}
-                    tone={tone}
-                    onSelect={onSelect}
-                />
-            ))}
+            {cells}
         </View>
     )
 }

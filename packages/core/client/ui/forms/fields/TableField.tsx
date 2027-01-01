@@ -1,4 +1,5 @@
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
+import { personIdsOf } from '@tinycld/core/client/internal/lib/forms/use-person-names'
 import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { describedBy, groupA11y } from '@tinycld/core/client/lib/a11y-state'
 import type {
@@ -26,17 +27,26 @@ import { cellNoteText, rowNoteText } from '@tinycld/core/client/ui/form/live-not
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { FieldNotes } from '@tinycld/core/shared/internal/lib/forms/live-draft'
-import type { HostTableColumn } from '@tinycld/core/shared/lib/forms/definition'
+import type { HostTableColumn, SelectOption } from '@tinycld/core/shared/lib/forms/definition'
 import type { HostInsertShortcuts, HostRowKind } from '@tinycld/core/shared/lib/forms/host'
 import type { FormValues } from '@tinycld/core/shared/lib/forms/logic'
 import type { TableRow } from '@tinycld/core/shared/lib/forms/values'
 import { EllipsisVertical, Plus } from 'lucide-react-native'
 import { type ComponentType, type ReactNode, type Ref, useId, useState } from 'react'
 import type { UseFormGetValues } from 'react-hook-form'
-import { type HostInstance, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
+import {
+    type HostInstance,
+    Platform,
+    Pressable,
+    Text,
+    View,
+    type ViewInstance,
+    type ViewStyle,
+} from 'react-native'
 import { NARROW_BELOW } from '../widths'
 import { DateField } from './DateField'
 import { formatComputed } from './format-computed'
+import { PersonInput, usePersonOptions } from './PersonField'
 import {
     slotStyle,
     TABLE_GRID_GAP,
@@ -169,10 +179,10 @@ function gridSlots(base: TableBase, row: TableRow): GridSlot[] {
 
 type CellPlace = Pick<CellProps, 'base' | 'row' | 'column'>
 
-function noteTextOf({ base, row, column }: CellPlace) {
+function noteTextOf({ base, row, column }: CellPlace, persons?: readonly SelectOption[]) {
     const cells = base.notes?.cells[row.id]
     if (!cells || !(column.key in cells)) return undefined
-    return cellNoteText(column, row[column.key], cells[column.key])
+    return cellNoteText(column, row[column.key], cells[column.key], persons)
 }
 
 const noteIdOf = ({ base, row, column }: CellPlace) => `${base.noteIds}-${row.id}-${column.key}`
@@ -181,10 +191,24 @@ const cellLabel = (column: HostTableColumn, index: number) => `${column.label}, 
 
 /** Under a cell that the user and another person changed: the other value. */
 function CellNote(props: CellPlace & { index: number }) {
-    const { base, row, column, index } = props
+    const { column } = props
+    const isPerson = column.kind === 'user' && !column.component
+    // The names are read only for a cell that has a note
+    if (isPerson && noteTextOf(props) !== undefined) return <PersonCellNote {...props} />
+    return <CellNoteLine {...props} message={noteTextOf(props)} />
+}
+
+function PersonCellNote(props: CellPlace & { index: number }) {
+    const { base, row, column } = props
+    const persons = usePersonOptions(personIdsOf(base.notes?.cells[row.id]?.[column.key]))
+    return <CellNoteLine {...props} message={noteTextOf(props, persons)} />
+}
+
+function CellNoteLine(props: CellPlace & { index: number; message: string | undefined }) {
+    const { base, row, column, index, message } = props
     return (
         <LiveNoteText
-            message={noteTextOf(props)}
+            message={message}
             label={cellLabel(column, index)}
             id={noteIdOf(props)}
             testID={`${base.ids}-note-${row.id}-${column.key}`}
@@ -272,6 +296,51 @@ function ComputedCell({
         <Text testID={testID} accessibilityLabel={label} className={`py-2 text-right ${tone}`}>
             {text || '—'}
         </Text>
+    )
+}
+
+function PersonCell({
+    control,
+    name,
+    column,
+    mode,
+    testID,
+    label,
+    noteId,
+    onFocus,
+    onBlur,
+    buttonRef,
+}: {
+    control: Control<FormValues>
+    name: string
+    column: HostTableColumn
+    mode: FieldMode
+    testID: string
+    label: string
+    noteId?: string
+    onFocus: () => void
+    onBlur: () => void
+    buttonRef: (el: HostInstance | null) => void
+}) {
+    const { fieldState } = useController({ control, name })
+    const errorId = useId()
+    return (
+        <View>
+            <PersonInput
+                control={control}
+                name={name}
+                multiple={false}
+                isRequired={column.required}
+                mode={mode}
+                testID={testID}
+                label={label}
+                errorId={describedBy(fieldState.error ? errorId : undefined, noteId)}
+                buttonRef={buttonRef as (el: ViewInstance | null) => void}
+                onFocus={onFocus}
+                onBlur={onBlur}
+            />
+            <FieldError message={fieldState.error?.message} id={errorId} className="mt-1" />
+        </View>
     )
 }
 
@@ -432,6 +501,22 @@ function CellInput(props: CellProps) {
                     onFocus={onFocus}
                     onBlur={onBlur}
                     wrapperProps={{ testID }}
+                />
+            )
+        case 'user':
+            return (
+                <PersonCell
+                    control={base.control}
+                    name={name}
+                    column={column}
+                    mode={base.mode}
+                    testID={testID}
+                    label={label}
+                    noteId={noteId}
+                    onFocus={onFocus}
+                    onBlur={onBlur}
+                    // The button that opens the list is what takes the focus of the cell
+                    buttonRef={table.ownRefFor(cellKey(row.id, column.key))}
                 />
             )
         case 'computed':
@@ -783,10 +868,12 @@ function CardRow(props: RowProps) {
         />
     ))
     const onBlur = rowBlurOf(table)
+    // Android makes a box with a name one stop of TalkBack, which then skips its texts: see `useBoxFocus`
+    const boxName = Platform.OS === 'web' ? `Row ${index + 1}` : undefined
     return (
         <View
             testID={`${base.ids}-row-${row.id}`}
-            accessibilityLabel={`Row ${index + 1}`}
+            accessibilityLabel={boxName}
             onBlur={onBlur}
             className="rounded-md border border-border p-3 mb-2"
         >

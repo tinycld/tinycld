@@ -5,6 +5,7 @@ import { checkHostRecord } from '@tinycld/core/server/internal/forms/check-recor
 import { formHost } from '@tinycld/core/server/internal/forms/hosts'
 import {
     HOUR_MS,
+    NETWORK_READS,
     NETWORK_SUBMIT_MS,
     NETWORK_SUBMITS,
     NETWORK_TRIES,
@@ -16,6 +17,7 @@ import type { LivePublication } from '@tinycld/core/server/internal/forms/web/pu
 import {
     allowNetwork,
     foreignOrigin,
+    formChanged,
     invalidProof,
     invalidStamp,
     isSameOrigin,
@@ -78,9 +80,25 @@ const isStored = (db: AggregateDb, publication: string, clientId: string) =>
         client_id: { _eq: clientId },
     })
 
+/** An input that the visitor did not touch can send such a value. */
+const isNoAnswer = (value: unknown) =>
+    value === null ||
+    value === '' ||
+    value === false ||
+    (Array.isArray(value) && value.length === 0)
+
 /**
- * The answers of the fields of the form, and nothing else of what the visitor sends: a key of another form is dropped,
- * and a file comes only with a ticket.
+ * True when the visitor sends an answer or a file for a field that the form does not have: an owner removed it while the
+ * page was open. To drop it would tell the visitor that it was sent.
+ */
+function hasLostAnswer(definition: FormDefinition, { answers, files }: Submission) {
+    const keys = new Set<string>(definition.fields.map(f => f.key))
+    const isLost = ([key, value]: [string, unknown]) => !keys.has(key) && !isNoAnswer(value)
+    return Object.entries(answers).some(isLost) || Object.entries(files).some(isLost)
+}
+
+/**
+ * The answers of the fields of the form, and nothing else of what the visitor sends: a file comes only with a ticket.
  */
 function ownAnswers(definition: FormDefinition, answers: Record<string, unknown>) {
     return Object.fromEntries(
@@ -169,6 +187,17 @@ function storedTooLarge(answers: Record<string, unknown>) {
     return refusal(400, 'answers_too_large', ANSWERS_TOO_LONG_TEXT, { [at]: ANSWERS_TOO_LONG_TEXT })
 }
 
+const isStorageFull = (error: unknown) =>
+    error instanceof Error && 'reason' in error && error.reason === 'storage_full'
+
+// The text of the limit itself names the use of the organization, which no visitor must read
+const storageFull = () =>
+    refusal(
+        507,
+        'storage_full',
+        'This form cannot take files now. Send it without the files, or try again later.'
+    )
+
 /** A refusal inside the transaction, which must end with no write. */
 class Refused {
     constructor(readonly response: Response) {}
@@ -236,6 +265,8 @@ function save(ctx: RouteContext<true>, stored: Stored) {
 
 async function submit(request: Request, ctx: RouteContext<true>, live: LivePublication) {
     const { publication, form, definition } = live
+    // Before the body: to read and to parse it costs far more than each check that follows
+    if (!(await allowNetwork(ctx, NETWORK_READS, publication.id))) return networkFull()
     const body = await submissionOf(request)
     if (body === null) return unreadable()
     if (new Blob([JSON.stringify(body.answers)]).size > MAX_ANSWERS_BYTES) {
@@ -247,12 +278,14 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
     const stamp = await checkStamp(body.stamp, publication.id)
     if (stamp === 'too_fast') return tooFast()
     if (stamp === 'invalid') return invalidStamp()
+    // Full authority here and for the count below: a visitor has no session, so no rule gives the answers or the counts
     if (await isStored(ctx.admin.db, publication.id, body.clientId)) return accepted()
     // Before the checks, which cost the most. The limits of the stored submissions are in the write. The network first, so
     // that a refused network takes nothing of the tries of the form
     if (!(await allowNetwork(ctx, NETWORK_TRIES, publication.id))) return networkFull()
     if (!(await allowRequest({ db: ctx.admin.db, kv }, TRIES, publication.id))) return formFull()
 
+    if (hasLostAnswer(definition, body)) return formChanged()
     const excess = tooManyFiles(definition, body.files)
     if (excess !== null) return refusal(400, 'invalid_submission', 'The form has errors', excess)
 
@@ -299,6 +332,7 @@ async function submit(request: Request, ctx: RouteContext<true>, live: LivePubli
         })
     } catch (error) {
         if (error instanceof Refused) return error.response
+        if (isStorageFull(error)) return storageFull()
         throw error
     }
     return accepted()

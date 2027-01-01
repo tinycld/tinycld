@@ -67,8 +67,10 @@ export function actionsOf(stored: unknown): RuleActionItem[] {
 }
 
 function conditionsOf(stored: unknown): DraftConditions {
+    // A row with none has no value
+    if (stored === null || stored === undefined) return { match: 'all', groups: [] }
     const { success, data } = conditionsAstSchema.safeParse(stored)
-    if (!success) return { match: 'all', groups: [] }
+    if (!success) return { match: 'all', groups: [], unread: stored }
     return {
         match: data.match,
         groups: data.groups.map(group => ({
@@ -119,7 +121,7 @@ export const rowOfDraft = (draft: RuleDraft) => ({
     name: draft.name.trim(),
     trigger_ref: draft.trigger,
     trigger_config: plainConfig(draft.triggerConfig),
-    conditions: plainConditions(draft.conditions),
+    conditions: draft.conditions.unread ?? plainConditions(draft.conditions),
     actions: draft.actions.map(({ uid, ref, params }) => ({ uid, ref, params: { ...params } })),
     stop_processing: draft.stopProcessing,
 })

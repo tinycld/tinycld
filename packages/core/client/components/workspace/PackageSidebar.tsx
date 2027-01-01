@@ -1,7 +1,7 @@
 import {
     type Breakpoint,
     useBreakpoint,
-} from '@tinycld/core/client/components/workspace/useBreakpoint'
+} from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { MobileDrawer } from '@tinycld/core/client/internal/components/workspace/MobileDrawer'
 import { usePanelStore } from '@tinycld/core/client/internal/lib/stores/panel-store'
 import { useBehindLayer } from '@tinycld/core/client/ui/overlay/front-layer'

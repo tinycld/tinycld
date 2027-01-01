@@ -91,6 +91,23 @@ describe('with the settings of the operator', () => {
 
 const PASSWORD = 'secret-of-the-operator'
 
+/** Changes the database of the server whose data is in `directory`, so that a read of the branding row fails. */
+function breakBranding(directory: string, sql: string) {
+    const [path] = globSync(join(directory, '*/db/data.sqlite'))
+    // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
+    const database = new DatabaseSync(path, { timeout: 5_000 })
+    try {
+        database.exec(sql)
+    } finally {
+        database.close()
+    }
+}
+
+const RENAME_TABLE = 'ALTER TABLE core_org_branding RENAME TO gone'
+/** After `RENAME_TABLE`: the next read fails too, with another error. */
+const RENAME_COLUMN = `ALTER TABLE gone RENAME TO core_org_branding;
+ALTER TABLE core_org_branding RENAME COLUMN name TO gone`
+
 describe('with addresses that the app refuses', () => {
     let server: TestServer
     let directory: string
@@ -120,14 +137,20 @@ describe('with addresses that the app refuses', () => {
         rmSync(directory, { recursive: true, force: true })
     })
 
+    const lines = (key: string) => linesOf(directory, 'core.public-config', key)
+
     test('the answer has none, and the log names each one time', async () => {
         for (let count = 0; count < 3; count++) {
             expect(await (await server.fetch(PATH)).json()).toEqual(DEFAULTS)
         }
+        // A last request with a line of its own: a second line of a setting is before that one in the log
+        breakBranding(directory, RENAME_TABLE)
+        await server.fetch(PATH)
         await untilPasses(() => {
-            expect(linesOf(directory, 'core.public-config', 'privacyUrl')).toHaveLength(1)
-            expect(linesOf(directory, 'core.public-config', 'sourceUrl')).toHaveLength(1)
+            expect(linesOf(directory, 'branding_unreadable')).toHaveLength(1)
         })
+        expect(lines('privacyUrl')).toHaveLength(1)
+        expect(lines('sourceUrl')).toHaveLength(1)
         expect(logOf(directory)).not.toContain(PASSWORD)
         // The mark of the line is in the database, so the search looks at the correct files
         expect(filesWith('public-config.refused:')).not.toEqual([])
@@ -150,18 +173,6 @@ describe('the organization', () => {
         const { org: _named, ...defaults } = DEFAULTS
         expect(others).toEqual(defaults)
         return found
-    }
-
-    /** Makes each read of the row fail. */
-    function renameTable() {
-        const [path] = globSync(join(directory, '*/db/data.sqlite'))
-        // The server can write at this time, and with no `timeout` SQLite does not wait for the end of that write
-        const database = new DatabaseSync(path, { timeout: 5_000 })
-        try {
-            database.exec('ALTER TABLE core_org_branding RENAME TO gone')
-        } finally {
-            database.close()
-        }
     }
 
     beforeAll(async () => {
@@ -202,10 +213,16 @@ describe('the organization', () => {
     })
 
     test('a row that cannot be read gives null values and one line in the log', async () => {
-        renameTable()
+        breakBranding(directory, RENAME_TABLE)
         expect(await org()).toEqual(NONE)
-        const lines = () => linesOf(directory, 'core.branding', 'branding_unreadable')
-        await untilPasses(() => expect(lines()).toHaveLength(1))
+        const lines = (error: string) =>
+            linesOf(directory, 'core.branding', 'branding_unreadable', error)
+        await untilPasses(() => expect(lines('no such table')).toHaveLength(1))
+        // A last read with a line of its own: a second line of the first one is before that in the log
+        breakBranding(directory, RENAME_COLUMN)
+        expect(await org()).toEqual(NONE)
+        await untilPasses(() => expect(lines('no such column')).toHaveLength(1))
+        expect(lines('no such table')).toHaveLength(1)
     })
 })
 

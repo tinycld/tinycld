@@ -60,7 +60,7 @@ The signing secret of a webhook is not shown again after you save it. To change 
 
 **My rules** has your own rules. Only you see them, and they work on what you can see. A personal rule sees only the fields that you can read.
 
-**Organization** has rules that work for everyone. Each member sees them. Only an owner or an admin can make, change or remove them.
+**Organization** has rules that work for everyone. Each member sees their names and what starts them. Only an owner or an admin sees their conditions and actions, such as the addresses that they send to, and can make, change or remove them.
 
 A rule of the organization acts with the access of the owner or admin who last changed what it does. A new name, another place in the list, or the switch does not change that. The rule sees each field of the item. Its run history shows values of the items to each owner and admin, also of items that they cannot open.
 
@@ -92,6 +92,8 @@ The history keeps the last 200 runs of a rule. It shows only the start of a long
 When a text of an item is very long, an action reads it from the item when it runs. If the item was changed or deleted before that, or you may not see it now, the action uses only the start of the text, with **…** at the end.
 
 One action can use about 1,000,000 characters of long texts together. Each placeholder counts, also when you use the same one again. The other long texts of the item count too, also when the action does not use them. When there is no room, the action uses only the start of the text, with **…** at the end. A web address has only the start of each long text. The conditions always use the full text.
+
+**Your other rules used the time for this event:** the conditions of all your rules together have one second for one item. The rules that come after that do not run for this item. This can occur when rules search in a very long text. Turn off the rules that you do not need, or give them fewer conditions on long texts. This error does not count as a failure of the rule.
 
 An email has at most 1 MiB of text, about 350,000 Chinese characters. A longer text loses its end and gets **…** there, and the email is sent.
 

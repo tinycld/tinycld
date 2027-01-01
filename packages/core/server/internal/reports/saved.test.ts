@@ -14,6 +14,7 @@ import {
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { inTime, startWithLog } from '@tinycld/core/server/internal/server-log'
 import { finishReportCheck } from '@tinycld/core/server/internal/test-server'
+import { contentVersion } from '@tinycld/core/shared/internal/reports/version'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // Writes as the server code that keeps the shipped reports: with full authority
@@ -283,6 +284,35 @@ describe('the time of a change', () => {
             await update(author, REPORTS, id, { title: 'Changed', ...values })
             await isNow(id)
         }
+    })
+})
+
+// The builder sends the version that it knows as a negative `updated`
+describe('a save that knows a version', () => {
+    const versionOf = ({ title, description, spec }: Row) =>
+        contentVersion({ title: String(title), description: String(description ?? ''), spec })
+
+    test('passes with the version of the stored content, which a publish does not change', async () => {
+        const { id } = await make(publisher)
+        const known = versionOf(await stored(publisher, id))
+        await update(publisher, REPORTS, id, { published: true })
+        await update(publisher, REPORTS, id, { title: 'Mine', updated: -known })
+        const row = await stored(publisher, id)
+        expect(row.title).toBe('Mine')
+        expect(row.updated).toBeGreaterThan(0)
+    })
+
+    test('is refused when the content has another one, which the refusal names', async () => {
+        const { id } = await make(author)
+        const known = versionOf(await stored(author, id))
+        await update(author, REPORTS, id, { title: 'Theirs' })
+        const theirs = versionOf(await stored(author, id))
+        await expect(
+            update(author, REPORTS, id, { description: 'Mine', updated: -known })
+        ).rejects.toMatchObject(refused('changed_elsewhere', String(theirs)))
+        expect((await stored(author, id)).description ?? '').toBe('')
+        await update(author, REPORTS, id, { description: 'Mine', updated: -theirs })
+        expect((await stored(author, id)).description).toBe('Mine')
     })
 })
 

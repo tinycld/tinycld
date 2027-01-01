@@ -61,13 +61,8 @@ async function createLabels(page: Page, names: string[]) {
 test('the options come below a pointer that rests, and the search field keeps the focus; a pointer that moves focuses an option', async ({
     page,
     browser,
-    browserName,
     newMember,
 }) => {
-    test.skip(
-        browserName !== 'chromium',
-        'Only the DevTools protocol of Chrome makes the CPU slow (Emulation.setCPUThrottlingRate)'
-    )
     // A member does not get the trigger "A user joins"
     const { email, password } = await newMember('admin')
     const names = ['Focus 1', 'Focus 2', 'Focus 3']

@@ -8,7 +8,7 @@
 // 2026-12-25). It is the same when somebody published it, its last share went, and it is then unpublished.
 
 import { type AggregateDb, type Db, hooks, jobs, log, type Tx } from 'ferrobase:server'
-import { auditEvent } from '@tinycld/core/server/audit'
+import { auditEvent, viaOf } from '@tinycld/core/server/audit'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
 import { idsOf } from '@tinycld/core/server/internal/ids'
@@ -59,8 +59,14 @@ export async function unsharedDrafts(db: AggregateDb, user: string, check?: () =
     return unshared
 }
 
+/** Who did the change that ends a draft, and how, for the audit log. A job has no session of its own. */
+export interface Doer {
+    actor: string | null
+    via: ReturnType<typeof viaOf>
+}
+
 /** The entry has no text of the draft: each manager reads the log, and only the owner read the draft. */
-async function deleteDraft(db: Tx, id: string, actor: string | null) {
+async function deleteDraft(db: Tx, id: string, { actor, via }: Doer) {
     await db.batch([{ delete: 'core/reports', id }])
     await auditEvent(db, {
         key: null,
@@ -68,11 +74,12 @@ async function deleteDraft(db: Tx, id: string, actor: string | null) {
         resourceType: 'core/reports',
         resourceId: id,
         actor,
+        via,
     })
 }
 
 /** Deletes the draft `id` of the removed `user`, unless somebody has a share of it or published it in the meantime. */
-async function deleteUnshared(tx: Tx, id: string, { user, actor = null }: DraftsPayload) {
+async function deleteUnshared(tx: Tx, id: string, user: string, by: Doer) {
     const [left] = await tx.aggregate('core/reports', {
         where: { id: { _eq: id }, ...draftsOf(user) },
         measures: [{ fn: 'count', as: 'count' }],
@@ -82,8 +89,11 @@ async function deleteUnshared(tx: Tx, id: string, { user, actor = null }: Drafts
         measures: [{ fn: 'count', as: 'count' }],
     })
     if (Number(left?.values.count) === 0 || Number(shares?.values.count) > 0) return
-    await deleteDraft(tx, id, actor)
+    await deleteDraft(tx, id, by)
 }
+
+// Ferrobase refuses the removal of a person in a session of a token or of an impersonation, so there is no `via`
+const removerOf = (actor: string | null): Doer => ({ actor, via: null })
 
 interface Removal extends DraftsPayload {
     /** The ids of `unsharedDrafts`. */
@@ -102,7 +112,7 @@ export async function startDraftRemoval(db: Tx, { user, actor, drafts, deadline 
     if (time >= IN_DELETE.least && drafts.length > 0) {
         for (const id of drafts.slice(0, IN_DELETE.drafts)) {
             if (Date.now() >= end) break
-            await deleteDraft(db, id, actor ?? null)
+            await deleteDraft(db, id, removerOf(actor ?? null))
             deleted += 1
         }
     }
@@ -149,7 +159,7 @@ export async function removeDrafts(
         }
         try {
             // Each draft with its own key: a second run finds other drafts. A share can come after the read of the ids
-            await db.transaction(tx => deleteUnshared(tx, id, { user, actor }), {
+            await db.transaction(tx => deleteUnshared(tx, id, user, removerOf(actor)), {
                 key: `draft-${id}`,
             })
             deleted += 1
@@ -172,11 +182,9 @@ const SHARES_JOB = 'reports-last-shares'
 /** The most reports of one job. The server stops a job at 10 s. */
 const JOB_REPORTS = 500
 
-export interface LastSharesPayload {
+export interface LastSharesPayload extends Doer {
     /** The reports that lost a share, or that are not published any more. */
     reports: string[]
-    /** Who did it, for the audit log. */
-    actor: string | null
 }
 
 /**
@@ -184,12 +192,17 @@ export interface LastSharesPayload {
  * that removes the shares or unpublishes. A job for all of them, and not an `after` hook: that stores a run for each share,
  * and the runs for a large group stop the other writes.
  */
-export async function afterSharesRemoved(reports: readonly string[], actor: string | null) {
+export async function afterSharesRemoved(reports: readonly string[], by: Doer) {
     const all = [...new Set(reports)]
     for (let start = 0; start < all.length; start += JOB_REPORTS) {
-        await jobs.enqueue(SHARES_JOB, { reports: all.slice(start, start + JOB_REPORTS), actor })
+        await jobs.enqueue(SHARES_JOB, { reports: all.slice(start, start + JOB_REPORTS), ...by })
     }
 }
+
+/** The person and the session of a hook. No user is the server itself. */
+const doerOf = (
+    user: { readonly id: string; readonly session: { readonly kind: string } } | null
+): Doer => ({ actor: user?.id ?? null, via: viaOf(user?.session ?? null) })
 
 // The delete of a user runs no such hook, so `offboardReports` calls `afterSharesRemoved` itself
 hooks.beforeCommit('core/report_shares', async ({ changes, user }) => {
@@ -197,14 +210,14 @@ hooks.beforeCommit('core/report_shares', async ({ changes, user }) => {
     const lost = changes.flatMap(({ record, old }) =>
         record?.report === old?.report ? [] : (old?.report ?? [])
     )
-    await afterSharesRemoved(lost, user?.id ?? null)
+    await afterSharesRemoved(lost, doerOf(user))
 })
 
 hooks.beforeCommit('core/reports', async ({ changes, user }) => {
     const unpublished = changes.flatMap(({ id, record, old }) =>
         old?.published && record && !record.published ? [id] : []
     )
-    await afterSharesRemoved(unpublished, user?.id ?? null)
+    await afterSharesRemoved(unpublished, doerOf(user))
 })
 
 /** The drafts among `ids` whose owner is removed. */
@@ -212,12 +225,15 @@ async function draftsOfRemoved(db: Db, ids: string[]) {
     const drafts = await db.find('core/reports', {
         where: { id: { _in: ids }, published: { _eq: false } },
         fields: ['owner'],
+        // `ids` is one part
+        limit: PART,
     })
     const owners = [...new Set(drafts.flatMap(({ owner }) => owner ?? []))]
     if (owners.length === 0) return []
     const removed = await db.find('users', {
         where: { id: { _in: owners }, deleted: { _eq: true } },
         fields: ['id'],
+        limit: PART,
     })
     const gone = new Set(removed.map(({ id }) => id))
     return drafts.flatMap(({ id, owner }) => (owner && gone.has(owner) ? [{ id, owner }] : []))
@@ -225,12 +241,12 @@ async function draftsOfRemoved(db: Db, ids: string[]) {
 
 // It can come late and run again, so it reads all again. Full authority: it skips the rule that only the owner deletes a
 // draft. This is safe, because that owner is gone and nobody has a share.
-jobs.define<LastSharesPayload>(SHARES_JOB, async ({ payload: { reports, actor }, db }) => {
+jobs.define<LastSharesPayload>(SHARES_JOB, async ({ payload: { reports, ...by }, db }) => {
     let failure: { error: unknown } | undefined
     for (let start = 0; start < reports.length; start += PART) {
         for (const { id, owner } of await draftsOfRemoved(db, reports.slice(start, start + PART))) {
             try {
-                await db.transaction(tx => deleteUnshared(tx, id, { user: owner, actor }), {
+                await db.transaction(tx => deleteUnshared(tx, id, owner, by), {
                     key: `draft-${id}`,
                 })
             } catch (error) {

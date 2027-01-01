@@ -61,28 +61,29 @@ export function ReactionBar({
 
     const visible = maxChips === undefined ? groups : groups.slice(0, maxChips)
     const overflow = groups.length - visible.length
+    const chips = visible.map(group => (
+        <ReactionChip
+            key={group.emoji}
+            group={group}
+            targetId={targetId}
+            canReact={interactive}
+            onPress={e => {
+                // A bar is almost always inside something else that is
+                // itself pressable — a tile that opens a record, a row
+                // that opens a thread. Toggling a reaction must never
+                // also trigger that, in any package.
+                e.stopPropagation()
+                onToggle(group.emoji)
+            }}
+            nameFor={nameFor}
+            currentUserId={currentUserId}
+            testIDPrefix={testIDPrefix}
+        />
+    ))
 
     return (
         <View className="flex-row flex-wrap items-center gap-1">
-            {visible.map(group => (
-                <ReactionChip
-                    key={group.emoji}
-                    group={group}
-                    targetId={targetId}
-                    canReact={interactive}
-                    onPress={e => {
-                        // A bar is almost always inside something else that is
-                        // itself pressable — a tile that opens a record, a row
-                        // that opens a thread. Toggling a reaction must never
-                        // also trigger that, in any package.
-                        e.stopPropagation()
-                        onToggle(group.emoji)
-                    }}
-                    nameFor={nameFor}
-                    currentUserId={currentUserId}
-                    testIDPrefix={testIDPrefix}
-                />
-            ))}
+            {chips}
             <OverflowChip count={overflow} />
             <PickerSlot isVisible={interactive} onPick={onToggle} testIDPrefix={testIDPrefix} />
         </View>

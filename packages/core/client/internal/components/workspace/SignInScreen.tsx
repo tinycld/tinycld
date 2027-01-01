@@ -83,7 +83,13 @@ function SignInCard({ onForgotPassword }: { onForgotPassword: () => void }) {
                 editable={!isBusy}
                 onSubmitEditing={submit}
             />
-            <SubmitButton testID="login-submit" label="Sign in" isBusy={isBusy} onPress={submit} />
+            <SubmitButton
+                testID="login-submit"
+                label="Sign in"
+                isSignIn
+                isBusy={isBusy}
+                onPress={submit}
+            />
             <ReviewModeHints onPrefill={prefill} />
             <View className="mt-5 flex-row justify-around">
                 <TextLink

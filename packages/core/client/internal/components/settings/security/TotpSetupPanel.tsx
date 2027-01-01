@@ -62,7 +62,14 @@ export function TotpSetupPanel({ setup, onConfirm, isReusable }: Props) {
                 maxLength={7}
                 onSubmitEditing={submit}
             />
-            <SubmitButton testID="totp-confirm" label="Turn on" isBusy={isBusy} onPress={submit} />
+            {/* In the sign-in that requires a second factor, this press signs in */}
+            <SubmitButton
+                testID="totp-confirm"
+                label="Turn on"
+                isSignIn
+                isBusy={isBusy}
+                onPress={submit}
+            />
         </View>
     )
 }

@@ -22,6 +22,7 @@ async function expectLanding(page: Page) {
     await expect(discard(page)).toHaveCount(0)
     await expect(landing(page)).toBeVisible()
     await expect(editor(page)).toHaveCount(0)
+    // the address is the subject: the held move goes to the first page of the package also in the history
     await expect(page).toHaveURL(/\/shortcutstub$/)
 }
 
@@ -35,6 +36,7 @@ test('"Keep editing" stays, and "Discard" goes to the page of the navigator abov
     await page.getByRole('button', { name: 'Keep editing', exact: true }).click()
     await expect(discard(page)).toHaveCount(0)
     await expect(draft(page)).toHaveValue('unsaved draft')
+    // the address is the subject: a move that the guard holds does not change it
     await expect(page).toHaveURL(/\/shortcutstub\/guard\/edit$/)
 
     await page.getByTestId('stub-guard-leave').click()

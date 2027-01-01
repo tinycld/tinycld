@@ -55,7 +55,8 @@ const NO_RAW: readonly string[] = Object.freeze([])
 
 /**
  * The text of a statement in one pass. The server copies the parts of each fragment into the fragment around it, so with a
- * fragment for each level, a formula with 31 levels took more than the second that a call has with no wait.
+ * fragment for each level, a formula with 31 levels took more than the second that a call has with no wait. An interim
+ * for G171 of FERROBASE-GAPS.md.
  */
 class FlatText {
     readonly #read: ServerRead

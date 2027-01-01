@@ -13,7 +13,7 @@ import {
     useSaveRecordWithFiles,
 } from '@tinycld/core/client/ui/forms'
 import type { SplitValues } from '@tinycld/core/shared/lib/forms/values'
-import { useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import { View } from 'react-native'
 import schema from '../schema'
 import { WIDGET_HOST_KEY } from '../shared/hosts'
@@ -45,6 +45,7 @@ function useWidgetCreate(host: FormHost, onCreated: () => void) {
                     name: String(columns.name ?? ''),
                     notes: textOf(columns.notes),
                     due: textOf(columns.due),
+                    lead: textOf(columns.lead) || null,
                     form: formId,
                     fields,
                 }),
@@ -137,10 +138,33 @@ export function Widgets() {
                 onNew={onNew}
                 onOpen={onOpen}
             />
-            {host && draft > 0 ? (
-                <WidgetCreate key={draft} host={host} onCreated={() => setDraft(0)} />
-            ) : null}
-            {host && open ? <WidgetEdit key={open.id} host={host} widget={open} /> : null}
+            <NewWidget host={host} draft={draft} onCreated={() => setDraft(0)} />
+            <OpenWidget host={host} widget={open} />
         </View>
     )
+}
+
+type Host = ComponentProps<typeof WidgetCreate>['host']
+
+function NewWidget({
+    host,
+    draft,
+    onCreated,
+}: {
+    host: Host | undefined
+    draft: number
+    onCreated: () => void
+}) {
+    if (!host || draft === 0) return null
+    return <WidgetCreate key={draft} host={host} onCreated={onCreated} />
+}
+
+type OpenWidgetProps = {
+    host: Host | undefined
+    widget: ComponentProps<typeof WidgetEdit>['widget'] | undefined
+}
+
+function OpenWidget({ host, widget }: OpenWidgetProps) {
+    if (!host || !widget) return null
+    return <WidgetEdit key={widget.id} host={host} widget={widget} />
 }

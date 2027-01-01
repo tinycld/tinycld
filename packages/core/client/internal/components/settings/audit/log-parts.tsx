@@ -10,14 +10,17 @@ const TIME: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'shor
 /** The time in the zone and the language of the device. */
 export const timeText = (at: number) => new Date(at).toLocaleString(undefined, TIME)
 
-/** The user with this id, and the name to show. A deleted user has no name any more, so the log can give the one it kept. */
+/**
+ * The user with this id, and the name to show. The row of a deleted user keeps its name, and loses the email. The name
+ * that the log kept shows while the row is not there, or has no name.
+ */
 export function usePerson(id: string | null, keptName?: string | null) {
     const { record, isLoading } = useRecord(useUsers(), id)
     const name = record?.name || keptName || record?.email || nameless(id, isLoading)
     return { record, name }
 }
 
-/** An id with no name is a user who is deleted. With no id, the server did not find the person. */
+/** An id with no name and no email is a deleted user who had no name. With no id, the server did not find the person. */
 function nameless(id: string | null, isLoading: boolean) {
     if (id === null) return 'Unknown person'
     return isLoading ? '…' : 'Deleted person'

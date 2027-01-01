@@ -135,6 +135,7 @@ async function startServer(
  * A context where the watch sends its first command after the start of a navigation. Measured: the session then gets no
  * event of the commit.
  */
+// full load: the load is what the watch looks at
 function lateSession(
     context: BrowserContext,
     page: Page,
@@ -183,6 +184,7 @@ test('a loop that ends by itself gives one record with its stack', async ({
     expect(texts).toEqual(['frozen-page-1.txt'])
 })
 
+// full load: a test server of its own, with no app
 test.describe('the frames', () => {
     /** Each picture of the page needs a frame. */
     const animate = (page: Page) =>
@@ -562,6 +564,7 @@ for (const { name, start } of [
     })
 }
 
+// full load: the first load of each new page is the subject
 test('a slow first load gives no record', async ({ context, watched }) => {
     const slow = await startServer(HELD_MS, 'Slow')
     const watch = watched.watch(context)
@@ -680,6 +683,7 @@ test('a file that the disk refuses does not make the test fail', async ({ direct
     expect(lines).toEqual([expect.stringMatching(/have no file: .*ENOENT/)])
 })
 
+// full load: a slow load of the document is the subject
 test('a page that freezes after a slow navigation gives a record', async ({
     page,
     context,
@@ -699,6 +703,7 @@ test('a page that freezes after a slow navigation gives a record', async ({
     expect(await watched.text()).toContain('at spin')
 })
 
+// full load: a slow load of the document is the subject
 test.describe('an old document that changes its address in a slow navigation gives no record, when the session', () => {
     interface Site {
         page: Page
@@ -830,6 +835,7 @@ test.describe('a page gives a record of a freeze after a navigation', () => {
         })
     }
 
+    // full load: a load that does not end is the subject
     test('in the same document, while its load goes on', async ({ page, context, watched }) => {
         // The image gets no answer, so the load does not end
         const loading = await startServer(0, '<img src="/image">')
@@ -905,6 +911,7 @@ test('a browser that gives no answer leaves the stacks', async ({ page, context,
     await expect.poll(() => isDetached).toBe(true)
 })
 
+// full load: the loads of a page are the subject
 test.describe('no record of', () => {
     interface Case {
         name: string
@@ -1034,6 +1041,7 @@ test.describe('the end of a test', () => {
 })
 
 // In sequence, because the last test looks at the results of the others
+// full load: the first load of a page that the test makes itself
 base.describe('the harness', () => {
     const lines: string[] = []
     const ended: TestInfo[] = []
@@ -1074,8 +1082,7 @@ base.describe('the harness', () => {
         await early.goto(server.url)
         await freeze(early, info)
     })
-    base('puts the records with each of these tests, which pass', async ({ browserName }) => {
-        base.skip(browserName !== 'chromium')
+    base('puts the records with each of these tests, which pass', async () => {
         expect(ended.map(({ status }) => status)).toEqual(['passed', 'passed', 'passed'])
         for (const { attachments } of ended) {
             expect(attachments.map(({ name }) => name)).toContain('frozen-page')

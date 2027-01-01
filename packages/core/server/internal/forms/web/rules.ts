@@ -114,53 +114,66 @@ function sendsToAnswer(actions: unknown) {
  * `trigger_config`, so it reads the rules of all forms. It refuses when it cannot read all of them.
  */
 async function autoReplyRule(tx: Tx, form: string): Promise<string | null> {
-    const found = await tx.find('core/rules', {
-        where: { trigger_ref: { _eq: FORM_SUBMITTED_TRIGGER }, enabled: { _eq: true } },
-        limit: MOST_RULES + 1,
-    })
-    if (found.length > MOST_RULES) {
+    if ((await enabledFormRules(tx)) > MOST_RULES) {
         throw reject(
             'too_many_rules',
             `More than ${MOST_RULES} rules of web forms are on, so the server cannot check them. Turn some off first, or keep "Ask the browser to prove it is not a bot" (require_pow) on.`,
             { field: 'require_pow' }
         )
     }
-    const rule = found.find(
-        ({ trigger_config, actions }) =>
-            formOfConfig(trigger_config) === form && sendsToAnswer(actions)
-    )
-    return rule?.name ?? null
+    for await (const page of pagesOfFormRules(tx)) {
+        const rule = page.find(
+            ({ trigger_config, actions }) =>
+                formOfConfig(trigger_config) === form && sendsToAnswer(actions)
+        )
+        if (rule !== undefined) return rule.name
+    }
+    return null
 }
 
-/** Each run of a submission holds its own copy of the answers, up to 900 KB. */
+/** Each run of a submission holds its own copy of the answers, up to 1 MiB. */
 const MOST_ON_FOR_FORM = 20
-/** A rule can be large, so the count of those of one form reads few at a time. */
+/** A rule can be large, so a check reads few at a time. */
 const RULES_IN_PAGE = 25
 
 const ON_FORM_RULES = { trigger_ref: { _eq: FORM_SUBMITTED_TRIGGER }, enabled: { _eq: true } }
 
-/** Refuses a rule of a form that has its most rules on, not counting the rule itself. */
-async function checkNumberOnForm(tx: Tx, id: unknown, form: string) {
+/** The count of the enabled rules of all web forms. */
+async function enabledFormRules(tx: Tx) {
     const [all] = await tx.aggregate('core/rules', {
         where: ON_FORM_RULES,
         measures: [{ fn: 'count', as: 'count' }],
     })
-    // With fewer for all forms together, no form is full
-    if (Number(all?.values.count ?? 0) < MOST_ON_FOR_FORM) return
-    let others = 0
+    return Number(all?.values.count ?? 0)
+}
+
+/** The enabled rules of all web forms, with what a check reads of them. */
+async function* pagesOfFormRules(tx: Tx) {
     let after = ''
-    while (others < MOST_ON_FOR_FORM) {
+    while (true) {
         const page = await tx.find('core/rules', {
             where: { ...ON_FORM_RULES, id: { _gt: after } },
             orderBy: [{ field: 'id', direction: 'asc' }],
             limit: RULES_IN_PAGE,
+            fields: ['name', 'trigger_config', 'actions'],
         })
+        yield page
+        const last = page.at(-1)
+        if (last === undefined || page.length < RULES_IN_PAGE) return
+        after = last.id
+    }
+}
+
+/** Refuses a rule of a form that has its most rules on, not counting the rule itself. */
+async function checkNumberOnForm(tx: Tx, id: unknown, form: string) {
+    // With fewer for all forms together, no form is full
+    if ((await enabledFormRules(tx)) < MOST_ON_FOR_FORM) return
+    let others = 0
+    for await (const page of pagesOfFormRules(tx)) {
         others += page.filter(
             rule => rule.id !== id && formOfConfig(rule.trigger_config) === form
         ).length
-        const last = page.at(-1)
-        if (last === undefined || page.length < RULES_IN_PAGE) break
-        after = last.id
+        if (others >= MOST_ON_FOR_FORM) break
     }
     if (others < MOST_ON_FOR_FORM) return
     const found = await tx.get('core/forms', form)
@@ -183,6 +196,7 @@ provideRuleCheck(async (rule: Row, tx) => {
     if (!sendsToAnswer(rule.actions)) return
     const [open] = await tx.find('core/form_publications', {
         where: { form: { _eq: form }, require_pow: { _eq: false } },
+        fields: ['id'],
         limit: 1,
     })
     if (open === undefined) return

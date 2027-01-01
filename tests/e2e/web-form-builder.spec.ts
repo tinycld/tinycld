@@ -26,7 +26,6 @@ import {
     openFormsSettings,
     pageKeys,
     pick,
-    pickFormHost,
     propControl,
     properties,
     saveForm,
@@ -381,6 +380,8 @@ test('renames and deletes forms; the default form cannot be deleted', async ({
     await expect(formRow(page, 'Web form')).toContainText('Default')
 
     const defaultId = await formIdOf(page, 'Web form')
+    // A screen reader says that it opens a menu
+    await expect(page.getByTestId(`forms-menu-${defaultId}`)).toHaveRole('button')
     await page.getByTestId(`forms-menu-${defaultId}`).click()
     const deleteDefault = page.getByTestId(`forms-delete-${defaultId}`)
     await expect(deleteDefault).toHaveAttribute('aria-disabled', 'true')
@@ -489,26 +490,36 @@ const leaveDialog = (page: Page) => ({
     draft: canvas(page).getByText('Draft note', { exact: true }),
 })
 
+/** A new form, open in its editor at `viewport`, with what the tests of the question look at. */
+async function openGuarded(page: Page, viewport: (typeof VIEWPORTS)[number]) {
+    await page.setViewportSize(viewport.size)
+    await login(page)
+    await openFormsSettings(page)
+    const listUrl = page.url()
+    const name = uniqueName(`Guard ${viewport.name}`)
+    await createForm(page, name)
+    const editorUrl = page.url()
+    const openForm = () => formRow(page, name).getByText(name, { exact: true }).click()
+
+    const dialog = leaveDialog(page)
+    const expectKept = async () => {
+        await expect(dialog.question).toBeHidden()
+        // the address is the subject: the guard keeps the editor and its address
+        await expect(page).toHaveURL(editorUrl)
+        await expect(dialog.draft).toBeVisible()
+    }
+    return { ...dialog, listUrl, editorUrl, openForm, expectKept }
+}
+
+// Two tests, because each move on a phone waits for a sheet to come to rest
 for (const viewport of VIEWPORTS) {
+    // the address is the subject: a move of the history that the guard stops or makes
     test(`asks before the browser Back button leaves a dirty form (${viewport.name})`, async ({
         page,
     }) => {
         const isPhone = viewport.name === 'phone'
-        await page.setViewportSize(viewport.size)
-        await login(page)
-        await openFormsSettings(page)
-        const listUrl = page.url()
-        const name = uniqueName(`Guard ${viewport.name}`)
-        await createForm(page, name)
-        const editorUrl = page.url()
-        const openForm = () => formRow(page, name).getByText(name, { exact: true }).click()
-
-        const { question, cancel, discard, draft } = leaveDialog(page)
-        const expectKept = async () => {
-            await expect(question).toBeHidden()
-            await expect(page).toHaveURL(editorUrl)
-            await expect(draft).toBeVisible()
-        }
+        const { question, cancel, discard, draft, listUrl, editorUrl, expectKept } =
+            await openGuarded(page, viewport)
 
         expect(await asksOnUnload(page)).toBe(false)
         await makeDirty(page, 'Draft note', isPhone)
@@ -547,11 +558,18 @@ for (const viewport of VIEWPORTS) {
         await discard.click()
         await expect(page).toHaveURL(aheadUrl)
         await expect(page.getByTestId('settings-index')).toBeVisible()
+    })
+
+    test(`asks before the Back of the header leaves a dirty form (${viewport.name})`, async ({
+        page,
+    }) => {
+        const isPhone = viewport.name === 'phone'
+        const { question, cancel, discard, openForm, expectKept } = await openGuarded(
+            page,
+            viewport
+        )
 
         // The Back of the header asks, and Discard goes to the list
-        await settingsLink(page, 'Forms').click()
-        await pickFormHost(page)
-        await openForm()
         await makeDirty(page, 'Draft note', isPhone)
         await page.getByTestId('form-back').click()
         await expect(question).toBeVisible()
@@ -596,6 +614,7 @@ const LINKS = [
 ]
 
 for (const link of LINKS) {
+    // the address is the subject: a way out that the guard stops leaves it on the editor
     test(`asks before ${link.name} leaves a dirty form`, async ({ page }) => {
         await page.setViewportSize(link.viewport.size)
         await login(page)
@@ -623,6 +642,7 @@ async function expectHostList(page: Page) {
     await expect(page.getByTestId('forms-new')).toHaveCount(0)
 }
 
+// the address is the subject: a jump that the guard stops leaves it on the editor
 test('asks before a jump of two steps in the history, and Discard makes the whole jump', async ({
     page,
 }) => {
@@ -644,6 +664,7 @@ test('asks before a jump of two steps in the history, and Discard makes the whol
     await expectHostList(page)
 })
 
+// the address is the subject: two presses of Back that the guard stops leave it on the editor
 test('asks once for two presses of Back that come before the answer of the first', async ({
     page,
 }) => {
@@ -672,6 +693,7 @@ test('asks once for two presses of Back that come before the answer of the first
     await expectHostList(page)
 })
 
+// the address is the subject: the guard keeps the history on the editor, with entries behind and ahead of it
 test('three presses of Back go back also when there is a page ahead', async ({ page }) => {
     // Three entries before the editor. A press of the open page adds none, so the first one is another page.
     await login(page, { startAt: '/a/help' })
@@ -702,6 +724,7 @@ test('three presses of Back go back also when there is a page ahead', async ({ p
     await expect.poll(place).toBe(own - 3)
 })
 
+// the address is the subject: the tabs and the preview stay on the address of the editor
 test('a dirty form that stays on the screen asks nothing', async ({ page }) => {
     await login(page)
     await openFormsSettings(page)

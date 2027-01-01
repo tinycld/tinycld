@@ -15,6 +15,7 @@ async function removeNavigationApi(page: Page) {
 const question = (page: Page) => page.getByText('Discard changes?', { exact: true })
 const discard = (page: Page) => page.getByText('Discard', { exact: true })
 
+// the address is the subject: the history must not move before the person discards, and then moves one step
 test('Close of a new report asks each time, and "Keep editing" keeps its address', async ({
     freshMember,
 }) => {
@@ -46,6 +47,7 @@ test('Close of a new report asks each time, and "Keep editing" keeps its address
     await expect(question(p)).toHaveCount(0)
 })
 
+// the address is the subject: the history must not move before the person discards, and then moves one step
 test('the Back of a dirty form asks each time, and "Cancel" keeps its address', async ({
     page,
 }) => {
@@ -78,6 +80,7 @@ test('the Back of a dirty form asks each time, and "Cancel" keeps its address', 
 })
 
 // With the API the guard can also hold a step of the browser: it must not ask for the same press a second time
+// the address is the subject: one "Discard" moves the history one step, to the hub
 test('with the Navigation API, one "Discard" leaves a new report', async ({ freshMember }) => {
     const p = freshMember.page
     await openReportsHub(p)

@@ -163,10 +163,19 @@ export async function endSessionsOf(server: TestServer, userId: string): Promise
 
 /** The username of the user with this email. */
 export async function usernameOf(server: TestServer, email: string): Promise<string | null> {
-    const { users } = await (await ownerOf(server)).admin.users({ limit: 100 })
-    const user = users.find(row => row.email === email)
-    if (user === undefined) throw new Error('the server has no user with this email')
-    return user.username
+    return (await userOf(await ownerOf(server), email)).username
+}
+
+/** Reads all pages: the server of a worker can have more users than one page. */
+async function userOf({ admin }: Awaited<ReturnType<typeof ownerOf>>, email: string) {
+    let after: string | undefined
+    do {
+        const page = await admin.users({ after, limit: 100 })
+        const user = page.users.find(row => row.email === email)
+        if (user !== undefined) return user
+        after = page.next ?? undefined
+    } while (after !== undefined)
+    throw new Error('the server has no user with this email')
 }
 
 /** Disables a user, who then cannot sign in. The user stays in the lists of a manager. */
@@ -191,9 +200,7 @@ export async function changeRole(
 /** Deletes the user with this email. The row stays in `users`, with no email. */
 export async function deleteUser(server: TestServer, email: string): Promise<void> {
     const auth = await ownerOf(server)
-    const { users } = await auth.admin.users({ limit: 100 })
-    const user = users.find(row => row.email === email)
-    if (user === undefined) throw new Error('the server has no user with this email')
+    const user = await userOf(auth, email)
     await auth.reauth({ password: TEST_USER_PASSWORD })
     await auth.admin.remove(user.id)
 }

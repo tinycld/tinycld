@@ -60,6 +60,8 @@ async function renameLabel(page: Page, before: string, after: string) {
 }
 
 /** A request to the data API of the server, as the seeded owner. */
+// raw write: for many rows, and for rows that no screen of core makes. "Raw writes of a signed-in user" in
+// docs/v1/test-harness.md names each setup
 async function askAsOwner(server: TestServer, path: string, body: unknown) {
     const auth = await ownerOf(server)
     const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
@@ -78,6 +80,7 @@ const insertAsOwner = (server: TestServer, collection: string, records: object[]
     })
 
 /** As a script does with an API token of the seeded owner. */
+// raw write: the log names a write of a program, and no screen writes with an API token
 async function insertWithToken(server: TestServer, collection: string, records: object[]) {
     const auth = await ownerOf(server)
     await auth.reauth({ password: TEST_USER_PASSWORD })
@@ -108,6 +111,17 @@ const sharedLabel = (name: string) => ({ name, color: 'red', scope: 'shared', us
 
 const manyLabels = (name: string, length: number) =>
     Array.from({ length }, (_, index) => sharedLabel(`${name} ${index}`))
+
+/**
+ * 50 labels in each write: the hooks of one write have 100 ms, and 100 labels can take all of it on a slow runner. A
+ * test that needs one time for all its entries makes its write itself.
+ */
+async function insertLabels(server: TestServer, name: string, length: number) {
+    const labels = manyLabels(name, length)
+    for (let at = 0; at < labels.length; at += 50) {
+        await insertAsOwner(server, 'core/labels', labels.slice(at, at + 50))
+    }
+}
 
 /** No part of the page is wider than the screen. A row hides what is too wide for it, so each row counts too. */
 const expectNoSidewaysScroll = (page: Page) =>
@@ -213,7 +227,7 @@ test('a word that is too short does not search, and the field says it', async ({
 })
 
 test('the log loads more entries, and an earlier day filters it', async ({ page, server }) => {
-    await insertAsOwner(server, 'core/labels', manyLabels('Many', 51))
+    await insertLabels(server, 'Many', 51)
     await login(page)
     await openAuditLog(page)
     await page.getByTestId('audit-type').click()
@@ -266,9 +280,7 @@ test('a search that shows all it finds is not full, also with 200 entries and ne
     page,
     server,
 }) => {
-    for (const part of [0, 1]) {
-        await insertAsOwner(server, 'core/labels', manyLabels(`Exact${part}`, 100))
-    }
+    for (const part of [0, 1]) await insertLabels(server, `Exact${part}`, 100)
     await insertAsOwner(server, 'core/labels', [sharedLabel('Another word')])
     await login(page)
     await openAuditLog(page)
@@ -297,9 +309,7 @@ test('a search with one entry too many is full after the last press that adds en
     server,
 }) => {
     await insertAsOwner(server, 'core/labels', [sharedLabel('Edge first')])
-    for (const part of [0, 1]) {
-        await insertAsOwner(server, 'core/labels', manyLabels(`Edge${part}`, 100))
-    }
+    for (const part of [0, 1]) await insertLabels(server, `Edge${part}`, 100)
     await insertAsOwner(server, 'core/labels', [sharedLabel('Another word')])
     await login(page)
     await openAuditLog(page)
@@ -308,8 +318,14 @@ test('a search with one entry too many is full after the last press that adds en
     // The list of the search, and not the one before it
     await expect(rowWith(page, 'Another word')).toHaveCount(0)
     await expect(rowWith(page, 'Edge1').first()).toBeVisible()
-    // 50 at the start, and 50 more each time
-    for (const _ of [100, 150, 200]) await page.getByTestId('audit-load-more').click()
+    // 50 at the start, and 50 more each time. A press while a page loads does nothing, so each one waits for its rows:
+    // the list draws only the rows near the screen, and its height tells how many it has
+    const height = () => page.getByTestId('audit-list').evaluate(list => list.scrollHeight)
+    for (const _ of [100, 150, 200]) {
+        const before = await height()
+        await page.getByTestId('audit-load-more').click()
+        await expect.poll(height).toBeGreaterThan(before + 1_000)
+    }
     await expect(page.getByText('The list shows 200 changes at most.')).toBeVisible()
     await page.getByTestId('audit-show-older').click()
     await expect(rows(page)).toHaveCount(1)
@@ -341,6 +357,7 @@ test('a search that loses old entries at a new connection gives the way to them'
     server,
 }) => {
     await insertAsOwner(server, 'core/labels', [sharedLabel('Gap first')])
+    // Each `Gap` write stays whole: the counts below are for entries that have the time of their write
     await insertAsOwner(server, 'core/labels', manyLabels('Gap', 60))
     await searchAcrossCut(page, server, {
         word: 'gap',
@@ -369,7 +386,10 @@ test('a search that loses all its entries at a new connection shows the new ones
     await searchAcrossCut(page, server, {
         word: 'flood',
         before: () => expect(rowWith(page, 'Flood first')).toBeVisible(),
-        during: [1, 2, 3].map(part => manyLabels(`Flood new${part}`, 100)),
+        during: [1, 2, 3].flatMap(part => {
+            const labels = manyLabels(`Flood new${part}`, 100)
+            return [labels.slice(0, 50), labels.slice(50)]
+        }),
     })
     await expect(rowWith(page, 'Flood new3').first()).toBeVisible()
     await expect(page.getByText('No changes match.')).toHaveCount(0)
@@ -378,9 +398,9 @@ test('a search that loses all its entries at a new connection shows the new ones
 test('a full log goes on in the middle of one write', async ({ page, server }) => {
     await insertAsOwner(server, 'core/labels', [sharedLabel('Mass before')])
     // The list has 950 entries at most, so it ends in the first of these writes
-    for (const part of [0, 1, 2, 3, 4]) {
-        await insertAsOwner(server, 'core/labels', manyLabels(`Mass${part}`, 200))
-    }
+    // The first stays whole: the list ends in it, and its entries need one time
+    await insertAsOwner(server, 'core/labels', manyLabels('Mass0', 200))
+    for (const part of [1, 2, 3, 4]) await insertLabels(server, `Mass${part}`, 200)
     await login(page)
     await openAuditLog(page)
     await page.getByTestId('audit-type').click()
@@ -425,7 +445,7 @@ test('a next page that does not load says it, and loads after "Try again"', asyn
     page,
     server,
 }) => {
-    await insertAsOwner(server, 'core/labels', manyLabels('Pages', 60))
+    await insertLabels(server, 'Pages', 60)
     let isRefusing = false
     await changeAnswers(page, {
         refuse: request =>
@@ -613,7 +633,7 @@ test('a member and a guest have no link, and the address gives a text', async ({
             settingsLink(page, 'Labels').or(settingsLink(page, 'Profile')).first()
         ).toBeVisible()
         await expect(settingsLink(page, 'Audit log')).toHaveCount(0)
-        // The person typed the address: the app has no link to it
+        // full load: the person typed the address, because the app has no link to it
         await page.goto('/a/settings/audit-log')
         await expect(page.getByText('Only an owner or admin can change this.')).toBeVisible()
         await expect(search(page)).toHaveCount(0)

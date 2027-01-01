@@ -17,7 +17,8 @@ function readRecipe(): string {
     const guide = readFileSync(join(root, 'CONVERSION.md'), 'utf8')
     const recipes = [...guide.matchAll(/```json\n([\s\S]*?)```/g)]
         .map(([, code]) => code)
-        .filter(code => code.includes('tsconfig.ferrobase.json'))
+        // The project of `tests/` has its own recipe, which takes the file from one folder up
+        .filter(code => code.includes('"./tsconfig.ferrobase.json"'))
     expect(recipes).toHaveLength(1)
     return recipes[0]
 }

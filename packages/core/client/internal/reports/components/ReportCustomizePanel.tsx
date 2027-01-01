@@ -13,7 +13,7 @@ import { columnName, mergeHidden } from '@tinycld/core/shared/internal/reports/f
 import { ChevronDown, ChevronRight, X } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import type { ReportViewModel } from '../hooks/useReportView'
+import type { ReportViewModel } from '../hooks/use-report-view'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
 
 const NEGATIVE_OPTIONS = [

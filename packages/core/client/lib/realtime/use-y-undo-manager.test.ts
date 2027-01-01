@@ -4,6 +4,8 @@ import { LOCAL_ORIGIN, useYUndoManager } from '@tinycld/core/client/lib/realtime
 import { helpGroups } from '@tinycld/core/client/lib/shortcuts/help-list'
 import { createMatcher } from '@tinycld/core/client/lib/shortcuts/matcher'
 import { useShortcutRegistry } from '@tinycld/core/client/lib/shortcuts/registry'
+import { popScope, pushScope } from '@tinycld/core/client/lib/shortcuts/scopes'
+import { useOverlayLayer } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
@@ -17,6 +19,7 @@ interface Props {
     doc: Y.Doc | null
     isFocused?: boolean
     captureTimeoutMs?: number
+    canEdit?: boolean
 }
 
 const render = (initial: Y.Doc | null, props: Omit<Props, 'doc'> = {}) => {
@@ -24,10 +27,11 @@ const render = (initial: Y.Doc | null, props: Omit<Props, 'doc'> = {}) => {
     const wrapper = ({ children }: { children: ReactNode }) =>
         createElement(ScreenFocus.Provider, { value: focus.current }, children)
     const hook = renderHook(
-        ({ doc, captureTimeoutMs }: Props) =>
+        ({ doc, captureTimeoutMs, canEdit = true }: Props) =>
             // A new function on each render, as a caller writes it
             useYUndoManager(doc, {
                 scope: () => (doc ? [doc.getMap('cells')] : []),
+                canEdit,
                 captureTimeoutMs,
             }),
         { initialProps: { doc: initial, ...props }, wrapper }
@@ -173,6 +177,55 @@ test('gives the key to the first of two documents on one screen', () => {
     expect(pressUndo()).toBe(true)
     expect(read(first.doc)).toBeUndefined()
     expect(read(second.doc)).toBe('mine')
+})
+
+test('leaves the document alone while a dialog is above it', () => {
+    const { doc } = written()
+    const dialog = pushScope('modal')
+
+    expect(pressUndo()).toBe(false)
+    expect(read(doc)).toBe('mine')
+
+    popScope(dialog)
+    expect(pressUndo()).toBe(true)
+    expect(read(doc)).toBeUndefined()
+})
+
+test('leaves the document alone while a menu is open above it', () => {
+    const { doc } = written()
+    const menu = renderHook(() =>
+        useOverlayLayer({ isOpen: true, nodes: () => [], onDismiss: () => {} })
+    )
+
+    expect(pressUndo()).toBe(false)
+    expect(read(doc)).toBe('mine')
+
+    menu.unmount()
+    expect(pressUndo()).toBe(true)
+})
+
+test('takes the key beside an open drawer', () => {
+    const { doc } = written()
+    renderHook(() =>
+        useOverlayLayer({ isOpen: true, isPanel: true, nodes: () => [], onDismiss: () => {} })
+    )
+
+    expect(pressUndo()).toBe(true)
+    expect(read(doc)).toBeUndefined()
+})
+
+test('does nothing while the document cannot be edited', () => {
+    const { doc, result, rerender } = written()
+    rerender(doc, { canEdit: false })
+
+    expect(pressUndo()).toBe(false)
+    act(() => result.current.undo())
+    expect(read(doc)).toBe('mine')
+    expect(result.current.canUndo).toBe(false)
+
+    rerender(doc, { canEdit: true })
+    expect(result.current.canUndo).toBe(true)
+    expect(pressUndo()).toBe(true)
 })
 
 test('lists each key of undo one time in the help, for two documents', () => {

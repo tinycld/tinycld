@@ -140,13 +140,16 @@ describe('the row for the bell', () => {
 
     test('no network and the end of the session are no defect', async () => {
         const { notify } = await start()
+        const { log } = await import('@tinycld/core/client/lib/logger')
+        const noted = vi.spyOn(log, 'info').mockImplementation(() => {})
         const call = app.user?.connection.call
-        call?.mockRejectedValueOnce(new FerrobaseError('offline', 'no network'))
         call?.mockRejectedValueOnce(new FerrobaseError('closed', 'signed out'))
+        call?.mockRejectedValueOnce(new FerrobaseError('offline', 'no network'))
         notify.emit(ready)
         notify.emit(ready)
-        await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2))
-        await Promise.resolve()
+        // The second refusal is in the log, so the first one is handled
+        await vi.waitFor(() => expect(noted).toHaveBeenCalledOnce())
+        expect(call).toHaveBeenCalledTimes(2)
         expect(logged).not.toHaveBeenCalled()
     })
 })

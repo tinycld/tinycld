@@ -27,7 +27,8 @@ interface PeopleListProps {
 }
 
 // React Native has no type for this role
-const LIST_ROLE = Platform.OS === 'web' ? ({ role: 'listbox' } as object) : null
+const LIST_ROLE =
+    Platform.OS === 'web' ? ({ role: 'listbox', 'aria-label': 'People' } as object) : null
 /** A press on the list must not take the focus from the field. */
 const KEEP_FOCUS =
     Platform.OS === 'web'
@@ -94,7 +95,6 @@ function People({
         <ScrollView
             {...LIST_ROLE}
             id={listId}
-            aria-label="People"
             ref={scroll.scrollView}
             onScroll={scroll.onScroll}
             scrollEventThrottle={16}

@@ -1,7 +1,7 @@
 import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { InviteLinkPanel } from '@tinycld/core/client/components/members/InviteLinkPanel'
 import { SlotEntries } from '@tinycld/core/client/components/SlotEntries'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { AccountSection } from '@tinycld/core/client/internal/components/settings/members/AccountSection'
 import { StateBadge } from '@tinycld/core/client/internal/components/settings/members/MemberBadges'
 import { MemberGroupsSection } from '@tinycld/core/client/internal/components/settings/members/MemberGroupsSection'

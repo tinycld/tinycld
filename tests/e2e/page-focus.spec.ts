@@ -63,7 +63,11 @@ test.describe('the More drawer of a phone', () => {
         await expect(page.getByTestId('more-drawer')).toHaveCount(0)
         await held.release()
         await expect(heading(page, 'Help')).toBeFocused()
-        const trail = await page.evaluate(() => window.focusTrail)
+        // Longer than the steps of a move of the focus, which take some frames: a second one then shows in the trail
+        const trail = await page.evaluate(async () => {
+            for (let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame)
+            return window.focusTrail
+        })
         expect(trail?.filter(name => name !== 'nav-help')).toEqual(['Help'])
     })
 
@@ -197,6 +201,7 @@ for (const [size, viewport] of [
             await expect(book('two')).toBeFocused()
 
             await book('two?size=large').press('Enter')
+            // the address is the subject: only the query changes, and the detail shows nothing of it
             await expect(page).toHaveURL(/shelf\/two\?size=large$/)
             await untilIdle(page)
             await expect(book('two?size=large')).toBeFocused()
@@ -261,6 +266,7 @@ for (const [size, viewport] of [
 
         test('the first load moves no focus', async ({ page }) => {
             await login(page)
+            // full load: the subject is the focus after a load
             await page.goto('/a/settings/profile')
             await expect(heading(page, 'Profile')).toBeVisible()
             await expect(page.getByTestId('profile-name')).toBeVisible()
@@ -274,6 +280,7 @@ for (const [size, viewport] of [
         })
 
         test('Enter in the password field goes on to the heading of the page', async ({ page }) => {
+            // full load: the first load of the test, to the sign-in form that this test fills by the keyboard
             await page.goto('/a/settings')
             await page.getByTestId('identifier').fill(TEST_USER_EMAIL)
             await page.getByTestId('login-password').fill(TEST_USER_PASSWORD)
@@ -307,7 +314,7 @@ for (const [size, viewport] of [
             await expect(keepEditing(page)).toHaveCount(0)
             await page.getByTestId('stub-guard-leave').click()
             await page.getByTestId('stub-leave-discard').click()
-            await expect(page).toHaveURL(/\/shortcutstub$/)
+            await expect(page.getByTestId('shortcutstub-landing')).toBeVisible()
             // Not on the button that the user pressed there before
             await expect(main(page)).toBeFocused()
         })

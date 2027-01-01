@@ -1,5 +1,7 @@
 // The run of the steps of `check`. It holds the lock of the clone from the first step to the last: the steps read
 // packages/ and write the build directory, so no e2e run and no other build can start between two of them.
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { stopIfSignalled, throughSignals } from './clone-lock.mjs'
 import { devProblem, holdFixtures } from './fixture-links.mjs'
 
@@ -46,6 +48,31 @@ export function shardArgs(shard, job) {
         throw new Error(`--shard is <n>/<total>, with n from 1 to the total: ${shard}`)
     }
     return ['--shard', shard]
+}
+
+/**
+ * The TypeScript projects of a feature, from the root of the app. The recipe of CONVERSION.md gives the first two: client
+ * code has no types of Node, and its tests, specs and configs have them. `ferrobase types` writes the third.
+ */
+export function featureProjects(appDir, name) {
+    const own = ['tsconfig.json', 'tests/tsconfig.json'].map(file => `packages/${name}/${file}`)
+    const all = [...own, `packages/${name}/server/tsconfig.json`]
+    return {
+        missing: own.filter(project => !existsSync(join(appDir, project))),
+        projects: all.filter(project => existsSync(join(appDir, project))),
+    }
+}
+
+/** The tests of core that read each package of packages/, so they also judge a feature. */
+export const APP_WIDE_TESTS = ['packages/core/server/entry-imports.test.ts']
+
+/**
+ * The files of Vitest for `check`, as its filters. With no `--package`, Vitest runs all. A run of one feature also has the
+ * tests of core that judge it: its CI runs no other test of core.
+ */
+export function testFilters(only) {
+    if (only === undefined) return []
+    return [`packages/${only}/`, ...APP_WIDE_TESTS]
 }
 
 /**

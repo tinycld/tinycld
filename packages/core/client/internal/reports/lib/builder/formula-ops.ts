@@ -46,26 +46,26 @@ const hopIs = (hop: SpecHop, key: keyof SpecHop) => {
 }
 
 // A link hop of a value path: its key, and whether rows without the link are kept
-// (bind.go hopPlan.required). `mode` belongs to a column's to-many link.
+// (as the engine reads `with`). `mode` belongs to a column's to-many link.
 const isValueLink = (hop: SpecHop) =>
     hop.link !== undefined && hop.field === undefined && hop.mode === undefined
 
-// A value path the editor writes: links, ending at a field or a link (bind.go path,
+// A value path the editor writes: links, ending at a field or a link (as the engine binds it,
 // pathValue).
 const isFieldPath = (path: readonly SpecHop[]) =>
     path.length > 0 &&
     path.every((hop, i) => isValueLink(hop) || (i === path.length - 1 && hopIs(hop, 'field')))
 
-// An exists link: links only (bind.go path, pathLinks; `with` is refused there).
+// An exists link: links only (the engine refuses `with` there).
 const isLinkPath = (path: readonly SpecHop[] | undefined) =>
     path !== undefined && path.length > 0 && path.every(hop => hopIs(hop, 'link'))
 
-// A list of texts or of numbers, as `in` compares them (formula.go literal).
+// A list of texts or of numbers, as `in` compares them.
 const isValueList = (value: unknown) =>
     Array.isArray(value) &&
     (value.every(v => typeof v === 'string') || value.every(v => typeof v === 'number'))
 
-// formula.go percentOfSection takes any numeric column but yes/no; the builder offers
+// The engine's percentOfSection takes any numeric column but yes/no; the builder offers
 // the number and amount ones.
 const isSectionOperand = (value: Pick<FormulaValue, 'type'>) =>
     value.type === 'number' || value.type === 'money'
@@ -95,7 +95,7 @@ function editable(node: SpecNode, params: ParamTypes, inLookup: boolean): boolea
             return onlyKeys(node, ['record', 'path']) && isFieldPath(node.path ?? [])
         case 'param':
             return onlyKeys(node, ['param'])
-        // The report row's value is read only inside a lookup (formula.go ctxBase.outerPath).
+        // The report row's value is read only inside a lookup.
         case 'outer':
             return inLookup && onlyKeys(node, ['outer']) && isFieldPath(node.outer ?? [])
         case 'bound': {
@@ -121,7 +121,7 @@ function editable(node: SpecNode, params: ParamTypes, inLookup: boolean): boolea
                 specNodeSchema.safeParse(node.value).success &&
                 REPORT_TREE.childrenOf(node).every(c => editable(c, params, true))
             )
-        // Outside a lookup an exists belongs to the filter (formula.go ctxBase.exists).
+        // Outside a lookup an exists belongs to the filter.
         case 'exists':
         case 'notExists':
             return (
@@ -219,7 +219,7 @@ function slotAt(root: SpecNode, path: FormulaPath): Slot {
 const isListParam = (param: Pick<FormulaParam, 'type' | 'multiple'>) =>
     param.type === 'choice' && param.multiple === true
 
-// params.go paramExpr: a date range fits only a period, a multiple choice only a
+// A date range fits only a period, a multiple choice only a
 // list, every other param a single value.
 function paramsFor(here: ReportFormulaContext, slot: Slot): FormulaParam[] {
     if (slot === 'period') return here.params.filter(isRangeParam)
@@ -240,8 +240,7 @@ const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'money', 'percent']
 
 /**
  * The list at `path` holds numbers: the value Is any of tests is a number (an
- * untyped value keeps the list's own kind), as `in` compares like with like
- * (formula.go literal).
+ * untyped value keeps the list's own kind), as `in` compares like with like.
  */
 export function isNumberList(ctx: ReportFormulaContext, root: SpecNode, path: FormulaPath) {
     const list = treeAt(REPORT_TREE, root, path)
@@ -281,7 +280,7 @@ export function partsAt(
         if (part === 'lookup') return here.lookups && here.catalog.size > 0
         if (RELATED_SET.has(part)) return here.inLookup === true && linksOf(here).length > 0
         if (TOTAL_SET.has(part)) return here.totals
-        // A column's whole formula (bind.go sectionPercent), over a section of the layout.
+        // A column's whole formula, over a section of the layout.
         if (part === 'percentOfSection') {
             return (
                 path.length === 0 &&
@@ -470,7 +469,7 @@ interface Before {
 }
 
 // The scale the engine forces for the operands: whole cents for an amount divided
-// by a number and for an average of amounts (formula.go div, checkAggregate).
+// by a number and for an average of amounts.
 function forcedScale(here: ReportFormulaContext, node: SpecNode): number | undefined {
     const part = partOf(node)
     const [first, second] = node.args ?? []
@@ -573,7 +572,7 @@ export function isVariadicNode(node: SpecNode): boolean {
     return (ARITY[partOf(node)]?.[1] ?? 0) === INF
 }
 
-/** A First match ends in an Otherwise when its operand count is odd (formula.go case). */
+/** A First match ends in an Otherwise when its operand count is odd. */
 export function hasOtherwise(node: SpecNode): boolean {
     return partOf(node) === 'case' && (node.args?.length ?? 0) % 2 === 1
 }

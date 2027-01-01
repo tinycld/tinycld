@@ -22,6 +22,10 @@ import { decode, type PageContent } from './messages'
 const FROM_HOST = Symbol('from-host')
 
 const updateSchema = z.object({ update: z.string().check(z.minLength(1)) })
+const fromAppSchema = z.object({
+    update: z.string().check(z.minLength(1)),
+    vector: z.optional(z.string()),
+})
 const leaveSchema = z.object({ clientIDs: z.array(z.number()) })
 
 export type PageSharedDocument = ReturnType<typeof createPageSharedDocument>
@@ -81,8 +85,12 @@ export function createPageSharedDocument(
         collab,
         receive({ namespace, type, payload }: RawEditorMessage) {
             if (namespace === 'yjs' && type === YJS_UPDATE) {
-                const change = decode(updateSchema, payload)
-                if (change) Y.applyUpdate(document, decodeUpdate(change.update), FROM_HOST)
+                const change = decode(fromAppSchema, payload)
+                if (!change) return
+                Y.applyUpdate(document, decodeUpdate(change.update), FROM_HOST)
+                if (change.vector === undefined) return
+                const missing = Y.encodeStateAsUpdate(document, decodeUpdate(change.vector))
+                post(makeMessage('yjs', YJS_UPDATE, { update: encodeUpdate(missing) }))
                 return
             }
             if (namespace !== 'awareness' || !awareness) return

@@ -85,6 +85,7 @@ test('a save after an old sign-in asks for the password, and keeps the choice', 
     await page.getByTestId('reauth-submit').click()
     await expectSetupStep(page, EMAIL)
     expect(writes.at(-1)).toBe('upgrades.auto')
+    // full load: the page must show what the server stored, and not what the step has
     await page.goto(`${server.url}/a/settings/updates`)
     await expect(page.getByTestId('updates-auto')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('updates-time-zone')).toHaveValue('Europe/Berlin')

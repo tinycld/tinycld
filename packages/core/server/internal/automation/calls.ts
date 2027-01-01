@@ -103,9 +103,11 @@ export const automationRetry = rpc.define(
                     { collection: { _eq: collection } },
                 ],
             },
+            fields: ['id'],
             limit: 1,
         })
         if (former === undefined) throw notForRecord()
+        // Full authority: no client may write a run. The caller has the rule and, as `former` shows, a run for the record
         return start(ctx.admin.db, { ruleId, record: { collection, id: recordId } }, refuseOff)
     }
 )

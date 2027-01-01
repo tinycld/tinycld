@@ -163,12 +163,10 @@ export function readPath(
     const value: Value = type ?? pathValue(path, currency)
     const [first] = hops
     const isIdOfLink = field.key === 'id' && hops.length === 1 && first?.link.field
-    const stored =
-        hops.length === 0
-            ? { key: field.key, isLink: false, field }
-            : isIdOfLink
-              ? { key: first?.link.field ?? '', isLink: true, field }
-              : undefined
+    const storedLink = isIdOfLink
+        ? { key: first?.link.field ?? '', isLink: true, field }
+        : undefined
+    const stored = hops.length === 0 ? { key: field.key, isLink: false, field } : storedLink
     const code = codeOfPath(rows, { ...path, hops }, place)
     if (code) addKey?.(code)
     const label = target && {

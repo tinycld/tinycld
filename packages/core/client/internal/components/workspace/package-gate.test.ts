@@ -64,9 +64,6 @@ vi.mock('@tinycld/core/client/internal/lib/use-hidden-apps', () => ({
 }))
 const user = vi.hoisted(() => ({ isOwner: false, isReady: true, isError: false, retry: vi.fn() }))
 vi.mock('@tinycld/core/client/lib/use-current-role', () => ({ useCurrentRole: () => user }))
-vi.mock('@tinycld/core/client/lib/use-writes-available', () => ({
-    useWritesAvailable: () => ({ available: true, reason: '' }),
-}))
 vi.mock('@tinycld/core/client/components/PressableLink', () => ({ PressableLink: () => null }))
 const url = vi.hoisted(() => ({ pathname: '/shop' }))
 vi.mock('@tinycld/core/client/lib/use-url', async importOriginal => ({

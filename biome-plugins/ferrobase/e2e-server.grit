@@ -1,0 +1,23 @@
+// Flags an e2e spec that makes a worker fixture or starts a test server by itself: the harness does both, so it changes
+// in one place. `biome.json` gives the plugin the specs and their helpers, not the harness.
+language js
+
+or {
+    JsPropertyObjectMember(name = $name, value = $value) as $property where {
+        $name <: r"['\x22]?scope['\x22]?",
+        $value <: r"['\x22]worker['\x22]",
+        register_diagnostic(
+            span = $property,
+            message = "Do not make a worker fixture in a spec: the harness has the server of each worker.",
+            severity = "error"
+        )
+    },
+    JsImport() as $import where {
+        $import <: r"(?s).*\bstartServer\b.*/testing['\x22].*",
+        register_diagnostic(
+            span = $import,
+            message = "Do not start a test server in a spec: take a fixture of the harness.",
+            severity = "error"
+        )
+    }
+}

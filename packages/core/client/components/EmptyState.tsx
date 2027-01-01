@@ -21,12 +21,13 @@ export function EmptyState({ message, action }: EmptyStateProps) {
     return (
         <View className="flex-1 items-center justify-center p-5 gap-3">
             <Text className="text-lg text-muted-foreground">{message}</Text>
-            {action ? <EmptyStateAction action={action} /> : null}
+            <EmptyStateAction action={action} />
         </View>
     )
 }
 
-function EmptyStateAction({ action }: { action: EmptyStateActionPress | EmptyStateActionHref }) {
+function EmptyStateAction({ action }: Pick<EmptyStateProps, 'action'>) {
+    if (!action) return null
     if ('href' in action) {
         return (
             <PressableLink href={action.href}>

@@ -57,6 +57,7 @@ for (const [name, file] of [
         await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
         await held.release()
         await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
+        // the address is the subject: the older press must not set its own, also by a replace, which adds no move
         await expect(page).toHaveURL(/\/shortcutstub$/)
         // One move, so the title and the open layers change one time
         expect(await moves()).toEqual(['/shortcutstub'])
@@ -72,9 +73,8 @@ test('a press of the open page starts no move, and the next press wins', async (
     await settingsLink(page, 'Profile').click()
     const profile = page.getByTestId('profile-name')
     await expect(profile).toBeVisible()
-    // A move to the open page asks for the file at the press. With no such move, nothing is held.
-    if (held.isAsked()) await held.release()
-    await expect(profile).toBeVisible()
+    // A move to the open page asks for the file at the press, so no such move started
+    expect(held.isAsked()).toBe(false)
     expect(await moves()).toEqual(['/a/settings/profile'])
 })
 
@@ -106,6 +106,7 @@ test('a press of the open page ends the press before it', async ({ page }) => {
     expect(await moves()).toEqual([])
 })
 
+// the address is the subject: the press that Back ended must not change it when its file comes
 test('Back ends the press before it', async ({ page }) => {
     const held = await holdFile(page, MEMBERS_FILE)
     await login(page, { startAt: '/a/help', landed: help(page) })
@@ -141,6 +142,7 @@ for (const isHeld of [true, false]) {
     })
 }
 
+// the address is the subject: the new document loads the address of the link
 test('a page whose file is gone opens as a document', async ({ page }) => {
     const held = await holdFile(page, HELP_FILE, isGone)
     await login(page, { landed: settings(page) })
@@ -187,6 +189,7 @@ test('the guard of a draft asks after the file came', async ({ page }) => {
     await expect(help(page)).toBeVisible()
 })
 
+// the address is the subject: the document that was on its way has the old one, and the press must win
 test('a press wins against a document that loads again', async ({ page }) => {
     await login(page, { landed: settings(page) })
     await noteMoves(page)
@@ -241,6 +244,7 @@ test('a press after a download in the same tab does not lose a draft', async ({ 
 })
 
 // The phone has other links: the rows of the drawer and the tabs
+// the address is the subject: the older press must not set its own when its file comes
 test('on a phone, the newer press wins too', async ({ page }) => {
     await page.setViewportSize(PHONE)
     const held = await holdFile(page, HELP_FILE)

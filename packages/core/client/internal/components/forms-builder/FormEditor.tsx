@@ -103,7 +103,7 @@ function Notice({ text, onDismiss }: { text: string | null; onDismiss: () => voi
         <Pressable
             onPress={onDismiss}
             accessibilityLabel={`Dismiss: ${text}`}
-            className="bg-muted rounded-md px-3 py-2 mb-2"
+            className="bg-surface-secondary border border-border rounded-md px-3 py-2 mb-2"
             testID="form-notice"
         >
             <Text className="text-foreground text-sm">{text}</Text>

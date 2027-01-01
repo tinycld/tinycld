@@ -27,6 +27,22 @@ async function typeAtEnd(page: Page, text: string): Promise<void> {
     await page.keyboard.type(text)
 }
 
+/**
+ * Waits until the page has all of `text` and nothing else. `toHaveText` drops a space at the end, and each key can come
+ * alone. A key that comes after the other person typed at the same place can go behind what they typed.
+ */
+async function expectAllOf(page: Page, text: string): Promise<void> {
+    const textWithoutCarets = () =>
+        body(page).evaluate(element => {
+            const copy = element.cloneNode(true) as Element
+            for (const caret of copy.querySelectorAll('.collaboration-carets__caret')) {
+                caret.remove()
+            }
+            return copy.textContent
+        })
+    await expect.poll(textWithoutCarets).toBe(text)
+}
+
 /** Signs in as `owner`, makes a page on the list and opens it. The result is the address of the page. */
 async function newPage(page: Page, owner: NewMember, startAt: string = LIST): Promise<string> {
     await loginAs(page, owner.email, owner.password, { startAt })
@@ -86,6 +102,7 @@ test('two people type in one document and see each other', async ({
     await other.context.close()
 })
 
+// full load: a second tab of the same person
 test('a person who leaves the page leaves the document, and one in two tabs is there once', async ({
     page,
     browser,
@@ -135,19 +152,21 @@ test('text of an outage is not saved until the connection is back, and then arri
         outage = await realtimeOutage(second)
     })
     await typeAtEnd(page, 'One. ')
-    await expect(body(other.page)).toContainText('One.')
+    await expectAllOf(other.page, 'One. ')
 
     outage?.begin()
     await expect(statusOf(other.page)).toHaveText('Offline')
     await typeAtEnd(other.page, 'Two.')
     await expect(statusOf(other.page)).toHaveText('Offline. Not saved yet')
+    // The server told that Bea is gone, so it had the time to send their text too
     await expect(avatarsOf(page)).toHaveCount(0)
     await expect(body(page)).not.toContainText('Two.')
 
     await outage?.end()
     await expect(body(page)).toHaveText(/^One\. Two\./)
-    await expect(body(page)).not.toContainText('Two.Two.')
+    // The server has all that Bea's page sent, so a second copy would be here
     await expect(statusOf(other.page)).toHaveText('')
+    await expectAllOf(page, 'One. Two.')
     await expect(avatarsOf(page)).toHaveCount(1)
     await expect(avatarsOf(other.page)).toHaveCount(1)
     await other.context.close()
@@ -161,6 +180,8 @@ test('edits of an outage survive a move to another page and back', async ({
 }) => {
     const ann = await withName(server, await newMember(), 'Ann')
     const bea = await withName(server, await newMember(), 'Bea')
+    // Before the app loads: the timers of the room then run on a clock that the test can move
+    await page.clock.install()
     const outage = await realtimeOutage(page)
     const path = await newPage(page, ann)
     const other = await openPageAs(browser, bea, path)
@@ -170,9 +191,10 @@ test('edits of an outage survive a move to another page and back', async ({
     await typeAtEnd(page, 'Written offline.')
     await expect(statusOf(page)).toHaveText('Offline. Not saved yet')
     await openSettings(page)
+    await expect(avatarsOf(other.page)).toHaveCount(0)
     await expect(body(other.page)).not.toContainText('Written offline.')
     // Longer than a room with no part stays when all is saved, so only the unsaved text keeps this one
-    await page.waitForTimeout(2_000)
+    await page.clock.fastForward(2_000)
 
     // The text goes out while no part of the app shows it
     await outage.end()
@@ -242,6 +264,7 @@ test('presence and an edit on a phone', async ({ page, browser, server, newMembe
     await other.context.close()
 })
 
+// full load: a new tab, which has no record of the page yet
 test('a page whose record is not loaded says that it is offline, and opens by itself', async ({
     page,
     newMember,
@@ -302,7 +325,7 @@ test('changes that wait while the right to edit is gone can be saved as a copy',
         outage = await realtimeOutage(second)
     })
     await typeAtEnd(page, 'Of Ann. ')
-    await expect(body(other.page)).toContainText('Of Ann.')
+    await expectAllOf(other.page, 'Of Ann. ')
 
     outage?.begin()
     await expect(statusOf(other.page)).toHaveText('Offline')
@@ -368,7 +391,7 @@ test('many notices of the shell scroll on a phone', async ({ page, newMember }) 
     const ann = await newMember()
     await loginAs(page, ann.email, ann.password, { startAt: LIST })
     const field = page.getByRole('textbox', { name: 'New page', exact: true })
-    const titles = [1, 2, 3, 4, 5].map(number => `Page ${number} of ${ann.id}`)
+    const titles = [1, 2, 3].map(number => `Page ${number} of ${ann.id}`)
     for (const title of titles) {
         await field.fill(title)
         await field.press('Enter')
@@ -384,11 +407,13 @@ test('many notices of the shell scroll on a phone', async ({ page, newMember }) 
         await page.goBack()
         await expect(body(page)).toHaveCount(0)
     }
-    await page.setViewportSize(PHONE)
+    // A low phone, so that the notices do not all fit
+    const low = { ...PHONE, height: 500 }
+    await page.setViewportSize(low)
 
     await expect(lostWork(page)).toHaveCount(titles.length)
     const notices = await layoutSizeOf(page.getByTestId('lost-work-notices'))
-    expect(notices.height).toBeLessThanOrEqual(PHONE.height * 0.6)
+    expect(notices.height).toBeLessThanOrEqual(low.height * 0.6)
     await expect(lostWork(page).last()).not.toBeInViewport({ ratio: 1 })
     await lostWork(page).last().scrollIntoViewIfNeeded()
     await expect(lostWork(page).last()).toBeInViewport({ ratio: 1 })
@@ -396,12 +421,12 @@ test('many notices of the shell scroll on a phone', async ({ page, newMember }) 
     // Only the region for a screen reader has the heading and the sentence in one text
     const said = (number: number) =>
         page.getByText(`Changes to “Page ${number} of ${ann.id}” are not saved. The server`)
-    await expect(said(5)).toHaveCount(1)
+    await expect(said(3)).toHaveCount(1)
     await lostWork(page).last().getByRole('button', { name: 'Dismiss', exact: true }).click()
     await page.getByTestId('lost-work-confirm').click()
     await expect(lostWork(page)).toHaveCount(titles.length - 1)
     // A notice that was said is not said again
-    await expect(said(4)).toHaveCount(0)
+    await expect(said(2)).toHaveCount(0)
 })
 
 test('a refused change can be saved, and the document opens again, on a phone', async ({
@@ -448,17 +473,21 @@ test('the server stores the text of the document', async ({ page, startSecondSer
     const ann = await newMemberOf(server)
     const path = await newPage(page, ann, `${server.url}${LIST}`)
     await typeAtEnd(page, 'Stored text.')
-    await expect(statusOf(page)).toHaveText('')
+    // The server has all the text when another tab shows it. The empty status does not prove that
+    const second = await page.context().newPage()
+    // full load: a new tab has no state of the first one, so its text comes from the server
+    await second.goto(`${server.url}${path}`)
+    await expect(body(second)).toContainText('Stored text.')
+    await second.close()
     await openSettings(page)
     await page.goBack()
     await expect(body(page)).toContainText('Stored text.')
 
     const id = path.split('/').at(-1) ?? ''
+    // Once, past the delay of the derived text. A longer delay must make this red
+    await server.clock.advance(11_000)
     await expect
-        .poll(async () => {
-            await server.clock.advance(11_000)
-            return (await server.records.get('livestub/pages', id))?.body_text
-        })
+        .poll(async () => (await server.records.get('livestub/pages', id))?.body_text)
         .toBe('Stored text.')
     await page.getByRole('button', { name: 'Read the stored text', exact: true }).click()
     await expect(page.getByTestId('live-stored')).toHaveText('Stored text.')

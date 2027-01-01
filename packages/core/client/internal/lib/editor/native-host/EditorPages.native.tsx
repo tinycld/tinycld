@@ -131,6 +131,7 @@ function HiddenInput() {
  */
 export function EditorPages() {
     const pages = useSyncExternalStore(editorPages.subscribe, editorPages.get, editorPages.get)
+    const views = pages.map(page => <EditorPage key={page.source.key} page={page} />)
     return (
         <View
             style={styles.parked}
@@ -138,9 +139,7 @@ export function EditorPages() {
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
         >
-            {pages.map(page => (
-                <EditorPage key={page.source.key} page={page} />
-            ))}
+            {views}
         </View>
     )
 }
