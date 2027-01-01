@@ -3177,6 +3177,7 @@ A collection without the prefix `<package>/` is one of a peer, and it gets **no 
 - A write of the peer is never refused by this limit.
 - Its bytes count only at the recount, which runs each hour (at minute 10) for a call with a source of a peer. Until then a counter can be too low or too high by the writes of the peer. A new installation also has its first number then.
 - The bytes count against the limits, so they can stop the writes of the packages with own sources.
+- After a delete in the peer, an own write can still get `storage_full` for up to 1 hour, although there is space. The space comes back at the next recount.
 
 All sources of one call have the same `package`. Core cannot check `package`: it must be the name of the calling package. A wrong name makes the recount of one package overwrite the counters of another. Ferrobase refuses a collection of a package that is no peer only when the recount reads it: the server starts, and the job fails with `collection_not_a_peer`. Only one package of the app may count a collection, its owner included: core does not check this, and with two, each byte counts two times. For the index of such a collection, see below.
 

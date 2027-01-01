@@ -133,7 +133,7 @@ export function registerStorageSources(
         // Only the ids, and before the transactions: a user can write a very large text in the own row
         for await (const ids of idPagesOf(db, 'users', { size: OWNERS_PER_READ })) {
             // The next run can find other users, and then other pages. With both ends in the key, it skips a page only
-            // when no user of it can be missed: one who came between the two ends has a counter that is right. The hook
+            // when no user of it can be missed: one who came between the two ends has a counter that is right for the own collections. The bytes of a peer come at the next recount. The hook
             // counts a file that comes after the page. Only the raw SQL and the writes of a peer of that time are not in the
             // counter of the user, until the next recount. The key has at most 64 characters, so it does not have the name
             // of the job.
