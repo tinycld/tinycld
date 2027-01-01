@@ -41,6 +41,11 @@ test('the root layout has the navigator in the part that hides behind an overlay
     assert.match(read(ROOT_LAYOUT), /<FrameLayer>\s*<RootPages \/>\s*<\/FrameLayer>/)
 })
 
+test('the root stack of a phone has one screen for the signed-in pages', () => {
+    // `signed-in-pages-router.test.ts` tests what the router does
+    assert.match(read(`${PAGES}/RootPages.native.tsx`), /router=\{signedInPagesRouter\}/)
+})
+
 test('the late link of the root layout is in no boundary', () => {
     const source = read(ROOT_LAYOUT)
     assert.equal(source.split('<LateLink />').length, 2)
