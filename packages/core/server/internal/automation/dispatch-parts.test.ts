@@ -898,6 +898,23 @@ describe('when a function of the package fails', () => {
             expect(writes.slice(0, 11)).toEqual([100, 50, 25, 12, 6, 3, 3, 1, 1, 1, 100])
         })
 
+        test('stop when the time ends and each write fails, and the log says it', async () => {
+            const { world, runAll, runs, log, brokenJobs } = await startCounting(longOfAda(300))
+            let now = 0
+            vi.spyOn(Date, 'now').mockImplementation(() => now)
+            world.beforeTransaction = key => {
+                if (!key.startsWith('broken-trigger-of-')) return
+                now += 10
+                throw new Error('the disk is full')
+            }
+            await runAll()
+
+            expect(runs).toEqual([])
+            expect(brokenJobs).toEqual([1, 0])
+            const lines = log.error.mock.calls.map(([, , extra]) => extra)
+            expect(lines.filter(line => 'ruleIds' in line)).toMatchObject([{ isStopped: true }])
+        })
+
         test('go on at the right rule in a next job, inside the rules of a person', async () => {
             const rules = longOfAda(250)
             const { world, runAll, runs, writes, brokenJobs } = await startCounting(rules)

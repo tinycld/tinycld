@@ -374,8 +374,9 @@ async function writePart(
     const { failure, failed, place, isUseful } = progress
     if (failure !== undefined && !isLast) throw failure.error
 
-    // A smaller size gets further, and it cannot get smaller without end
-    const isStopped = !isEnd && !isUseful && !progress.isSmaller
+    // With no row, only a smaller size is progress: it cannot get smaller without end. A rule that failed alone says that
+    // the size was not the cause, and a next job would fail too
+    const isStopped = !isEnd && !isUseful && (failed.length > 0 || !progress.isSmaller)
     if (failure !== undefined) {
         // No attempt comes after this one, so this line is all that says it
         log.error('automation.dispatch', 'the error of some rules is not in their history', {
