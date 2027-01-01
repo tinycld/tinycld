@@ -214,7 +214,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - Comments say why, not what.
 - Let TypeScript infer types. Never use `any` or `biome-ignore`: correct the cause. See [Lint and format](CONTRIBUTING.md#lint-and-format).
 - A new ignored or generated directory needs a line in `.gitignore` **and** in `biome.json`, because Biome does not read `.gitignore`.
-- File names: components `CustomerList.tsx`, hook files `use-thing.ts`, other modules in kebab-case.
+- File names: components `CustomerList.tsx`, hook files `use-thing` (kebab-case), other modules in kebab-case.
 - **Light and dark mode:** no raw hex colors. Use tokens (`className="text-foreground bg-background"`), or `useThemeColor('foreground')` where a prop needs a color value.
 - **A table never scrolls sideways,** at any width. Lower the minimum widths of the columns, or change to cards when the table does not fit.
 - Lint plugins in `biome-plugins/` refuse what web runs do not show, and rules of these documents. See [Lint and format](CONTRIBUTING.md#lint-and-format).
