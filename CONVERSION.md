@@ -3549,7 +3549,7 @@ const share_links = collection({
         created_by: relation('users', { required: true, onDelete: 'restrict' }),
         // Who holds the access and can close the link. It goes to the new owner when this person leaves
         owner: relation('users', { onDelete: 'setNull', offboard: 'reassign' }),
-        // The counters of `countDownload`. The day is empty before the first download
+        // The counters of `countShareDownload`. The day is empty before the first download
         downloads: int({ required: true, default: 0 }),
         day_downloads: int({ required: true, default: 0 }),
         download_day: text(),
@@ -3571,11 +3571,8 @@ const share_links = collection({
 ```ts
 import { type Db, files, kv, log, type ReadDb, reject, routes, rpc, tokens } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
-import {
-    countDownload,
-    downloadLimitReached,
-    SHARE_LIMITS,
-} from '@tinycld/core/server/sharing/downloads'
+import { countShareDownload } from '@tinycld/core/server/sharing/count-download'
+import { downloadLimitReached, SHARE_LIMITS } from '@tinycld/core/server/sharing/downloads'
 import {
     checkShareFile,
     type FindSharedFile,
@@ -3602,8 +3599,6 @@ import { fields } from './ferrobase-fields'
 
 const SCOPE = 'widgets'
 const links = fields['widgets/share_links']
-// How a package gets the limits of the operator is open. 0 is no limit
-const DOWNLOAD_LIMITS = { lifetime: 0, perDay: 0 }
 const notFound = () => new Response('Not found', { status: 404 })
 
 const shareArgs = z.object({ photo: z.string(), role: z.enum(['viewer', 'commentor', 'editor']) })
@@ -3666,25 +3661,26 @@ const findFileIn =
         return photo === null ? null : { id: photo.image }
     }
 
-/** Counts one download of the link. False when it has none left. The read and the write are in one transaction. */
+/** Counts one download of the link, with the limits of the operator. False when it has none left. */
 const countOne = (db: Db, id: string) =>
-    db.transaction(async tx => {
-        const row = await rowOf(tx, { id })
-        // The link went away after its check. This one request gets 429, and the next one gets 404
-        if (row === null) return false
-        const counters = {
-            count: row.downloads,
-            dayCount: row.day_downloads,
-            day: row.download_day ?? '',
-        }
-        const next = countDownload(counters, DOWNLOAD_LIMITS, Date.now())
-        if (next === null) return false
-        await tx.update('widgets/share_links', row.id, {
-            downloads: next.count,
-            day_downloads: next.dayCount,
-            download_day: next.day,
-        })
-        return true
+    countShareDownload(db, {
+        // Null: the link went away after its check. This one request gets 429, and the next one gets 404
+        read: async tx => {
+            const row = await rowOf(tx, { id })
+            return (
+                row && {
+                    count: row.downloads,
+                    dayCount: row.day_downloads,
+                    day: row.download_day ?? '',
+                }
+            )
+        },
+        write: (tx, next) =>
+            tx.update('widgets/share_links', id, {
+                downloads: next.count,
+                day_downloads: next.dayCount,
+                download_day: next.day,
+            }),
     })
 
 /** Null for a body that is not JSON, which zod then refuses. An error here would be a 500, and a line in the error log. */
@@ -3835,7 +3831,7 @@ routes.get(
 | `sharelink.HTTPStatus` | `answerShareRequest` gives the answer: 401 `invalid_token`, 404 `link_not_found`, 410 `link_gone`. A route that does not use it calls `shareRefusal` |
 | The limits for one address | `SHARE_LIMITS` in `answerShareRequest`, for each network: see below |
 | `X-Share-Token` with the token of the link | `X-Share-Token` with the `sessionToken` of the session |
-| `sharequota.RegisterMetered` and its `Meter` | `countDownload` in a transaction of the package, before the ticket of a download goes out. At the limit: 429 `download_limit` of `downloadLimitReached()` |
+| `sharequota.RegisterMetered` and its `Meter` | `countShareDownload`, before the ticket of a download goes out. At the limit: 429 `download_limit` of `downloadLimitReached()` |
 | `?token=` with the token of the link in the address of a file | `?fileToken=` with a ticket of `signShareFiles`: see "The address of a file" below |
 
 - **Who can read the row has the role of the link,** because the row has the token. So only a person who may share the record reads it. In the example this is the `owner` of the link: first the person who made it. In `drive` and `boards` it is the owner of the record.
@@ -3891,6 +3887,7 @@ hooks.offboard(async ({ user, to, db }) => {
 - **The key has the id of the checked link, never the session.** A visitor can open many sessions, and each one would have its own count.
 - **A code by email** has the limit `SHARE_LIMITS.code`, with the email as the key of `allowRequest`. Call it in a route that `answerShareRequest` runs with `SHARE_LIMITS.link`, so that the two limits of the network apply too.
 - **A download counts when the visitor asks for it,** in the route that signs a ticket with the use `download`. A GET of an address never counts, so a copied address cannot use up the limit of a link. A file that the page shows (`view`) does not count, and the visitor can save it: the limit is for the button "Download", and it does not keep a file secret.
+- **Count with `countShareDownload`** of `@tinycld/core/server/sharing/count-download`. It applies the limits of the operator (`shareDownloadsPerLink` and `shareDownloadsPerLinkPerDay` of core), which a package cannot read itself. Do not use `countDownload` with limits of your own: then those of the operator do not apply. Give it `ctx.admin.db`, and call it outside a transaction. To get the limits it asks core with a create in `core/settings` that the hook of core refuses, so no row is stored. When it cannot get them it throws: the visitor gets a server error, the log of the server has the error, and nothing is counted.
 - **Interim until G63: the app on Android refuses a shared file over 8 MB.** The answer has no ranges, and a large one ends the app there. The user sees "This file is too large to download on this device. Open it on a computer."
 - **Use `session.role`, not `session.link.role`.** The first is the role that the visitor got. The second is the role of the link now, which can be higher.
 - **The package that opens a session checks it.** Ferrobase signs a token for one package, so another package cannot check it.
