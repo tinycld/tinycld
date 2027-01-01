@@ -24,7 +24,8 @@ const LOST = 'The server could not finish this run.'
 describe('the job of each day', () => {
     // No client writes a run
     const PROBE = `
-import { jobs, rpc } from 'ferrobase:server'
+import { jobs, kv, rpc } from 'ferrobase:server'
+import { startChain } from '@tinycld/core/server/internal/automation/chain-order'
 
 // In a job, which runs again when a busy server passes the limit of a write
 jobs.define('probe-rows', async ({ payload: { collection, records }, db }) => {
@@ -34,8 +35,13 @@ jobs.define('probe-rows', async ({ payload: { collection, records }, db }) => {
     }
 })
 
-rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }) => {
+rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, prior }, { admin }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
+    // As the dispatch job of a next part does
+    if (op === 'hold') {
+        await admin.db.transaction(() => startChain(runIds, prior, { jobs, kv }))
+        return null
+    }
     return admin.db.find(collection, { limit: 1000 })
 })
 `
@@ -117,6 +123,56 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }
         // The stop of a server is no failure of the rule
         const stored = (await probe({ op: 'find', collection: 'core/rules' })) as Row[]
         expect(stored.filter(({ failed_runs }) => Number(failed_runs) > 0)).toEqual([])
+    })
+
+    test('starts the next part of an event when the job of the chain before it is gone', async () => {
+        const boss = await clients.signIn('owner')
+        const probe = (args: Row) => boss.connection.call('core.probeRuns', args)
+        const job = async (name: string, payload: Row) => {
+            await probe({ op: 'job', name, payload })
+            await settleJobs(server)
+        }
+        const actions = [{ uid: 'a', ref: 'core:notify', params: { title: 'Time' } }]
+        const rule = {
+            id: id(3, 0),
+            name: 'rule',
+            scope: 'org',
+            owner: boss.id,
+            trigger_ref: 'core:manual',
+            conditions: { match: 'all', groups: [] },
+            actions,
+        }
+        await job('probe-rows', { collection: 'core/rules', records: [rule] })
+        const now = await server.clock.advance(0)
+        const plan = {
+            trigger: 'core:manual',
+            owner: boss.id,
+            depth: 0,
+            evenIfOff: false,
+            actions,
+            fields: null,
+        }
+        // Two runs of a chain that no job has any more, and two of the next part, which waits for them
+        const records = [0, 1, 2, 3].map(index => ({
+            id: id(4, index),
+            rule: rule.id,
+            results: [],
+            run_plan: plan,
+            fired_at: now - 31 * DAY,
+        }))
+        await job('probe-rows', { collection: 'core/rule_runs', records })
+        await probe({ op: 'hold', runIds: [id(4, 2), id(4, 3)], prior: id(4, 1) })
+
+        await job('automation-lost-runs', {})
+
+        const runs = (await probe({ op: 'find', collection: 'core/rule_runs' })) as Row[]
+        const ofRule = runs
+            .filter(run => run.rule === rule.id)
+            .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        const notified = { error: null, results: [{ ref: 'core:notify', status: 'ok' }] }
+        const lost = { error: LOST, results: [] }
+        expect(ofRule).toMatchObject([lost, lost, notified, notified])
+        expect(ofRule.filter(run => run.finished_at === null)).toEqual([])
     })
 })
 
@@ -273,7 +329,8 @@ describe('an error of the job of each day', () => {
         }
         const log = { warn: vi.fn(), error: vi.fn() }
         const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
-        const kv = { delete: vi.fn() }
+        // No chain waits for these runs
+        const kv = { get: async () => null, set: vi.fn(), delete: vi.fn() }
         const server = { jobs: { enqueue }, log, kv }
         const run = (payload: object = {}, attempt = 1) =>
             endLostRuns(payload, attempt, ...([db, server] as unknown as [never, never]))

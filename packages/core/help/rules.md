@@ -40,7 +40,7 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 When a rule is over a limit, a message shows the limit and what your rule has. Then remove what you do not need, or make a second rule.
 
-**The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches.
+**The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches. For one item, the actions of a rule are done before the actions of the next rule start. So one slow action also delays the rules that come after it for this item.
 
 ## What you can always use
 

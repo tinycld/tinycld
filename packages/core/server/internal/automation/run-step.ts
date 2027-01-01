@@ -3,6 +3,10 @@
 
 import type { Db, Tx } from 'ferrobase:server'
 import { CLAIM_TTL_MS, dropClaim } from '@tinycld/core/server/internal/automation/budget'
+import {
+    startChainAfter,
+    takeTurnAfter,
+} from '@tinycld/core/server/internal/automation/chain-order'
 import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/entries'
 import { isReadTooLarge } from '@tinycld/core/server/internal/automation/error-kind'
 import {
@@ -46,15 +50,16 @@ async function actorOf(rule: Rule, { owner, evenIfOff, trigger }: RunPlan, db: D
 }
 
 /**
- * Starts the run after the first one. When a rule is deleted, its run cannot say that it started the next one, and two
- * jobs can see that the run is gone. So a mark in the same transaction says it.
+ * Starts the run after the first one. After the last one, it starts the chain that waits for this one. When a rule is
+ * deleted, its run cannot say that it started the next one, and two jobs can see that the run is gone. So a mark in the
+ * same transaction says it.
  */
-async function startNextRun([runId, ...runIds]: readonly string[], { jobs, kv }: EngineServer) {
-    if (runIds.length === 0) return
-    const options = { ifAbsent: true, ttl: CLAIM_TTL_MS }
-    if (!(await kv.set(`after-run:${runId}`, true, options))) return
+async function startNextRun([runId, ...runIds]: readonly string[], server: EngineServer) {
+    if (runId === undefined) return
+    if (!(await takeTurnAfter(runId, server.kv))) return
+    if (runIds.length === 0) return startChainAfter(runId, server)
     const step: StepPayload = { runIds, action: 0 }
-    await jobs.enqueue(STEP_JOB, step)
+    await server.jobs.enqueue(STEP_JOB, step)
 }
 
 /** Says that a step has its result, for `endUnread`: the results themselves can be too large to read. */

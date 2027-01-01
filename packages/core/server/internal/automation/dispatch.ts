@@ -10,6 +10,7 @@ import {
     BROKEN_TRIGGER_JOB,
     type BrokenTriggerPayload,
 } from '@tinycld/core/server/internal/automation/broken-trigger'
+import { startChain } from '@tinycld/core/server/internal/automation/chain-order'
 import {
     type ConditionTime,
     conditionTime,
@@ -70,8 +71,6 @@ import {
     MAX_RUNS,
     packageOfTrigger,
     type Rule,
-    STEP_JOB,
-    type StepPayload,
 } from '@tinycld/core/server/internal/automation/runs'
 import { mayRead } from '@tinycld/core/server/internal/automation/too-large'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
@@ -326,9 +325,9 @@ async function subjectOf(
     }
 }
 
-/** What a next job gets, and the runs whose actions start now. */
+/** What a next job gets, and the runs whose actions start now: after the chain that ends with `prior`. */
 function nextOf(
-    { cut: before, room: _room, tooMany: _tooMany, after: _after, ...event }: EventChange,
+    { cut: before, prior, room: _room, tooMany: _tooMany, after: _after, ...event }: EventChange,
     { handOverAfter, usedTime }: Omit<Part, 'runs'>,
     runIds: readonly string[],
     { room = MAX_RUNS, tooMany }: Pick<EventChange, 'room' | 'tooMany'> = {}
@@ -344,18 +343,19 @@ function nextOf(
               ...(isCut && { cut: { runIds: waiting, usedTime } }),
           }
         : null
-    return { rest, started: isCut ? [] : waiting }
+    return { rest, started: isCut ? [] : waiting, prior }
 }
 
 /** Makes the job of the rest and that of the actions. Call it in the transaction of the change. */
 async function goOn(
-    { rest, started }: ReturnType<typeof nextOf>,
+    { rest, started, prior }: ReturnType<typeof nextOf>,
     payload: DispatchPayload,
-    { jobs }: EngineServer
+    server: EngineServer
 ) {
-    const step: StepPayload = { runIds: started, action: 0 }
-    if (started.length > 0) await jobs.enqueue(STEP_JOB, step)
-    if (rest !== null) await enqueueChanges([rest], payload, jobs)
+    await startChain(started, prior, server)
+    if (rest === null) return
+    // The actions of the next part come after those of this one
+    await enqueueChanges([{ ...rest, prior: started.at(-1) ?? prior }], payload, server.jobs)
 }
 
 const enqueueChanges = (
@@ -369,7 +369,7 @@ const enqueueChanges = (
  * The hook has no time to measure the JSON of many records.
  */
 async function eventWithStarts(
-    { snapshot, after, room, tooMany, cut, ...change }: EventChange,
+    { snapshot, after, room, tooMany, cut, prior, ...change }: EventChange,
     { trigger: { ref, entry, trigger } }: Dispatch
 ): Promise<Pick<DispatchPayload, 'changes' | 'facts'>> {
     const bound = { ref, entry, trigger: trigger as RecordTriggerDef }
@@ -387,7 +387,7 @@ async function eventWithStarts(
     const { changes, facts } = largeEvent(bound, change, { ...row, ...snapshot })
     const [event] = eventsOf({ changes, facts })
     if (event === undefined) throw new Error('the event of a large record is lost')
-    return { changes: rowsText([{ ...event, after, room, tooMany, cut }], facts), facts }
+    return { changes: rowsText([{ ...event, after, room, tooMany, cut, prior }], facts), facts }
 }
 
 /**
@@ -613,11 +613,13 @@ async function split(
 }
 
 /** With no rule or no trigger any more, only the runs that wait for the other rules of a person remain. */
-async function startWaiting(changes: readonly EventChange[], db: Db, { jobs }: EngineServer) {
-    const runIds = changes.flatMap(({ cut }) => cut?.runIds ?? [])
-    if (runIds.length === 0) return
-    const step: StepPayload = { runIds, action: 0 }
-    await db.transaction(() => jobs.enqueue(STEP_JOB, step), { key: 'start-the-waiting-runs' })
+async function startWaiting(changes: readonly EventChange[], db: Db, server: EngineServer) {
+    const waiting = changes.filter(({ cut }) => cut !== undefined && cut.runIds.length > 0)
+    if (waiting.length === 0) return
+    const start = async () => {
+        for (const { cut, prior } of waiting) await startChain(cut?.runIds ?? [], prior, server)
+    }
+    await db.transaction(start, { key: 'start-the-waiting-runs' })
 }
 
 /**

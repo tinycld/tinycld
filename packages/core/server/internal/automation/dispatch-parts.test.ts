@@ -4,6 +4,7 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import type { BrokenTriggerPayload } from '@tinycld/core/server/internal/automation/broken-trigger'
+import { CLAIM_TTL_MS } from '@tinycld/core/server/internal/automation/budget'
 import type { FailedEventPayload } from '@tinycld/core/server/internal/automation/failed-event'
 import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
@@ -195,8 +196,12 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         },
     }
     const enqueue = async (name: string, payload: object) => {
-        if (name === 'automation-step') add(steps, (payload as StepPayload).runIds)
-        else if (name === 'automation-failed-event') add(failed, payload as FailedEventPayload)
+        if (name === 'automation-step') {
+            const { runIds } = payload as StepPayload
+            add(steps, runIds)
+            // Here each chain ends at once, so the chain of a next part does not wait
+            await kv.set(`after-run:${runIds.at(-1)}`, true, { ttl: CLAIM_TTL_MS })
+        } else if (name === 'automation-failed-event') add(failed, payload as FailedEventPayload)
         else if (name === 'automation-broken-trigger') add(broken, payload as BrokenTriggerPayload)
         else add(waiting, payload as DispatchPayload)
         return 'a job'

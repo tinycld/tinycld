@@ -1,9 +1,13 @@
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { globSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import { type Connection, connect, newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
+import type { ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { serverBuild } from '@tinycld/core/server/internal/server-build'
 import { expect, inject, vi } from 'vitest'
 import { startWithReport } from '../../../../tests/start-report'
@@ -325,4 +329,80 @@ export async function connectAs(
         throw error
     }
     return connection
+}
+
+interface Served {
+    app: ScratchApp
+    /** The output of `build` of the app. */
+    prebuilt: string
+    /** The data directory. The test removes it. */
+    data: string
+    env?: Record<string, string>
+    publicUrl?: string
+}
+
+/**
+ * The server of a real installation, on a data directory of the test: for a test that stops its server and starts it
+ * again, as a test server loses its data at its end.
+ */
+export async function serve({
+    app,
+    prebuilt,
+    data,
+    env = {},
+    publicUrl = 'http://127.0.0.1',
+}: Served) {
+    const at = ['--data', data, '--port', '0', '--public-url', publicUrl]
+    // Nothing moves the clock of this server, and a job that fails its first try on a busy machine would wait for 10 s
+    const retry = ['--job-retry-base-ms', '500']
+    const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...retry]
+    const child = spawn(app.binary, args, { env: { ...process.env, ...env } })
+    const closed = once(child, 'close')
+    const connections: Connection[] = []
+    const stop = async () => {
+        for (const connection of connections) connection.close()
+        child.kill('SIGTERM')
+        await closed
+    }
+    const lines: string[] = []
+    createInterface({ input: child.stderr }).on('line', line => lines.push(line))
+    const url = await new Promise<string>((resolve, reject) => {
+        child.once('close', code => {
+            reject(new Error(`serve ended with ${code}\n${lines.slice(-50).join('\n')}`))
+        })
+        createInterface({ input: child.stdout }).on('line', line => {
+            const event = JSON.parse(line)
+            if (event.event === 'ready') resolve(event.url)
+        })
+    })
+
+    function auth(command: string[]) {
+        const { status, stdout, stderr } = spawnSync(
+            app.binary,
+            ['auth', ...command, '--data', data],
+            { encoding: 'utf8', input: 'correct horse battery staple' }
+        )
+        if (status !== 0) throw new Error(`${command.join(' ')}\n${stdout}\n${stderr}`)
+        return stdout.trim()
+    }
+
+    /** A client of a user that is there. */
+    async function connect(id: string) {
+        const connection = await connectAs({ url }, { token: auth(['token', '--user', id]) })
+        connections.push(connection)
+        return { id, connection }
+    }
+
+    async function signIn(role = 'member', values: string[] = []) {
+        const id = newId()
+        const email = `${id.toLowerCase()}@example.test`
+        auth([
+            ...['create-user', '--id', id, '--email', email, '--role', role],
+            ...values,
+            '--password-stdin',
+        ])
+        return connect(id)
+    }
+
+    return { url, signIn, connect, stop, log: () => lines }
 }
