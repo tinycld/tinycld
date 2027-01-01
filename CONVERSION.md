@@ -2350,7 +2350,7 @@ What each person gets:
 - A change of the level reaches an open live query: the rows go, and come back.
 - Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`. A `canRead` of a notification kind does not: see "Notifications" below.
 
-**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets none, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them.
+**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets no new notification of a type of that package, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them. The rows that the user got before stay, with their texts. The type `automation` of an automation rule is a type of core, so this check does not stop it.
 
 **What the term changes.** An `exists` makes the collection "dependent" (`a30a320c8` and `3569d9f67`, each proved by a run; G223 asks for the end of it):
 

@@ -39,6 +39,7 @@ Decided by the owner (2026-12-21). The owner of a gap is the lane that adds it t
 | `mail` lane | G31 (its form waits for the design of the outside process; the lane leaves room and builds the mail part), G201, G202, G203, G204, G205, G206, G207, G208, G209, G210, G212, G216, G217, G219, G220, G221 |
 | `contacts` lane | G192, G193, G194, G195, G196, G197, G198, G199, G200 |
 | `calendar` lane | G213 |
+| The base controller (sent to Ferrobase) | G223 |
 | The Ferrobase mail lane (not a TinyCld lane) | G2 |
 | None: a script replaces it | G29 |
 | None: not needed | G4, G24, G49, G102, G103, G191 |
