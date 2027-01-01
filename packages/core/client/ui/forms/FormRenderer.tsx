@@ -3,7 +3,6 @@ import { LockedRegion } from '@tinycld/core/client/internal/components/forms/Loc
 import type { FormHost } from '@tinycld/core/client/internal/lib/forms/form-host'
 import { useFieldNotes } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { revealField } from '@tinycld/core/client/internal/lib/forms/reveal-field'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { describedBy } from '@tinycld/core/client/lib/a11y-state'
 import type { CollabDoc, FieldMode, FormHostUi } from '@tinycld/core/client/lib/forms/host-ui'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -576,14 +575,13 @@ interface BackButtonProps {
 }
 
 function BackButton({ isVisible, isDisabled, onPress }: BackButtonProps) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             onPress={onPress}
             isDisabled={isDisabled}
-            className={`mr-2 ${target}`}
+            className="mr-2"
             testID="form-wizard-back"
         >
             <ButtonText>Back</ButtonText>
@@ -602,16 +600,10 @@ interface WizardFooterProps {
 
 function WizardFooter(props: WizardFooterProps) {
     const { isFirst, isLast, onBack, onNext, isSubmitting, submitLabel } = props
-    const target = useFingerTarget()
     return (
         <View className="flex-row justify-end mt-2">
             <BackButton isVisible={!isFirst} isDisabled={isSubmitting} onPress={onBack} />
-            <Button
-                onPress={onNext}
-                isDisabled={isSubmitting}
-                className={target}
-                testID="form-wizard-next"
-            >
+            <Button onPress={onNext} isDisabled={isSubmitting} testID="form-wizard-next">
                 <ButtonText>{isLast ? submitLabel : 'Next'}</ButtonText>
             </Button>
         </View>

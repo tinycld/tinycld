@@ -5,7 +5,6 @@ import {
     type PhoneStep,
     phoneStepOf,
 } from '@tinycld/core/client/internal/lib/notify/phone-step'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { log } from '@tinycld/core/client/lib/logger'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Linking, Text, View } from 'react-native'
@@ -57,15 +56,9 @@ function StepRow({ step: { text, button } }: { step: PhoneStep }) {
 }
 
 function StepButton({ button }: { button: PhoneStep['button'] }) {
-    const touchTarget = useTouchTarget()
     if (button === undefined) return null
     return (
-        <Button
-            variant="outline"
-            size="sm"
-            className={touchTarget}
-            onPress={ACTIONS[button.action]}
-        >
+        <Button variant="outline" size="sm" onPress={ACTIONS[button.action]}>
             <ButtonText>{button.label}</ButtonText>
         </Button>
     )

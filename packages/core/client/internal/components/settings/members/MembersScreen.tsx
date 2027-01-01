@@ -19,7 +19,6 @@ import {
     useMembers,
     useRefreshMemberStates,
 } from '@tinycld/core/client/internal/lib/members/use-members'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { NewInvite } from '@tinycld/core/client/lib/members/use-invite-member'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useSeatUsage } from '@tinycld/core/client/lib/quota/use-seat-usage'
@@ -172,7 +171,6 @@ function MemberManager() {
 }
 
 function InviteButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     const scopeOwner = useShortcutScope('list')
     return (
         <View className="self-start">
@@ -182,7 +180,6 @@ function InviteButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () =>
                 testID="members-invite"
                 icon={UserRoundPlus}
                 size="sm"
-                className={touchTarget}
                 shortcut={INVITE_SHORTCUT}
                 scopeOwner={scopeOwner}
                 onPress={onPress}
@@ -199,7 +196,6 @@ interface StatesFailureProps {
 }
 
 function StatesFailure({ isVisible, hasStates, onRetry }: StatesFailureProps) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     const text = hasStates
         ? 'The open invites in the list can be out of date, because the last update did not load.'
@@ -209,7 +205,7 @@ function StatesFailure({ isVisible, hasStates, onRetry }: StatesFailureProps) {
             <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
                 {text}
             </Text>
-            <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
+            <Button variant="outline" size="sm" onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>

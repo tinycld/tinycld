@@ -1,6 +1,5 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { LayerScrollView } from '@tinycld/core/client/internal/components/LayerScrollView'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useWritesAvailable } from '@tinycld/core/client/lib/use-writes-available'
@@ -566,16 +565,8 @@ function DialogCancelButton({
     isDisabled = false,
     testID,
 }: DialogCancelButtonProps) {
-    const className = useTouchTarget()
     return (
-        <Button
-            onPress={onPress}
-            isDisabled={isDisabled}
-            size="sm"
-            variant="ghost"
-            className={className}
-            testID={testID}
-        >
+        <Button onPress={onPress} isDisabled={isDisabled} size="sm" variant="ghost" testID={testID}>
             <ButtonText>{label}</ButtonText>
         </Button>
     )
@@ -641,7 +632,6 @@ function ActionButtonControl({
     testID,
 }: Omit<DialogActionButtonProps, 'showsReason'> & { requiresServer: boolean }) {
     const variant = isDestructive ? 'destructive' : 'default'
-    const className = useTouchTarget()
     if (shortcut) {
         return (
             <ShortcutButton
@@ -653,7 +643,6 @@ function ActionButtonControl({
                 serverAction={requiresServer}
                 size="sm"
                 variant={variant}
-                className={className}
                 testID={testID}
             />
         )
@@ -667,7 +656,6 @@ function ActionButtonControl({
             isDisabled={isDisabled}
             size="sm"
             variant={variant}
-            className={className}
             testID={testID}
         >
             <ButtonText>{label}</ButtonText>

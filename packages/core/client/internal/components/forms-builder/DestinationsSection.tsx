@@ -13,7 +13,6 @@ import type { Rule } from '@tinycld/core/client/internal/lib/automation/draft'
 import { useAutomationCatalog } from '@tinycld/core/client/internal/lib/automation/use-automation-catalog'
 import { useLastRuns } from '@tinycld/core/client/internal/lib/automation/use-last-runs'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { useDestinations } from '@tinycld/core/client/internal/lib/web-forms/use-destinations'
 import { FORM_SUBMITTED_TRIGGER } from '@tinycld/core/client/lib/automation/form-trigger'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
@@ -32,7 +31,6 @@ type DialogKind = RuleDialog | 'create'
 export function DestinationsSection({ formId, formName }: DestinationsSectionProps) {
     const destinations = useDestinations(formId)
     const { dialog, open, close } = useDialogs<DialogKind, Rule>('create')
-    const target = useFingerTarget()
     const addButton = useRef<ViewInstance>(null)
     const menuButton = useRef<ViewInstance>(null)
     return (
@@ -53,7 +51,7 @@ export function DestinationsSection({ formId, formName }: DestinationsSectionPro
                 // The type of the library says that the ref gets the props, and it gets the view
                 ref={addButton as unknown as Ref<never>}
                 variant="outline"
-                className={`self-start ${target}`}
+                className="self-start"
                 onPress={() => open('create')}
                 testID="web-form-add-destination"
             >

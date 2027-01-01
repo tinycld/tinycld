@@ -1,5 +1,4 @@
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { addRule, removeRule } from '@tinycld/core/shared/internal/lib/forms/builder'
 import { useState } from 'react'
@@ -53,7 +52,6 @@ function useRulesTab(editor: Editor) {
 
 export function RulesTab({ editor, isVisible }: RulesTabProps) {
     const tab = useRulesTab(editor)
-    const finger = useFingerTarget()
     if (!isVisible || !editor.host) return null
     const rules = editor.rules.fields.map((row, index) => (
         <RuleEditor
@@ -75,7 +73,7 @@ export function RulesTab({ editor, isVisible }: RulesTabProps) {
                     variant="outline"
                     size="sm"
                     onPress={tab.add}
-                    className={`self-start ${finger}`}
+                    className="self-start"
                     testID="form-rule-add"
                 >
                     <ButtonText>Add rule</ButtonText>

@@ -14,7 +14,6 @@ import {
     SearchField,
 } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { useMemberCount } from '@tinycld/core/client/internal/lib/groups/use-member-count'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { X } from 'lucide-react-native'
@@ -214,12 +213,10 @@ function Candidates({ isVisible, query, members, onAdd }: CandidatesProps) {
 }
 
 function AddButton({ name, onPress }: { name: string; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     return (
         <ServerActionButton
             size="sm"
             variant="outline"
-            className={touchTarget}
             accessibilityLabel={`Add ${name}`}
             onPress={onPress}
         >

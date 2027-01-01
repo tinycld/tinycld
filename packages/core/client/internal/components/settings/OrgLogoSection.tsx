@@ -13,7 +13,6 @@ import {
     type LogoEditorProps,
     useLogoEditor,
 } from '@tinycld/core/client/internal/components/settings/use-logo-editor'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAvatarUrl } from '@tinycld/core/client/lib/use-avatar-url'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import type { ReactNode } from 'react'
@@ -96,7 +95,6 @@ interface LogoButtonsProps {
 }
 
 function LogoButtons({ editor, uploadButton }: LogoButtonsProps) {
-    const className = useTouchTarget()
     /** For a button that goes away with its press. */
     const andFocusUpload = (action: () => void) => () => {
         focusUpload(uploadButton)
@@ -108,33 +106,25 @@ function LogoButtons({ editor, uploadButton }: LogoButtonsProps) {
                 buttonRef={uploadButton}
                 label="Upload logo"
                 isDisabled={editor.isReading}
-                className={className}
                 onPress={editor.pick}
             />
             <TryAgainButton
                 isVisible={editor.canTryAgain}
-                className={className}
                 onPress={andFocusUpload(editor.tryAgain)}
             />
             <RepositionButton
                 isVisible={editor.canReposition}
                 // The dialog of the new logo would take the place of this one
                 isDisabled={editor.isReading}
-                className={className}
                 onPress={editor.reposition}
             />
-            <RemoveButton
-                isVisible={editor.canRemove}
-                className={className}
-                onPress={andFocusUpload(editor.remove)}
-            />
+            <RemoveButton isVisible={editor.canRemove} onPress={andFocusUpload(editor.remove)} />
         </View>
     )
 }
 
 interface TryAgainButtonProps {
     isVisible: boolean
-    className: string
     onPress: () => void
 }
 

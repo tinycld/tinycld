@@ -23,7 +23,6 @@ import {
     type OpenedDialog,
     useDialogs,
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
@@ -160,14 +159,13 @@ interface GroupActionsProps {
 }
 
 function GroupActions({ onEdit, onDelete }: GroupActionsProps) {
-    const touchTarget = useTouchTarget()
     return (
         <DrawerFooter className="flex-row flex-wrap justify-between border-t border-border sm:justify-between">
-            <Button variant="outline" size="sm" className={touchTarget} onPress={onEdit}>
+            <Button variant="outline" size="sm" onPress={onEdit}>
                 <ButtonIcon as={Pencil} />
                 <ButtonText>Edit group</ButtonText>
             </Button>
-            <Button variant="ghost" size="sm" className={touchTarget} onPress={onDelete}>
+            <Button variant="ghost" size="sm" onPress={onDelete}>
                 <ButtonIcon as={Trash2} className="text-danger" />
                 <ButtonText className="text-danger">Delete group</ButtonText>
             </Button>

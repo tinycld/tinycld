@@ -37,7 +37,6 @@ interface UploadButtonProps {
     buttonRef: UploadButtonRef
     label: string
     isDisabled: boolean
-    className: string
     onPress: () => void
 }
 
@@ -59,7 +58,6 @@ export function UploadButton({ buttonRef, label, ...props }: UploadButtonProps) 
 interface PictureButtonProps {
     isVisible: boolean
     isDisabled?: boolean
-    className: string
     onPress: () => void
 }
 

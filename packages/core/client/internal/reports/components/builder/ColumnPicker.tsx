@@ -1,4 +1,3 @@
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Popover } from '@tinycld/core/client/ui/popover'
@@ -183,15 +182,10 @@ export interface ColumnPickerProps {
 }
 
 /** `Popover` gives the trigger its `onPress` and its ref, also to a `ShortcutButton`, so the key opens it too. */
-function triggerOf(
-    label: string,
-    testID: string,
-    shortcut: ButtonShortcut | undefined,
-    className: string
-) {
+function triggerOf(label: string, testID: string, shortcut: ButtonShortcut | undefined) {
     if (!shortcut) {
         return (
-            <Button testID={testID} variant="outline" size="sm" className={className}>
+            <Button testID={testID} variant="outline" size="sm">
                 <ButtonText>{label}</ButtonText>
             </Button>
         )
@@ -203,7 +197,6 @@ function triggerOf(
             shortcut={shortcut}
             variant="outline"
             size="sm"
-            className={className}
             onPress={() => {}}
         />
     )
@@ -223,8 +216,7 @@ export function ColumnPicker({
     shortcut,
 }: ColumnPickerProps) {
     const [isOpen, setIsOpen] = useState(false)
-    const target = useTouchTarget()
-    const trigger = triggerOf(label, testID, shortcut, target)
+    const trigger = triggerOf(label, testID, shortcut)
     const pick = (path: SpecHop[]) => {
         setIsOpen(false)
         onPick(path)

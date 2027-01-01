@@ -12,7 +12,6 @@ import { RoleSection } from '@tinycld/core/client/internal/components/settings/m
 import { SignInHelpSection } from '@tinycld/core/client/internal/components/settings/members/SignInHelpSection'
 import { useLinkEnds } from '@tinycld/core/client/internal/lib/members/use-account-link'
 import { type Member, memberName } from '@tinycld/core/client/internal/lib/members/use-members'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import {
@@ -138,14 +137,13 @@ function MemberActionSections(props: MemberActionSectionsProps) {
 }
 
 function ActionsFailure({ isVisible, onRetry }: { isVisible: boolean; onRetry: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <View testID="member-actions-failure" className="flex-row items-center gap-3">
             <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
                 You cannot change this account now, because its state did not load.
             </Text>
-            <Button variant="outline" size="sm" className={touchTarget} onPress={onRetry}>
+            <Button variant="outline" size="sm" onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>

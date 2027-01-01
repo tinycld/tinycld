@@ -1,6 +1,5 @@
 import type { PreviewProps } from '@tinycld/core/client/file-viewer/types'
 import { DownloadButton } from '@tinycld/core/client/internal/file-viewer/DownloadButton'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type Ref, useEffect, useRef } from 'react'
 import { Platform, Text, View, type ViewInstance } from 'react-native'
@@ -19,7 +18,6 @@ export function PreviewFailure({
     onRetry,
     ...file
 }: PreviewFailureProps) {
-    const touchTarget = useTouchTarget()
     const retryButton = useRef<ViewInstance>(null)
     useEffect(() => {
         // On native, `focus` gives a view the focus of a keyboard, and nobody lost it there
@@ -35,7 +33,6 @@ export function PreviewFailure({
                     // The type of the library says that the ref gets the props, and it gets the view
                     ref={retryButton as unknown as Ref<never>}
                     variant="outline"
-                    className={touchTarget}
                     onPress={onRetry}
                 >
                     <ButtonText>Try again</ButtonText>

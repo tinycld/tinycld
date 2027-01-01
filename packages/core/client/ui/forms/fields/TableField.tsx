@@ -955,7 +955,6 @@ function FirstKindButton({
     // The button itself is the focus target: Android gives the cursor to no plain box around it
     const buttonRef = table.refFor(ADD_BUTTON)
     const owner = useScopeOwner() ?? undefined
-    const target = useFingerTarget()
     const onPress = () => table.addAfterFocused(kind.key)
     const testID = `${base.ids}-add`
     if (kind.shortcut) {
@@ -974,7 +973,6 @@ function FirstKindButton({
                 onPress={onPress}
                 variant="outline"
                 size="sm"
-                className={target}
                 scopeOwner={owner}
                 testID={testID}
             />
@@ -987,7 +985,6 @@ function FirstKindButton({
             onPress={onPress}
             variant="outline"
             size="sm"
-            className={target}
             testID={testID}
         >
             <ButtonIcon as={Plus} />
@@ -1007,7 +1004,6 @@ function MoreKindsMenu({
     kinds: HostRowKind[]
 }) {
     const [isOpen, setOpen] = useState(false)
-    const target = useFingerTarget()
     if (kinds.length === 0) return null
     const keyText = (kind: HostRowKind) =>
         kind.shortcut ? formatHint(kind.shortcut).text : undefined
@@ -1023,7 +1019,7 @@ function MoreKindsMenu({
     ))
     const items = isOpen ? rows : null
     const trigger = (
-        <Button variant="outline" size="sm" className={target} testID={`${base.ids}-add-more`}>
+        <Button variant="outline" size="sm" testID={`${base.ids}-add-more`}>
             <ButtonText>Add…</ButtonText>
         </Button>
     )

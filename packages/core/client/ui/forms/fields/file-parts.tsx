@@ -45,7 +45,6 @@ interface PickButtonProps {
 }
 
 export function PickButton({ buttonRef, isVisible = true, multiple, ...props }: PickButtonProps) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     const { isDisabled, onPress, testID, accessibilityLabel: label } = props
     const action = multiple ? 'Add files' : 'Choose file'
@@ -55,7 +54,7 @@ export function PickButton({ buttonRef, isVisible = true, multiple, ...props }: 
             ref={buttonRef as unknown as Ref<never>}
             variant="outline"
             size="sm"
-            className={`self-start ${target}`}
+            className="self-start"
             onPress={onPress}
             isDisabled={isDisabled}
             testID={testID}
@@ -143,7 +142,6 @@ interface UploadStatusProps {
 
 /** A bar and Cancel on web. A native upload tells nothing until it ends (G20). */
 export function UploadStatus({ isVisible, part, label, onCancel, testID }: UploadStatusProps) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     if (Platform.OS !== 'web') return <Text className="text-muted-foreground py-1">Uploading…</Text>
     const percent = Math.round(part * 100)
@@ -159,23 +157,15 @@ export function UploadStatus({ isVisible, part, label, onCancel, testID }: Uploa
             >
                 <View className="h-full bg-primary" style={{ width: `${percent}%` }} />
             </View>
-            <CancelUpload onCancel={onCancel} testID={testID} className={target} />
+            <CancelUpload onCancel={onCancel} testID={testID} />
         </View>
     )
 }
 
-function CancelUpload({
-    onCancel,
-    testID,
-    className,
-}: {
-    onCancel?: () => void
-    testID: string
-    className: string
-}) {
+function CancelUpload({ onCancel, testID }: { onCancel?: () => void; testID: string }) {
     if (!onCancel) return null
     return (
-        <Button variant="ghost" size="sm" onPress={onCancel} testID={testID} className={className}>
+        <Button variant="ghost" size="sm" onPress={onCancel} testID={testID}>
             <ButtonText>Cancel</ButtonText>
         </Button>
     )

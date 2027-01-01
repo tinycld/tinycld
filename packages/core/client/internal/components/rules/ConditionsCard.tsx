@@ -18,7 +18,6 @@ import {
     setTopMatch,
 } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { CatalogTrigger } from '@tinycld/core/shared/internal/lib/automation/api'
 import { useState } from 'react'
@@ -44,7 +43,6 @@ export function ConditionsCard(props: ConditionsCardProps) {
 
 /** For conditions of another form, such as those of a newer version: a save must not lose them. */
 function UnreadConditions({ form }: { form: RuleForm }) {
-    const touchTarget = useTouchTarget()
     return (
         <RuleCard title="IF">
             <Text className="text-sm text-foreground">
@@ -57,7 +55,7 @@ function UnreadConditions({ form }: { form: RuleForm }) {
             <Button
                 variant="outline"
                 size="sm"
-                className={`self-start ${touchTarget}`}
+                className="self-start"
                 onPress={() => form.setConditions({ match: 'all', groups: [] })}
                 testID="rule-replace-conditions"
             >

@@ -4,7 +4,6 @@ import { PageHeading } from '@tinycld/core/client/components/PageHeading'
 import { SetupTabs } from '@tinycld/core/client/components/setup/wizard/SetupTabs'
 import { useFormRow } from '@tinycld/core/client/internal/lib/forms/use-form-row'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { usePublication } from '@tinycld/core/client/internal/lib/web-forms/use-publication'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { type FormHost, useFormHosts } from '@tinycld/core/client/lib/forms/use-form-hosts'
@@ -170,7 +169,6 @@ interface HeaderProps {
 }
 
 function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: HeaderProps) {
-    const target = useFingerTarget()
     return (
         <View className="flex-row items-center gap-3 p-5 pb-2">
             <BackArrow onPress={onBack} />
@@ -178,13 +176,7 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
                 {title}
             </PageHeading>
             <HelpIcon topic="core:forms" />
-            <Button
-                variant="outline"
-                size="sm"
-                className={target}
-                onPress={onPreview}
-                testID="form-preview"
-            >
+            <Button variant="outline" size="sm" onPress={onPreview} testID="form-preview">
                 <ButtonText>Preview</ButtonText>
             </Button>
             <ShortcutButton
@@ -192,7 +184,6 @@ function EditorHeader({ title, isDirty, isSaving, onBack, onPreview, onSave }: H
                 shortcut={{ keys: '$mod+s', scope: 'compose', allowInInputs: true }}
                 serverAction
                 size="sm"
-                className={target}
                 onPress={onSave}
                 isDisabled={!isDirty || isSaving}
                 testID="form-save"

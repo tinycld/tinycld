@@ -120,7 +120,6 @@ interface GroupRowProps {
 
 function GroupRow({ id, name, description, onAdd }: GroupRowProps) {
     const iconColor = useThemeColor('muted-foreground')
-    const touchTarget = useTouchTarget()
     return (
         <View
             testID={`group-picker-row-${id}`}
@@ -136,7 +135,6 @@ function GroupRow({ id, name, description, onAdd }: GroupRowProps) {
             <ServerActionButton
                 size="sm"
                 variant="outline"
-                className={touchTarget}
                 accessibilityLabel={`Add ${name}`}
                 onPress={onAdd}
             >
