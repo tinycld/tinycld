@@ -3957,6 +3957,21 @@ The lint and `scripts/spec-rules.mjs` refuse the first four. A case that is perm
 - For each spec of the app: `tests/e2e/helpers.ts`. Users and links that need the admin API: `tests/e2e/harness/accounts.ts`.
 - A file that a spec imports cannot reach `react-native` or `one`.
 
+**The size for a finger.** A phone on its side and a tablet have the wide layout and a finger, so a phone viewport alone does not show a small button. For the list, the detail page, the form and the dialogs of your feature, give each button to `expectTouchSize`, in a spec with `hasTouch: true`:
+
+```ts
+import { expectTouchSize, login, test } from '@tinycld/core/e2e-helpers'
+
+test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true })
+
+test('each button of the orders is 44 px high', async ({ page, server }) => {
+    await login(page, { startAt: `${server.url}/widgets` })
+    await expectTouchSize(page.getByTestId('order-new'))
+})
+```
+
+A small button gets the size from `useTouchTarget` (see "A small button is 44 px for a finger").
+
 **The config of a feature.** The specs and unit tests of a feature run with the configs of the app root, so a feature needs none. A tool that wants a config in the directory of the feature gets this file:
 
 ```ts
@@ -4967,7 +4982,7 @@ ferrobase-optional.d.ts
 ```
 
 - **The step "files of the features" of `pnpm run check` reads the files of each feature** (`scripts/feature-files.mjs`). It refuses a `tsconfig.json` or a `tests/tsconfig.json` that is not the one above. It refuses a `.gitignore` without a line above, or with a later `!` line that takes one back, and a committed file of those lines. It refuses a Go file, `pb-migrations/`, `pb-hooks/` and an import of `pbtsdb` or `pocketbase`. A Go file in `cli/` is permitted: the command line of a feature can stay in Go until G34.
-- **Libraries in the `package.json` of a feature.** Do not name a library that the root `package.json` pins in `dependencies`, `devDependencies` or `optionalDependencies`. In `peerDependencies`, give it `"*"`. Give each other library an exact version, in all four fields: `1.2.3`, `npm:name@1.2.3` or `github:owner/repo#<commit of 40 characters>`. A `@tinycld/*` name is a member of the workspace, and has no such rule.
+- **Libraries in the `package.json` of a feature.** Do not name a library that the root `package.json` pins in `dependencies`, `devDependencies` or `optionalDependencies`. In `peerDependencies`, give it `"*"`. Give each other library an exact version, in all four fields: `1.2.3`, `npm:name@1.2.3` or `github:owner/repo#<commit of 40 characters>`. A `@tinycld/*` name is a member of the workspace, and has no such rule. In the text of your PR, name each npm package that the server code or the shared code of the feature imports.
 - **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
 - `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
