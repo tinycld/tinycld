@@ -19,16 +19,19 @@ describe('the registry', () => {
         typeof import('@tinycld/core/server/internal/addressbook/entries')
     let registry: Registry
     const warn = vi.fn()
+    // The read that fails in a wrong place
+    const checkPlace = vi.fn(async () => {})
 
     // The list is made one time for each start of the server code
     beforeEach(async () => {
         vi.resetModules()
         warn.mockReset()
+        checkPlace.mockReset()
         registry = {
             ...(await import('@tinycld/core/server/addressbook')),
             ...(await import('@tinycld/core/server/internal/addressbook/entries')),
         }
-        registry.setAddressLog({ warn })
+        registry.setAddressCore({ log: { warn }, checkPlace })
     })
 
     const answers = (answer: boolean) => vi.fn(async () => answer)
@@ -36,6 +39,42 @@ describe('the registry', () => {
         vi.fn(async (_userId: string, email: string): Promise<boolean> => {
             throw Object.assign(new TypeError(`no row for ${email}`), { code: 'busy' })
         })
+
+    const failure = (code: string) => Object.assign(new Error('refused'), { code })
+    const ask = (email = 'ada@example.com') => registry.isKnownAddress('user-1', email)
+
+    test('a wrong place throws, also with no package and with no address', async () => {
+        checkPlace.mockRejectedValue(failure('unavailable_here'))
+        await expect(ask()).rejects.toMatchObject({ code: 'unavailable_here' })
+        await expect(ask('')).rejects.toMatchObject({ code: 'unavailable_here' })
+    })
+
+    test('the `unavailable_here` of a lookup is thrown again', async () => {
+        registry.provideAddressLookup('widgets', async () => {
+            throw failure('unavailable_here')
+        })
+        await expect(ask()).rejects.toMatchObject({ code: 'unavailable_here' })
+    })
+
+    test('another failure of the read of core gives null and one log line', async () => {
+        const lookup = answers(true)
+        registry.provideAddressLookup('widgets', lookup)
+        checkPlace.mockRejectedValue(failure('server_busy'))
+        await expect(ask()).resolves.toBeNull()
+        expect(warn).toHaveBeenCalledExactlyOnceWith('addressbook.lookup', expect.any(String), {
+            package: 'core',
+            error: 'Error',
+            code: 'server_busy',
+        })
+        expect(lookup).not.toHaveBeenCalled()
+    })
+
+    test('a provide after the first read is refused', async () => {
+        await ask()
+        expect(() => registry.provideAddressLookup('widgets', answers(true))).toThrow(
+            'widgets: give the lookup while the server code loads'
+        )
+    })
 
     test('with no package the answer is null', async () => {
         await expect(registry.isKnownAddress('user-1', 'ada@example.com')).resolves.toBeNull()
@@ -132,14 +171,30 @@ provideAddressLookup('widgets', async (userId, email) => {
 
 // `gadgets` asks, from each kind of place
 const ASKER = `
-import { db, hooks, jobs, routes, rpc } from 'ferrobase:server'
+import { db, hooks, jobs, log, routes, rpc } from 'ferrobase:server'
 import { isKnownAddress } from '@tinycld/core/server/addressbook'
 
-const textOf = async (userId, email) => String(await isKnownAddress(userId, email))
+const textOf = async (userId, email) => {
+    try {
+        return String(await isKnownAddress(userId, email))
+    } catch (error) {
+        return 'threw ' + error.code
+    }
+}
 
 // The rows with a colon are answers: they must not ask again
 const isAnswer = record => String(record.answer).includes(':')
 
+// A guard and a beforeCommit hook cannot set a field, so they write the answer in the log
+const logAnswer = async (place, record) => {
+    if (!record.email.startsWith(place + '@')) return
+    log.warn('asker.place', 'asked', { place, answer: await textOf(record.owner, record.email) })
+}
+
+hooks.guard('gadgets/questions', 'create', async ({ values }) => logAnswer('guard', values))
+hooks.beforeCommit('gadgets/questions', async ({ changes }) => {
+    for (const change of changes) await logAnswer('commit', change.record)
+})
 hooks.before('gadgets/questions', 'create', async ({ record }) => {
     if (!isAnswer(record)) record.answer = await textOf(record.owner, record.email)
 })
@@ -168,7 +223,10 @@ function addPackage(app: ScratchApp, name: string, collectionName: string, serve
     app.run(['migrate', 'generate', '--package', name, '--name', 'init'])
 }
 
-describe('in a server', () => {
+describe.each([
+    { books: 'with an address book', hasBook: true, known: 'true' },
+    { books: 'with no address book', hasBook: false, known: 'null' },
+])('in a server $books', ({ hasBook, known }) => {
     let app: ScratchApp
     let server: TestServer
     let directory: string
@@ -178,12 +236,13 @@ describe('in a server', () => {
         directory = mkdtempSync(join(tmpdir(), 'tinycld-addressbook-'))
         app = makeScratchApp({})
         addPage(app)
-        addPackage(app, 'widgets', 'entries', BOOK)
+        if (hasBook) addPackage(app, 'widgets', 'entries', BOOK)
         addPackage(app, 'gadgets', 'questions', ASKER)
         server = await startWithLog(directory, binary =>
             startServer({ app: app.dir, env: 'test', binary })
         )
         member = await testClients(server).signIn('member')
+        if (!hasBook) return
         await insert(member, 'widgets/entries', {
             id: newId(),
             email: 'ada@example.com',
@@ -211,26 +270,32 @@ describe('in a server', () => {
         })
         await untilPasses(async () => {
             const answers = (await rows(member, 'gadgets/questions')).map(row => row.answer)
-            expect(answers).toEqual(expect.arrayContaining(['after:true', 'job:true']))
+            expect(answers).toEqual(expect.arrayContaining([`after:${known}`, `job:${known}`]))
         })
     })
 
-    // The `db` of a module is not there, so the lookup fails. A change here changes the recipe and the comments.
-    test('a route and a function get null, and the log has no address', async () => {
-        await expect(ask('ada@example.com')).resolves.toBe('null')
+    // The `db` of a module is not there in these places. A change here changes the recipe and the comments.
+    test('a route and a function throw', async () => {
+        await expect(ask('ada@example.com')).resolves.toBe('threw unavailable_here')
         await expect(
             member.connection.call('gadgets.ask', { email: 'ada@example.com' })
-        ).resolves.toBe('null')
-        const lines = linesOf(directory, 'addressbook.lookup')
-        expect(lines.length).toBeGreaterThan(0)
-        expect(lines.join('\n')).not.toContain('ada@')
+        ).resolves.toBe('threw unavailable_here')
     })
 
-    test('a `before` hook gets null', async () => {
+    test('a `before` hook throws', async () => {
         const email = 'before@example.com'
         const id = newId()
         await insert(member, 'gadgets/questions', { id, email, owner: member.id })
         const all = await rows(member, 'gadgets/questions')
-        expect(all.find(row => row.id === id)?.answer).toBe('null')
+        expect(all.find(row => row.id === id)?.answer).toBe('threw unavailable_here')
+    })
+
+    test.each(['guard', 'commit'])('a hook that sets no field throws: %s', async place => {
+        const email = `${place}@example.com`
+        await insert(member, 'gadgets/questions', { id: newId(), email, owner: member.id })
+        await untilPasses(async () => {
+            const lines = linesOf(directory, 'asker.place', place)
+            expect(lines.join('\n')).toContain('threw unavailable_here')
+        })
     })
 })

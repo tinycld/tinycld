@@ -3248,13 +3248,13 @@ provideAddressLookup('widgets', async (userId, email) => {
 
 - `email` is in lower case, with no white space at its ends. So the field holds lower case addresses, or the lookup ignores the case.
 - `db` has full authority, so the lookup reads only what `userId` owns or may read.
-- One package gives one lookup. A second call stops the load.
+- One package gives one lookup. A second call stops the load, and so does a call after the first `isKnownAddress`.
 
 **Ask.** `const known = await isKnownAddress(userId, email)`.
 
 - `true`: an address book of a package has it. `false`: each one answered, and none has it.
-- `null`: no package keeps an address book, the address is empty, or a lookup failed and no other one has it. It is not "no".
-- **Call it only in a job or an `after` hook.** A lookup reads with the `db` of its own package. In a `before` hook, a route or a function, that `db` throws `unavailable_here`, so the answer is `null` and the log has a line `addressbook.lookup`. The line names the package and the kind of the error, and no address. From a route or a function, enqueue a job.
+- `null`: no package keeps an address book, the address is empty, or a lookup failed and no other one has it. It is not "no". A failure puts a line `addressbook.lookup` in the log, which names the package and the kind of the error, and no address.
+- **Call it only in a job or an `after` hook.** A lookup reads with the `db` of its own package. In a guard, a `before` or `beforeCommit` hook, a route or a function, that `db` is not there: `isKnownAddress` throws `unavailable_here`, also when no package gave a lookup. From a route or a function, start a job.
 
 **Give the suggestions.** An entry of the slot `core.contactSuggestions` is a component that reads the address book and calls `children` with what fits `text`:
 

@@ -1,6 +1,6 @@
 // The suggestions of a recipient field come from the package that keeps an address book, through the slot
-// `core.contactSuggestions`. `searchalphastub` gives the entry, and its landing page shows it. `core-layout` and the
-// builds have the app with no such package.
+// `core.contactSuggestions`. `searchalphastub` gives the entry, and its landing page shows it. No page of core uses
+// `ContactSuggestions`, so no test draws it with no such package.
 import { expect, test } from './harness/test'
 import { login, navigateToPackage } from './helpers'
 

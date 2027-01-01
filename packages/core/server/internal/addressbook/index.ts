@@ -1,4 +1,9 @@
-import { log } from 'ferrobase:server'
-import { setAddressLog } from '@tinycld/core/server/internal/addressbook/entries'
+import { db, log } from 'ferrobase:server'
+import { setAddressCore } from '@tinycld/core/server/internal/addressbook/entries'
 
-setAddressLog(log)
+setAddressCore({
+    log,
+    async checkPlace() {
+        await db.find('core/settings', { limit: 1, fields: ['id'] })
+    },
+})
