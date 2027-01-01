@@ -18,7 +18,8 @@ const FAULT_LINE = /^(error|thread '|Caused by)|panicked at/
 
 const clean = (text: string) =>
     text
-        .replace(/[^\s"'<>]+@[^\s"'<>]+/g, '(address)')
+        // With a dot in the domain, so that the name of a package stays
+        .replace(/[\w.+=-]+@[\w-]+(\.[\w-]+)+/g, '(address)')
         .replace(/(token|secret|password|key)=\S+/gi, '$1=(left out)')
         .replace(/[A-Za-z0-9_-]{24,}/g, '(left out)')
         .slice(0, MOST_LINE_LENGTH)
