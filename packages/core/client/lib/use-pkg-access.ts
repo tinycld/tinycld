@@ -1,7 +1,7 @@
 import { useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
-import type { AccessLevel } from '@tinycld/core/shared/internal/lib/package-access'
+import type { AccessLevel, PackageGrant } from '@tinycld/core/shared/internal/lib/package-access'
 
-export type { AccessLevel }
+export type { AccessLevel, PackageGrant }
 
 export interface PkgAccessResult {
     access: AccessLevel
@@ -22,3 +22,12 @@ export function usePkgAccessResult(pkg: string): PkgAccessResult {
 }
 
 export const usePkgAccess = (pkg: string): AccessLevel => usePkgAccessResult(pkg).access
+
+/**
+ * As `usePkgAccess`, with `shared` for a guest with no row: this user can use what people shared with them. Give them
+ * no control that makes a thing of their own, and show the other write controls by the role of each share. A package
+ * that gives `ofShares` to `guardPackageWrites` uses this.
+ */
+export function usePkgGrant(pkg: string): PackageGrant {
+    return useAccessFacts().grantIn(pkg)
+}

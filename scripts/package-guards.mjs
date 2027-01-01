@@ -15,7 +15,10 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { collectionsOf } from './core-isolation.mjs'
 import { outDirsOf } from './out-dirs.mjs'
+import { hasSlot } from './package-terms.mjs'
 import { importedNames, inert } from './server-stub.mjs'
+
+const SLOT = 'core.guestShares'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BUILD_DIR = resolve(APP_DIR, outDirsOf(APP_DIR).build)
@@ -126,6 +129,71 @@ async function refusesReader(run, pkg) {
     }
 }
 
+const GUEST = 'the-guest'
+
+/** A guest with no row, and a database with nothing else in it. */
+const emptyDb = {
+    get: async address => (address === 'users' ? { role: 'guest', disabled: false } : null),
+    getMany: async () => [],
+    find: async () => [],
+    aggregate: async () => [],
+}
+
+/** Each field is the id of the guest, so that a function that trusts a field of the row says so. */
+const probeRow = isThere => {
+    const field = { value: GUEST, configurable: true, enumerable: true, writable: true }
+    const getOwnPropertyDescriptor = () => (isThere ? field : undefined)
+    const traps = { get: () => GUEST, has: () => isThere, getOwnPropertyDescriptor }
+    return new Proxy({ id: GUEST }, traps)
+}
+
+/** The answer of the guard for the guest and one row: `undefined` when it lets the write pass. */
+async function refusalOf({ run, operation }, row) {
+    const values = { create: row, update: {}, delete: null }[operation]
+    const old = operation === 'create' ? null : row
+    try {
+        await run({ user: { id: GUEST }, db: emptyDb, values, old })
+    } catch (error) {
+        return error
+    }
+}
+
+/** What is wrong with a share function of this guard, if something is: with no data, nothing is shared. */
+async function shareFault(guard) {
+    const { operation } = guard
+    const permits = `its share function of ${operation} permits a guest with no share`
+    const error = await refusalOf(guard, probeRow(true))
+    if (error === undefined) return permits
+    if (error.code !== 'package_no_access') {
+        return `its share function of ${operation} fails over an empty database: ${error.message}`
+    }
+    // For a function that asks if a field is there: with almost no field, then with fields that `in` does not see. A
+    // failure here also refuses
+    for (const row of [{ id: GUEST }, probeRow(false)]) {
+        if ((await refusalOf(guard, row)) === undefined) return permits
+    }
+}
+
+async function shareProblems(name, hasShareSlot) {
+    const shares = recordOf(name).guards.filter(guard => guard.run.hasShare)
+    const problems = []
+    for (const guard of shares) {
+        const fault = await shareFault(guard)
+        if (fault) problems.push(`${guard.address}: ${fault}`)
+    }
+    if (shares.length > 0 && !hasShareSlot) {
+        problems.push(
+            `${name}: it gives ofShares to guardPackageWrites, and its manifest gives nothing to the slot '${SLOT}'. The app would stay closed to a guest`
+        )
+    }
+    if (shares.length === 0 && hasShareSlot) {
+        problems.push(
+            `${name}: its manifest gives to the slot '${SLOT}', and it gives no ofShares to guardPackageWrites. A guest would see an app with nothing to do`
+        )
+    }
+    return problems
+}
+
 /** `open` for a collection that a user with read-only access can write in. */
 async function stateOf(address, pkg) {
     const refusing = []
@@ -157,7 +225,7 @@ function problemOf(address, state, reasons) {
 }
 
 /** `entry` is the built server module of the package. It is absent for a package with no server code. */
-export async function guardProblems({ name, collections, entry }) {
+export async function guardProblems({ name, collections, entry, hasShareSlot = false }) {
     recorded.delete(name)
     const module = entry === undefined ? {} : await import(pathToFileURL(entry).href)
     const { unguardedCollections: reasons = {} } = module
@@ -171,7 +239,7 @@ export async function guardProblems({ name, collections, entry }) {
         if (addresses.includes(address)) continue
         problems.push(`${address}: unguardedCollections names it, and the schema does not have it`)
     }
-    return problems
+    return [...problems, ...(await shareProblems(name, hasShareSlot))]
 }
 
 async function main(names) {
@@ -184,6 +252,7 @@ async function main(names) {
             name,
             collections: collectionsOf(name),
             entry: built && join(BUILD_DIR, built.entry),
+            hasShareSlot: hasSlot(join(APP_DIR, 'packages', name), SLOT),
         })
         for (const problem of problems) console.log(problem)
         if (problems.length > 0) process.exitCode = 1

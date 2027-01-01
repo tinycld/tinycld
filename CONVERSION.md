@@ -2315,7 +2315,7 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 
 ## Package access
 
-An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
+An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest with no row can use only what people shared with them (see "A guest with no row" below), and a row gives a guest a level as for a member. Tests: `packages/core/server/org-pkgaccess.test.ts`, `packages/core/server/guest-default.test.ts`.
 
 **Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them:
 
@@ -2355,6 +2355,52 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
 
+### A guest with no row: the share is the grant
+
+A guest for whom no admin set a level can use what a member shared with them, with the right of that share. They see nothing else and make nothing of their own. This is for a package with shares that have roles. A package with no shares does nothing: it stays closed to such a guest.
+
+A package with shares gives a **share function** for each write that a share can permit:
+
+```ts
+const isEditor = async (board: unknown, { user, db }) => { /* a share of the board for this user, with a role that writes */ }
+
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/boards', 'widgets/cards'], {
+    ofShares: {
+        'widgets/boards': { update: (board, context) => isEditor(board.id, context) },
+        'widgets/cards': {
+            create: (card, context) => isEditor(card.board, context),
+            update: (card, context) => isEditor(card.board, context),
+            delete: (card, context) => isEditor(card.board, context),
+        },
+    },
+})
+```
+
+- A write with no function is refused. Only `true` passes, and an error refuses. The rules of the collection run as before.
+- The function runs for the row before the write and for the row after it. So a guest cannot move a row into a share or out of one.
+- It gets the row and `{ user, db }`. `db` reads with the rights of the user. It runs only for a guest with no row.
+- The row of a create has only the fields that the user sent. A read of a field that the row does not have throws, and the write is refused. For a field that can be absent, ask `'field' in row` first, and refuse when it is not there. A `null` is a value: never put one in a query as the id of a share. Do not copy the row: a read of a copy does not throw.
+- It reads the data from before the write. So in one batch, a guest cannot make a container and then a row in it. A share that ends while a write is on its way can still let that write pass, as a change of the level can.
+- The manifest gives `'core.guestShares'` a module with `export default true satisfies GuestShares` (`@tinycld/core/client/lib/members/guest-shares`). The app then opens the package for such a guest. With nothing shared, the package shows its empty state.
+- `pnpm run check` fails for a package with one half, and for a function that gives `true` over an empty database.
+- Code with full authority names the share itself: `requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'widgets', () => isEditor(board, { user: ctx.user, db: ctx.db }))`. Without the last argument, a guest with no row is refused.
+- `packageAccessOf` and `usePkgAccess` still give `none` for such a guest, so code that does not ask stays closed. `packageGrantOf` and `usePkgGrant` give `shared`.
+
+**The checklist of a lane with shares:**
+
+- `ofShares` names each write that needs a share with a role that writes. No function has an arm that is true for everybody, or for the owner of a row alone when a guest can make such a row.
+- Never name the create of a thing of its own (a top container), a member, a share, a link or a setting.
+- Server tests with a guest with no row, for each collection and operation: no share is refused, a viewer is refused, an editor passes, and a move to a place that is not shared is refused.
+- The same tests for each path with its own code: routes, jobs, DAV, WebDAV, file replacement, snapshots, restores, new documents, and system writes of a Rust peer.
+- A rule that refuses each guest (`notGuest`) must take the share in place of the role.
+- The screens use `usePkgGrant`: with `shared`, there is no "New …" control, and each write control follows the role of the share. This is also true for what the package gives to core, such as slot entries: an open package gives them to such a guest. A slot entry asks `usePkgGrant` of its own package. Core hides the settings screens of the package from such a guest, also the `account-…` ones.
+
+**Owner rules, for each package:**
+
+- A guest never gets a managing role of a shared thing: no admin of a book, no Manager of a calendar.
+- A guest makes no shares and no links.
+- A new item that a guest makes in a shared container belongs to the owner of the top container of that share, and its storage counts for that owner.
+
 ### The reads
 
 A user with a row of the level `none` must read nothing of the package: by sync, by DAV, and through `ctx.db` and `db.as(user)`. All of these use the read rules. So each read rule of the package has the term `mayReadPackage`. Test: `packages/core/server/package-level.test.ts`.
@@ -2374,12 +2420,12 @@ What each person gets:
 |---|---|---|
 | Owner or admin, with or with no row | yes | as the rule says |
 | Member with no row | yes | as the rule says |
-| Guest with no row | no | as the rule says: a record shared with them stays readable |
+| Guest with no row | only what a share function permits | as the rule says: a record shared with them stays readable |
 | Guest with the row `full` | yes | as the rule says |
 | Member or guest with the row `readonly` | no | as the rule says |
 | Member or guest with the row `none` | no | nothing |
 
-- So a guest with no row differs: they cannot write, but they read what a rule gives them, as before this term. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
+- So a guest with no row differs: they read what a rule gives them, as before this term, and they write only what a share function permits. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
 - The term only takes away. It is true for a user who is not signed in, so it is no rule by itself. Use it with `and`.
 - It reads the rows of the name that you give, and asks no list of the installed packages. A wrong name refuses nobody, so take care that it is the name in the manifest.
 - A read of your collections by another package (a peer, through `db.as(user)`) runs your rules: a user with the level `none` in your package sees nothing there too, also with `full` in that package.
