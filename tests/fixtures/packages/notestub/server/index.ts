@@ -26,8 +26,7 @@ provideNotificationKinds('notestub', [
 const notifications = bindNotifications({ jobs, log, newId, push }, 'notestub')
 
 const TITLE_MAX = 200
-/** The notes and the reports of one read. */
-const NOTES_PART = 500
+/** The reports of one read. */
 const REPORTS_PART = 500
 
 // A text field of the schema has no maximum
@@ -95,26 +94,6 @@ hooks.offboard.before(async ({ user, to, self, db }) => {
     }
     // The dialog leaves out a count that is zero
     return { keysHandedOver: keys, draftsClosed: 0 }
-})
-
-// A guest can neither read nor change a note, so nobody could manage the notes of one. The manager who removes the
-// leaver gets them, also those that the guest has from an earlier time.
-hooks.offboard(async ({ to, actor, db }) => {
-    if (to?.role !== 'guest') return
-    if (actor === null) throw reject('no_manager', 'Give the notes to a member.')
-    let notesGivenToYou = 0
-    // Each part moves its notes, so the next read gives the rest
-    for (let isDone = false; !isDone; ) {
-        const notes = await db.find('notestub/notes', {
-            where: { owner: { _eq: to.id } },
-            fields: ['id'],
-            limit: NOTES_PART,
-        })
-        for (const { id } of notes) await db.update('notestub/notes', id, { owner: actor.id })
-        notesGivenToYou += notes.length
-        isDone = notes.length < NOTES_PART
-    }
-    return { notesGivenToYou }
 })
 
 // Core has no screen that makes or shows a report yet. These two act for the caller, with the rules of that user.

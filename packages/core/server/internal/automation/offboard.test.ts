@@ -354,10 +354,10 @@ describe('the rules of a user who is deleted', () => {
         expect(await secretsOf(ids.personal)).toEqual([])
     })
 
-    test.each(['member', 'guest'] as const)('a %s gets no rule of the organization', async role => {
+    test('a member gets no rule of the organization', async () => {
         const leaver = await clients.signIn('admin')
         const ids = await makeEach(leaver)
-        const heir = await clients.signIn(role)
+        const heir = await clients.signIn('member')
         expect(await removeUser(leaver, { to: heir })).toMatchObject(
             counted({
                 personalRulesStopped: 1,

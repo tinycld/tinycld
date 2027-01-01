@@ -1,4 +1,4 @@
-import { hooks, jobs } from 'ferrobase:server'
+import { hooks, jobs, reject } from 'ferrobase:server'
 import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
@@ -11,6 +11,14 @@ import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 // A part of core with rows of a user adds the call of its own function here: see "A part of core" in CONVERSION.md.
 // `db` has full authority: each part says what it skips and why that is safe.
 hooks.offboard(async ({ user, to, actor, self, db }) => {
+    // For each package, also one whose part ran before: the refusal takes the whole delete back (owner decision,
+    // 2027-01-01). A guest gets nothing that a share did not give them
+    if (to?.role === 'guest') {
+        throw reject(
+            'offboard_guest_heir',
+            'A guest cannot get the work of another person. Choose a member, an admin or an owner.'
+        )
+    }
     const remover = self ? await removerOf(user.id, db) : null
     // One start and one limit for all parts
     const deadline = offboardDeadline({ remover, to })
