@@ -36,10 +36,13 @@ pattern block() {
 or {
     // A function between the call and the JSX has its own return, as a handler or a row renderer has
     JsCallExpression(callee = $callee) as $call where {
-        // `Array.from` makes a list of parts only with a second argument, the function
+        // `Array.from` makes a list of parts only with a second argument, the function. A third one is its `this`
         or {
             $callee <: r"(?s).*\.(?:map|flatMap)",
-            $call <: `Array.from($_, $_)`
+            $call <: JsCallExpression(arguments = JsCallArguments(args = $args)) where {
+                $callee <: `Array.from`,
+                $args <: or { [$_, $_], [$_, $_, $_] }
+            }
         },
         $call <: within or { JsxExpressionChild(), JsxExpressionAttributeValue() } as $box,
         $box <: contains $call until or { JsArrowFunctionExpression(), JsFunctionExpression() },
@@ -63,8 +66,9 @@ or {
         JsxExpressionAttributeValue(expression = $expression) where {
             $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
                 or {
-                    and { $yes <: block(), $no <: r"null|undefined" },
-                    and { $no <: block(), $yes <: r"null|undefined" }
+                    // Also in brackets, and with each type assertion after the empty value
+                    and { $yes <: block(), $no <: r"(?s)[(\s]*(?:null|undefined|false)\b(?:[)!\s]|(?:as|satisfies)\s+[\w.<>\[\]|&, ]+)*" },
+                    and { $no <: block(), $yes <: r"(?s)[(\s]*(?:null|undefined|false)\b(?:[)!\s]|(?:as|satisfies)\s+[\w.<>\[\]|&, ]+)*" }
                 }
             }
         }

@@ -477,7 +477,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 - Keep the row of the last dialog in the state after the close. On a phone the dialog is a sheet, which still shows the row and reads `onRestoreFocus` while it slides out.
 - A secret that the answer of a form gives, such as a link or a password, is never in that row. Use `useSecretDialogs` (`use-secret-dialogs.ts` in the same directory): the secret goes away with the dialog and with the page, and an answer that comes after the user left is dropped.
 - A refusal that says that the server has the result already is a success: `not_found` for a delete, `conflict` for a row that must be there one time. `useStagedMutation` has `isDoneBy` for it.
-- A small button is 44 px for a finger, at each width, and stays small for a mouse. Give a `size="sm"` button the classes of `useTouchTarget` (`client/internal/lib/use-touch-target.ts`). `RowAction` and the buttons of `Dialog.Footer` do it already. Do not use the width of the window for this: a phone on its side and a tablet are wide. `hitSlop` has no effect in a browser.
+- A small button is 44 px for a finger, at each width, and stays small for a mouse. Give a `size="sm"` button the classes of `useTouchTarget` (`client/internal/lib/use-touch-target.ts`). `RowAction` and the buttons of `Dialog.Footer` do it already. This hook and `RowAction` are for core only: for a feature, see "The size for a finger". Do not use the width of the window for this: a phone on its side and a tablet are wide. `hitSlop` has no effect in a browser.
 - The message of `rule_denied` and `conflict` is a text for a developer. Give the error your own text before you show it (`explained` in `client/internal/lib/refusals.ts`).
 - For a role that can open the screen but may not read the rows, show one sentence in place of the list.
 - When a row has a list of its own, such as the members of a group, a press on the row opens a `Drawer` (`GroupDrawer.tsx` in `packages/core/client/internal/components/settings/groups/`, with the spec `tests/e2e/groups.spec.ts`). Take the row of the drawer from the live query, so that the drawer closes when another user deletes the row. Put the dialogs of the drawer inside its `DrawerContent`: on a phone, the drawer covers a sheet that is outside it. Give `onRestoreFocus` also to the drawer.
@@ -3957,6 +3957,21 @@ The lint and `scripts/spec-rules.mjs` refuse the first four. A case that is perm
 - For each spec of the app: `tests/e2e/helpers.ts`. Users and links that need the admin API: `tests/e2e/harness/accounts.ts`.
 - A file that a spec imports cannot reach `react-native` or `one`.
 
+**The size for a finger.** A phone on its side and a tablet have the wide layout and a finger, so a phone viewport alone does not show a small button. For the list, the detail page, the form and the dialogs of your feature, give each button to `expectTouchSize`, in a spec with `hasTouch: true`:
+
+```ts
+import { expectTouchSize, login, test } from '@tinycld/core/e2e-helpers'
+
+test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true })
+
+test('each button of the orders is 44 px high', async ({ page, server }) => {
+    await login(page, { startAt: `${server.url}/widgets` })
+    await expectTouchSize(page.getByTestId('order-new'))
+})
+```
+
+The buttons of `Dialog.Footer` have the size already. Core has no public hook for another small button yet: when your check fails on one, ask a lane of core.
+
 **The config of a feature.** The specs and unit tests of a feature run with the configs of the app root, so a feature needs none. A tool that wants a config in the directory of the feature gets this file:
 
 ```ts
@@ -3965,7 +3980,7 @@ export { default } from '@tinycld/core/playwright-config'
 
 `@tinycld/core/vitest-config` is the same for Vitest. Do not merge it with options of your own: its projects have their own `include`, so an `include` of yours has no effect and no error. Start the e2e run in the root of the app: the test server takes its paths from there.
 
-**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. Write the new one of "Types of a feature".
+**Delete the `tsconfig.json` in the root of the feature.** The old one extends `tsconfig.package-base.json` of core, which is only in `legacy/`. Playwright, Vitest and the editor take the nearest `tsconfig.json`, so with the old one no import of `@tinycld/core/*` works. Write the two of "Types of a feature".
 
 **Move an old spec.** `git mv legacy/tests/e2e/<name>.spec.ts tests/e2e/`, change the imports, and change what is different on `v1`. Then remove its row from "Specs that are still in `legacy/`" in `docs/v1/test-harness.md`. Run it before you write the screen, and see it fail for the right reason.
 
@@ -4928,20 +4943,48 @@ A folder below a public one can be closed: `"./client/internal/*": { "types": ".
 
 ### Types of a feature
 
-Each feature has its own TypeScript project, because `ferrobase types` writes there which files its peers export. The project of the app has only the shell and core. Write `packages/<name>/tsconfig.json`, and commit it:
+Each feature has its own TypeScript projects, because `ferrobase types` writes there which files its peers export. The project of the app has only the shell and core. A feature has two projects: one for its code, with no types of Node, and one for its tests, specs and configs, which run in Node.
+
+Write `packages/<name>/tsconfig.json`, and commit it:
 
 ```json
 {
     "extends": ["../../tsconfig.json", "./tsconfig.ferrobase.json"],
     "include": [".", "../../*.d.ts", "../core/ferrobase-slots.ts"],
-    "exclude": ["node_modules", "**/dist"]
+    "exclude": ["node_modules", "**/dist", "tests", "**/*.test.ts", "**/*.test.tsx", "*.config.ts"]
+}
+```
+
+Write `packages/<name>/tests/tsconfig.json` too, also when the feature has no test, and commit it:
+
+```json
+{
+    "extends": ["../../../tsconfig.json", "../tsconfig.ferrobase.json"],
+    "compilerOptions": { "types": ["react", "vite/client", "node"] },
+    "include": ["..", "../../../*.d.ts", "../../core/ferrobase-slots.ts"],
+    "exclude": ["../node_modules", "../**/dist"]
 }
 ```
 
 - `include` has the types of the app that core needs: `className` of the components, and the slots of core. Set no `paths` here: they replace all others.
-- Put `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the feature. They depend on the packages that are present.
+- The second project reads all files of the feature. A test file can thus augment a module that only the code of the feature imports.
+- Put a spec and a helper of a spec in `tests/`, and a config in the root of the feature: the first project leaves these out. In the code of the feature, `process`, `Buffer` and `node:fs` are errors of `tsc`.
+
+`ferrobase types` writes these files, and their text depends on the packages that are present. Put them in the `.gitignore` of the feature, and commit it:
+
+```gitignore
+server/ferrobase-env.d.ts
+server/ferrobase-fields.ts
+server/tsconfig.json
+ferrobase-slots.ts
+tsconfig.ferrobase.json
+ferrobase-optional.d.ts
+```
+
+- **The step "files of the features" of `pnpm run check` reads the files of each feature** (`scripts/feature-files.mjs`). It refuses a `tsconfig.json` or a `tests/tsconfig.json` that is not the one above. It refuses a `.gitignore` without a line above, or with a later `!` line that takes one back, and a committed file of those lines. It refuses a Go file, `pb-migrations/`, `pb-hooks/` and an import of `pbtsdb` or `pocketbase`. A Go file in `cli/` is permitted: the command line of a feature can stay in Go until G34.
+- **Libraries in the `package.json` of a feature.** Do not name a library that the root `package.json` pins in `dependencies`, `devDependencies` or `optionalDependencies`. In `peerDependencies`, give it `"*"`. Give each other library an exact version, in all four fields: `1.2.3`, `npm:name@1.2.3` or `github:owner/repo#<commit of 40 characters>`. A `@tinycld/*` name is a member of the workspace, and has no such rule. In the text of your PR, name each npm package that the server code or the shared code of the feature imports.
 - **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
-- `pnpm run check` runs `tsc` for each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`.
+- `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
 
 ## Imports of core
