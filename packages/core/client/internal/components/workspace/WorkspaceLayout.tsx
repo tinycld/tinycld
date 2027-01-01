@@ -1,5 +1,6 @@
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
 import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
+import { PackageShortcuts } from '@tinycld/core/client/internal/components/CoreShortcuts'
 import { HelpDrawer } from '@tinycld/core/client/internal/components/help/HelpDrawer'
 import { HelpSearchPalette } from '@tinycld/core/client/internal/components/help/HelpSearchPalette'
 import { NotificationDrawer } from '@tinycld/core/client/internal/components/notifications/NotificationDrawer'
@@ -80,6 +81,7 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
             <HelpDrawer />
             <HelpSearchPalette />
             <SearchPalette />
+            <PackageShortcuts />
         </View>
     )
 }

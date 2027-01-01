@@ -34,6 +34,7 @@ export default defineManifest({
             notificationTypes: 'client/lib/notify/notification-types#NotificationTypes',
             notifyEvents: 'client/lib/notify/registry#PackageNotifyEvents',
             previews: 'client/file-viewer/types#PreviewContribution',
+            packageKey: 'client/lib/shortcuts/package-key#PackageKey',
             reportHost: 'client/reports/lib/report-hosts#ReportHostContribution',
             reportPanels: 'client/reports/lib/report-panels#ReportPanelContribution',
             search: 'shared/lib/search/types#SearchContribution',
