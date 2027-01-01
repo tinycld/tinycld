@@ -1081,6 +1081,8 @@ test('the frame loads the pictures of its own attribute a few at a time, in orde
 })
 
 test('the frame asks again for a picture that fails, and ends', async ({ page }) => {
+    // The test moves the clock, so the waits between tries need no real time
+    await page.clock.install()
     await openPage(page)
     const count = { late: 0, dead: 0 }
     await page.context().route('**/late.svg', route => {
@@ -1095,9 +1097,21 @@ test('the frame asks again for a picture that fails, and ends', async ({ page })
     })
     await page.getByLabel('Images at once').fill('1')
     await show(page, `${queued('/dead.svg')}${queued('/late.svg')}`)
+    // Small steps: the wait for a next try starts only after the last one failed
+    await expect
+        .poll(
+            async () => {
+                await page.clock.runFor(250)
+                return { ...count }
+            },
+            { intervals: [50] }
+        )
+        .toEqual({ late: 3, dead: 5 })
     // A picture that does not come gets an empty text, so no mark of a broken image stays
     await expect(documentOf(page).locator('img').first()).toHaveAttribute('alt', '')
     await expect.poll(() => widthsOf(page)).toEqual([0, 10])
+    // Longer than each wait before a next try: no more tries come
+    await page.clock.runFor(10_000)
     expect(count).toEqual({ late: 3, dead: 5 })
 })
 
