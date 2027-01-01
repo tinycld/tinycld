@@ -7,3 +7,4 @@
 @tinycld/core/client/reports/screens/ReportScreen
 @tinycld/core/server/reports/registry
 @tinycld/core/server/reports/slow-rule
+@tinycld/core/shared/lib/money  @tinycld/core/reports/lib/money
