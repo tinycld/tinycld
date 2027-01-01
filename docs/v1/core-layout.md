@@ -27,6 +27,8 @@ In `client/` and `shared/`, the folders below have the names of the old code: `c
 
 **Tests.** A unit test is beside its module, at each place in `client/` and `shared/`: Vitest reads each `*.test.ts` there. A test of more than one module is beside the module that it is about (`client/ui/drawer/escape-in-drawer.test.ts`), or in `client/lib/` when it is about none of them alone (`data-hooks.test.ts`). A test that starts a server is in `server/`. A test needs no line in a list.
 
+**A feature** has its own layout: see "Files of a feature" in `CONVERSION.md`. Its unit tests are in `lib/`, `shared/` and `server/`.
+
 **Pure files that are still in `client/`.** The move left these there, because only client code used them. A lane that needs one in server code moves it to `shared/` in its own PR, with `git mv` and the line in the list: `client/lib/upload-file-types`, `client/lib/user-error`, `client/internal/lib/server-origin`, `client/internal/lib/server-text`, `client/internal/lib/color-themes`, `client/internal/lib/time-limit`, `client/ui/color-picker/palette` and `client/ui/color-picker/normalize-color`. The file then keeps its access: an internal one goes to `shared/internal/lib/`.
 
 These files stay in the root of the package:
