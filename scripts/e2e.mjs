@@ -6,13 +6,15 @@
 // `--skip-build` needs a last build of the same kind: for `app`, with the fixtures or without them.
 import './node-version.mjs'
 import { spawn, spawnSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
+import { filesOfList, shardArgument, shardFiles } from './e2e-shard.mjs'
 import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { outDirsOf } from './out-dirs.mjs'
@@ -39,7 +41,7 @@ export function testCountOf({ status, stdout }) {
     return count === undefined ? undefined : Number(count)
 }
 
-function countTests(project, args) {
+function listTests(project, args) {
     const listed = spawnSync(
         PLAYWRIGHT,
         ['test', '--list', '--pass-with-no-tests', `--project=${project}`, ...args],
@@ -49,7 +51,24 @@ function countTests(project, args) {
     if (count === undefined) {
         throw new Error(`cannot list the specs:\n${listed.stdout}${listed.stderr}`)
     }
-    return count
+    return { count, output: listed.stdout }
+}
+
+/**
+ * The arguments of Playwright for one project. With `--shard`, the specs of this shard are in a test list
+ * (e2e-shard.mjs), and there are no arguments when the shard has no spec of the project.
+ */
+function shardedArguments(project, args) {
+    const { shard, rest } = shardArgument(args)
+    if (!shard) return args
+    const times = JSON.parse(readFileSync(join(APP_DIR, 'scripts/e2e-times.json'), 'utf8'))
+    const { count, output } = listTests(project, rest)
+    const files = shardFiles(filesOfList(output, count), times, shard)
+    console.log(`Shard ${shard.index} of ${shard.total}: ${files.length} spec files of ${project}`)
+    if (files.length === 0) return undefined
+    const list = join(mkdtempSync(join(tmpdir(), 'tinycld-shard-')), 'tests.txt')
+    writeFileSync(list, `${files.join('\n')}\n`)
+    return [...rest, `--test-list=${list}`]
 }
 
 /** The packages in packages/ that are no fixture: with one, the app is not without a package. */
@@ -62,7 +81,8 @@ function features() {
 
 /** The projects to run. With no spec in any, `app` runs, so that Playwright says that it found none. */
 function projectsOf(args) {
-    const found = Object.keys(BUILDS).filter(project => countTests(project, args) > 0)
+    const { rest } = shardArgument(args)
+    const found = Object.keys(BUILDS).filter(project => listTests(project, rest).count > 0)
     const [feature] = features()
     if (feature !== undefined && found.includes('alone')) {
         console.log(`No specs of the app with no package: it has packages/${feature}.`)
@@ -117,7 +137,9 @@ async function runProject(project, { args, isBuilt, hasFixtures }) {
     if (!isBuilt && !(await build(project, hasFixtures))) return 1
     // The build does not let a signal arrive. This does, before a long run starts.
     await setImmediate()
-    return isStopped ? 1 : runPlaywright(project, playwrightArguments(args))
+    if (isStopped) return 1
+    const own = shardedArguments(project, playwrightArguments(args))
+    return own ? runPlaywright(project, own) : 0
 }
 
 /** The type files after the links are gone, so that the next command does not read those of the fixtures. */
