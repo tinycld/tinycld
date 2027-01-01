@@ -29,6 +29,7 @@ const setup = vi.hoisted(() => ({
     areStepsReady: true,
     state: null as unknown,
     branding: { branding: null as unknown, isReady: true, isError: false, retry: () => {} },
+    people: { data: undefined as unknown[] | undefined, isReady: true, isError: false },
     update: vi.fn(),
     push: vi.fn(),
     access: 'ready' as 'loading' | 'failed' | 'ready',
@@ -72,7 +73,7 @@ vi.mock('@tinycld/core/client/internal/lib/use-org-branding', () => ({
 }))
 vi.mock('@tinycld/core/client/internal/lib/closed-packages', () => ({ useOpenApps: () => [] }))
 vi.mock('@tinycld/core/client/internal/lib/members/use-members', () => ({
-    useMemberRows: () => ({ data: undefined }),
+    useMemberRows: () => setup.people,
 }))
 
 function Fields({ next }: SetupStepProps) {
@@ -103,6 +104,7 @@ beforeEach(() => {
     setup.retryAccess.mockClear()
     Object.assign(setup.branding, { branding: null, isReady: true, isError: false })
     Object.assign(setup.role, { isReady: true, isError: false, isAdmin: true, isOwner: true })
+    Object.assign(setup.people, { data: [{}], isReady: true, isError: false })
     setup.update.mockReset().mockImplementation(async change => {
         setup.state = change((setup.state as WizardState | null) ?? newWizardState('now'))
     })
@@ -233,6 +235,27 @@ describe('the end', () => {
         expect(setup.state).toHaveProperty('completedAt')
         rerender(open('done'))
         expect(setup.target).toBe('/a')
+    })
+
+    it.each([
+        ['loads', { data: undefined, isReady: false, isError: false }],
+        ['fails', { data: undefined, isReady: false, isError: true }],
+    ])('says nothing of the people while their read %s, and opens the app', async (_what, people) => {
+        setup.state = newWizardState('now')
+        Object.assign(setup.people, people)
+        render(open('done'))
+        const { textContent } = screen.getByTestId(SETUP_DONE_TEST_ID)
+        expect(textContent).toContain('You can change each of these choices')
+        expect(textContent).not.toContain('Your organization has')
+        await act(async () => press())
+        expect(setup.state).toHaveProperty('completedAt')
+    })
+
+    it('counts one person as one', () => {
+        setup.state = newWizardState('now')
+        render(open('done'))
+        const { textContent } = screen.getByTestId(SETUP_DONE_TEST_ID)
+        expect(textContent).toContain('Your organization has 1 person.')
     })
 
     it('is not written by an admin, and the app opens', async () => {
