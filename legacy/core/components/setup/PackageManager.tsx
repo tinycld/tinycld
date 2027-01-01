@@ -1,6 +1,5 @@
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import { SortableDragHandle, SortableList } from '@tinycld/core/components/SortableList'
 import { PB_SERVER_ADDR } from '@tinycld/core/lib/config'
 import { captureException, handleMutationErrorsWithForm } from '@tinycld/core/lib/errors'
 import { mutation, useMutation } from '@tinycld/core/lib/mutations'
@@ -10,7 +9,6 @@ import { enabledStatusFor } from '@tinycld/core/lib/setup/set-package-enabled'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Button, ButtonIcon, ButtonText, ServerActionButton } from '@tinycld/core/ui/button'
 import { Dialog } from '@tinycld/core/ui/dialog'
-import { Divider } from '@tinycld/core/ui/divider'
 import {
     Controller,
     confirmTextSchema,
@@ -29,7 +27,6 @@ import {
     Download,
     Loader,
     Package,
-    Pencil,
     Plus,
     ShieldCheck,
     Trash2,
@@ -77,9 +74,7 @@ interface PkgRecord {
     npm_package: string
     version: string
     status: string
-    icon: string
     description: string
-    nav_order: number
     has_server: boolean
 }
 
@@ -106,7 +101,6 @@ interface PackageManagerProps {
 export function PackageManager({ pb, isVisible = true, belowHeader }: PackageManagerProps) {
     const [showRegister, setShowRegister] = useState(false)
     const [showInstall, setShowInstall] = useState(false)
-    const [editingId, setEditingId] = useState<string | null>(null)
     const [installJob, setInstallJob] = useState<{ jobId: string; action: ProgressAction } | null>(
         null
     )
@@ -119,7 +113,7 @@ export function PackageManager({ pb, isVisible = true, belowHeader }: PackageMan
     const versionBySlug = new Map(vm.versions.map(v => [v.slug, v]))
 
     // The registry list is a live pbtsdb query: pbtsdb subscribes to PocketBase
-    // realtime, so client mutations (reorder/toggle/edit/register/delete) AND the
+    // realtime, so client mutations (toggle/register/delete) AND the
     // server-side build jobs (install/uninstall/version-apply, which write
     // pkg_registry from Go) both propagate here automatically — no manual refetch.
     const [pkgRegistryCollection, pkgInstallLogCollection] = useStore(
@@ -129,9 +123,8 @@ export function PackageManager({ pb, isVisible = true, belowHeader }: PackageMan
     const { data: rows = [], isLoading } = useLiveQuery({
         query: query => query.from({ pkg_registry: pkgRegistryCollection }),
     })
-    const packages = [...(rows as PkgRecord[])].sort(
-        (a, b) =>
-            (a.nav_order ?? 0) - (b.nav_order ?? 0) || (a.name ?? '').localeCompare(b.name ?? '')
+    const packages = [...(rows as PkgRecord[])].sort((a, b) =>
+        (a.name ?? '').localeCompare(b.name ?? '')
     )
 
     const handleInstallStarted = useCallback((jobId: string) => {
@@ -217,7 +210,7 @@ export function PackageManager({ pb, isVisible = true, belowHeader }: PackageMan
         <View className="gap-6">
             <PageHeader
                 title="Packages"
-                subtitle="Features installed on this deployment. Toggle availability, reorder the sidebar, change versions, install from npm, or register a new source."
+                subtitle="Features installed on this deployment. Toggle availability, change versions, install from npm, or register a new source."
                 actions={
                     <>
                         <Button
@@ -266,7 +259,7 @@ export function PackageManager({ pb, isVisible = true, belowHeader }: PackageMan
 
             <View className="gap-3">
                 <View className="flex-row items-center justify-between">
-                    <SectionLabel>Installed · drag to reorder sidebar</SectionLabel>
+                    <SectionLabel>Installed</SectionLabel>
                     <StageActions
                         isLoading={vm.isLoading}
                         hasUpdates={vm.hasUpdates}
@@ -282,8 +275,6 @@ export function PackageManager({ pb, isVisible = true, belowHeader }: PackageMan
                         packages={packages}
                         isLoading={isLoading}
                         pb={pb}
-                        editingId={editingId}
-                        onEdit={setEditingId}
                         onUninstallStarted={handleUninstallStarted}
                         versionBySlug={versionBySlug}
                         targets={vm.targets}
@@ -321,8 +312,6 @@ function PackageList({
     packages,
     isLoading,
     pb,
-    editingId,
-    onEdit,
     onUninstallStarted,
     versionBySlug,
     targets,
@@ -333,8 +322,6 @@ function PackageList({
     packages: PkgRecord[]
     isLoading: boolean
     pb: PocketBase
-    editingId: string | null
-    onEdit: (id: string | null) => void
     onUninstallStarted: (jobId: string) => void
     versionBySlug: Map<string, PackageVersionInfo>
     targets: Record<string, string>
@@ -346,42 +333,25 @@ function PackageList({
     const accentColor = useThemeColor('accent')
     const borderColor = useThemeColor('border')
     const mutedColor = useThemeColor('muted-foreground')
-    const [pkgRegistryCollection] = useStore('pkg_registry')
 
-    const pkgMap = new Map(packages.map(p => [p.id, p]))
-
-    const reorder = useMutation({
-        mutationFn: mutation(function* (data: PkgRecord[]) {
-            yield data.map((pkg, i) =>
-                pkgRegistryCollection.update(pkg.id, draft => {
-                    draft.nav_order = i * 10
-                })
-            )
-        }),
-        onError: err => captureException('Failed to save package order', err),
-    })
-
-    const handleReorder = useCallback((data: PkgRecord[]) => reorder.mutate(data), [reorder])
-
-    function renderItem({ item }: { item: PkgRecord; index: number }) {
-        const pkg = pkgMap.get(item.id) ?? item
+    function renderRow(pkg: PkgRecord) {
         const info = versionBySlug.get(pkg.slug)
         const target = targets[pkg.slug]
         // The `core` row is the TinyCld base (app shell + core + server). It
         // upgrades through the same version-change pipeline as any package, so it
         // gets the normal version picker and update-available badge. Only a narrow
-        // set of traits stay special: a distinct `base` status badge, no
-        // drag/reorder (the base has no nav position), and no lifecycle controls
-        // (it can't be disabled or uninstalled).
+        // set of traits stay special: a distinct `base` status badge, and no
+        // lifecycle controls (it can't be disabled or uninstalled).
         const isBase = pkg.slug === 'core'
         // A row with a staged version change locks its lifecycle controls
-        // (toggle/drag/uninstall) until the change is applied or cleared, so an
+        // (toggle/uninstall) until the change is applied or cleared, so an
         // immediate mutation can't collide with the pending transaction.
         const isStaged = info ? stagedDirection(info, target) !== 'none' : false
         const isLocked = isStaged || isBusy
 
         return (
             <View
+                key={pkg.id}
                 testID={`pkg-row-${pkg.slug}`}
                 style={{
                     backgroundColor: isStaged ? `${accentColor}1f` : surfaceBg,
@@ -390,11 +360,6 @@ function PackageList({
                 }}
             >
                 <View className="flex-row items-center gap-3 px-4 py-3.5">
-                    <SortableDragHandle
-                        disabled={isBusy}
-                        color={mutedColor}
-                        testID={`pkg-drag-${pkg.slug}`}
-                    />
                     <View className="w-10 h-10 rounded-xl items-center justify-center bg-surface border border-border">
                         <Package size={18} color={mutedColor} />
                     </View>
@@ -437,22 +402,13 @@ function PackageList({
                         pkg={pkg}
                         pb={pb}
                         isBase={isBase}
-                        isEditing={editingId === pkg.id}
                         isLocked={isLocked}
-                        onEdit={() => onEdit(editingId === pkg.id ? null : pkg.id)}
                         onUninstallStarted={onUninstallStarted}
                     />
                 </View>
-                <EditPackageForm
-                    isVisible={editingId === pkg.id && !isLocked}
-                    pkg={pkg}
-                    onClose={() => onEdit(null)}
-                />
             </View>
         )
     }
-
-    const keyExtractor = useCallback((item: PkgRecord) => item.id, [])
 
     if (isLoading) {
         return (
@@ -473,14 +429,7 @@ function PackageList({
         )
     }
 
-    return (
-        <SortableList
-            data={packages}
-            keyExtractor={keyExtractor}
-            onReorder={handleReorder}
-            renderItem={renderItem}
-        />
-    )
+    return <View>{packages.map(renderRow)}</View>
 }
 
 // RowVersion is the per-row version cell. A package with >1 available version
@@ -540,33 +489,28 @@ function PackageActions({
     pkg,
     pb,
     isBase,
-    isEditing,
     isLocked,
-    onEdit,
     onUninstallStarted,
 }: {
     pkg: PkgRecord
     pb: PocketBase
-    // The TinyCld base row: no toggle (can't disable the platform), no uninstall,
-    // no metadata edit (its name/description are generator-owned and reset on the
-    // next build). Upgraded via its version picker like any package.
+    // The TinyCld base row: no toggle (can't disable the platform), no uninstall.
+    // Upgraded via its version picker like any package.
     isBase: boolean
-    isEditing: boolean
     // True when this package has a staged version change, or a package job is
     // running — its toggle and uninstall are disabled until then, so an
     // immediate mutation can't race the pending transaction or the rebuild.
     isLocked: boolean
-    onEdit: () => void
     onUninstallStarted: (jobId: string) => void
 }) {
-    const mutedColor = useThemeColor('muted-foreground')
     const dangerColor = useThemeColor('danger')
-    const primaryBg = useThemeColor('primary')
     const [showUninstall, setShowUninstall] = useState(false)
     const [pkgRegistryCollection] = useStore('pkg_registry')
 
     const isEnabled = pkg.status !== 'disabled'
     const isInstalled = pkg.status === 'installed'
+    // The status does not tell: an installed package that is turned off is 'disabled'
+    const wasNeverInstalled = pkg.version === ''
 
     const toggle = useMutation({
         mutationFn: mutation(function* () {
@@ -595,7 +539,7 @@ function PackageActions({
     }
 
     // The base row carries no lifecycle controls — it's upgraded via its version
-    // picker like any package, just never disabled, edited, or uninstalled.
+    // picker like any package, just never disabled or uninstalled.
     if (isBase) {
         return null
     }
@@ -610,14 +554,6 @@ function PackageActions({
                 onValueChange={() => toggle.mutate()}
                 disabled={toggle.isPending || isLocked}
             />
-            <Pressable
-                onPress={onEdit}
-                disabled={isLocked}
-                className="p-2 rounded-lg"
-                style={{ backgroundColor: isEditing ? `${primaryBg}15` : 'transparent' }}
-            >
-                <Pencil size={15} color={isEditing ? primaryBg : mutedColor} />
-            </Pressable>
             {isInstalled ? (
                 <Pressable
                     onPress={() => setShowUninstall(true)}
@@ -627,6 +563,7 @@ function PackageActions({
                     <Trash2 size={15} color={dangerColor} />
                 </Pressable>
             ) : null}
+            <RemoveSource isVisible={wasNeverInstalled && !isLocked} pkgId={pkg.id} />
             <UninstallModal
                 isOpen={showUninstall}
                 name={pkg.name}
@@ -634,6 +571,50 @@ function PackageActions({
                 onClose={() => setShowUninstall(false)}
                 onConfirm={handleUninstall}
             />
+        </View>
+    )
+}
+
+// Takes a source that was registered by hand and never installed out of
+// the registry. An installed package has Uninstall.
+function RemoveSource({ isVisible, pkgId }: { isVisible: boolean; pkgId: string }) {
+    const mutedColor = useThemeColor('muted-foreground')
+    const dangerColor = useThemeColor('danger')
+    const [confirmRemove, setConfirmRemove] = useState(false)
+    const [pkgRegistryCollection] = useStore('pkg_registry')
+
+    const remove = useMutation({
+        mutationFn: mutation(function* () {
+            yield pkgRegistryCollection.delete(pkgId)
+        }),
+        onError: err => captureException('Failed to remove package source', err),
+    })
+    const handleRemove = () => remove.mutate()
+
+    if (!isVisible) return null
+
+    if (!confirmRemove) {
+        return (
+            <Pressable
+                onPress={() => setConfirmRemove(true)}
+                className="flex-row gap-1 items-center px-2.5 py-1.5 rounded-md"
+            >
+                <Trash2 size={13} color={dangerColor} />
+                <Text className="text-danger" style={{ fontWeight: '500', fontSize: 13 }}>
+                    Remove
+                </Text>
+            </Pressable>
+        )
+    }
+
+    return (
+        <View className="flex-row gap-1.5 items-center">
+            <ServerActionButton onPress={handleRemove} size="sm" variant="destructive">
+                <ButtonText>Confirm remove</ButtonText>
+            </ServerActionButton>
+            <Pressable onPress={() => setConfirmRemove(false)} className="p-1.5">
+                <X size={14} color={mutedColor} />
+            </Pressable>
         </View>
     )
 }
@@ -969,151 +950,6 @@ function PinnedDialogError({ message }: { message: string | undefined }) {
     return (
         <View className="px-5 pb-4">
             <DialogError message={message} />
-        </View>
-    )
-}
-
-const editSchema = z.object({
-    name: z.string().trim().min(1, 'Required'),
-    description: z.string().trim(),
-    icon: z.string().trim(),
-    // A text field; blank means 0, the default order.
-    nav_order: z.string().trim().regex(/^\d*$/, 'Enter a whole number'),
-})
-
-function EditPackageForm({
-    isVisible,
-    pkg,
-    onClose,
-}: {
-    isVisible: boolean
-    pkg: PkgRecord
-    onClose: () => void
-}) {
-    const mutedColor = useThemeColor('muted-foreground')
-    const dangerColor = useThemeColor('danger')
-    const borderColor = useThemeColor('border')
-    const [confirmRemove, setConfirmRemove] = useState(false)
-    const [pkgRegistryCollection] = useStore('pkg_registry')
-
-    const {
-        control,
-        handleSubmit,
-        setError,
-        getValues,
-        formState: { errors, isSubmitted, isDirty },
-    } = useForm({
-        resolver: zodResolver(editSchema),
-        defaultValues: {
-            name: pkg.name,
-            description: pkg.description ?? '',
-            icon: pkg.icon ?? '',
-            nav_order: String(pkg.nav_order ?? 0),
-        },
-        mode: 'onChange',
-    })
-
-    const remove = useMutation({
-        mutationFn: mutation(function* () {
-            yield pkgRegistryCollection.delete(pkg.id)
-        }),
-        onSuccess: () => onClose(),
-    })
-    const handleRemove = () => remove.mutate()
-
-    const save = useMutation({
-        mutationFn: mutation(function* (data: z.infer<typeof editSchema>) {
-            yield pkgRegistryCollection.update(pkg.id, draft => {
-                draft.name = data.name
-                draft.description = data.description
-                draft.icon = data.icon
-                draft.nav_order = Number(data.nav_order)
-            })
-        }),
-        onSuccess: () => onClose(),
-        onError: handleMutationErrorsWithForm({
-            setError,
-            getValues,
-            operation: 'setup.packages.edit',
-        }),
-    })
-
-    const onSave = () => void handleSubmit(data => save.mutate(data))()
-
-    if (!isVisible) return null
-
-    const saveEnabled = isDirty && !save.isPending
-
-    return (
-        <View
-            className="mx-3 mb-3 rounded-xl p-4 gap-3"
-            style={{
-                backgroundColor: `${borderColor}30`,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor,
-            }}
-        >
-            <View className="flex-row items-center justify-between">
-                <SectionLabel>Edit package</SectionLabel>
-                <SlugTag>
-                    {pkg.slug}
-                    {pkg.version ? ` · v${pkg.version}` : ''}
-                </SlugTag>
-            </View>
-
-            <FormErrorSummary errors={errors} isEnabled={isSubmitted} />
-
-            <View className="flex-row gap-3 flex-wrap">
-                <View className="flex-1 min-w-[150px]">
-                    <TextInput control={control} name="name" label="Name" />
-                </View>
-                <View style={{ width: 120 }}>
-                    <TextInput control={control} name="icon" label="Icon" />
-                </View>
-                <View style={{ width: 72 }}>
-                    <TextInput control={control} name="nav_order" label="Order" />
-                </View>
-            </View>
-            <TextInput control={control} name="description" label="Description" />
-
-            <Divider />
-
-            <View className="flex-row items-center">
-                {confirmRemove ? (
-                    <View className="flex-row gap-1.5 items-center">
-                        <ServerActionButton onPress={handleRemove} size="sm" variant="destructive">
-                            <ButtonText>Confirm remove</ButtonText>
-                        </ServerActionButton>
-                        <Pressable onPress={() => setConfirmRemove(false)} className="p-1.5">
-                            <X size={14} color={mutedColor} />
-                        </Pressable>
-                    </View>
-                ) : (
-                    <Pressable
-                        onPress={() => setConfirmRemove(true)}
-                        className="flex-row gap-1 items-center px-2.5 py-1.5 rounded-md"
-                    >
-                        <Trash2 size={13} color={dangerColor} />
-                        <Text className="text-danger" style={{ fontWeight: '500', fontSize: 13 }}>
-                            Remove
-                        </Text>
-                    </Pressable>
-                )}
-                <View className="flex-1" />
-                <View className="flex-row gap-2 items-center">
-                    <Pressable onPress={onClose} className="px-3 py-1.5 rounded-md">
-                        <Text
-                            className="text-muted-foreground"
-                            style={{ fontWeight: '500', fontSize: 13 }}
-                        >
-                            Cancel
-                        </Text>
-                    </Pressable>
-                    <ServerActionButton onPress={onSave} isDisabled={!saveEnabled} size="sm">
-                        <ButtonText>{save.isPending ? 'Saving…' : 'Save'}</ButtonText>
-                    </ServerActionButton>
-                </View>
-            </View>
         </View>
     )
 }

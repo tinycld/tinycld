@@ -60,6 +60,7 @@ for (const { layout, options } of LAYOUTS) {
             await loginAs(page, email, password)
             await openSettingsItem(page, 'Appearance')
             await expect(page.getByTestId('theme-system')).toBeChecked()
+            await expect(page.getByTestId('theme-system')).toContainText('as your device is')
             await expect(page.getByTestId('color-theme-ocean-teal')).toBeChecked()
             const other = await context.newPage()
             // full load: the first load of a second tab

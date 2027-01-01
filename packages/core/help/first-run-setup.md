@@ -33,7 +33,7 @@ An app can add a step of its own.
 
 To go on without a step, press **Skip this step**. To open a step again, press its name in the list at the top.
 
-On the last page, press **Open the app**. The setup is then complete, and it does not open again.
+The last page shows how many apps and people there are. Press the button with the name of your organization to open the app. The setup is then complete, and it does not open again.
 
 If you close the app before the last page, the setup opens again at the next start, at the first step that is still open. A link to a page of the app opens that page, and not the setup.
 
