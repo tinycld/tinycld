@@ -5,7 +5,6 @@
 @tinycld/core/reports/lib/dates
 @tinycld/core/reports/lib/export-client
 @tinycld/core/reports/lib/format
-@tinycld/core/reports/lib/money
 @tinycld/core/reports/lib/param-key
 @tinycld/core/reports/lib/params
 @tinycld/core/reports/lib/rows
