@@ -6,9 +6,9 @@ import { configDefaults, defineConfig } from 'vitest/config'
 // With the extension: Node loads this file too (`scripts/check.mjs`), and does not add one
 import { ShardSequencer } from './tests/shard-sequencer.ts'
 
-// A feature has its client code in the root of the package. Core has a folder for each side, and a test is beside its
-// module there.
-const CLIENT_CODE = ['packages/*/lib', 'packages/core/{client,shared}']
+// The code that a build of the app can hold, without the server code. A test is beside its module there. A feature has
+// its client code in `lib/` and its code for both sides in `shared/`. `packages/*/shared` is also the `shared/` of core.
+const CLIENT_CODE = ['packages/*/{lib,shared}', 'packages/core/client']
 const NATIVE_TESTS = CLIENT_CODE.map(folder => `${folder}/**/*.native.test.ts`)
 
 // Full paths: the config of a feature imports this one, from another directory
