@@ -2038,6 +2038,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
 - **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
+- **A person who runs an own server sets the wait for a converter to 10,000 ms** (G222): the flag `--convert-wait-ms 10000`, the environment value `FERROBASE_CONVERT_WAIT_MS=10000`, or `waitMs = 10000` below `[convert]` in `<data>/ferrobase.toml`. The default of 30 s is also the limit of one call. So with each converter busy, a user gets the error 500 in place of "busy", and a job loses an attempt.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
 
