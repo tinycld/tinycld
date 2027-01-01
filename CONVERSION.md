@@ -10,6 +10,30 @@ Rules:
 
 The examples use a package `widgets` that does not exist. A `G` number is a row of `FERROBASE-GAPS.md`.
 
+## Files of a feature
+
+The place of a file in `packages/<name>/` gives its side:
+
+| Files | Side |
+|---|---|
+| `server/`, `seed.ts`, `migrations/` | Server code |
+| `shared/`, `schema.ts`, `schema/`, `manifest.ts` | Code for both sides |
+| `tests/`, `scripts/` and the config files in the root | Only Node loads them |
+| All other files, also `lib/`, `hooks/`, `components/`, `stores/` and `routes/` | Client code |
+| `ferrobase-rpc.ts`, `ferrobase-slots.ts` (generated; never edit) | Only Node and the type check read them |
+
+- Put pure code that both sides use in `shared/`.
+- A file of `shared/` imports no client code, no server code and no module of Node.
+- Server code, and thus also `seed.ts`, imports no file of `lib/` or of another folder of client code.
+- A unit test is beside its module in `lib/`, `shared/` or `server/`. In other folders, Vitest does not run it, and `pnpm run check` fails.
+- After a change, run `node scripts/core-layout.mjs` in the root of the app. It is fast, and it finds an import that goes to the wrong side.
+
+Typical cases for `shared/`:
+
+- A helper for a name or a format that a hook and a form use, and that server code also uses.
+- The data of the seed that the app also uses.
+- A zod schema that a form and a function use.
+
 ## Names of collections and fields
 
 Ferrobase refuses a SQLite keyword as the name of a collection or a field. This is a decision of Ferrobase, not a gap. Use these names, so that all packages use the same ones:
