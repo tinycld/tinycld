@@ -68,7 +68,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 **The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
 
-**Lane 1g** has built the settings screens of its area, the help, the branding, the terms and the setup. Two parts are open, and both are needed before the switch:
+**Lane 1g** has built the settings screens of its area, the help, the branding, the terms and the setup. Two parts wait for Ferrobase, and both are needed before the switch:
 
 | Part | Waits for |
 |---|---|
@@ -76,6 +76,20 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | Task 23: install, upgrade and remove of packages, "backup now" and restart in the app | Operator routes of Ferrobase (G16) |
 
 A restore stays a command on the server, and the app has no way back to an earlier build (owner decisions).
+
+These functions of the old app have no new form, and **the owner has not decided yet** if they come back:
+
+| Old function | What it needs |
+|---|---|
+| The description of each app, in the Apps step of the setup and in Installed apps | `ClientPackageEntry` of Ferrobase has no description |
+| One order of the apps for all people. Now each person sets only their own | A setting of the organization |
+| The owner edits the name, the icon and the description of an app | A collection of core |
+| The owner registers a package source by hand, and removes its row | Goes with Task 23 |
+| Automatic updates: the time of the next check | Ferrobase does not give it |
+| Automatic updates: the notice that they are paused, the list of blocked versions, and "Clear" | Ferrobase has none |
+| A button that copies a backup command. Now **Show the commands** opens the help, which has no such button | A button on the code of `MarkdownRenderer` |
+
+The Email step of the setup named the apps that send mail with the same settings. The `mail` lane decides if that text comes back, because its app is the one that sends.
 
 **Also open for lane 1g:** the hand checks of `MarkdownRenderer` on a device: see "Markdown" in `native-trial.md`.
 

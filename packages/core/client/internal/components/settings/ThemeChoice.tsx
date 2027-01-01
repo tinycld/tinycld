@@ -21,6 +21,7 @@ export function ThemeChoice() {
     const options = CHOICES.map(({ value, label, description }) => ({
         value,
         label,
+        hint: description,
         testID: `theme-${value}`,
         // The row goes to the edge of the card, which would cut a ring around it
         className: 'min-h-14 flex-row items-center px-4 py-2 web:focus-visible:ring-inset',

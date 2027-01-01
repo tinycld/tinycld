@@ -240,6 +240,23 @@ for (const [what, hours, text] of [
     })
 }
 
+test('does not say when the last backup was after the list fails', async ({ page }) => {
+    let isBroken = false
+    await page.route(BACKUPS_ROUTE, route => {
+        if (isBroken) return route.fulfill({ status: 500, json: {} })
+        return route.fulfill({ json: { sets: SETS.target } })
+    })
+    await login(page)
+    await openSettingsItem(page, 'Backups')
+    await expect(page.getByTestId('backup-last')).toBeVisible()
+    isBroken = true
+    await openSettings(page)
+    await openSettingsItem(page, 'Backups')
+    await expect(page.getByTestId('backup-sets-failure')).toBeVisible()
+    await expect(page.getByTestId('backup-set').first()).toBeVisible()
+    await expect(page.getByTestId('backup-last')).toHaveCount(0)
+})
+
 for (const [code, status, text] of [
     [
         'backup_not_ready',

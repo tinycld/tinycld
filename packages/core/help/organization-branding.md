@@ -21,7 +21,7 @@ The name shows in the titles of the pages and on the sign-in page. On a phone, i
 2. Drag the picture to choose the part that shows. Zoom in for a smaller part. The frame is a square with round corners.
 3. Select **Save**, or press ⌘Enter.
 
-The logo shows on the sign-in page, at the top of the bar at the left, and in **More** on a phone. With no logo, the initials of the name show there. With no logo and no name, the bar shows a building.
+The logo shows on the sign-in page, at the top of the bar at the left, and in **More** on a phone. With no logo, the initials of the name show there. With no logo and no name, the bar shows a building. An invite mail is only text, so it has no logo.
 
 The app makes a large logo smaller: its longest side then has 512 pixels. A PNG file keeps its transparent parts.
 
