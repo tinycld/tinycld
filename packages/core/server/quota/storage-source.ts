@@ -11,6 +11,7 @@ import {
     type Change,
     type CounterDb,
     countChanges,
+    isStorageFull,
     type LogLine,
     type StorageSource,
 } from '@tinycld/core/server/internal/quota/usage'
@@ -50,9 +51,6 @@ export interface StorageServer {
 const RECOUNT = 'storage-recount'
 // The data of a log line has at most 8 KiB
 const LOGGED_CORRECTIONS = 20
-
-const isStorageFull = (error: unknown): error is Error =>
-    error instanceof Error && 'reason' in error && error.reason === 'storage_full'
 
 /** The code and the reason of an error of Ferrobase name the limit that ended the write. */
 const causeOf = (error: unknown) => ({
