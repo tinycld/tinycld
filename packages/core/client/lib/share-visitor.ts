@@ -3,8 +3,9 @@ import { createQueryClient } from '@tinycld/core/client/internal/lib/query-clien
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { currentDb, subscribeDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
+import { isSessionStarted, startSession, subscribeSession } from '@tinycld/core/client/lib/session'
 import type { ShareVisitorAnswer } from '@tinycld/core/shared/lib/share-visitor'
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 
 export type { ShareVisitorAnswer }
 
@@ -31,7 +32,8 @@ async function answerOf(ask: () => Promise<ShareVisitorAnswer>): Promise<ShareVi
 /**
  * Who the visitor of the page of a share link is. `ask` calls the route of the package, as the signed-in user:
  * `currentDb()?.fetch`. It runs only when a user is signed in. `link` is the token of the link: each link and each user
- * has its own answer. It needs no `DataProvider`.
+ * has its own answer. It is the one session hook of a public page: it starts the session, with no session it answers
+ * `anonymous`, and it needs no `DataProvider`.
  *
  *     const visitor = useShareVisitor(() => askWhoAmI(token), token)
  *     const target = visitor.kind === 'member' ? (visitor.href as Href | null) : null
@@ -41,6 +43,10 @@ export function useShareVisitor(
     ask: () => Promise<ShareVisitorAnswer>,
     link: string
 ): ShareVisitor {
+    // A document that loads at a public page has no session: no other part of the app starts it there. Until it has
+    // started, "signed out" says nothing
+    const isStarted = useSyncExternalStore(subscribeSession, isSessionStarted, isSessionStarted)
+    useLayoutEffect(() => startSession(), [])
     const { isLoggedIn, isInitializing, problem } = useAuth({ throwIfAnon: false })
     const db = useSyncExternalStore(subscribeDb, currentDb, currentDb)
     const { data } = useQuery(
@@ -58,7 +64,7 @@ export function useShareVisitor(
     )
     // With no answer of the sign-in server, the page of the link must not wait
     if (problem === 'unreachable') return ANONYMOUS
-    if (isInitializing) return LOADING
+    if (!isStarted || isInitializing) return LOADING
     if (!isLoggedIn) return ANONYMOUS
     return data ?? LOADING
 }

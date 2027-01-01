@@ -3832,7 +3832,7 @@ export function SharedPhoto({ token }: { token: string }) {
 
 ### The signed-in visitor
 
-A person who opens a link can have a session of the app. `useShareVisitor` of `@tinycld/core/client/lib/share-visitor` says who this is:
+A person who opens a link can have a session of the app. `useShareVisitor` of `@tinycld/core/client/lib/share-visitor` says who this is. It is the one session hook of a public page: with no session it answers `anonymous`, and it needs no `DataProvider`.
 
 | `kind` | Meaning | The page of the link |
 |---|---|---|
