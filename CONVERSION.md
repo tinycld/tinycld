@@ -4929,12 +4929,11 @@ export default contribution
 - `CsvPreview.tsx` has the viewer as its default export, with the props `PreviewProps`. `SharedCsv.tsx` has the editor, with the prop `mount`. Each one loads when a file needs it. After a failed load, the next mount loads it again.
 - The module of the entry loads before the first preview of any file. So keep it small: no static import of a viewer or of an editor.
 - An action is a hook that gives a `PreviewAction`. Its key has the name of the package. An action that is not for each file has `isApplicable`.
-- An action that must ask something first has `dialog` in the place of `onPress`: a component with the props `file` and `onClose` that draws `<Dialog isOpen onClose={onClose} …>` of core, such as `dialog: lazy(() => import('./SaveDialog'))`. The preview opens it above itself, one at a time, and removes it on `onClose`, on another file and with the preview. It stays the component of the press, so give it its data with hooks.
+- An action that must ask something first has `dialog` in the place of `onPress`, such as `dialog: { load: () => import('./SaveDialog') }`. `SaveDialog.tsx` has as its default export a component with the props `file` and `onClose`, which draws `<Dialog isOpen onClose={onClose} …>` of core. The preview opens it above itself, one at a time, and removes it on `onClose`, on another file and with the preview. When it does not load or throws, the preview says so and reports it, and the next press loads it again. It stays the component of the press, so give it its data with hooks.
 - A viewer of a package wins over each one of core, also `image/*` over a full type. When two packages give the same type, the last one in the order of the slot wins.
 - An entry that does not load in 10 s, that throws or that has a wrong shape is reported, and the others stay. The next preview loads it again. An answer that comes later still counts.
 - A type is compared in lower case and with no parameters, so `Text/CSV; charset=utf-8` has the viewer of `text/csv`.
 - `registerPreview`, `registerShareEditor` and `registerPreviewAction` are still there, for code that surely loads. An entry of the slot wins over them.
-- Until G25, an entry of a feature cannot import a type or a component of core. Leave out the type: `ferrobase types` and `tsc` still compare the entry with the slot.
 
 **A document that the server makes, and the print.** For a file that no browser shows, a route of the package makes a fragment of HTML. The package gives the path of that route in its entry of `core.previews`, beside `previews`:
 

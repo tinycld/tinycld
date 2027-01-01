@@ -48,7 +48,7 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
         isDisabled: action.isPending,
         run: () => {
             if (action.dialog === undefined) action.onPress(file, { close: onClose })
-            else dialog.open(key, action.dialog)
+            else dialog.open({ key, label: action.label, dialog: action.dialog })
         },
     }))
     const shown = all.length > places ? all.slice(0, places - 1) : all
@@ -73,7 +73,12 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
             {/* Before the menu: React then calls `onLeave` while the row and the menu are still on the page */}
             {marks}
             <MoreActions isVisible={hasMenu}>{rows}</MoreActions>
-            <ActionDialog opened={dialog.opened} file={file} onClose={dialog.close} />
+            <ActionDialog
+                opened={dialog.opened}
+                file={file}
+                onOpen={dialog.open}
+                onClose={dialog.close}
+            />
         </>
     )
 }

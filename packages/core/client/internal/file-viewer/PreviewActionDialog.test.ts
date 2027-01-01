@@ -3,10 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { PreviewModal, type PreviewModalProps } from '@tinycld/core/client/file-viewer/PreviewModal'
 import type {
     FilePreviewSource,
-    PreviewAction,
+    PreviewActionDialogProps,
     PreviewContribution,
 } from '@tinycld/core/client/file-viewer/types'
 import { ShortcutsProvider } from '@tinycld/core/client/internal/lib/shortcuts/provider.web'
+import { log } from '@tinycld/core/client/lib/logger'
 import { useWindowSizeStore } from '@tinycld/core/client/lib/stores/window-size-store'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { OverlayProvider } from '@tinycld/core/client/ui/overlay'
@@ -27,10 +28,8 @@ vi.mock('ferrobase:packages', () => ({
     slot: (name: string) => (name === 'core.previews' ? given.entries : []),
 }))
 
-type DialogProps = Parameters<NonNullable<PreviewAction['dialog']>>[0]
-
 /** A dialog with a hook and a state of its own. */
-function Ask({ file, onClose }: DialogProps) {
+function Ask({ file, onClose }: PreviewActionDialogProps) {
     const [count, setCount] = useState(0)
     return h(
         Dialog,
@@ -44,15 +43,20 @@ function Ask({ file, onClose }: DialogProps) {
     )
 }
 
-function Other({ onClose }: DialogProps) {
+function Other({ onClose }: PreviewActionDialogProps) {
     const [first] = useState('other')
     const [second] = useState('dialog')
     return h(Dialog, { isOpen: true, onClose, title: `${first} ${second}` }, null)
 }
 
-function Broken(): never {
-    throw new Error('broken dialog')
+// A flag and not a count: React renders a second time by itself after a throw
+let isBroken = false
+function Broken({ onClose }: PreviewActionDialogProps) {
+    if (isBroken) throw new Error('broken dialog')
+    return h(Dialog, { isOpen: true, onClose, title: 'mended' }, null)
 }
+
+const loadLate = vi.fn(async () => ({ default: Ask }))
 
 const contribution: PreviewContribution = {
     actions: {
@@ -61,15 +65,27 @@ const contribution: PreviewContribution = {
             id: 'ask',
             icon: Box,
             label: 'Ask',
-            dialog: props => h(Ask, props),
+            dialog: { load: async () => ({ default: props => h(Ask, props) }) },
         }),
-        'cogs.break': () => ({ id: 'break', icon: Box, label: 'Break', dialog: Broken }),
+        'cogs.break': () => ({
+            id: 'break',
+            icon: Box,
+            label: 'Break',
+            dialog: { load: async () => ({ default: Broken }) },
+        }),
+        'cogs.late': () => ({
+            id: 'late',
+            icon: Box,
+            label: 'Late',
+            isApplicable: ({ displayName }) => displayName === 'late',
+            dialog: { load: loadLate },
+        }),
         'cogs.other': () => ({
             id: 'other',
             icon: Box,
             label: 'Other',
             isApplicable: ({ displayName }) => displayName !== 'plain',
-            dialog: Other,
+            dialog: { load: async () => ({ default: Other }) },
         }),
     },
 }
@@ -121,6 +137,11 @@ function show(first: Partial<PreviewModalProps> = {}) {
 
 const button = (name: string) => screen.findByRole('button', { name })
 const ask = () => screen.queryByTestId('ask')
+const shown = (name: string) => screen.findByRole('dialog', { name })
+const opened = () => screen.findByTestId('ask')
+const failure = async () => (await screen.findByRole('alert')).textContent
+const reports = () =>
+    vi.mocked(log.error).mock.calls.filter(([context]) => context === 'core.preview').length
 const press = async (name: string) => {
     const target = await button(name)
     act(() => target.focus())
@@ -133,6 +154,7 @@ const escapeKey = () =>
 it('opens the dialog of an action, and Escape closes it first and then the preview', async () => {
     const { onClose } = show()
     const opener = await press('Ask')
+    await opened()
     expect(ask()?.textContent).toContain('about a (application/x-cog)')
     await waitFor(() => expect(ask()?.contains(document.activeElement)).toBe(true))
     // A state of the dialog stays when the preview renders again
@@ -150,6 +172,7 @@ it('opens the dialog of an action, and Escape closes it first and then the previ
 it('closes the dialog when the file changes, and does not open it on the way back', async () => {
     const { update } = show()
     await press('Ask')
+    await opened()
     update({ source: { ...fileOf('a'), displayName: 'new name' } })
     expect(ask()?.textContent).toContain('about new name')
     update({ source: fileOf('b') })
@@ -161,7 +184,7 @@ it('closes the dialog when the file changes, and does not open it on the way bac
 it('closes the dialog with the preview', async () => {
     const { update } = show()
     await press('Ask')
-    expect(ask()).not.toBeNull()
+    await opened()
     update({ isVisible: false })
     expect(ask()).toBeNull()
     update({ isVisible: true })
@@ -172,7 +195,7 @@ it('closes the dialog with the preview', async () => {
 it('closes the dialog when its action goes away', async () => {
     const { update } = show()
     await press('Other')
-    expect(screen.queryByRole('dialog', { name: 'other dialog' })).not.toBeNull()
+    await shown('other dialog')
     update({ source: { ...fileOf('a'), displayName: 'plain' } })
     expect(screen.queryByRole('dialog', { name: 'other dialog' })).toBeNull()
     update({ source: fileOf('a') })
@@ -180,16 +203,45 @@ it('closes the dialog when its action goes away', async () => {
     expect(screen.queryByRole('dialog', { name: 'other dialog' })).toBeNull()
 })
 
-it('keeps the preview when a dialog throws, reports it, and opens the next one', async () => {
+it('keeps the preview when a dialog throws, says so, and opens it at the next press', async () => {
+    const report = vi.spyOn(log, 'error')
+    isBroken = true
     const { onClose } = show()
     await press('Break')
-    await press('Break')
+    expect(await failure()).toBe('Could not open this.')
     expect(screen.queryByTestId('file-preview-modal')).not.toBeNull()
-    const reports = vi.mocked(console.error).mock.calls.flat().map(String)
-    expect(reports.filter(line => line.includes('broken dialog')).length).toBeGreaterThan(1)
-    await press('Ask')
-    expect(ask()).not.toBeNull()
+    expect(report).toHaveBeenCalledTimes(1)
+    escapeKey()
+    expect(screen.queryByRole('alert')).toBeNull()
+    isBroken = false
+    await press('Break')
+    await shown('mended')
+    expect(reports()).toBe(1)
     expect(onClose).not.toHaveBeenCalled()
+})
+
+it('loads a dialog again at the next press after a failed load', async () => {
+    vi.spyOn(log, 'error')
+    loadLate.mockClear().mockRejectedValueOnce(new Error('no file'))
+    show({ source: fileOf('late') })
+    await press('Late')
+    expect(await failure()).toBe('Could not open this.')
+    expect(reports()).toBe(1)
+    fireEvent.click(await button('Close'))
+    await press('Late')
+    await opened()
+    expect(loadLate).toHaveBeenCalledTimes(2)
+    expect(reports()).toBe(1)
+})
+
+it('tries again from the failure of a dialog', async () => {
+    vi.spyOn(log, 'error')
+    loadLate.mockClear().mockRejectedValueOnce(new Error('no file'))
+    show({ source: fileOf('late') })
+    await press('Late')
+    await press('Try again')
+    await opened()
+    expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('opens the dialog from the menu, and gives the focus back to the button of the menu', async () => {
@@ -199,7 +251,7 @@ it('opens the dialog from the menu, and gives the focus back to the button of th
     fireEvent.click(screen.getByRole('menuitem', { name: 'Break' }))
     await press('More actions')
     fireEvent.click(screen.getByRole('menuitem', { name: 'Other' }))
-    expect(screen.queryByRole('dialog', { name: 'other dialog' })).not.toBeNull()
+    await shown('other dialog')
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull())
     escapeKey()
     await waitFor(() => expect(document.activeElement).toBe(more))
