@@ -72,8 +72,9 @@ export function registerStorageSources(
 ): void {
     const pkg = sources[0].package
     for (const source of sources) {
-        // The recount of the other package would take these bytes away again
-        if (source.package !== pkg || !source.collection.startsWith(`${pkg}/`)) {
+        // The counters and the recount of one call are those of one package. The collection can be of a peer: Ferrobase
+        // refuses a hook on a collection of another package that is no peer
+        if (source.package !== pkg) {
             throw new Error(
                 `the storage source ${source.collection} of ${source.package} is not of the package ${pkg}`
             )

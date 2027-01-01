@@ -34,11 +34,16 @@ function register(sources: [StorageSource, ...StorageSource[]]) {
     return { define, warn, error }
 }
 
+// The counters and the recount are those of one package
 test.each([
-    ['of another package', { ...files, collection: 'other/files' }],
+    ['of another package', { ...files, package: 'other', collection: 'other/files' }],
     ['with another name of the package', { ...files, package: 'widget' }],
-])('a collection %s is an error at the load', (_case, source) => {
+])('a source %s is an error at the load', (_case, source) => {
     expect(() => register([files, source])).toThrow(/storage/)
+})
+
+test('a source can name a collection of a peer', () => {
+    expect(() => register([{ ...files, collection: 'other/files' }])).not.toThrow()
 })
 
 const idOf = (index: number) => `01KD${String(index).padStart(22, '0')}`

@@ -3165,6 +3165,15 @@ registerStorageSources({ cron, hooks, jobs, log, reject }, [
 ])
 ```
 
+**A peer holds the bytes.** `collection` can be of a required peer, and then `package` is still the caller:
+
+```ts
+// `sprockets` is a required peer. A change of `used` there counts for `widgets`
+{ package: 'widgets', collection: 'sprockets/boxes', sizeField: 'used', ownerField: 'owner' },
+```
+
+The hook runs for each write of the collection, also one of the peer. All sources of one call have the same `package`. Ferrobase refuses a collection of a package that is no peer, and the server does not start. Only one package of the app may name a collection of a peer: core does not check this, and with two, each byte counts two times. For the index of such a collection, see below.
+
 | Old | New |
 |---|---|
 | `quota.RegisterSources` | `registerStorageSources`, one call for each package with all its sources |
@@ -3194,6 +3203,7 @@ files: collection({
 ```
 
 - **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`. The index `['owner', 'size']` is a must, and a source with no owner must have the index `['bytes']` (its `sizeField`). With an index of the owner only, the recount failed at 500,000 rows.
+- **A collection of a peer has the indexes of the peer.** A package cannot add one. A small collection needs none: the recount then reads each row. Measured on an idle development machine, with no index on the size field: rows of four short fields passed at 6,000,000 and failed at 8,000,000 (`hook_timeout`), and rows with 4,000 bytes of text passed at 1,000,000, which is the most that was measured. A busy machine fails earlier. For a collection that can have hundreds of thousands of rows, ask the peer for the index.
 - **The rules must control the owner.** Core counts the owner that the row names. A row with no owner counts only for the organization, and a row with the owner B counts for B. So a user who can choose the owner passes the own limit, or fills that of another user. The create rule makes the sender the owner. The update rule reads the old and the new row, so it also refuses another owner and null. When other users can also change the row (a shared file), a rule cannot do this alone: refuse a change of the owner in a `guard`, or in a `before` hook that tests `user !== null` and compares `record.owner` with `old.owner`.
 - **What the user sees.** The write fails, and the form shows the text at `sizeField`: "User storage limit exceeded: 4.0 GB used of 5.0 GB limit, 1.0 GB available but 2.0 GB requested". The text starts with "Organization" when that limit is passed, and that check is the first.
 - **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
