@@ -20,6 +20,7 @@ describe('CORE_AUTOMATION', () => {
             'schedule',
             'manual',
             'user-added',
+            'mentioned-in-comment',
             'form-submitted',
         ])
         expect(CORE_AUTOMATION.actions?.map(({ id }) => id)).toEqual([
