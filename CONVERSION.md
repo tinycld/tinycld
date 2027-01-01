@@ -5283,6 +5283,7 @@ ferrobase-optional.d.ts
 - **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
 - `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
+- **A package whose name is an export of `ferrobase:server`** (such as `jobs` or `log`) gets no types for its collections from `ferrobase types` (G216). Write the type files with `node scripts/type-files.mjs`, which renames the binding in `server/ferrobase-env.d.ts`, as `check`, `e2e` and `lane.mjs` do; after `ferrobase types`, `dev` or a test server, run it again before `tsc`.
 
 ## Rules on the collections of a peer
 

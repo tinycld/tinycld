@@ -18,7 +18,7 @@ import { filesOfList, shardArgument, shardFiles } from './e2e-shard.mjs'
 import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { outDirsOf } from './out-dirs.mjs'
-import { startProjects } from './type-files.mjs'
+import { renameBindings, startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
@@ -98,6 +98,7 @@ function writeTypes() {
         cwd: APP_DIR,
         stdio: ['ignore', 'ignore', 'inherit'],
     })
+    if (status === 0) renameBindings(APP_DIR)
     return status === 0
 }
 
