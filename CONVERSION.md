@@ -172,7 +172,7 @@ rules: { read: row => eq(row.user, user.id) }
 - The server checks the update rule on the old row and on the new row. So `eq(row.user, user.id)` also stops a user who gives the row away.
 - `exists` is one level deep: no `exists` inside an `exists`. Its condition is only `eq`, joined by `and`.
 - A comparison with a null field denies. Test for null with `isNull(x)`.
-- A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
+- A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there. For the rules of a peer, see "Rules on the collections of a peer".
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
 
@@ -5275,6 +5275,43 @@ ferrobase-optional.d.ts
 - **In a new clone, `ferrobase types` stops when `tsconfig.ferrobase.json` is not there** (G99). `node scripts/lane.mjs add <repo>` and `pnpm run check` first write an empty one. When you clone by hand: write `{}` in it, then run `ferrobase types`.
 - `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
+
+## Rules on the collections of a peer
+
+For a package whose rules must ask the same question as the rules of a required peer, such as "can this user read this part?". A schema file can import only `@ferrobase/client/schema` and the files of its own package, also when the peer exports the module (G211). So the package has a copy of the rules module of the peer.
+
+1. **The source,** in `parts`: `schema/part-rules.ts`. It imports only `@ferrobase/client/schema`. It names each collection with `peerCollection`, also those of its own package, so that one text works in both packages. Its first line names the file itself.
+
+```ts
+// copy-of: @tinycld/parts/schema/part-rules.ts
+import { and, eq, exists, peerCollection, user } from '@ferrobase/client/schema'
+
+const access = peerCollection('parts/part_access', ['part', 'user'])
+
+/** The signed-in user has access to the part `partId`. */
+export const canReadPart = (partId: Parameters<typeof eq>[1]) =>
+    exists(access, row => and(eq(row.part, partId), eq(row.user, user.id)))
+```
+
+The schema of `parts` uses it too: `rules: { read: row => canReadPart(row.id) }`.
+
+2. **The copy,** in `widgets`: the same file, byte for byte, with the same first line. Keep it in `schema/`: server code must not import a file of `lib/`.
+3. **The peer.** The manifest of `widgets` has `parts` in `peerVersions`, and not in `optionalPeers`.
+4. **The schema** of `widgets`:
+
+```ts
+import { canReadPart } from './schema/part-rules'
+
+const orders = collection({
+    fields: { part: relation('parts/parts', { required: true, onDelete: 'cascade' }) },
+    rules: { read: row => canReadPart(row.part) },
+})
+```
+
+- `pnpm run check` compares each copy with its source (`scripts/core-layout.mjs`). An old copy can give a right that the source took away. The path in the first line is from the root of the source package, with the file extension.
+- With no source package in `packages/`, nothing is compared. So name the repo of the peer in `PEERS` of the CI of your feature: its job `check` then compares the copy.
+- After a change of the source, copy it again in each package that has a copy.
+- Test the rules of the copy in your own package, as each other rule.
 
 ## Imports of core
 

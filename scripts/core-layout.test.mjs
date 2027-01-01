@@ -491,6 +491,61 @@ test('a rule helper outside of the schema does not read group_members', t => {
     assert.deepEqual(problemsInApp(t, { [file]: HELPER }), [refusedRead(file)])
 })
 
+const SOURCE = 'packages/basket/schema/rules.ts'
+const COPY = 'packages/fruit/schema/basket-rules.ts'
+const DECLARED = '// copy-of: @tinycld/basket/schema/rules.ts'
+const RULES = `${DECLARED}\nexport const rules = 1\n`
+const basket = { 'packages/basket/package.json': '{ "name": "@tinycld/basket" }' }
+
+test('a copied file is the same as its source, byte for byte', t => {
+    const same = { ...basket, [SOURCE]: RULES, [COPY]: RULES }
+    assert.deepEqual(problemsInApp(t, same), [])
+    for (const text of [`${RULES}\n`, `${DECLARED}\nexport const rules = 2\n`]) {
+        assert.deepEqual(problemsInApp(t, { ...same, [COPY]: text }), [
+            `${COPY} is not the same as ${SOURCE}: copy the source again`,
+        ])
+    }
+})
+
+test('the source of a copy is there and names itself in its first line', t => {
+    assert.deepEqual(problemsInApp(t, { ...basket, [COPY]: RULES }), [
+        `${COPY} is a copy of ${SOURCE}, which is not there`,
+    ])
+    for (const source of ['export const rules = 1\n', `\n${RULES}`]) {
+        assert.deepEqual(problemsInApp(t, { ...basket, [SOURCE]: source, [COPY]: RULES }), [
+            `${COPY} is a copy of ${SOURCE}, whose first line is not "${DECLARED}"`,
+        ])
+    }
+})
+
+test('a copy whose source package is not here has no check', t => {
+    assert.deepEqual(problemsInApp(t, { [COPY]: RULES }), [])
+})
+
+test('the source package of a copy has its npm name, also when its directory has another one', t => {
+    const line = '// copy-of: @tinycld/red-fruit/schema/rules.ts\n'
+    const files = { 'packages/fruit/schema/rules.ts': line, ...basket }
+    const copy = 'packages/basket/schema/rules.ts'
+    assert.deepEqual(problemsInApp(t, { ...files, [copy]: line }), [])
+    assert.deepEqual(problemsInApp(t, { ...files, [copy]: `${line}\n` }), [
+        `${copy} is not the same as packages/fruit/schema/rules.ts: copy the source again`,
+    ])
+})
+
+test('only the first line declares a copy, and a wrong declaration is a problem', t => {
+    const later = `export const a = 1\n${DECLARED}\n`
+    assert.deepEqual(problemsInApp(t, { ...basket, [SOURCE]: RULES, [COPY]: later }), [])
+    for (const line of [
+        '// copy-of: packages/basket/schema/rules.ts',
+        '// copy-of: @tinycld/basket',
+        `${DECLARED} (old)`,
+    ]) {
+        assert.deepEqual(problemsInApp(t, { [COPY]: `${line}\n` }), [
+            `${COPY}: the first line is not "// copy-of: @tinycld/<package>/<path>"`,
+        ])
+    }
+})
+
 test('only the temporary files of prove-imports.mjs have no check', t => {
     const source = importing('ferrobase:server')
     const temporary = {
