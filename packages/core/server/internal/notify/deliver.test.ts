@@ -1276,6 +1276,15 @@ describe('a push that fails', () => {
     const NO_DEVICE = 'no device of the user got the push'
     const NO_ANSWER = 'the push got no answer in time'
     const isPushed = (row: Notification) => pushesOf(row).length > 0
+    const closeFor = async (user: User, pkg: string) => {
+        const level = await post<{ id: string }>('widgets/create', {
+            address: 'core/org_pkg_access',
+            record: { user: user.id, pkg, access: 'none' },
+        })
+        onTestFinished(async () => {
+            await post('widgets/delete', { address: 'core/org_pkg_access', id: level.id })
+        })
+    }
 
     test.each([
         ['down', NO_DEVICE],
@@ -1394,13 +1403,7 @@ describe('a push that fails', () => {
         const [row] = await titled(title, reader)
         expect(await stateOf(row)).toBe('refused')
 
-        const level = await post<{ id: string }>('widgets/create', {
-            address: 'core/org_pkg_access',
-            record: { user: reader.id, pkg, access: 'none' },
-        })
-        onTestFinished(
-            () => void post('widgets/delete', { address: 'core/org_pkg_access', id: level.id })
-        )
+        await closeFor(reader, pkg)
         await setMode(null)
         await jobsDone(NO_DEVICE)
         expect(pushesOf(row)).toEqual([])
@@ -1411,6 +1414,33 @@ describe('a push that fails', () => {
         await send([reader.id], request)
         await jobsDone()
         expect(await titled(title, reader)).toHaveLength(1)
+    })
+
+    // The two other ways in which a push goes on in a new job
+    test('a push that waits for its turn does not go out after a change to none', async () => {
+        await setMode('limited')
+        await send([reader.id], { ...ready('Level none, limited'), dataPackage: 'gadgets' })
+        await idle()
+        const [row] = await titled('Level none, limited', reader)
+        await closeFor(reader, 'gadgets')
+        await setMode(null)
+        await jobsDone()
+        expect(pushesOf(row)).toEqual([])
+        expect(await stateOf(row)).toBeNull()
+    })
+
+    test('pushes of a cut run do not go out after a change to none', async () => {
+        const title = 'Level none, cut'
+        await setMode('stop')
+        await send([reader.id, stranger.id], { ...ready(title), dataPackage: 'gadgets' })
+        await idle()
+        const rows = [...(await titled(title, reader)), ...(await titled(title, stranger))]
+        await closeFor(reader, 'gadgets')
+        await closeFor(stranger, 'gadgets')
+        await setMode(null)
+        await jobsDone('the run is cut')
+        expect(rows.flatMap(pushesOf)).toEqual([])
+        expect(await statesOf(rows)).toEqual([null, null])
     })
 
     test.each(['is_read', 'is_dismissed'])('no second try after: %s', async field => {
