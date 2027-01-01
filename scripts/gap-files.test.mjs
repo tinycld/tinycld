@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gapOf, isGapShown, tableOf } from './gap-files.mjs'
 
-const file = (head = {}, body = '## Need\n\nA | pipe\n\n## Generic?\n\nyes\n') => {
+const SECTIONS = ['Need', 'Generic?', 'Waiting lanes', 'Brief', 'State']
+const BODY = SECTIONS.map(name => `## ${name}\n\nA | pipe\n`).join('\n')
+
+const file = (head = {}, body = BODY) => {
     const front = {
         id: 'G1',
         title: 'A: b',
@@ -33,6 +36,8 @@ test('each field of the front matter is checked', () => {
     for (const head of [
         { title: '' },
         { lane: '' },
+        { lane: 'Drive' },
+        { lane: '1h' },
         { switch: 'maybe' },
         { state: 'merged' },
         { fix: 'soon' },
@@ -42,7 +47,12 @@ test('each field of the front matter is checked', () => {
         assert.equal(problemsOf(head).length, 1, JSON.stringify(head))
     }
     assert.match(gapOf('G1.md', 'no front matter').problems[0], /front matter/)
-    assert.match(problemsOf({}, 'text')[0], /## Need/)
+    const twice = file().replace('state: fixed', 'state: open\nstate: fixed')
+    assert.match(gapOf('G1.md', twice).problems[0], /two times/)
+    for (const name of SECTIONS) {
+        const body = BODY.replace(`## ${name}\n`, `### ${name}\n`)
+        assert.deepEqual(problemsOf({}, body).length, 1, name)
+    }
 })
 
 test('the table shows the rows that the filters permit, by number', () => {
