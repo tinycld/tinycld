@@ -51,7 +51,7 @@ This time is for the list **Changes** only, not for **Sign-in events**.
 - **All actions** and **All types** show only one action or one type. The lists have what is in the log.
 - **All dates** shows only the changes until the end of a day.
 
-To see older changes, select **Load 50 more** at the end of the list. The list shows 950 changes at most, and about 200 for a search. Then select **Show older changes**, or select an earlier day.
+To see older changes, select **Load 50 more** at the end of the list. A search shows about 200 changes at most. Then select **Show older changes**. The list shows about 90,000 changes at most: for older ones, select an earlier day.
 
 When too many changes have the word of your search, use a longer word or select an earlier day.
 

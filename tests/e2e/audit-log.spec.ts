@@ -395,29 +395,25 @@ test('a search that loses all its entries at a new connection shows the new ones
     await expect(page.getByText('No changes match.')).toHaveCount(0)
 })
 
-test('a full log goes on in the middle of one write', async ({ page, server }) => {
+test('the log pages past 1,000 entries to its first one', async ({ page, server }) => {
     await insertAsOwner(server, 'core/labels', [sharedLabel('Mass before')])
-    // The list has 950 entries at most, so it ends in the first of these writes
-    // The first stays whole: the list ends in it, and its entries need one time
-    await insertAsOwner(server, 'core/labels', manyLabels('Mass0', 200))
-    for (const part of [1, 2, 3, 4]) await insertLabels(server, `Mass${part}`, 200)
+    for (const part of [0, 1, 2, 3, 4, 5]) await insertLabels(server, `Mass${part}`, 200)
     await login(page)
     await openAuditLog(page)
     await page.getByTestId('audit-type').click()
     await page.getByTestId('audit-type-core/labels').click()
-    await expect(rowWith(page, 'Mass4').first()).toBeVisible()
-    const older = await loadUntilFull(page)
-    await expect(page.getByText('The list shows 950 changes at most.')).toBeVisible()
-    await older.click()
-    // The other 50 of that write, with none of the 150 that the list had, and then the entry before it
-    await expect(rows(page).first()).toContainText(/Mass0 49(?!\d)/)
+    await expect(rowWith(page, 'Mass5').first()).toBeVisible()
     await page.getByTestId('audit-list').hover()
     await expect(async () => {
-        await page.mouse.wheel(0, 2_000)
+        await page.mouse.wheel(0, 20_000)
         const more = page.getByTestId('audit-load-more')
         if (await more.isVisible()) await more.click({ timeout: 1_000 })
         await expect(rowWith(page, 'Mass before')).toBeVisible({ timeout: 250 })
-    }).toPass()
+        // Each page is one try, and the default waits a second between two
+    }).toPass({ intervals: [50] })
+    await expect(page.getByTestId('audit-load-more')).toBeHidden()
+    await expect(page.getByTestId('audit-show-older')).toBeHidden()
+    await expect(page.getByTestId('audit-more-failure')).toBeHidden()
 })
 
 test('a search while a person types does not pass a limit of the server', async ({
