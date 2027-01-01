@@ -1101,6 +1101,27 @@ test('the frame asks again for a picture that fails, and ends', async ({ page })
     expect(count).toEqual({ late: 3, dead: 5 })
 })
 
+test('a picture that never answers gives its place to the next one after 30 seconds', async ({
+    page,
+}) => {
+    await page.clock.install()
+    await openPage(page)
+    const asked: string[] = []
+    await page.context().route('**/silent.svg', () => {
+        asked.push('silent')
+    })
+    await page.context().route('**/next.svg', route => {
+        asked.push('next')
+        return route.fulfill({ contentType: 'image/svg+xml', body: SQUARE })
+    })
+    await page.getByLabel('Images at once').fill('1')
+    await show(page, `${queued('/silent.svg')}${queued('/next.svg')}`)
+    await expect.poll(() => asked).toEqual(['silent'])
+    await page.clock.fastForward(30_000)
+    await expect.poll(() => asked).toContain('next')
+    await expect.poll(() => widthsOf(page)).toEqual([0, 10])
+})
+
 test('the app learns when a frame loads the same document again, and not for a new one', async ({
     page,
 }) => {

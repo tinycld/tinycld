@@ -22,6 +22,7 @@
     const hasAttribute = method(Element, 'hasAttribute')
     const getAttribute = method(Element, 'getAttribute')
     const setAttribute = method(Element, 'setAttribute')
+    const removeAttribute = method(Element, 'removeAttribute')
     const scrollIntoView = method(Element, 'scrollIntoView')
     const getById = method(Document, 'getElementById')
     const getByName = method(Document, 'getElementsByName')
@@ -177,6 +178,8 @@
     // wait that doubles: 0.25, 0.5, 1 and 2 s
     const MOST_TRIES = 5
     const RETRY_MS = 250
+    // A try with no answer counts as failed, or it would keep its slot without end
+    const TRY_MS = 30_000
     /** The ones that still wait for their picture. */
     const waiting = new Set()
 
@@ -197,6 +200,9 @@
             const round = new AbortController()
             const end = ({ type }) => {
                 round.abort()
+                clearTimeout(limit)
+                // Ends the request of a try that got no answer, so that a next try is a new one
+                if (type === 'timeout') removeAttribute(image, 'src')
                 const isLoaded = type === 'load'
                 if (!isLoaded && tries + 1 < MOST_TRIES) queue.push({ image, tries: tries + 1 })
                 else {
@@ -208,6 +214,7 @@
                 next()
             }
             for (const type of ['load', 'error']) listen(image, type, end, { signal: round.signal })
+            const limit = setTimeout(end, TRY_MS, { type: 'timeout' })
             setAttribute(image, 'src', getAttribute(image, SOURCE))
         }
 

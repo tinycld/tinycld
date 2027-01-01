@@ -78,7 +78,14 @@ it('tells its script how many pictures load at one time, and changes nothing els
     )
 })
 
-it('gives at least one picture at a time', () => {
-    const { page } = surfaceDocument({ html: '', css: '', origin, imagesAtOnce: 0.5 })
-    expect(page).toContain('data-images-at-once="1"')
+it.each([
+    [0.5, 1],
+    [16, 16],
+    [1000, 16],
+    // A number that is not finite would end in an endless loop, or load nothing
+    [Number.POSITIVE_INFINITY, 16],
+    [Number.NaN, 16],
+])('gives from 1 to 16 pictures at a time: %s', (imagesAtOnce, given) => {
+    const { page } = surfaceDocument({ html: '', css: '', origin, imagesAtOnce })
+    expect(page).toContain(`data-images-at-once="${given}"`)
 })
