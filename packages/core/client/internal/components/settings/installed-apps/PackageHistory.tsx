@@ -3,7 +3,6 @@ import { LoadingOrFailure } from '@tinycld/core/client/internal/components/setti
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
 import { operationText } from '@tinycld/core/client/internal/lib/operator/package-history'
 import { useOperatorPages } from '@tinycld/core/client/internal/lib/operator/use-operator'
-import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
 
@@ -111,7 +110,6 @@ interface MoreProps {
 }
 
 function More({ isVisible, isReading, onPress }: MoreProps) {
-    const touchHeight = useCoarsePointer() ? 'min-h-11' : ''
     if (!isVisible) return null
     return (
         <View className="p-4">
@@ -120,7 +118,7 @@ function More({ isVisible, isReading, onPress }: MoreProps) {
                 variant="outline"
                 isDisabled={isReading}
                 onPress={onPress}
-                className={`self-start ${touchHeight}`}
+                className="self-start"
             >
                 <ButtonText>{isReading ? 'Loading…' : 'Show older'}</ButtonText>
             </Button>
