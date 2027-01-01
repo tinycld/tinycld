@@ -104,8 +104,8 @@ test('a sign-out gives anonymous', async () => {
     await signIn()
     const { result } = show(answers(MEMBER))
     await waitFor(() => expect(result.current).toEqual(MEMBER))
-    await act(async () => {
-        await currentSession()?.auth.signOut()
-    })
+    const signedOut = await act(async () => await currentSession()?.auth.signOut())
     expect(result.current).toEqual({ kind: 'anonymous' })
+    // The request to the server still runs. A server that stops before the answer resets its connection
+    expect(await signedOut?.server).toMatchObject({ serverEnded: true })
 })

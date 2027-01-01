@@ -5351,7 +5351,7 @@ A feature that other packages use (a peer) can have packages of its own for its 
 
 - The name ends with `stub`, and no other fixture has it, also not one of core or of another feature.
 - It has the files of a feature: `package.json`, `manifest.ts`, and the two `tsconfig.json` of "Types of a feature".
-- In `packages/<name>/tests/tsconfig.json`, add `"fixtures/packages"` to `exclude`. Without it, the project of the tests also compiles the fixtures, with the types of the feature and not those of each fixture, and in a new clone their generated files are not there.
+- In `packages/<name>/tests/tsconfig.json`, add `"fixtures/packages"` as the last entry of `exclude`. Without it, the project of the tests also compiles the fixtures, with the types of the feature and not those of each fixture, and in a new clone their generated files are not there.
 - Write `packages/<name>/tests/fixtures/tsconfig.json`: `{ "extends": "../../../../tsconfig.json" }`. The build of Ferrobase reads it for the `../../tsconfig.json` of a fixture.
 - Add each line of the `.gitignore` above a second time, after `tests/fixtures/packages/*/`, such as `tests/fixtures/packages/*/server/tsconfig.json`: `ferrobase types` writes these files into a linked fixture.
 - A fixture with a `schema.ts` has its migrations. To make one, link the fixtures and run `ferrobase migrate generate --package <fixture> --name <what>`.
