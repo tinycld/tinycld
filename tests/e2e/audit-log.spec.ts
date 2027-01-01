@@ -7,6 +7,17 @@
 import { randomUUID } from 'node:crypto'
 import { createAuth, memoryStorage } from '@ferrobase/client/auth'
 import type { Locator, Page } from '@playwright/test'
+import {
+    askAsOwner,
+    insertAsOwner,
+    insertLabels,
+    manyLabels,
+    openAuditLog,
+    rows,
+    rowWith,
+    search,
+    sharedLabel,
+} from './audit-log-seed'
 import { changeAnswers } from './changed-answers'
 import { deleteUser, impersonate, inviteAsOwner, newUserId, ownerOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
@@ -26,21 +37,12 @@ import { serverSwitch } from './server-switch'
 test.use({ seedEnv: 'test-audit' })
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const search = (page: Page) => page.getByRole('textbox', { name: 'Search the changes' })
-// The list can draw its rows in another order than the one on the screen, so a test finds a row by its text
-const rows = (page: Page) => page.getByTestId('audit-row')
-const rowWith = (page: Page, text: string) => rows(page).filter({ hasText: text })
 const events = (page: Page) => page.getByTestId('auth-event')
 
 async function topOf(row: Locator) {
     const box = await row.boundingBox()
     if (box === null) throw new Error('not on the screen')
     return box.y
-}
-
-async function openAuditLog(page: Page) {
-    await openSettingsItem(page, 'Audit log')
-    await expect(search(page)).toBeVisible()
 }
 
 async function makeLabel(page: Page, name: string) {
@@ -58,26 +60,6 @@ async function renameLabel(page: Page, before: string, after: string) {
     await button(page, 'Save').click()
     await expect(page.getByTestId(`label-row-${after}`)).toBeVisible()
 }
-
-/** A request to the data API of the server, as the seeded owner. */
-// raw write: for many rows, and for rows that no screen of core makes. "Raw writes of a signed-in user" in
-// docs/v1/test-harness.md names each setup
-async function askAsOwner(server: TestServer, path: string, body: unknown) {
-    const auth = await ownerOf(server)
-    const response = await auth.fetch(`/api/ferrobase/v1/records/${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
-        body: JSON.stringify(body),
-    })
-    const text = await response.text()
-    expect(response.status, text).toBe(200)
-    return text
-}
-
-const insertAsOwner = (server: TestServer, collection: string, records: object[]) =>
-    askAsOwner(server, 'write', {
-        ops: records.map(row => ({ op: 'insert', collection, row: { id: newUserId(), ...row } })),
-    })
 
 /** As a script does with an API token of the seeded owner. */
 // raw write: the log names a write of a program, and no screen writes with an API token
@@ -105,22 +87,6 @@ async function insertWithToken(server: TestServer, collection: string, records: 
         }),
     })
     expect(response.status, await response.text()).toBe(200)
-}
-
-const sharedLabel = (name: string) => ({ name, color: 'red', scope: 'shared', user: null })
-
-const manyLabels = (name: string, length: number) =>
-    Array.from({ length }, (_, index) => sharedLabel(`${name} ${index}`))
-
-/**
- * 50 labels in each write: the hooks of one write have 100 ms, and 100 labels can take all of it on a slow runner. A
- * test that needs one time for all its entries makes its write itself.
- */
-async function insertLabels(server: TestServer, name: string, length: number) {
-    const labels = manyLabels(name, length)
-    for (let at = 0; at < labels.length; at += 50) {
-        await insertAsOwner(server, 'core/labels', labels.slice(at, at + 50))
-    }
 }
 
 /** No part of the page is wider than the screen. A row hides what is too wide for it, so each row counts too. */
@@ -395,31 +361,6 @@ test('a search that loses all its entries at a new connection shows the new ones
     await expect(page.getByText('No changes match.')).toHaveCount(0)
 })
 
-test('a full log goes on in the middle of one write', async ({ page, server }) => {
-    await insertAsOwner(server, 'core/labels', [sharedLabel('Mass before')])
-    // The list has 950 entries at most, so it ends in the first of these writes
-    // The first stays whole: the list ends in it, and its entries need one time
-    await insertAsOwner(server, 'core/labels', manyLabels('Mass0', 200))
-    for (const part of [1, 2, 3, 4]) await insertLabels(server, `Mass${part}`, 200)
-    await login(page)
-    await openAuditLog(page)
-    await page.getByTestId('audit-type').click()
-    await page.getByTestId('audit-type-core/labels').click()
-    await expect(rowWith(page, 'Mass4').first()).toBeVisible()
-    const older = await loadUntilFull(page)
-    await expect(page.getByText('The list shows 950 changes at most.')).toBeVisible()
-    await older.click()
-    // The other 50 of that write, with none of the 150 that the list had, and then the entry before it
-    await expect(rows(page).first()).toContainText(/Mass0 49(?!\d)/)
-    await page.getByTestId('audit-list').hover()
-    await expect(async () => {
-        await page.mouse.wheel(0, 2_000)
-        const more = page.getByTestId('audit-load-more')
-        if (await more.isVisible()) await more.click({ timeout: 1_000 })
-        await expect(rowWith(page, 'Mass before')).toBeVisible({ timeout: 250 })
-    }).toPass()
-})
-
 test('a search while a person types does not pass a limit of the server', async ({
     page,
     server,
@@ -466,6 +407,7 @@ test('a next page that does not load says it, and loads after "Try again"', asyn
     await more.click()
     const failure = page.getByTestId('audit-more-failure')
     await expect(failure).toContainText('More changes did not load.')
+    await expect(failure).toContainText('select an earlier day')
     isRefusing = false
     await failure.getByRole('button', { name: 'Try again' }).click()
     await expect(failure).toHaveCount(0)
