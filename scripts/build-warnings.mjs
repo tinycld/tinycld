@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { linksProblem } from './fixture-links.mjs'
 import { outDirsOf } from './out-dirs.mjs'
+import { withGeneratedBindings } from './type-files.mjs'
 
 // The app needs vite.config.ts for the native projects, so this one warning is expected in each build
 const EXPECTED = 'vite_config_ignored'
@@ -20,13 +21,15 @@ export function buildApp(
     if (problem) return { status: 'failed', output: problem }
     const binary = resolve(appDir, '../ferrobase/ferrobase')
     const args = ['build', '--app', '.', '--out', out, '--source-maps', maps, '--json']
-    const result = spawnSync(binary, args, {
-        cwd: appDir,
-        // The progress lines of the build are not warnings, and each line that is left is a failure
-        env: { ...process.env, RUST_LOG: 'warn' },
-        encoding: 'utf8',
-        maxBuffer: 256 * 1024 * 1024,
-    })
+    const result = withGeneratedBindings(appDir, () =>
+        spawnSync(binary, args, {
+            cwd: appDir,
+            // The progress lines of the build are not warnings, and each line that is left is a failure
+            env: { ...process.env, RUST_LOG: 'warn' },
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        })
+    )
     if (result.error) {
         return { status: 'failed', output: `cannot run ${binary}: ${result.error.message}` }
     }
