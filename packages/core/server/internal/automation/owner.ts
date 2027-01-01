@@ -2,6 +2,8 @@
 
 import type { AggregateDb, ReadDb, Rec } from 'ferrobase:server'
 import type { Role } from '@tinycld/core/server/internal/automation/parts'
+import { usersOfLevelNone } from '@tinycld/core/server/internal/level-none'
+import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 
 export interface Actor {
     id: string
@@ -14,6 +16,7 @@ const PERSONS = [...MANAGERS, 'member'] as const satisfies readonly Role[]
 
 const NOT_ADMIN = 'The author of this rule is not an admin any more. An admin must save it again.'
 const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
+const NO_APP = 'The author of this rule has no access to the app of this rule now.'
 const OTHER_OWNER =
     'This rule has another owner now, so this run stopped. The next runs use the rights of the new owner.'
 
@@ -68,15 +71,23 @@ export const activePersons = (db: AggregateDb, ids: readonly string[]) =>
  * transaction of each write and each send (`runActor`). So from the commit of the delete of a user on, no rule of this
  * user does anything, also while the rule is still on. No clean-up after the delete is a part of this.
  *
+ * With `triggerRef`, a personal rule also needs its owner's level in the package that registered the trigger to be other
+ * than `none`. That is the package also for a trigger on a collection of another one.
+ *
  * `db` needs full authority: see `activeActors`.
  */
 export async function ruleActor(
     db: AggregateDb,
-    { scope, owner }: Pick<Rec<'core/rules'>, 'scope' | 'owner'>
+    { scope, owner }: Pick<Rec<'core/rules'>, 'scope' | 'owner'>,
+    triggerRef?: string
 ): Promise<Actor | { refused: string }> {
     const isOrg = scope === 'org'
     const [actor] = await activeActors(db, [owner], isOrg ? MANAGERS : PERSONS)
-    return actor ?? { refused: isOrg ? NOT_ADMIN : NOT_ACTIVE }
+    if (actor === undefined) return { refused: isOrg ? NOT_ADMIN : NOT_ACTIVE }
+    if (isOrg || triggerRef === undefined || isManager(actor)) return actor
+    const { pkg } = parseRefSafe(triggerRef)
+    const shutOut = await usersOfLevelNone(db, [owner], [pkg])
+    return shutOut.has(owner) ? { refused: NO_APP } : actor
 }
 
 /**
@@ -87,9 +98,10 @@ export async function ruleActor(
 export async function runActor(
     db: ReadDb & AggregateDb,
     { id, scope }: Pick<Rec<'core/rules'>, 'id' | 'scope'>,
-    owner: string
+    owner: string,
+    triggerRef: string
 ): Promise<Actor | { refused: string }> {
-    const actor = await ruleActor(db, { scope, owner })
+    const actor = await ruleActor(db, { scope, owner }, triggerRef)
     if (!('refused' in actor)) return actor
     const now = await db.get('core/rules', id)
     return now !== null && now.owner !== owner ? { refused: OTHER_OWNER } : actor

@@ -13,6 +13,7 @@ import {
     type PlannedStep,
 } from '@tinycld/core/server/internal/automation/run-action'
 import { fitTitle } from '@tinycld/core/server/internal/notify/request'
+import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import { pageLink } from '@tinycld/core/shared/internal/lib/automation/outgoing'
 import { MAX_PATH, safePath } from '@tinycld/core/shared/internal/lib/notify/safe-path'
 
@@ -69,12 +70,16 @@ export const notifyOwner: CoreSend = {
         const record = await subjectOf(step)
         const body = params.body?.trim()
         const path = pathOf(params.url ?? '', hasValue(step.action.params.url, step.fields))
+        const { pkg } = parseRefSafe(step.trigger.ref)
         const request = {
             type: 'automation',
             title: titleOf(params.title ?? ''),
             ...(body && { body }),
             ...(path !== undefined && { path }),
             ...(record !== undefined && { record }),
+            // The delivery and the push ask the level again: either can come later than this step
+            // No row names core
+            ...(pkg !== 'core' && { dataPackage: pkg }),
         }
         // The key makes a step that runs again send nothing new
         await server.notify.notifyUsers([owner.id], request, {

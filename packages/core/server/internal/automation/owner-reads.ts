@@ -9,6 +9,7 @@ export interface OfOwner {
     rule: Parameters<typeof runActor>[1]
     /** The one at the event. */
     owner: { id: string }
+    trigger: { ref: string }
 }
 
 /**
@@ -19,11 +20,11 @@ export interface OfOwner {
  * the delete of the owner is never given.
  */
 export async function readAsOwner<T>(
-    { db, rule, owner }: OfOwner,
+    { db, rule, owner, trigger }: OfOwner,
     read: (actor: Actor) => Promise<T>
 ): Promise<T> {
     const actorOfNow = async () => {
-        const actor = await runActor(db, rule, owner.id)
+        const actor = await runActor(db, rule, owner.id, trigger.ref)
         if ('refused' in actor) throw new Error(actor.refused)
         return actor
     }

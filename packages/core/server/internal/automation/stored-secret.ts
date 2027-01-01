@@ -37,6 +37,7 @@ interface Planned {
     /** The one at the event. */
     owner: { id: string }
     action: RuleActionItem
+    trigger: { ref: string }
 }
 
 /**
@@ -52,13 +53,14 @@ export async function secretOfAction({
     rule: { id: ruleId, scope },
     owner,
     action,
+    trigger,
 }: Planned): Promise<string | null> {
     const key = secretParamOf(action.ref)
     if (key === undefined || ownValue(action.params, key) !== SAVED_SECRET) return null
     // Before the rule: a change between the two reads then shows in the rule
     const secret = await ruleSecret(db, ruleId, action.uid)
     // After the read: so a secret that was read after the delete of the owner is never given
-    const actor = await runActor(db, { id: ruleId, scope }, owner.id)
+    const actor = await runActor(db, { id: ruleId, scope }, owner.id, trigger.ref)
     if ('refused' in actor) throw new Error(actor.refused)
     const rule = await db.get('core/rules', ruleId)
     const now = ((rule?.actions ?? []) as RuleActionItem[]).find(({ uid }) => uid === action.uid)

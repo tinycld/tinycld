@@ -48,6 +48,12 @@ test.each([
         },
         'hidden',
     ],
+    ['a member with the level none', { isRefused: true }, 'hidden'],
+    [
+        'an owner with a row of none',
+        { reader: { ...member, role: 'owner' }, isRefused: true },
+        'deliver',
+    ],
     ['a type that is off', { isOff: true }, 'muted'],
     ['a type with no switch', { kind: unmutable, isOff: true }, 'deliver'],
 ])('%s', async (_name, change, expected) => {

@@ -22,6 +22,8 @@ export const aggregateUsers =
         collection: string,
         { where, groupBy }: { where: Asked; groupBy: readonly string[] }
     ) => {
+        // No user of these tests has a level in a package
+        if (collection === 'core/org_pkg_access') return []
         if (collection !== 'users') throw new Error(`the test has no aggregate of ${collection}`)
         // As the server
         if (groupBy.includes('role')) throw new Error('role has a read rule, so it is no group')

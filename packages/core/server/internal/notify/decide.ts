@@ -32,10 +32,13 @@ export async function decide(input: {
     record: RecordRef | null
     /** For `canRead`. */
     db: ReadDb
+    /** The reader has a row of the level `none` in the package of the type. It does not bind an owner or an admin. */
+    isRefused?: boolean
 }): Promise<Decision> {
-    const { kind, reader, isOff, record, db } = input
+    const { kind, reader, isOff, record, db, isRefused = false } = input
     if (kind === undefined) return 'unknown_kind'
     if (reader === null || reader.disabled) return 'no_user'
+    if (isRefused && !ADMINISTRATORS.includes(reader.role)) return 'hidden'
     if (!(await hasAccess(kind, reader, record, db))) return 'hidden'
     return kind.isMutable && isOff ? 'muted' : 'deliver'
 }

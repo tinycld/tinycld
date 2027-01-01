@@ -276,8 +276,9 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
-- **A long list** reads in pages with `useLiveInfiniteQuery`, and stops at 950 rows with a notice (G194). Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`.
-- Sort a long list only by a field with few equal values (a name, a time); never a field that is empty in many rows (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
+- **A long list** reads in pages with `useLiveInfiniteQuery`, to about 90,000 rows. A list stops there with an error, and earlier when the connection has many other subscriptions: a list of R rows takes about R / 1000 + 6 of the 100. Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`. A list that still stops at 950 rows with a notice is from before this pin, and its lane removes the stop.
+- **An ordered list that can be long** orders with `{ nulls: 'last' }`, or filters out the rows with null, when the field can be null (a field with no `required`). With nulls first, which is the default, a page that ends on a null value reads all the rows, and fails above 10,000 (G194).
+- Sort a long list only by a field with few equal values (a name, a time). More than 10,000 rows with one value of the first order field, a null too, fail with `too_many_rows` (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
 - Read the related rows of a page by the ids of that page, in groups of at most 100 in one filter (`contacts`: the labels of a row). A filter with one `eq` for each id has more than 256 nodes for a page, and the server refuses it.
 - In a real run at 950 rows the contacts screen had 22 open subscriptions and aggregates. 13 are of the list: 5 pages of 190 rows, 5 label reads and 3 aggregates. The others are of the rest of the screen and of the shell. A connection holds 100.
 - A search of a long list asks for one row more than it shows, and says that it cut the result. Examples: `packages/core/client/internal/lib/audit/use-audit-log.ts`, and in `contacts` `hooks/use-contacts.ts` and `hooks/use-contact-search.ts`.
@@ -2084,6 +2085,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
 - **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
+- **A person who runs an own server sets the wait for a converter to 10,000 ms** (G222): the flag `--convert-wait-ms 10000`, the environment value `FERROBASE_CONVERT_WAIT_MS=10000`, or `waitMs = 10000` below `[convert]` in `<data>/ferrobase.toml`. The default of 30 s is also the limit of one call. So with each converter busy, a user gets the error 500 in place of "busy", and a job loses an attempt.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
 
@@ -2330,7 +2332,7 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
   export const unguardedCollections = { 'widgets/sync_logs': 'The rules refuse each user. Only a job writes it.' }
   ```
 
-- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. It stops no read: see "The reads" below.
 - It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
 - The address of each collection starts with the name of the package. If not, the server does not start.
 - Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:
@@ -2352,6 +2354,67 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.LevelFor` | `packageAccessOf` |
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
+
+### The reads
+
+A user with a row of the level `none` must read nothing of the package: by sync, by DAV, and through `ctx.db` and `db.as(user)`. All of these use the read rules. So each read rule of the package has the term `mayReadPackage`. Test: `packages/core/server/package-level.test.ts`.
+
+1. Copy `packages/core/schema/package-level.ts` to `schema/package-level.ts` of the package, byte for byte. A schema can import no file of another package (G211). `pnpm run check` fails for a copy that is not the same.
+2. Add the term to each read rule, with `and`. The argument is the name in the manifest:
+
+   ```ts
+   import { mayReadPackage } from './schema/package-level'
+
+   read: row => and(eq(row.owner, user.id), mayReadPackage('widgets')),
+   ```
+
+What each person gets:
+
+| Person | Writes (`guardPackageWrites`) | Reads (rule with `mayReadPackage`) |
+|---|---|---|
+| Owner or admin, with or with no row | yes | as the rule says |
+| Member with no row | yes | as the rule says |
+| Guest with no row | no | as the rule says: a record shared with them stays readable |
+| Guest with the row `full` | yes | as the rule says |
+| Member or guest with the row `readonly` | no | as the rule says |
+| Member or guest with the row `none` | no | nothing |
+
+- So a guest with no row differs: they cannot write, but they read what a rule gives them, as before this term. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
+- The term only takes away. It is true for a user who is not signed in, so it is no rule by itself. Use it with `and`.
+- It reads the rows of the name that you give, and asks no list of the installed packages. A wrong name refuses nobody, so take care that it is the name in the manifest.
+- A read of your collections by another package (a peer, through `db.as(user)`) runs your rules: a user with the level `none` in your package sees nothing there too, also with `full` in that package.
+- The term looks only at the row `none`. It does not see that a user is disabled or deleted. A client of such a user has no session, but server code that reads with `db.as` for a stored id must ask `packageAccessOf` first.
+- **A signed file URL stays valid.** Ferrobase reads no rule for it. A user who got a URL before the change can fetch that file until the URL ends (60 minutes by default).
+- **It counts 1 against the 8 `exists` of a rule.** In a rule that has no room, Ferrobase refuses the build.
+- A change of the level reaches an open live query: the rows go, and come back.
+- Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`. A `canRead` of a notification kind does not: see "Notifications" below.
+
+**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets no new notification of a type of that package, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them. The rows that the user got before stay, with their texts. A request can also name a second package with `dataPackage`, the one whose data its text has: its row `none` refuses too. The notification of an automation rule names the package of the trigger so.
+
+**Automation rules.** The package of a trigger is the one that registered it, also when its collection is of a built-in package. A personal rule of a person with the row `none` there does not start: the run has this reason, and no value of the record. The engine asks again before each action and write, and the delivery and the push ask for the notification. Owner and admin always pass, and a guest with no row passes. An action of a package that notifies is checked for the package of its own notification type only.
+
+**What the term changes.** An `exists` makes the collection "dependent" (`a30a320c8` and `3569d9f67`, each proved by a run; G223 asks for the end of it):
+
+- `db.find` with `expand`, through `ctx.db` or `db.as(user)`, gives no key for a path into it.
+- After a dropped socket, a live query gets all its rows again, not the changes. On a busy development machine, with 1 new row: a list of 9,500 rows sent 1.4 MB in 13 ms, not 198 B in under 1 ms. A window of 1,000 of 50,000 rows sent 146 KB in 18 ms, not 200 B in 6.5 ms. A window of 50 sent 7.5 KB in 16 ms.
+- No prefetch: related rows come one round trip later.
+- A key subscription (the related rows of a list) stops at 10,000 rows with `too_many_rows`.
+- A write of **any** row of `core/org_pkg_access` queries again each open subscription of such a collection, of each user. With 200 open windows of 50 rows on 20 connections, the last connection had its answer after 28 ms, not 1 ms.
+- The first load of a window costs little: 2.1 ms, not 1.8 ms, for 50 of 10,000 rows. A live change of a row costs the same as before.
+
+Nearly each collection of a feature package has an `exists` already, so nothing changes for it. With no `exists` before the term: calendar `event_reminders`, contacts `books` and drive `item_state`. **A lane that adds the term to a collection with no `exists` checks for an expand path into it and for a key subscription above 10,000 rows.**
+
+**Collections of a peer that the package writes for its users**, such as those of a Rust package:
+
+```ts
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders'], { ofPeers: ['sprockets/boxes'] })
+```
+
+- The level is that of the package that calls. The peer is in `peerVersions`, and is required. `ofPeers` takes no collection of core, of the users or of the package itself.
+- The guard runs for each write in that collection with the authority of a user, also one of another package. If two packages guard one collection, the user needs `full` in both.
+- It does not run for a write with full authority. A Rust package writes much in that way for an action of a user: `mailproto` does so when it delivers, sends and deletes a message (G220). So a guard of its collections stops the writes of a client, and not each action of the user.
+- `pnpm run check` does not know which peer collections a package writes. Name each one yourself.
+- The term cannot go into the read rules of a peer. With the level `none`, a user still reads the rows of `mailproto` that its own rules give them, by sync, HTTP and later IMAP (G220).
 
 **In client code,** read the level of the signed-in user to hide what they cannot use. It is live: a change by an admin shows with no reload.
 
@@ -3258,6 +3321,17 @@ All sources of one call have the same `package`. Core cannot check `package`: it
 | The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
 | `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
 | `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
+
+**Ask before a write.** A write over the limit is refused by itself. When a package must know it earlier, for example to answer a file client with the status 507 and a text, it calls `storageRoom` with a `db` of full authority: `ctx.admin.db` in a route or a function, and `ctx.db` in a job or in a registry function (such as `dav.hooks`), which has no `ctx.admin`:
+
+```ts
+import { storageRoom } from '@tinycld/core/server/quota/storage-room'
+
+const room = await storageRoom(ctx.admin.db, { package: 'widgets', user: ctx.user.id, bytes })
+if (!room.hasRoom) return new Response(room.message, { status: 507 })
+```
+
+The answer is `{ hasRoom: true }`, or `{ hasRoom: false, code: 'storage_full', message }` with the text of a refused write. `user` is the owner of the new bytes, or null for shared data. It asks the check of core itself: it counts the bytes in a transaction and undoes it. So it takes the writer for a short time, it cannot run inside a transaction, and it holds no room for the write that follows.
 
 The schema of the first source:
 
@@ -5031,6 +5105,8 @@ export const widgetFiles = collection(
 - A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
 
 ## Available at this pin
+
+**The pin `3569d9f67`: delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage: no such column: git` (the table `_package_lock`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. A live list can now be longer than 1,000 rows (G194). The operator can also install an app from a git repository.
 
 **The pin `a30a320c8` (with `3b8d3f363` and `5ce0e86db` in it): delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`, and there is no upgrade path. Do the steps of the next paragraph.
 

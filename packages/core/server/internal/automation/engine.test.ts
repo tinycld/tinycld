@@ -958,6 +958,74 @@ describe('when the server refuses the question about the owner', () => {
     })
 })
 
+describe('a level of none for the package of the trigger', () => {
+    const NO_APP = 'The author of this rule has no access to the app of this rule now.'
+    const notify = { uid: 'n', ref: 'core:notify', params: { title: 'Gone: {{title}}{{name}}' } }
+    const SECRET = 'only-in-the-record'
+
+    const setLevel = (user: SignedInClient, pkg: string, access: string) =>
+        insert(boss, 'core/org_pkg_access', { id: newId(), user: user.id, pkg, access })
+
+    const addPart = (client: SignedInClient) =>
+        insert(client, 'widgets/parts', {
+            id: newId(),
+            title: SECRET,
+            pin: '1234',
+            owner: client.id,
+        })
+
+    test('a personal rule does not start, and nothing has a value of the record', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { trigger_ref: 'widgets:part-gone', actions: [notify] })
+        const part = await addPart(member)
+        await setLevel(member, 'widgets', 'none')
+        await remove(member, 'widgets/parts', part.id)
+        expect(await notificationsOf(member)).toEqual([])
+        const runs = await runsOf(member, id)
+        expect(runs).toMatchObject([
+            { matched: false, results: [], trigger_summary: {}, run_plan: null, error: NO_APP },
+        ])
+        expect(JSON.stringify(runs)).not.toContain(SECRET)
+        expect((await ruleOf(member, id))?.failed_runs).toBe(0)
+    })
+
+    // The package of a trigger is the one that registered it, not the one of its collection
+    test('of the package that registered a trigger on a collection of another one', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member)
+        await setLevel(member, 'gadgets', 'none')
+        await addLabel(member, SECRET)
+        expect(await runsOf(member, id)).toMatchObject([
+            { results: [], trigger_summary: {}, error: NO_APP },
+        ])
+    })
+
+    test.each<['member' | 'admin', string, string]>([
+        ['member', 'widgets', 'readonly'],
+        ['member', 'gadgets', 'none'],
+        ['admin', 'widgets', 'none'],
+    ])('starts the rule of a %s with a row of %s: %s', async (role, pkg, access) => {
+        const person = await clients.signIn(role)
+        const id = await makeRule(person, { trigger_ref: 'widgets:part-gone', actions: [notify] })
+        const part = await addPart(person)
+        await setLevel(person, pkg, access)
+        await remove(person, 'widgets/parts', part.id)
+        expect(await runsOf(person, id)).toMatchObject([{ error: null }])
+        expect(await notificationsOf(person)).toMatchObject([{ title: `Gone: ${SECRET}` }])
+    })
+
+    test('a level that comes between two actions starts no second one', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { actions: [stub('hold'), stub('add', 'b')] })
+        await whileHeld(member, async () => {
+            await setLevel(member, 'gadgets', 'none')
+        })
+        expect(await storedRunsOf(id)).toMatchObject([
+            { results: [OK], error: NO_APP, run_plan: null },
+        ])
+    })
+})
+
 describe('what a rule sees', () => {
     const trigger_ref = 'gadgets:person-added'
 
