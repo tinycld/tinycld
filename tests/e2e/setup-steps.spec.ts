@@ -33,7 +33,7 @@ import {
 
 test.use({ seedEnv: 'test-setup' })
 
-const { workspace: WORKSPACE, apps: APPS } = CORE_STEP_IDS
+const { workspace: WORKSPACE, apps: APPS, email: EMAIL } = CORE_STEP_IDS
 /** The step of `termsstub`, whose terms nobody accepted yet. */
 const FEEDING = 'termsstub:feeding'
 /** The step of `stepstub`. */
@@ -100,6 +100,7 @@ test('a step that the user leaves during its save is done', async ({ page, start
     await expectSetupStep(page, APPS)
     // Not back to the first step
     await continueSetupStep(page, APPS)
+    await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toContainText('Harbor')
 })
 
@@ -141,6 +142,7 @@ test('the step of the organization keeps what the user types when another admin 
     await next.click()
     await expectSetupStep(page, APPS)
     await continueSetupStep(page, APPS)
+    await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toContainText('Harbor Dental')
 })
 
@@ -159,6 +161,7 @@ test('the owner hides an app in the Apps step', async ({ page, startSecondServer
     await expect(note).not.toBeChecked()
     await expect(chosen).toHaveCount(others)
     await continueSetupStep(page, APPS)
+    await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toContainText(
         others === 1 ? 'ready1 app is ready' : `ready${others} apps are ready`
     )
@@ -236,8 +239,9 @@ for (const { layout, options, isPhone } of [
             await expectSetupStep(page, FEEDING)
             // Its key is between those of two steps of core
             const names = page.getByRole('list', { name: 'Steps' }).getByRole('listitem')
-            await expect(names).toHaveText(['Organization', 'Apps', 'Feeding', 'Team'])
+            await expect(names).toHaveText(['Organization', 'Apps', 'Feeding', 'Email', 'Team'])
             await continueSetupStep(page, FEEDING)
+            await continueSetupStep(page, EMAIL)
             await openAppFromSetup(page)
             await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
             if (isPhone) await openUserMenu(page)

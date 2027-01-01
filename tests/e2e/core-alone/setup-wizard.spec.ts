@@ -28,7 +28,7 @@ import {
 
 test.use({ seedEnv: 'test-setup' })
 
-const { workspace: WORKSPACE, apps: APPS } = CORE_STEP_IDS
+const { workspace: WORKSPACE, apps: APPS, email: EMAIL } = CORE_STEP_IDS
 
 const openSetup = (page: Page, server: TestServer) =>
     login(page, { startAt: `${server.url}/`, landed: setupStep(page, WORKSPACE) })
@@ -55,15 +55,17 @@ test('a new organization is set up, left and opened again', async ({ page, start
     await continueSetupStep(page, WORKSPACE)
     await expectSetupStep(page, APPS)
     await continueSetupStep(page, APPS)
+    await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')
     await expect(heading(page)).toBeFocused()
     // Without the row of the setup, a name says that the setup is not for this server
-    await expect.poll(() => saves).toHaveLength(4)
+    await expect.poll(() => saves).toHaveLength(5)
     expect(saves[0]).toContain('setup.wizard')
     expect(saves[1]).toContain('"Harbor Dental"')
     expect(saves[1]).toContain('"#1e40af"')
     expect(saves[2]).toContain(WORKSPACE)
     expect(saves[3]).toContain(APPS)
+    expect(saves[4]).toContain(EMAIL)
 
     await clearSession(page)
     // Not the first step
@@ -217,6 +219,7 @@ test('a loss of the connection keeps the text, and the save works when it is bac
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await next.click()
     await continueSetupStep(page, APPS)
+    await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')
 })
 
@@ -229,7 +232,10 @@ test('the browser goes back to a step, and the list opens one', async ({
     await setupWorkspaceName(page).fill('Harbor')
     await continueSetupStep(page, WORKSPACE)
     await continueSetupStep(page, APPS)
+    await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toBeVisible()
+    await page.goBack()
+    await expectSetupStep(page, EMAIL)
     await page.goBack()
     await expectSetupStep(page, APPS)
     await page.goBack()
@@ -237,6 +243,8 @@ test('the browser goes back to a step, and the list opens one', async ({
     await expect(heading(page)).toBeFocused()
     await page.goForward()
     await expectSetupStep(page, APPS)
+    await page.goForward()
+    await expectSetupStep(page, EMAIL)
     await page.goForward()
     await setupDone(page).waitFor()
     await page.getByRole('link', { name: 'Organization, done' }).click()
@@ -288,6 +296,7 @@ for (const viewport of [
         await page.keyboard.type('Harbor Dental')
         await continueSetupStep(page, WORKSPACE)
         await continueSetupStep(page, APPS)
+        await continueSetupStep(page, EMAIL)
         await expect(setupDone(page)).toContainText('Harbor Dental')
     })
 }
@@ -318,6 +327,7 @@ test('a step whose file does not come does not stop the setup', async ({
     }).toPass()
     // The last page says that a step is absent
     await skipSetupStep(page, APPS)
+    await skipSetupStep(page, EMAIL)
     const failure = page.getByTestId('setup-steps-failure')
     await expect(setupDone(page)).toBeVisible()
     await expect(failure).toBeVisible()
@@ -343,6 +353,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(page.getByRole('checkbox')).toHaveCount(0)
         await page.getByTestId('setup-updates-auto').click()
         await continueSetupStep(page, APPS)
+        await continueSetupStep(page, EMAIL)
         await expect(setupDone(page)).toBeVisible()
         expect(writes.at(-1)).toBe('upgrades.auto')
     })
@@ -361,6 +372,9 @@ test.describe('on a phone', () => {
         await expectSetupStep(page, APPS)
         expect(await width()).toBe(PHONE.width)
         await continueSetupStep(page, APPS)
+        await expectSetupStep(page, EMAIL)
+        expect(await width()).toBe(PHONE.width)
+        await continueSetupStep(page, EMAIL)
         await expect(setupDone(page)).toBeVisible()
         expect(await width()).toBe(PHONE.width)
         await openAppFromSetup(page)

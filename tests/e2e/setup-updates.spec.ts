@@ -8,14 +8,13 @@ import {
     CORE_STEP_IDS,
     continueSetupStep,
     expectSetupStep,
-    setupDone,
     setupStep,
     skipSetupStep,
 } from './setup-helpers'
 
 test.use({ seedEnv: 'test-setup', timezoneId: 'Europe/Berlin' })
 
-const { workspace: WORKSPACE, apps: APPS } = CORE_STEP_IDS
+const { workspace: WORKSPACE, apps: APPS, email: EMAIL } = CORE_STEP_IDS
 
 const autoSwitch = (page: Page) => page.getByTestId('setup-updates-auto')
 
@@ -45,7 +44,7 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
         await autoSwitch(page).click()
         await continueSetupStep(page, APPS)
-        await expect(setupDone(page)).toBeVisible()
+        await expectSetupStep(page, EMAIL)
         expect(writes).toEqual(['upgrades.timeZone', 'upgrades.auto'])
 
         writes.length = 0
@@ -53,14 +52,14 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
         await autoSwitch(page).click()
         await continueSetupStep(page, APPS)
-        await expect(setupDone(page)).toBeVisible()
+        await expectSetupStep(page, EMAIL)
         expect(writes).toEqual(['upgrades.auto'])
 
         writes.length = 0
         await reopenAppsStep(page)
         await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false')
         await continueSetupStep(page, APPS)
-        await expect(setupDone(page)).toBeVisible()
+        await expectSetupStep(page, EMAIL)
         expect(writes).toEqual([])
     })
 }
@@ -84,7 +83,7 @@ test('a save after an old sign-in asks for the password, and keeps the choice', 
     await continueSetupStep(page, APPS)
     await page.getByTestId('reauth-password').fill(TEST_USER_PASSWORD)
     await page.getByTestId('reauth-submit').click()
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
     expect(writes.at(-1)).toBe('upgrades.auto')
     // full load: the page must show what the server stored, and not what the step has
     await page.goto(`${server.url}/a/settings/updates`)
@@ -98,7 +97,7 @@ test('Back shows the Apps step again, each time', async ({ page, startSecondServ
     await openAppsStep(page, server)
     for (let round = 0; round < 2; round++) {
         await continueSetupStep(page, APPS)
-        await expect(setupDone(page)).toBeVisible()
+        await expectSetupStep(page, EMAIL)
         await page.goBack()
         await expectSetupStep(page, APPS)
     }
@@ -126,7 +125,7 @@ test('a zone that the server refuses names the zone, and the setup can go on', a
     expect(writes).toEqual([])
     await expectSetupStep(page, APPS)
     await continueSetupStep(page, APPS)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
 })
 
 test('after a lost answer, Continue turns the updates on again', async ({
@@ -137,7 +136,7 @@ test('after a lost answer, Continue turns the updates on again', async ({
     await openAppsStep(page, server)
     await autoSwitch(page).click()
     await continueSetupStep(page, APPS)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
     await reopenAppsStep(page)
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 
@@ -157,7 +156,7 @@ test('after a lost answer, Continue turns the updates on again', async ({
 
     await page.unrouteAll()
     await continueSetupStep(page, APPS)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
     await reopenAppsStep(page)
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
 })
@@ -168,6 +167,6 @@ test('Skip writes nothing', async ({ page, startSecondServer }) => {
     await openAppsStep(page, server)
     await autoSwitch(page).click()
     await skipSetupStep(page, APPS)
-    await expect(setupDone(page)).toBeVisible()
+    await expectSetupStep(page, EMAIL)
     expect(writes).toEqual([])
 })

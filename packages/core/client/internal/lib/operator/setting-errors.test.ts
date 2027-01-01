@@ -15,9 +15,7 @@ test.each([...SETTING_ERRORS])('the code %s has a text of the app', code => {
 
 test('a value that needs another setting has its own text', () => {
     const message = 'the setting backup.schedule does not pass its check: x needs_other_key'
-    expect(textOf('invalid_value', message)).toBe(
-        'This value needs another setting first. Set that one, then save again.'
-    )
+    expect(textOf('invalid_value', message)).toBe('This value is necessary for another setting.')
     expect(textOf('invalid_value')).toBe('The server does not accept this value.')
 })
 

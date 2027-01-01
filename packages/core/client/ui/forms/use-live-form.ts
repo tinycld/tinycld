@@ -1,3 +1,4 @@
+import { FerrobaseError } from '@ferrobase/client'
 import { CHANGED_MEANWHILE } from '@tinycld/core/client/internal/lib/forms/live-notes'
 import { fillMissing } from '@tinycld/core/client/internal/lib/forms/missing-values'
 import { markFormGone } from '@tinycld/core/client/internal/lib/gone-forms'
@@ -158,6 +159,13 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
         return changes
     }
 
+    const fail = (error: unknown, changes: unknown, answer = error) => {
+        const written = writtenOf(changes)
+        live.noteFailed(written, answer)
+        if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
+        else showError(error)
+    }
+
     return {
         form,
         /**
@@ -188,11 +196,12 @@ export function useLiveForm<T extends FieldValues>(input: LiveFormInput<T>) {
          * The server refused the save, or did not answer: its values are changes again. After a lost answer, a field is a
          * change with any value, also the old one, until a save of it succeeds or the row comes. The user sees the error.
          */
-        onError: (error: unknown, changes?: unknown) => {
-            const written = writtenOf(changes)
-            live.noteFailed(written, error)
-            if (written && live.isOfLeftRecord(written)) showErrorOfLeft(error)
-            else showError(error)
-        },
+        onError: (error: unknown, changes?: unknown) => fail(error, changes),
+        /**
+         * For a save of more than one write that failed after the server took one of them. As after a lost answer, what
+         * the row shows is then what the server has, and not a change that the store takes back.
+         */
+        onPartError: (error: unknown, changes: unknown) =>
+            fail(error, changes, new FerrobaseError('unknown_outcome', 'a part is stored')),
     }
 }

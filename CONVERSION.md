@@ -867,6 +867,7 @@ What the hook does when another person saves:
 - `changes()` gives only the fields that the user changed. A save writes only these.
 - A text that the user types during a save stays a change. After a refused save, each typed value is still a change.
 - After a lost answer (`unknown_outcome`), the server can have the save or not. So each field of it is a change with any value, also with the old one that the row still shows, until a save of it succeeds or the row comes. The next `changes()` first reads the row from the server. When another person changed the same field since, it gives null: the input shows the note, a text tells the user to look, and the next press saves. This can take seconds, so `isReading` counts as a save: disable the button. Give `onError` the error with its code: a text of your own for `unknown_outcome` takes the code away.
+- When a save of more than one write fails after the server took one of them, call `onPartError` in the place of `onError`.
 - With another `name`, the form drops all of the row before.
 
 The hook is for a flat form. It is not for a list of rows with inputs of their own, which move by index: a row that lacks a value can take that of the row that had its place.

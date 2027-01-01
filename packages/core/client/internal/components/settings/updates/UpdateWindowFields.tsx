@@ -2,7 +2,7 @@ import type { OperatorSetting } from '@ferrobase/client/operator'
 import {
     FixedValue,
     SettingNotes,
-} from '@tinycld/core/client/internal/components/settings/updates/SettingRows'
+} from '@tinycld/core/client/internal/components/settings/server-settings/SettingRows'
 import type {
     UpdateSettings,
     UpdateValues,

@@ -153,6 +153,24 @@ it('after a refused save each typed value is still a change', async () => {
     expect(await page.changes()).toEqual({ name: 'Cogs' })
 })
 
+it.each([
+    'before',
+    'after',
+])('after a save that stored only a part, the old value is a change, with the row %s the error', async when => {
+    const page = open()
+    page.type('name', 'Cogs')
+    page.type('days', 7)
+    const changes = await changesOf(page)
+    if (when === 'before') page.row({ name: 'Cogs' })
+    act(() => page.now().onPartError(refusal(), changes))
+    if (when === 'after') page.row({ name: 'Cogs' })
+    expect(notices.map(({ body }) => body)).toEqual(['You cannot change this'])
+    // The limit of the save is a timer of 0 ms, which runs before a person can type
+    await act(() => new Promise(resolve => setTimeout(resolve, 10)))
+    page.type('name', 'Gears')
+    expect(await page.changes()).toEqual({ name: 'Gears', days: 7 })
+})
+
 const noAnswer = () => new FerrobaseError('unknown_outcome', 'the write may or may not be stored')
 
 it('after a lost answer, a row that keeps the saved value has it: the old value is a change again', async () => {

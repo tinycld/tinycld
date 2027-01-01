@@ -16,6 +16,13 @@ export const FIXED_TEXT = 'This setting cannot be changed in the app.'
 /** For an entry that is `pending`. */
 export const PENDING_TEXT = 'Restart the server to use the new value.'
 
+/** For an entry whose stored value the last start of the server left out. */
+export const UNUSED_TEXT = 'The server did not use the stored value at its last start.'
+
+/** A label inside a sentence. A name such as "S3" keeps its capital. */
+export const inSentence = (label: string) =>
+    label.replace(/^[A-Z](?=[a-z])/, first => first.toLowerCase())
+
 export function lockTextOf(state: SettingState): string | null {
     if (state === 'deployment') return DEPLOYMENT_TEXT
     return state === 'fixed' ? FIXED_TEXT : null

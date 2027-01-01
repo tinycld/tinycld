@@ -1,7 +1,7 @@
 // The operator functions of the server, for the screens that set how the server runs. None of their answers is a live
 // row, so a screen reads again after each change.
 import { createOperator, type Operator } from '@ferrobase/client/operator'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useDb, useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { isRecord, isSessionEnd } from '@tinycld/core/client/lib/errors'
@@ -25,6 +25,22 @@ export function useOperatorRead<T>(
         queryKey: [OPERATOR_KEY, userId, name],
         queryFn: () => read(createOperator({ fetch: serverFetch })),
         enabled: isEnabled,
+        retry,
+    })
+}
+
+/** A read in pages, the newest first: `next` of a page is where the next one starts. */
+export function useOperatorPages<T extends { next: string | null }>(
+    name: string,
+    read: (operator: Operator, before: string | undefined) => Promise<T>
+) {
+    const serverFetch = useServerFetch()
+    const userId = useDb()?.userId
+    return useInfiniteQuery({
+        queryKey: [OPERATOR_KEY, userId, name],
+        queryFn: ({ pageParam }) => read(createOperator({ fetch: serverFetch }), pageParam),
+        initialPageParam: undefined as string | undefined,
+        getNextPageParam: page => page.next ?? undefined,
         retry,
     })
 }
