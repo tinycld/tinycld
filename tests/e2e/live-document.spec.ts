@@ -7,7 +7,7 @@ import { type NewMember, newMemberOf } from './harness/accounts'
 import { expect, test } from './harness/test'
 import { layoutSizeOf, loginAs, openSettings, PHONE, realtimeOutage } from './helpers'
 
-const LIST = '/livestub'
+const LIST = '/a/livestub'
 
 const body = (page: Page) => page.getByRole('textbox', { name: 'Body', exact: true })
 const statusOf = (page: Page) => page.getByTestId('document-status')

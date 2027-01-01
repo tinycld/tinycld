@@ -7,7 +7,7 @@ import { expect, test } from './harness/test'
 import { login } from './helpers'
 
 /** The package has no entry in the rail, so the sign-in opens its page by the address. */
-const PAGE = '/filestub/drop-zone'
+const PAGE = '/a/filestub/drop-zone'
 
 const openPage = (page: Page) =>
     login(page, { startAt: PAGE, landed: page.getByText('Choose files') })

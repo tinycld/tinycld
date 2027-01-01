@@ -15,6 +15,10 @@
     },
     "ferrobase": {
         "nativeAppName": "TinyCld",
+        "packageRoutes": {
+            "dir": "a/(app)",
+            "publicDir": "p"
+        },
         "seed": {
             "clock": "today"
         },

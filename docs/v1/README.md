@@ -31,7 +31,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`, and the pin has it: a lane that names it does not wait. G11, G13, G19 (`ctx.client`), G25, G62, G78 and G79 are merged too, and the pin `6fcd7676` has them. The specs of 1b, 1c, 1f and 1g that use a stub package have the fixture packages `shortcutstub` and `notestub` of `tests/fixtures/packages/` (see "Stub packages" in `test-harness.md`). A stub with a screen has it at `/<package>` until G33. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
+- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`, and the pin has it: a lane that names it does not wait. G11, G13, G19 (`ctx.client`), G25, G62, G78 and G79 are merged too, and the pin `6fcd7676` has them. The specs of 1b, 1c, 1f and 1g that use a stub package have the fixture packages `shortcutstub` and `notestub` of `tests/fixtures/packages/` (see "Stub packages" in `test-harness.md`). A stub with a screen has it at `/a/<package>`. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
@@ -98,13 +98,7 @@ The Email step of the setup named the apps that send mail with the same settings
 - Change the label of the field `identifier` from "Email" to "Email or username", and its message in `packages/core/shared/internal/lib/sign-in-schemas.ts` (`loginSchema`).
 - In `tests/e2e/sign-in.spec.ts`, in the test with the text `G9`, expect the app shell in place of the status 401 and the error text. The check of the 401 goes red when a username works, so nobody can forget it.
 
-**Open until G33 merges:** the pages of a package are at `/<package>`, outside `/a`, and a package has no public route. The PR that raises the pin to the commit with G33 closes this item (also see "Next pin raise" in `FERROBASE-GAPS.md`):
-
-- In the app config, mount the routes of packages at `a/(app)`, and the public routes at `p`.
-- Remove `atMount` of `packages/core/client/internal/lib/notify/open-notification.ts`: the pages are then at the address that the server writes.
-- Give `tests/fixtures/packages/shortcutstub` one public route, `open`.
-- Add two cases to `tests/e2e/deep-link.spec.ts`: `/a/shortcutstub` opens inside the frame (the rail is visible), and `/p/shortcutstub/open` opens with no session and no frame.
-- Move the page of `tests/fixtures/packages/sharestub` to a public route, and open it in `tests/e2e/public-share.spec.ts` with nobody signed in.
+**The addresses of package pages:** the signed-in pages of a package are at `/a/<package>`, and its public pages at `/p/<package>`. See "Route and link" in `CONVERSION.md`.
 
 **Open for lane 1a.** `audit`, `offboard` and `pkgaccess` are built, and need neither G5 nor G35. These parts wait:
 
