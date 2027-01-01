@@ -10,3 +10,8 @@ export const LABEL_COLOR_MAX = 32
 export const ASSIGNMENT_COLLECTION_MAX = 130
 /** The length of each id of a record. */
 export const ASSIGNMENT_RECORD_MAX = 26
+/**
+ * The labels of one user on one record. The delete of a record deletes all of them in one write, so without a limit one
+ * user could make a record that nobody can delete.
+ */
+export const ASSIGNMENTS_PER_RECORD_MAX = 100

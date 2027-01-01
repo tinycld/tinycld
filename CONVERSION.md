@@ -1954,6 +1954,27 @@ checkMentionsDaily({ cron }, { collection, type })
 | `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
 | `useMentionNames` | Gone: each mention reads its own name |
 
+## Labels
+
+A label assignment names its record with two texts, `collection` and `record_id`, so the database has no cascade for it. **A package binds each collection whose records can have labels,** in its server entry:
+
+```ts
+import { bindLabels } from '@tinycld/core/server/labels'
+
+bindLabels({ hooks }, 'widgets/parts')
+```
+
+With no binding, the assignments of a deleted record stay for ever, and a count of a label has them.
+
+- The delete of a record takes its assignments away, those of each user, in the same transaction. This is so too for a record that goes with its parent.
+- A record that only goes to a trash (an update) keeps its labels, so a restore has them.
+- The binding is a `beforeCommit` hook of the collection. Call it after each hook whose work deletes records of this collection, and see **Order** and "A collection that other packages write" in "Go hook to TS hook".
+- The hook shares the 100 ms of the `beforeCommit` hooks of the collection. One write of 2,000 labelled records passed, with 1 and with 2 labels each. With the audit log on the same collection, 500 passed, and 750 with 2 labels each failed 4 of 5 times (the log alone passes at 750 and fails at 1,000). So keep the rule of 200 records in one write (see "A write of many records").
+- One user has at most 100 labels on a record (`too_many_labels`).
+- A `beforeCommit` hook gets each deleted row in full. For a collection with large texts, many of them fill the memory of the hook, and then the delete fails (see "Comments"). Delete such records in small parts.
+- An assignment that arrives after the delete, such as one of a device that was offline, is accepted and stays.
+- The delete of a user runs no `beforeCommit` hook. A shared record that goes with a user keeps the assignments of other users.
+
 ## The text and the compare of HTML on the server
 
 Core has these two only for server code. Import them only in the package that calls them: the HTML parser takes memory of each call that loads it.

@@ -1,7 +1,8 @@
-import { hooks, reject } from 'ferrobase:server'
+import { type AggregateDb, hooks, reject } from 'ferrobase:server'
 import {
     ASSIGNMENT_COLLECTION_MAX,
     ASSIGNMENT_RECORD_MAX,
+    ASSIGNMENTS_PER_RECORD_MAX,
     LABEL_COLOR_MAX,
     LABEL_NAME_MAX,
 } from '@tinycld/core/shared/internal/lib/label-limits'
@@ -40,8 +41,34 @@ hooks.before('core/labels', 'update', ({ record, old }) => {
     refuseTooLong(LABEL, record, old)
 })
 
-hooks.before('core/label_assignments', 'create', ({ record }) => refuseTooLong(ASSIGNMENT, record))
+/** `bindLabels` deletes all assignments of a record in one write, so their number has a limit. */
+async function refuseTooMany(
+    db: AggregateDb,
+    { user, collection, record_id }: { user: string; collection: string; record_id: string }
+) {
+    const [all] = await db.aggregate('core/label_assignments', {
+        where: {
+            user: { _eq: user },
+            collection: { _eq: collection },
+            record_id: { _eq: record_id },
+        },
+        measures: [{ fn: 'count', as: 'labels' }],
+    })
+    if (Number(all?.values.labels ?? 0) < ASSIGNMENTS_PER_RECORD_MAX) return
+    const message = `A record has at most ${ASSIGNMENTS_PER_RECORD_MAX} of your labels.`
+    throw reject('too_many_labels', message)
+}
 
-hooks.before('core/label_assignments', 'update', ({ record, old }) =>
+hooks.before('core/label_assignments', 'create', async ({ record, db }) => {
+    refuseTooLong(ASSIGNMENT, record)
+    await refuseTooMany(db, record)
+})
+
+hooks.before('core/label_assignments', 'update', async ({ record, old, db }) => {
     refuseTooLong(ASSIGNMENT, record, old)
-)
+    const isSamePlace =
+        record.user === old.user &&
+        record.collection === old.collection &&
+        record.record_id === old.record_id
+    if (!isSamePlace) await refuseTooMany(db, record)
+})
