@@ -2284,7 +2284,7 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
   export const unguardedCollections = { 'widgets/sync_logs': 'The rules refuse each user. Only a job writes it.' }
   ```
 
-- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. It stops no read: see "The reads" below.
 - It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
 - The address of each collection starts with the name of the package. If not, the server does not start.
 - Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:
@@ -2306,6 +2306,53 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.LevelFor` | `packageAccessOf` |
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
+
+### The reads
+
+A user with a row of the level `none` must read nothing of the package: by sync, by DAV, and through `ctx.db` and `db.as(user)`. All of these use the read rules. So each read rule of the package has the term `mayReadPackage`. Test: `packages/core/server/package-level.test.ts`.
+
+1. Copy `packages/core/schema/package-level.ts` to `schema/package-level.ts` of the package, byte for byte. A schema can import no file of another package (G211). `pnpm run check` fails for a copy that is not the same.
+2. Add the term to each read rule, with `and`. The argument is the name in the manifest:
+
+   ```ts
+   import { mayReadPackage } from './schema/package-level'
+
+   read: row => and(eq(row.owner, user.id), mayReadPackage('widgets')),
+   ```
+
+What each person gets:
+
+| Person | Writes (`guardPackageWrites`) | Reads (rule with `mayReadPackage`) |
+|---|---|---|
+| Owner or admin, with or with no row | yes | as the rule says |
+| Member with no row | yes | as the rule says |
+| Guest with no row | no | as the rule says: a record shared with them stays readable |
+| Guest with the row `full` | yes | as the rule says |
+| Member or guest with the row `readonly` | no | as the rule says |
+| Member or guest with the row `none` | no | nothing |
+
+- So a guest with no row differs: they cannot write, but they read what a rule gives them, as before this term. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
+- The term only takes away. It is true for a user who is not signed in, so it is no rule by itself. Use it with `and`.
+- It reads the rows of the name that you give, and asks no list of the installed packages. A wrong name refuses nobody, so take care that it is the name in the manifest.
+- A read of your collections by another package (a peer, through `db.as(user)`) runs your rules: a user with the level `none` in your package sees nothing there too, also with `full` in that package.
+- The term looks only at the row `none`. It does not see that a user is disabled or deleted. A client of such a user has no session, but server code that reads with `db.as` for a stored id must ask `packageAccessOf` first.
+- **A signed file URL stays valid.** Ferrobase reads no rule for it. A user who got a URL before the change can fetch that file until the URL ends (60 minutes by default).
+- **It counts 1 against the 8 `exists` of a rule.** In a rule that has no room, Ferrobase refuses the build.
+- A change of the level reaches an open live query: the rows go, and come back.
+- **Cost.** On a busy development machine, the first window of a live query over 10,000 rows took 1.8 ms without the term and 2.1 ms with it for 50 rows, and 2.6 ms and 3.1 ms for 1,000 rows. A guest was as fast as a member.
+- Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`.
+
+**Collections of a peer that the package writes for its users**, such as those of a Rust package:
+
+```ts
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders'], { ofPeers: ['sprockets/boxes'] })
+```
+
+- The level is that of the package that calls. The peer is in `peerVersions`.
+- The guard runs for each write in that collection with the authority of a user, also one of another package. If two packages guard one collection, the user needs `full` in both.
+- It does not run for a write with full authority. A Rust package writes much in that way for an action of a user: `mailproto` does so when it delivers, sends and deletes a message (G220). So a guard of its collections stops the writes of a client, and not each action of the user.
+- `pnpm run check` does not know which peer collections a package writes. Name each one yourself.
+- The term cannot go into the read rules of a peer. With the level `none`, a user still reads the rows of `mailproto` that its own rules give them, by sync, HTTP and later IMAP (G220).
 
 **In client code,** read the level of the signed-in user to hide what they cannot use. It is live: a change by an admin shows with no reload.
 
