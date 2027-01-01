@@ -42,6 +42,11 @@ export const YJS_UPDATE = 'update'
 export interface YjsUpdatePayload {
     /** An update of Yjs, from `encodeUpdate`. */
     update: string
+    /**
+     * In `yjs`, host to page: the state vector of the app, when it could not read a change of the page. The page answers
+     * with all that the app does not have.
+     */
+    vector?: string
 }
 
 /**

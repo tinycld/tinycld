@@ -6,10 +6,15 @@ import { library } from './markdown-parser'
 import { UNREADABLE } from './unreadable-json'
 
 /**
- * About 3 s on a fast computer, measured in Chromium. The read view has smaller limits, but here a text that is refused
- * cannot be edited, so a long normal text must never come to them.
+ * A Markdown just below this takes up to 6 s to show on a fast computer, measured in Chromium. The read view has smaller
+ * limits, but here a text that is refused cannot be edited, so a long normal text must never come to them.
  */
 const MAX_WORK = 3_000_000_000
+/**
+ * The limit of the editor page on native. A phone is about three times slower than that computer (an estimate), and the
+ * app gives up on a page that does not answer (`READING_LIMIT_MS` of `rich-page-host.ts`).
+ */
+export const NATIVE_MAX_WORK = MAX_WORK / 3
 const CELL = 100
 /** The library makes a new schema for each tag. */
 const TAG = 300_000
@@ -37,6 +42,8 @@ export interface MarkdownReader {
     split: (markdown: string) => string[]
     schema: Schema
     onError: ReportMarkdown
+    /** A text that costs more is not read. The default is the limit of the web. */
+    maxWork?: number
 }
 
 /** The library has a version of `marked` of its own. Its types are other ones, but what the meter uses is the same. */
@@ -45,8 +52,8 @@ const { Lexer, Tokenizer } = library as unknown as Pick<
     'Lexer' | 'Tokenizer'
 >
 
-function costsTooMuch(markdown: string): boolean {
-    const limits = { maxWork: MAX_WORK, maxDepth: MAX_DEPTH, cell: CELL, tag: TAG }
+function costsTooMuch(markdown: string, maxWork: number): boolean {
+    const limits = { maxWork, maxDepth: MAX_DEPTH, cell: CELL, tag: TAG }
     const tokenizer = createMeter(Tokenizer, limits)
     return isStopped(() => new Lexer({ gfm: true, tokenizer }).lex(markdown))
 }
@@ -68,7 +75,7 @@ const asPlainText = (markdown: string): JSONContent[] =>
  * When only the result is wrong, each block is read alone, and only a bad one becomes plain text.
  */
 export function readMarkdown(markdown: string, reader: MarkdownReader): JSONContent {
-    const { read, split, schema, onError } = reader
+    const { read, split, schema, onError, maxWork = MAX_WORK } = reader
 
     function nodeOf(content: JSONContent[]): Node | null {
         try {
@@ -91,7 +98,7 @@ export function readMarkdown(markdown: string, reader: MarkdownReader): JSONCont
     }
 
     try {
-        if (costsTooMuch(markdown)) return lock('cost')
+        if (costsTooMuch(markdown, maxWork)) return lock('cost')
         const { content = [] } = read(markdown)
         // The editor makes the empty paragraph of an empty document itself.
         if (content.length === 0) return { type: 'doc', content }

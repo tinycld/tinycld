@@ -84,6 +84,8 @@ export interface BuildRichEditorExtensionsOptions {
      * gets the error.
      */
     onMarkdownError?: ReportMarkdown
+    /** A lower limit of the cost of a Markdown than that of the web. */
+    maxMarkdownWork?: number
 }
 
 /**
@@ -113,6 +115,7 @@ export function buildRichEditorExtensions(
         imageNode = MarkdownImage,
         triggers,
         onMarkdownError,
+        maxMarkdownWork,
     } = options
 
     const extensions: Extensions = [
@@ -160,7 +163,10 @@ export function buildRichEditorExtensions(
         UnreadableText,
         imageNodeView ? imageNode.extend({ addNodeView: () => imageNodeView }) : imageNode,
         Placeholder.configure({ placeholder: placeholder ?? '' }),
-        MarkdownWithImages.configure(onMarkdownError ? { onError: onMarkdownError } : {}),
+        MarkdownWithImages.configure({
+            ...(onMarkdownError && { onError: onMarkdownError }),
+            maxWork: maxMarkdownWork,
+        }),
     ]
 
     if (typeof characterLimit === 'number') {

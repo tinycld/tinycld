@@ -638,6 +638,25 @@ test('a native app goes only to an address that a TinyCld server answers at', as
     await forgetServer(first.url)
 })
 
+test('an address that answers late does not take the place of a newer choice', async () => {
+    let answer = () => {}
+    let asked = () => {}
+    const isAsked = new Promise<void>(resolve => {
+        asked = resolve
+    })
+    const slow = await listen((_request, response) => {
+        answer = () => response.end('{"product":"tinycld"}')
+        asked()
+    })
+    const connecting = connectToServer(slow)
+    await isAsked
+    setActiveServer(first.url)
+    answer()
+    await connecting
+    expect(currentSession()?.url).toBe(first.url)
+    await forgetServer(first.url)
+})
+
 test('a server that never answers is given up', async () => {
     const silent = await listen(() => {})
     await expect(probeServer(silent, 50)).rejects.toThrow('did not answer in time')

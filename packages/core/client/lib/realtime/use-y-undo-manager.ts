@@ -1,5 +1,7 @@
+import { topScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import type { Shortcut } from '@tinycld/core/client/lib/shortcuts/types'
 import { useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts/use-register'
+import { isListLayerOnTop } from '@tinycld/core/client/ui/overlay/layer-stack'
 import { useFocusEffect } from 'one'
 import {
     useCallback,
@@ -25,6 +27,10 @@ export interface UseYUndoManagerOptions {
     // `doc`, and must not be empty for a doc: the hook does not see a later change.
     scope: () => UndoScope
 
+    // Whether the user can change the document now: `canEdit` of the room. Without it an undo would make a change that the
+    // server does not take, so the keys, `undo` and `redo` do nothing.
+    canEdit: boolean
+
     // captureTimeout groups successive edits made within this many
     // milliseconds into one undo step. Default 500 — typing a cell
     // value isn't separate undo steps per keystroke.
@@ -39,8 +45,9 @@ export interface UndoManagerState {
 }
 
 // Whether undo/redo may fire while a text field has focus. Not on web: a web
-// field keeps its own undo. iOS fires the document's undo also from a native
-// field.
+// field keeps its own undo. On Android, Ctrl+Z in a field undoes the document.
+// On iOS the keys do not come here at all: `react-native-external-keyboard`
+// 2.0.2 reports Control and not Command, so ⌘Z never matches `$mod+z`.
 const UNDO_IN_INPUTS = Platform.OS !== 'web'
 
 // Frozen empty snapshot for SSR / no-doc cases. Module-level so
@@ -81,13 +88,15 @@ export function computeNextSnapshot(
 //
 // Shortcuts register through the shared shortcut registry (powered by
 // tinykeys via ShortcutsProvider) with `scope: 'global'`, so no caller
-// has to wrap its screen in a useShortcutScope. They fire from a text
-// field on iOS only; see UNDO_IN_INPUTS. The toolbar buttons are the
-// in-app alternative where no hardware keyboard is attached.
+// has to wrap its screen in a useShortcutScope. For text fields and for iOS
+// see UNDO_IN_INPUTS. Buttons of the caller are the way on a device with no
+// keys.
 //
 // A screen below another one stays mounted, so each hook has its own ids,
 // and its keys fire only while its screen has the focus and it has a
-// manager. With two documents on one focused screen, the one that
+// manager. They also do nothing while a dialog, a sheet, a menu or a popover is
+// above the document: the change would be behind it. A `Drawer` beside the
+// document does not stop them. With two documents on one focused screen, the one that
 // registered first gets the keys. The focus comes from `useFocusEffect`,
 // which does nothing with no navigation above it: there the keys do not
 // fire, the same limit as `useShortcutScope`.
@@ -95,7 +104,10 @@ export function useYUndoManager(
     doc: Y.Doc | null,
     options: UseYUndoManagerOptions
 ): UndoManagerState {
-    const { scope, captureTimeoutMs = 500 } = options
+    const { scope, canEdit, captureTimeoutMs = 500 } = options
+    // Read by the callbacks, which keep their identity
+    const canEditRef = useRef(canEdit)
+    canEditRef.current = canEdit
 
     // Holds the live manager so the snapshot getter, subscribe
     // function, and stable undo/redo callbacks can all read from one
@@ -179,17 +191,19 @@ export function useYUndoManager(
 
     const getServerSnapshot = useCallback(() => EMPTY_SNAPSHOT, [])
 
-    const { canUndo, canRedo } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+    const stacked = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+    const canUndo = canEdit && stacked.canUndo
+    const canRedo = canEdit && stacked.canRedo
 
     // Stable callbacks: identity survives re-renders and manager
     // rebuilds because they read from the ref. A consumer wiring
     // these into a memoized Toolbar won't invalidate the memo on
     // every parent render.
     const undo = useCallback(() => {
-        managerRef.current?.undo()
+        if (canEditRef.current) managerRef.current?.undo()
     }, [])
     const redo = useCallback(() => {
-        managerRef.current?.redo()
+        if (canEditRef.current) managerRef.current?.redo()
     }, [])
 
     // Register Cmd-Z / Cmd-Shift-Z / Cmd-Y through the shared shortcut
@@ -210,7 +224,12 @@ export function useYUndoManager(
 
     const shortcuts = useMemo<Shortcut[]>(() => {
         // Not `canUndo`: with an empty stack the key would go to another document
-        const when = () => isFocusedRef.current && managerRef.current != null
+        const when = () =>
+            isFocusedRef.current &&
+            managerRef.current != null &&
+            canEditRef.current &&
+            topScope() !== 'modal' &&
+            !isListLayerOnTop()
         const shared = {
             scope: 'global',
             group: 'Edit',

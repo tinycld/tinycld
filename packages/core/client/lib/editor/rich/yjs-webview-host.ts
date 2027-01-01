@@ -3,6 +3,7 @@ import {
     makeMessage,
     type RawEditorMessage,
 } from '@tinycld/core/client/lib/editor/message-bus/types'
+import { log } from '@tinycld/core/client/lib/logger'
 import * as Y from 'yjs'
 import { decodeUpdate, encodeUpdate, YJS_UPDATE } from './webview/protocol'
 
@@ -25,9 +26,12 @@ export interface YjsWebViewHostOptions {
 export class YjsWebViewHost {
     private readonly doc: Y.Doc
     private readonly onDocUpdate: (update: Uint8Array, origin: unknown) => void
+    private readonly postMessage: YjsWebViewHostOptions['postMessage']
+    private isAskingAgain = false
 
     constructor({ doc, postMessage }: YjsWebViewHostOptions) {
         this.doc = doc
+        this.postMessage = postMessage
         this.onDocUpdate = (update, origin) => {
             if (origin === RELAY_ORIGIN) return
             postMessage(makeMessage('yjs', YJS_UPDATE, { update: encodeUpdate(update) }))
@@ -51,10 +55,25 @@ export class YjsWebViewHost {
         if (typeof update !== 'string' || update === '') return true
         try {
             Y.applyUpdate(this.doc, decodeUpdate(update), RELAY_ORIGIN)
+            this.isAskingAgain = false
         } catch {
-            // Not an update of Yjs. The document stays as it is.
+            this.askAgain()
         }
         return true
+    }
+
+    /**
+     * A change that the app cannot read is in the page only, so nobody else gets it and it is not saved. The page gets
+     * the state of the document again, and answers with what the app does not have. Only one time until a change is read,
+     * so a page that always fails gets no loop.
+     */
+    private askAgain(): void {
+        // Without the error of Yjs: its message can have a part of the text
+        log.error('core.editor.yjs', new Error('a change of the editor page cannot be read'))
+        if (this.isAskingAgain) return
+        this.isAskingAgain = true
+        const vector = encodeUpdate(Y.encodeStateVector(this.doc))
+        this.postMessage(makeMessage('yjs', YJS_UPDATE, { update: this.encodeState(), vector }))
     }
 
     /** The document changes in the page no more. A message of the page that is still on its way can come after it. */

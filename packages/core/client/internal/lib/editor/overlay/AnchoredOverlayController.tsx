@@ -1,13 +1,24 @@
 import { UI_POPOVER_RESULT } from '@tinycld/core/client/lib/editor/message-bus/popover-protocol'
 import { makeMessage } from '@tinycld/core/client/lib/editor/message-bus/types'
+import { useDeviceInsets } from '@tinycld/core/client/lib/use-safe-area'
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Dimensions, Platform, StyleSheet, View, type ViewInstance } from 'react-native'
+import {
+    Dimensions,
+    Keyboard,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    useWindowDimensions,
+    View,
+    type ViewInstance,
+} from 'react-native'
 import { FullWindowOverlay } from 'react-native-screens'
 import {
     type AnchoredOverlayResponseAction,
     anchoredOverlayReducer,
     decodeUiMessage,
     initialAnchoredOverlayState,
+    keyboardCover,
     type PopoverPosition,
     resolvePopoverPosition,
 } from './anchored-overlay-state'
@@ -121,6 +132,7 @@ export function AnchoredOverlayController({
 }: AnchoredOverlayControllerProps): React.ReactElement | null {
     const [{ open }, dispatch] = useReducer(anchoredOverlayReducer, initialAnchoredOverlayState)
     const [place, setPlace] = useState<{ requestId: string; at: PopoverPosition } | null>(null)
+    const { top: topInset } = useDeviceInsets()
 
     useEffect(
         () =>
@@ -156,13 +168,15 @@ export function AnchoredOverlayController({
                 popoverWidth: POPOVER_WIDTH_PX,
                 popoverHeightEstimate: POPOVER_HEIGHT_ESTIMATE_PX,
                 gap: POPOVER_GAP_PX,
+                keyboardCover: keyboardCover(viewportHeight, Keyboard.metrics()),
+                topInset,
             })
             setPlace({ requestId, at })
         })
         return () => {
             isCancelled = true
         }
-    }, [requestId, rect, measured, webViewRef])
+    }, [requestId, rect, measured, webViewRef, topInset])
 
     if (Platform.OS === 'web' || !open || place?.requestId !== open.requestId) return null
     const Body = registry[open.kind]
@@ -177,15 +191,15 @@ export function AnchoredOverlayController({
     // popover. A catcher would take that press, and the user would press two times.
     return (
         <ScreenOverlayLayer>
-            <View
-                style={{
-                    position: 'absolute',
-                    ...place.at,
-                    width: POPOVER_WIDTH_PX,
-                    maxHeight: POPOVER_HEIGHT_ESTIMATE_PX,
-                }}
-            >
-                <Body payload={open.payload} respond={respond} />
+            <View style={{ position: 'absolute', ...place.at, width: POPOVER_WIDTH_PX }}>
+                {/* A press on a row must not only close the keyboard */}
+                <ScrollView
+                    testID="editor-popover"
+                    style={{ maxHeight: place.at.maxHeight }}
+                    keyboardShouldPersistTaps="always"
+                >
+                    <Body payload={open.payload} respond={respond} />
+                </ScrollView>
             </View>
         </ScreenOverlayLayer>
     )
@@ -201,14 +215,18 @@ function ScreenOverlayLayer({ children }: { children: React.ReactNode }) {
     return <ParentLayer>{children}</ParentLayer>
 }
 
-/** A layer over the parent, in which a place has the coordinates of the window. The parent can start below a header. */
+/**
+ * A layer over the parent, in which a place has the coordinates of the window. The parent can start below a header, and
+ * it can end above a tab bar.
+ */
 function ParentLayer({ children }: { children: React.ReactNode }) {
     const layer = useRef<ViewInstance | null>(null)
     const [origin, setOrigin] = useState<{ left: number; top: number } | null>(null)
+    const { width, height } = useWindowDimensions()
     const measure = () =>
         layer.current?.measureInWindow((x, y) => setOrigin({ left: 0 - x, top: 0 - y }))
     const contents = origin ? (
-        <View style={[StyleSheet.absoluteFill, origin]} pointerEvents="box-none">
+        <View style={{ position: 'absolute', ...origin, width, height }} pointerEvents="box-none">
             {children}
         </View>
     ) : null

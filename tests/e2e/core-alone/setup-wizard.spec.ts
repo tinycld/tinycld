@@ -190,6 +190,8 @@ test('a loss of the connection keeps the text, and the save works when it is bac
 }) => {
     const server = await startSecondServer()
     const down = await serverSwitch(page)
+    // The app waits longer between its tries at each failure, and the test does not
+    await page.clock.install()
     await openSetup(page, server)
     await setupWorkspaceName(page).fill('Harbor Dental')
     await down.start()
@@ -197,7 +199,11 @@ test('a loss of the connection keeps the text, and the save works when it is bac
     await expect(next).toBeDisabled()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await down.stop()
-    await expect(next).toBeEnabled()
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(next).toBeEnabled({ timeout: 500 })
+    }).toPass()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await next.click()
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')

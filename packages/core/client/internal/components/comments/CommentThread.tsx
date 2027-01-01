@@ -6,6 +6,7 @@ import {
 } from '@tinycld/core/client/internal/components/comments/PersonName'
 import { RowAction } from '@tinycld/core/client/internal/components/RowAction'
 import {
+    type DraftPlace,
     editKey,
     replyKey,
     useCommentDraftStore,
@@ -94,6 +95,9 @@ function JumpButton({
     )
 }
 
+/** A field of this thread closed. It calls `focusBack`, unless the thread leaves the chip with that close. */
+export type OnFieldClosed = (threadId: string, focusBack: () => void) => void
+
 /** Gives the focus back to the button that a field took the place of. */
 function useFocusBack() {
     const isWaiting = useRef(false)
@@ -114,17 +118,22 @@ interface CommentItemProps {
     isFocused: boolean
     onEdit: CommentActions['onEdit']
     onAskDelete: (row: RowOf<'comment'>) => void
+    /** The document and the chip, for a field that the user opens here. */
+    place: DraftPlace
+    onFieldClosed: OnFieldClosed
 }
 
 /** The left line keeps a thread together, and the thread that the user came for has a stronger one. */
 export const threadFrame = (isFocused: boolean) =>
     `border-l-2 pl-3 ${isFocused ? 'border-primary bg-foreground/5' : 'border-border'}`
 
-export function CommentItem({ row, isOwn, isFocused, onEdit, onAskDelete }: CommentItemProps) {
+export function CommentItem(props: CommentItemProps) {
+    const { row, isOwn, isFocused, onEdit, onAskDelete, place, onFieldClosed } = props
     const { comment, isRoot } = row
     const isEditing = useCommentDraftStore(({ drafts }) => editKey(comment.id) in drafts)
     const edit = useFocusBack()
-    const startEdit = () => useCommentDraftStore.getState().start(editKey(comment.id), comment.body)
+    const startEdit = () =>
+        useCommentDraftStore.getState().start(editKey(comment.id), { ...place, body: comment.body })
     return (
         <View
             testID="comment"
@@ -149,7 +158,7 @@ export function CommentItem({ row, isOwn, isFocused, onEdit, onAskDelete }: Comm
                     comment={comment}
                     isEditing={isOwn && isEditing}
                     onEdit={onEdit}
-                    onDone={edit.ask}
+                    onDone={() => onFieldClosed(row.threadId, edit.ask)}
                 />
             </View>
         </View>
@@ -225,14 +234,13 @@ interface ThreadFooterProps {
     isFocused: boolean
     isReadOnly: boolean
     actions: CommentActions
+    place: DraftPlace
+    onFieldClosed: OnFieldClosed
 }
 
-export function ThreadFooter({
-    row: { group, thread },
-    isFocused,
-    isReadOnly,
-    actions,
-}: ThreadFooterProps) {
+export function ThreadFooter(props: ThreadFooterProps) {
+    const { isFocused, isReadOnly, actions, place, onFieldClosed } = props
+    const { group, thread } = props.row
     const { id, author, author_name } = thread.root
     const isReplying = useCommentDraftStore(({ drafts }) => replyKey(id) in drafts)
     const reply = useFocusBack()
@@ -242,7 +250,7 @@ export function ThreadFooter({
                 <View className={`${threadFrame(isFocused)} h-2`} />
             </View>
         )
-    const startReply = () => useCommentDraftStore.getState().start(replyKey(id))
+    const startReply = () => useCommentDraftStore.getState().start(replyKey(id), place)
     const parts = (name: string) => (
         <>
             <ReplyField
@@ -250,7 +258,7 @@ export function ThreadFooter({
                 threadId={id}
                 label={`Reply to ${name}`}
                 onSubmit={written => actions.onReply(group, id, written)}
-                onDone={reply.ask}
+                onDone={() => onFieldClosed(id, reply.ask)}
             />
             <View className="flex-row gap-2">
                 <ReplyButton
