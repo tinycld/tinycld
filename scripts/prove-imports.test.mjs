@@ -272,6 +272,11 @@ test('a config loads in its own tool, and each other text of the area testing in
         'playwright test --list --config import-proof-0.playwright.config.ts'
     )
     assert.equal(commandOf('@x/helpers'), 'playwright test --list tests/e2e/import-proof-0.spec.ts')
+    // It imports Vitest, which a spec of Playwright cannot load
+    assert.equal(
+        commandOf('@x/server-test-helpers'),
+        'vitest run --passWithNoTests=false packages/core/server/import-proof-0.test.ts'
+    )
 })
 
 test('the errors of tsc have a file and a line', () => {
@@ -422,7 +427,8 @@ test('the files that a killed run left go away at the start', async t => {
 })
 
 test('git and Biome ignore each temporary file', () => {
-    const texts = ['@x/vitest-config', '@x/playwright-config', '@x/helpers']
+    const names = ['vitest-config', 'playwright-config', 'helpers', 'server-test-helpers']
+    const texts = names.map(name => `@x/${name}`)
     const files = [ROUTE, ...texts.map(text => testingProof(text, 0).file)]
     const others = ['import-proof-notes.md', 'scripts/import-proof-0.mjs']
     const args = ['check-ignore', ...files, ...others]

@@ -64,7 +64,9 @@ function errorsOf(app) {
 }
 
 const SERVER_TEST = `import { startServer } from '@ferrobase/client/testing'
+import { startCoreServer, testClients } from '@tinycld/core/server-test-helpers'
 export const start = () => startServer({ app: process.cwd() })
+export const clients = async () => testClients(await startCoreServer())
 `
 const SPEC_HELPER = `import { login } from '@tinycld/core/e2e-helpers'
 export const open = login

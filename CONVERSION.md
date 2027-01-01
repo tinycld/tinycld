@@ -134,7 +134,7 @@ rules: { read: row => eq(row.user, user.id) }
 - A comparison with a null field denies. Test for null with `isNull(x)`.
 - A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
-- In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`.
+- In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
 
 **Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
 
@@ -2416,9 +2416,9 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 
 **Tests with jobs.** A busy machine can fail the first try of each job, and `idle` does not wait for the next try. Its rows then come in the middle of a later test.
 
-- Start the server in `startWithJobs(() => startServer(…))`, and wait with `await settleJobs(server)` (`packages/core/server/internal/test-server.ts`). Use `idle` only to see the state between two tries, and say so in a comment.
+- Start the server in `startWithJobs(() => startCoreServer())`, and wait with `await settleJobs(server)`. A feature takes both from `@tinycld/core/server-test-helpers`. A test of core takes them from `@tinycld/core/server/internal/test-server`. Use `idle` only to see the state between two tries, and say so in a comment.
 - Look only at the rows of your own records, never at a count of all rows of a collection.
-- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app with `removeSchedules` (`packages/core/server/internal/scratch-app.ts`). A test server of the app holds its schedules (`tests/real-time-server.ts`): a schedule fires only at a move of the clock past its time, or at `server.cron.run(packageName, name)`. A move fires each schedule that is past, also one that the time that passed reached. So a test that makes a rule due, and then moves the clock, removes the schedule too: see `rules-guard.test.ts`. A test that needs the job only in some cases can turn it off in its copy, as `schedules.test.ts` does. A `before` hook reads the clock of the machine, and a job reads the clock of the test. So after a move of the clock, a rule that a client makes with a schedule can be due at once: see `schedules.test.ts`.
+- **Each step of the clock past a minute also runs `automation-schedules`,** the schedule of core for the rules of automation. Each run loads the server code again, which is about 47 ms of CPU. In `deliver.test.ts` this was 111 of 876 loads. A test with many steps makes fewer steps, or removes that schedule from its copy of the app with `removeSchedules` (`packages/core/server/internal/scratch-app.ts`, for a test of core only). A test server of the app holds its schedules (`tests/real-time-server.ts`): a schedule fires only at a move of the clock past its time, or at `server.cron.run(packageName, name)`. A move fires each schedule that is past, also one that the time that passed reached. So a test that makes a rule due, and then moves the clock, removes the schedule too: see `rules-guard.test.ts`. A test that needs the job only in some cases can turn it off in its copy, as `schedules.test.ts` does. A `before` hook reads the clock of the machine, and a job reads the clock of the test. So after a move of the clock, a rule that a client makes with a schedule can be due at once: see `schedules.test.ts`.
 - **Before you move the clock, wait until no job is at work.** The timers of the server code run on the clock of the test. So a move of the clock ends a job at work that has a time limit (`withinTime`, `AbortSignal.timeout`), though only some milliseconds passed. The error is a `TimeoutError`, and it comes only on a busy machine. Call `await settleJobs(server)` before `clock.advance`, or `idle` where the test must see the state between two tries. Only a test of the limit itself moves the clock while its job is at work.
 - A test that is near its time limit does too much on the server. Count its runs of jobs and hooks, and prove a pure rule in a unit test. Do not raise the limit.
 
@@ -3839,6 +3839,71 @@ test('the late order shows its day', async ({ page, server, seedClock }) => {
 
 **The clocks.** In e2e, the server and the browser have the real time. The anchor can be one day before their day, when the run passes midnight UTC. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
 
+## Server test of a package
+
+A test of the server of a package is a file `server/<name>.test.ts`. It starts a Ferrobase server with the seed of the environment `test`, and talks to it as a client does. Take the helpers from `@tinycld/core/server-test-helpers`: a feature cannot import a file of `server/internal/`.
+
+Test each rule of your schema for each role and each action, also the ones that deny. This test of the create rule of `widgets/orders` (see "Schema") is `packages/widgets/server/orders.test.ts`:
+
+```ts
+import { newId } from '@ferrobase/client'
+import {
+    denied,
+    insert,
+    rows,
+    type SignedInClient,
+    startCoreServer,
+    type TestServer,
+    testClients,
+} from '@tinycld/core/server-test-helpers'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+const address = 'widgets/orders'
+
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let member: SignedInClient
+let guest: SignedInClient
+
+beforeAll(async () => {
+    server = await startCoreServer()
+    clients = testClients(server)
+    member = await clients.signIn('member')
+    guest = await clients.signIn('guest')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+})
+
+const order = (author: string) => ({
+    id: newId(),
+    title: 'Chairs',
+    due: '2030-01-31',
+    status: 'open',
+    author,
+})
+
+test('a member creates an order of their own only, and a guest creates none', async () => {
+    const row = await insert(member, address, order(member.id))
+    expect(await rows(member, address)).toContainEqual(expect.objectContaining(row))
+    await expect(insert(member, address, order(guest.id))).rejects.toMatchObject(denied)
+    await expect(insert(guest, address, order(guest.id))).rejects.toMatchObject(denied)
+})
+```
+
+Run it in the root of the app: `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run packages/widgets/server/orders.test.ts`.
+
+| Helper | Use |
+|---|---|
+| `startCoreServer(env, settings)` | The server of the test, with core and each package of `packages/`. Stop it in `afterAll` |
+| `testClients(server)` | `signIn(role)` gives a new user with an open connection. `close()` closes them all |
+| `insert`, `update`, `remove`, `rows` | The writes and the reads of a user, by the address of a collection. The row of `insert` has its `id` |
+| `denied`, `unseen`, `taken` | The three refusals: a rule, a row that the user cannot read, a unique index or an id |
+| `untilPasses(check)` | Waits for a check that passes only after work of the server, with no limit of its own |
+| `startWithJobs`, `settleJobs` | For a test with jobs: see "Tests with jobs" in "Cron to job" |
+
 ## e2e helper
 
 A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests/e2e/`. Import all from one place, also `test` and `expect`. Never import them from `@playwright/test`: only the fixtures know the address of the server.
@@ -3935,7 +4000,7 @@ test('a setting of the server', async ({ page, startSecondServer }) => {
 - Give `startAt: second.url` at the sign-in. A path without it goes to the server of the worker.
 - A cookie does not separate two ports of one host. When one browser is signed in to both servers, open the second one as `second.url.replace('127.0.0.1', 'localhost')`. `server-switcher.spec.ts` is an example.
 
-**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. `idle` does not wait for a job that is due later, such as the next run of a job that failed. A server test of core that starts jobs uses `settleJobs`, which passes that wait: see "Tests with jobs". `clock.advance` also moves the time of auth: a move of more than 10 minutes ends the access tokens (a refresh token still gives a new one). It does not move the clock of the browser. `page.clock` sets the clock of the browser.
+**The clock.** `await second.clock.advance(ms)` moves the clock of a server for its jobs and timers. It never goes back, so use it only on a second server. After it, wait with `await second.jobs.idle()` or `await second.hooks.settled()`, or for what the screen shows. `idle` does not wait for a job that is due later, such as the next run of a job that failed. A server test that starts jobs uses `settleJobs`, which passes that wait: see "Tests with jobs". `clock.advance` also moves the time of auth: a move of more than 10 minutes ends the access tokens (a refresh token still gives a new one). It does not move the clock of the browser. `page.clock` sets the clock of the browser.
 
 **Links of a mail.** A test cannot read a captured mail at this pin (G27). `inviteAsOwner(server, role)` and `resetLinkAsOwner(server)` give the same links from the admin API: open `path` with `page.goto(path)`. A spec whose subject is the mail itself (that it goes out, its text) stays in `legacy/`, with a row in `docs/v1/test-harness.md`.
 
@@ -4606,7 +4671,7 @@ export const widgetFiles = collection(
 
 **The pin `a30a320c8` (with `3b8d3f363` and `5ce0e86db` in it): delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`, and there is no upgrade path. Do the steps of the next paragraph.
 
-At this pin, a refresh of a session keeps the session after a lost answer (G114), the client keeps the last value of a token (G153), and a late close of an old socket ends no newer session (G163). On web, a sign-in does not wait for a refresh or a sign-out that hangs: it takes their place after at most 2 s, and `auth.signInWaiting` is true while it waits (G175). `auth.renewNow()` ends the wait after a failed refresh (G176), a sign-out after `refresh_superseded` ends the session in most cases (G177), and `connection.reconnectNow()` ends the wait of a reconnect (G178). Each implementation and each fake of `Connection` has `reconnectNow()`. The interim of G114 is gone. The interims of the two others are still in core: lane 1g removes them. An app screen can write settings, secrets and `requireMfa` with `@ferrobase/client/operator` (G16), and `serve` can upgrade operator packages on a schedule (G15). On web, `signOutAll()` stops the sign-out that hangs in each tab before it sends its own request, and `serverEnded` is true only when the server confirmed it (G186).
+At this pin, a refresh of a session keeps the session after a lost answer (G114), the client keeps the last value of a token (G153), and a late close of an old socket ends no newer session (G163). On web, a sign-in does not wait for a refresh or a sign-out that hangs: it takes their place after at most 2 s, and `auth.signInWaiting` is true while it waits (G175). `auth.renewNow()` ends the wait after a failed refresh (G176), a sign-out after `refresh_superseded` ends the session in most cases (G177), and `connection.reconnectNow()` ends the wait of a reconnect (G178). Each implementation and each fake of `Connection` has `reconnectNow()`. An app screen can write settings, secrets and `requireMfa` with `@ferrobase/client/operator` (G16), and `serve` can upgrade operator packages on a schedule (G15). On web, `signOutAll()` stops the sign-out that hangs in each tab before it sends its own request, and `serverEnded` is true only when the server confirmed it (G186).
 
 **The pin `fb8af7eb`: delete the data directory of each clone.** The server does not start on a data directory of an older pin (code `storage`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. Delete `../<clone>-build` too: `ferrobase build` refuses the format of an older pin. Then run `../ferrobase/ferrobase types --app .`.
 
@@ -5011,7 +5076,7 @@ The import text of a file of core names its side. The rest of the path is the sa
 | `@tinycld/core/server/<path>` | Server code | Server code only |
 | `@tinycld/core/shared/<path>` | Pure code: dates, colors, schemas, emoji | Both |
 
-`@tinycld/core/e2e-helpers`, `@tinycld/core/playwright-config` and `@tinycld/core/vitest-config` have no side: only Node loads them.
+`@tinycld/core/e2e-helpers`, `@tinycld/core/playwright-config`, `@tinycld/core/server-test-helpers` and `@tinycld/core/vitest-config` have no side: only Node loads them. Only a server test imports `server-test-helpers`, because it needs Vitest.
 
 **Rewrite the imports of a feature with the tool,** one time, before you change its code:
 
