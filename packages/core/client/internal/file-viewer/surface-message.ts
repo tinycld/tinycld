@@ -11,6 +11,8 @@ export type SurfaceMessage =
     | { type: 'height'; height: number; isCut: boolean }
     | { type: 'link'; href: string }
     | { type: 'images-blocked' }
+    /** The document is there. A second one for the same page: the frame loaded it again. */
+    | { type: 'loaded' }
 
 /**
  * A message of `public/html-surface.js`, or null for all else. The caller first checks that it comes from its own frame.
@@ -26,5 +28,5 @@ export function readSurfaceMessage(data: unknown, key: string): SurfaceMessage |
         return { type, height: Math.min(height, MAX_SURFACE_HEIGHT), isCut }
     }
     if (type === 'link' && typeof href === 'string' && OPENED.test(href)) return { type, href }
-    return type === 'images-blocked' ? { type } : null
+    return type === 'images-blocked' || type === 'loaded' ? { type } : null
 }

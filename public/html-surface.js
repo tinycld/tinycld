@@ -22,6 +22,7 @@
     const hasAttribute = method(Element, 'hasAttribute')
     const getAttribute = method(Element, 'getAttribute')
     const setAttribute = method(Element, 'setAttribute')
+    const removeAttribute = method(Element, 'removeAttribute')
     const scrollIntoView = method(Element, 'scrollIntoView')
     const getById = method(Document, 'getElementById')
     const getByName = method(Document, 'getElementsByName')
@@ -168,9 +169,69 @@
         repairs = 0
     }
 
+    // The pictures that this script loads, and not the browser: see `loadPictures`. A package writes the address in this
+    // attribute. The fragment can write it too, which is no more than it can do with `src`: the policy is the same.
+    const SOURCE = 'data-surface-src'
+    // With 0, which is also "no option", no picture of the attribute loads
+    const atOnce = Number(getAttribute(currentScript, 'data-images-at-once'))
+    // A server can refuse a picture because it is busy, and an `img` does not tell why. So each one gets more tries, with a
+    // wait that doubles: 0.25, 0.5, 1 and 2 s
+    const MOST_TRIES = 5
+    const RETRY_MS = 250
+    // A try with no answer counts as failed, or it would keep its slot without end
+    const TRY_MS = 30_000
+    /** The ones that still wait for their picture. */
+    const waiting = new Set()
+
+    /**
+     * At most `atOnce` at one time, in the order of the document. One that fails goes to the end, so all are asked one time
+     * before a second try. Its slot waits before that try, which also slows a frame that the server refuses.
+     */
+    function loadPictures() {
+        const queue = []
+        for (const image of queryAll(document, `img[${SOURCE}]`)) {
+            // A lazy one below the visible part would never load, and would keep its slot
+            setAttribute(image, 'loading', 'eager')
+            waiting.add(image)
+            queue.push({ image, tries: 0 })
+        }
+
+        const start = ({ image, tries }) => {
+            const round = new AbortController()
+            const end = ({ type }) => {
+                round.abort()
+                clearTimeout(limit)
+                // Ends the request of a try that got no answer, so that a next try is a new one
+                if (type === 'timeout') removeAttribute(image, 'src')
+                const isLoaded = type === 'load'
+                if (!isLoaded && tries + 1 < MOST_TRIES) queue.push({ image, tries: tries + 1 })
+                else {
+                    waiting.delete(image)
+                    // An empty text: no mark of a broken image. A text of the fragment stays
+                    if (!isLoaded && !hasAttribute(image, 'alt')) setAttribute(image, 'alt', '')
+                    onCause(images, image)
+                }
+                next()
+            }
+            for (const type of ['load', 'error']) listen(image, type, end, { signal: round.signal })
+            const limit = setTimeout(end, TRY_MS, { type: 'timeout' })
+            setAttribute(image, 'src', getAttribute(image, SOURCE))
+        }
+
+        const next = () => {
+            const item = queue.shift()
+            if (item === undefined) return
+            if (item.tries === 0) start(item)
+            else setTimeout(start, RETRY_MS * 2 ** (item.tries - 1), item)
+        }
+
+        for (let slot = 0; slot < atOnce; slot += 1) next()
+    }
+
     /** An image came or failed. An `<animate>` can give it a new address again and again, so only its first one counts. */
     function onLoad({ target }) {
-        if (!images.seen.has(target)) onCause(images, target)
+        // Its events are not its end, and `loadPictures` tells the end
+        if (!waiting.has(target) && !images.seen.has(target)) onCause(images, target)
     }
 
     /**
@@ -184,6 +245,7 @@
     }
 
     function watch() {
+        tell({ type: 'loaded' })
         openNoLinkHere()
         // The events are also for a change that the observer cannot see: one of a part with an absolute place
         new ResizeObserver(onResize).observe(root)
@@ -203,6 +265,7 @@
         }
         listen(fonts, 'loadingdone', () => onCause())
         listen(window.matchMedia('(prefers-color-scheme: dark)'), 'change', onUser)
+        if (atOnce > 0) loadPictures()
     }
     // Not before: the height of a part of the document is not that of the document
     listen(document, 'DOMContentLoaded', watch)

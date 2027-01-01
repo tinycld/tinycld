@@ -6,6 +6,7 @@ import { type Connection, connect, newId } from '@ferrobase/client'
 import { type SignedIn, startServer, type TestServer } from '@ferrobase/client/testing'
 import { serverBuild } from '@tinycld/core/server/internal/server-build'
 import { expect, inject, vi } from 'vitest'
+import { startWithReport } from '../../../../tests/start-report'
 
 export { untilPasses } from '../../../../tests/until-passes'
 export type { TestServer }
@@ -20,8 +21,14 @@ export async function startCoreServer(
     settings?: Record<string, string>
 ): Promise<TestServer> {
     const binary = coreBinary()
+    const from = Date.now()
     const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
-    return startServer({ app, env, binary, prebuilt, settings })
+    const steps = { build: Date.now() - from }
+    // Below the 120 s of a hook, whose own error has nothing of the server
+    return startWithReport(() => startServer({ app, env, binary, prebuilt, settings }), {
+        limitMs: 100_000,
+        steps,
+    })
 }
 
 /**

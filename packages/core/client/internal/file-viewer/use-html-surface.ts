@@ -11,6 +11,16 @@ export interface HtmlSurfaceProps {
     css: string
     /** The name of the document for a screen reader. */
     ariaLabel?: string
+    /**
+     * For a document with many pictures from one route: the frame loads the pictures that have their address in
+     * `data-surface-src`, at most this number at one time. With no number, that attribute does nothing.
+     */
+    imagesAtOnce?: number
+    /**
+     * The frame loaded the same document again, as a web view does after the system stopped its process. For a document
+     * with addresses that end after some time: give a new `html` then.
+     */
+    onLoadAgain?: () => void
 }
 
 /** Until the document tells its height. */
@@ -20,11 +30,13 @@ const START_SIZE = { height: 120, isCut: true }
 const LINK_PAUSE_MS = 1000
 
 /** What the surface does on web and on native. The two files differ only in the frame. */
-export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
+export function useHtmlSurface(props: HtmlSurfaceProps, lang?: string) {
+    const { html, css, imagesAtOnce, onLoadAgain } = props
+    const loadedPage = useRef<string | null>(null)
     const origin = useServerAddress() ?? ''
     const { page, key } = useMemo(
-        () => surfaceDocument({ html, css, origin, lang }),
-        [html, css, origin, lang]
+        () => surfaceDocument({ html, css, origin, lang, imagesAtOnce }),
+        [html, css, origin, lang, imagesAtOnce]
     )
     const [size, setSize] = useState({ page, ...START_SIZE })
     // Not the size of the last document: one that follows the height of the frame would start from it
@@ -45,6 +57,10 @@ export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
                     ? old
                     : { page, height, isCut }
             )
+        }
+        if (message?.type === 'loaded') {
+            if (loadedPage.current === page) onLoadAgain?.()
+            loadedPage.current = page
         }
         if (message?.type === 'images-blocked') setBlockedPage(page)
         if (message?.type === 'link') {
