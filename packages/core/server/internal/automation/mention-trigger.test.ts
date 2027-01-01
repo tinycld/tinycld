@@ -2,6 +2,7 @@
 
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
+import { DISPATCH_JOB } from '@tinycld/core/server/internal/automation/on-changes'
 import {
     insert,
     rows,
@@ -14,6 +15,7 @@ import {
     settleJobs,
     startWithJobs,
     type TestServer,
+    withDatabase,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
@@ -46,7 +48,7 @@ export default defineSchema({
 `
 
 const SERVER = `
-import { can, cron, db, hooks, jobs, kv, log, newId, push, reject, rpc } from 'ferrobase:server'
+import { can, cron, db, hooks, jobs, kv, log, newId, push, reject, routes, rpc } from 'ferrobase:server'
 import { provideAutomation } from '@tinycld/core/server/automation/registry'
 import { bindComments } from '@tinycld/core/server/comments'
 import { bindNotifications } from '@tinycld/core/server/notify'
@@ -81,12 +83,20 @@ provideAutomation(
                 kind: 'native',
                 params: [{ key: 'body', type: 'text', required: true }],
             },
+            { id: 'peek', label: 'Read the record', kind: 'native' },
         ],
     },
     {
         server: { db, hooks, rpc },
         schema: {},
         actions: {
+            // All that an action can get of the record, as the reason of a skip, which the history shows
+            peek: {
+                async run({ db: ofOwner, record, row, skip }) {
+                    const note = await ofOwner.get('widgets/notes', record.target_id)
+                    skip('saw ' + (note?.title ?? 'nothing') + ' ' + JSON.stringify(await row()))
+                },
+            },
             reply: {
                 async run({ owner, params: { body }, record, write }) {
                     await write(tx => tx.create('widgets/comments', {
@@ -103,6 +113,11 @@ provideAutomation(
         },
     }
 )
+
+routes.post('/runs', async (request, { admin }) => {
+    const { rule } = await request.json()
+    return Response.json(await admin.db.find('core/rule_runs', { where: { rule: { _eq: rule } } }))
+}, { public: true })
 `
 
 const TRIGGER = 'core:mentioned-in-comment'
@@ -132,12 +147,7 @@ beforeAll(async () => {
     for (const name of ['member', 'other', 'disabled'] as const) {
         by[name] = await clients.signIn('member')
     }
-    const answer = await by.owner.fetch(`/api/auth/admin/users/${by.disabled.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ disabled: true }),
-    })
-    expect(answer.ok, await answer.text()).toBe(true)
+    await asManager('PATCH', by.disabled)
 })
 
 afterAll(async () => {
@@ -209,6 +219,16 @@ async function runsOf(client: SignedInClient, rule: string) {
     return all.filter(run => run.rule === rule)
 }
 
+/** With the server, for a rule whose owner cannot sign in any more. */
+async function storedRuns(rule: string): Promise<Row[]> {
+    const answer = await server.fetch('/api/widgets/runs', {
+        method: 'POST',
+        body: JSON.stringify({ rule }),
+    })
+    expect(answer.ok, await answer.clone().text()).toBe(true)
+    return answer.json()
+}
+
 const commentsOf = async (place: string) =>
     (await rows(by.owner, COMMENTS)).filter(row => row.note === place)
 
@@ -264,6 +284,94 @@ describe('who the trigger is for', () => {
         const rule = await addRule(by.other, 'personal')
         await comment(by.admin, [by.other])
         expect(await runsOf(by.other, rule)).toHaveLength(1)
+    })
+})
+
+/** The mention is stored, and `change` is there before a rule runs for it. */
+async function mentionThenChange(person: SignedInClient, change: () => Promise<unknown>) {
+    // The job that starts the rules gets a time in the future. So the change cannot come after it
+    withDatabase(server, database =>
+        database.exec(`CREATE TRIGGER hold_rules AFTER INSERT ON _jobs WHEN NEW.name = '${DISPATCH_JOB}'
+            BEGIN UPDATE _jobs SET run_at = run_at + 60000 WHERE id = NEW.id; END`)
+    )
+    await comment(by.owner, [person])
+    const stored = await rows(person, 'core/comment_mentions')
+    expect(stored.filter(mention => mention.target_id === note)).toHaveLength(1)
+    await change()
+    expect(jobsThatWait()).toBeGreaterThan(0)
+    withDatabase(server, database => database.exec('DROP TRIGGER hold_rules'))
+    await settleJobs(server, { delayed: DISPATCH_JOB })
+    expect(jobsThatWait()).toBe(0)
+}
+
+const jobsThatWait = () =>
+    withDatabase(server, database =>
+        database
+            .prepare("SELECT id FROM _jobs WHERE name = ? AND state = 'waiting'")
+            .all(DISPATCH_JOB)
+    ).length
+
+const unshare = () => update(by.owner, NOTES, note, { shared: false })
+
+async function asManager(method: 'PATCH' | 'DELETE', { id, connection }: SignedInClient) {
+    // The end of the session is an error of an open connection
+    connection.close()
+    const answer = await by.owner.fetch(`/api/auth/admin/users/${id}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        ...(method === 'PATCH' && { body: JSON.stringify({ disabled: true }) }),
+    })
+    expect(answer.ok, await answer.text()).toBe(true)
+}
+
+describe('what changed between the mention and the run', () => {
+    const NAMED = {
+        ref: 'core:notify',
+        params: {
+            title: 'In {{ target_collection }} {{ target_id }}',
+            body: '[{{ title }}{{ name }}{{ record }}]',
+        },
+    }
+    const noticesOf = async (client: SignedInClient) =>
+        (await rows(client, 'core/notifications')).filter(
+            row => row.title === `In ${NOTES} ${note}`
+        )
+    const results = async (client: SignedInClient, rule: string) =>
+        (await runsOf(client, rule)).map(run => run.results)
+    const saw = (what: string) => [
+        [{ ref: 'widgets:peek', status: 'skipped', message: expect.stringContaining(what) }],
+    ]
+
+    test('with the record still open, an action of the owner reads it', async () => {
+        const peek = await addRule(by.member, 'personal', { ref: 'widgets:peek', params: {} })
+        await mentionThenChange(by.member, async () => {})
+        expect(await results(by.member, peek)).toEqual(saw('saw Plan'))
+    })
+
+    test('a person who lost the record gets no content of it through an action', async () => {
+        const peek = await addRule(by.member, 'personal', { ref: 'widgets:peek', params: {} })
+        await addRule(by.member, 'personal', NAMED)
+        await mentionThenChange(by.member, unshare)
+        expect(await results(by.member, peek)).toEqual(saw('saw nothing'))
+        expect(JSON.stringify(await results(by.member, peek))).not.toContain('Plan')
+        const notices = await noticesOf(by.member)
+        expect(notices).toMatchObject([{ body: '[]' }])
+        expect(JSON.stringify(notices)).not.toContain('Plan')
+    })
+
+    test.each([
+        ['disabled', 'PATCH'],
+        ['deleted', 'DELETE'],
+    ] as const)('no rule starts for a person who is %s now', async (_state, method) => {
+        const person = await clients.signIn('member')
+        const ofOrg = await addRule(by.admin, 'org')
+        const own = await addRule(person, 'personal')
+        // The person cannot turn the rule off after this test
+        made.pop()
+        await mentionThenChange(person, () => asManager(method, person))
+        expect(await runsOf(by.admin, ofOrg)).toEqual([])
+        // The person cannot sign in any more, so the history is read as the server
+        expect(await storedRuns(own)).toEqual([])
     })
 })
 

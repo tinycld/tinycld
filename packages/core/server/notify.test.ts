@@ -220,6 +220,7 @@ describe('notifications', () => {
 
 describe('comment_mentions', () => {
     // A personal rule reads the mention as its owner, so the mentioned user reads the own rows
+    // Also an owner, an admin and a guest: `accounts` has one of each role
     test('a client reads only the mentions of its own user, and writes none', async () => {
         for (const client of users) {
             const own = mentions.filter(({ mentioned_user }) => mentioned_user === client.id)

@@ -314,8 +314,12 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
 type CauseOf = NonNullable<CoreTriggerParts['causeOf']>
 
 /**
- * The marks of the writes that caused the changes, by the id of the change. A change has no version of its cause. But a
- * mark goes away after its transaction, and the hook runs in it, so each mark of the cause is of this write.
+ * The marks of the writes that caused the changes, by the id of the change: of each cause, the mark with the highest
+ * version, which is that of the newest write of a rule. An older one stays when the server stops before it deletes it.
+ *
+ * The hook cannot know the version of the cause now: a change has none, and core cannot read the record of a package. So
+ * when server code writes the cause again while a mark of an earlier write is still there (at most `MARK_TTL_MS`), that
+ * write counts as one of the rule: its rules are one step deeper, and that rule does not start.
  */
 async function marksOfCauses(causeOf: CauseOf, changes: readonly Change[], kv: EngineServer['kv']) {
     const causes = changes.flatMap(({ id, record }) =>
@@ -326,8 +330,9 @@ async function marksOfCauses(causeOf: CauseOf, changes: readonly Change[], kv: E
         const ofCollection = causes.filter(cause => cause.collection === collection)
         const stored = await storedMarks(collection, ofCollection, kv)
         for (const { change, id } of ofCollection) {
-            const found = stored.get(id)?.[0]
-            if (found !== undefined) marks.set(change, found.mark)
+            // The order of the keys is that of texts, in which 10 comes before 9
+            const [newest] = (stored.get(id) ?? []).toSorted((a, b) => b.version - a.version)
+            if (newest !== undefined) marks.set(change, newest.mark)
         }
     }
     return marks
