@@ -247,6 +247,12 @@ routes.post('/probe/keep-after-free', async request => {
     return Response.json(found.length)
 }, { public: true })
 
+// The places of an upload whose code ends before it can free them
+routes.post('/probe/take-and-leave', async (request, ctx) => {
+    const { publication } = await request.json()
+    return Response.json((await takePlaces(ctx.client, publication)) !== null)
+}, { public: true })
+
 routes.post('/probe/places', async request => {
     const { publication } = await request.json()
     const found = await kv.list({ prefix: 'forms.uploading:' + publication + ':' })
@@ -314,6 +320,8 @@ export interface FormsServer {
     places: (form: Form) => Promise<number>
     /** The places that an upload of the form holds when a `keep` of it runs after its `free`. */
     keepAfterFree: (form: Form) => Promise<number>
+    /** Takes the places of an upload of the form and never frees them, as an upload that the server cuts can do. */
+    takeAndLeave: (form: Form) => Promise<unknown>
     /** The places of networks that all open uploads hold. An upload frees it after its place of the form. */
     networkPlaces: () => Promise<number>
     /** What a request with no known address gets: the upload places of 13 tries, and 2 tries of a limit of 1. */
@@ -407,6 +415,7 @@ export async function startFormsServer(
 
     const places = ({ publication }: Form): Promise<number> => probe('places', { publication })
     const networkPlaces = (): Promise<number> => probe('network-places', {})
+    const takeAndLeave = ({ publication }: Form) => probe('take-and-leave', { publication })
     const anonymous = ({ publication }: Form) => probe('anonymous', { publication })
     const youngStamp = ({ publication }: Form): Promise<string> =>
         probe('young-stamp', { publication })
@@ -486,6 +495,7 @@ export async function startFormsServer(
         tickets,
         places,
         networkPlaces,
+        takeAndLeave,
         anonymous,
         hold,
         keepAfterFree,

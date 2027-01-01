@@ -5138,7 +5138,7 @@ pages.frameAncestors('/p/widgets/:token', async ({ params }, { admin }) => {
 
 **The limits of a web form** (`server/internal/forms/web/limits.ts`). Behind a proxy that is not in `--trusted-proxy`, all visitors have the network of the proxy, and all of them then share the 5 submits of one network in 10 minutes. Many networks together, such as those of one IPv6 /48, can still use up the limits of a form.
 
-**A slow upload** is ended by the server, not by the route: after 30 s, a body under 16 KiB for each second gets 408 `request_timeout`, and the call runs no `catch` and no `finally`. So a `stream` route cannot free in them what it holds. An upload of a web form holds its places (12 for a form, 4 for a network) as a lease of 60 s in `kv`, which it takes again while the body arrives. The page of the form gives the visitor the text of a slow upload (`client/internal/lib/web-forms/send-file.ts`).
+**A slow upload** is ended by the server, not by the route: after 30 s, a body under 16 KiB for each second gets 408 `request_timeout`, and the call is cut from outside. Its `catch` and `finally` can run in full, in part or not at all. So a `stream` route cannot rely on them to free what it holds, and a test cannot rely on what it still holds after the cut. An upload of a web form holds its places (12 for a form, 4 for a network) as a lease of 60 s in `kv`, which it takes again while the body arrives. The page of the form gives the visitor the text of a slow upload (`client/internal/lib/web-forms/send-file.ts`).
 
 ### Another origin for the requests of the page
 
