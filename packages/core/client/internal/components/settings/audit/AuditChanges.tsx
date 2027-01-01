@@ -202,7 +202,8 @@ function ListEnd({ log, onShowBefore }: ListEndProps) {
         return (
             <LoadFailure
                 testID="audit-more-failure"
-                text="More changes did not load."
+                // Also the end of what the server reads, where no new try helps
+                text="More changes did not load. If this happens again, select an earlier day."
                 isVisible
                 onRetry={log.loadMore}
             />

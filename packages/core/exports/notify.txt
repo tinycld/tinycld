@@ -31,6 +31,7 @@
 @tinycld/core/client/lib/notify/events
 @tinycld/core/client/lib/notify/local  @tinycld/core/lib/notifications
 @tinycld/core/client/lib/notify/notification-types
+@tinycld/core/client/lib/notify/use-notification-type
 @tinycld/core/client/lib/notify/registry
 @tinycld/core/client/lib/query-failure
 @tinycld/core/client/lib/realtime/types
