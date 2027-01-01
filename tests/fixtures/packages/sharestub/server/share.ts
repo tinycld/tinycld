@@ -11,11 +11,8 @@ import {
     tokens,
 } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
-import {
-    countDownload,
-    downloadLimitReached,
-    SHARE_LIMITS,
-} from '@tinycld/core/server/sharing/downloads'
+import { countShareDownload } from '@tinycld/core/server/sharing/count-download'
+import { downloadLimitReached, SHARE_LIMITS } from '@tinycld/core/server/sharing/downloads'
 import {
     checkShareFile,
     type FindSharedFile,
@@ -42,8 +39,6 @@ import { fields } from './ferrobase-fields'
 
 const SCOPE = 'sharestub'
 const links = fields['sharestub/share_links']
-/** A spec reaches it with a few presses. */
-const DOWNLOAD_LIMITS = { lifetime: 2, perDay: 0 }
 const notFound = () => new Response('Not found', { status: 404 })
 
 const LINK_FIELDS = [
@@ -89,22 +84,23 @@ const findFileIn =
     }
 
 const countOne = (db: Db, id: string) =>
-    db.transaction(async tx => {
-        const row = await rowOf(tx, { id })
-        if (row === null) return false
-        const counters = {
-            count: row.downloads,
-            dayCount: row.day_downloads,
-            day: row.download_day ?? '',
-        }
-        const next = countDownload(counters, DOWNLOAD_LIMITS, Date.now())
-        if (next === null) return false
-        await tx.update('sharestub/share_links', row.id, {
-            downloads: next.count,
-            day_downloads: next.dayCount,
-            download_day: next.day,
-        })
-        return true
+    countShareDownload(db, {
+        read: async tx => {
+            const row = await rowOf(tx, { id })
+            return (
+                row && {
+                    count: row.downloads,
+                    dayCount: row.day_downloads,
+                    day: row.download_day ?? '',
+                }
+            )
+        },
+        write: (tx, next) =>
+            tx.update('sharestub/share_links', id, {
+                downloads: next.count,
+                day_downloads: next.dayCount,
+                download_day: next.day,
+            }),
     })
 
 type PublicContext = RouteContext<true>

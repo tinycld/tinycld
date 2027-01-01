@@ -115,6 +115,13 @@ describe('the downloads of a link with a limit per link', () => {
         // The question for the limits stores no row
         expect(await settings()).toEqual(before)
     })
+
+    test('two downloads at one time at the last place get one place', async () => {
+        const id = await link({ downloads: 1, day_downloads: 1, download_day: today() })
+        const statuses = await Promise.all([download(id), download(id)])
+        expect(statuses.sort()).toEqual([204, 429])
+        expect(await counters(id)).toMatchObject({ downloads: 2, day_downloads: 2 })
+    })
 })
 
 describe('the downloads of a link with a limit per day', () => {
@@ -155,9 +162,26 @@ describe('limits that cannot be read', () => {
         Object.assign(new Error(message), { reason })
     const counters = { read: vi.fn(), write: vi.fn() }
 
+    /** A `db` whose `create` does what `create` does. `kept` counts the transactions that were not undone. */
+    function dbWith(create: () => Promise<unknown>) {
+        const kept = vi.fn()
+        async function transaction<T>(run: (tx: { create: typeof create }) => Promise<T>) {
+            const result = await run({ create })
+            kept()
+            return result
+        }
+        return { db: { transaction }, kept }
+    }
+
+    test('the question failed: its own error goes on', async () => {
+        const failure = new Error('disk full')
+        const { db } = dbWith(() => Promise.reject(failure))
+        await expect(countShareDownload(db, counters)).rejects.toBe(failure)
+        expect(counters.write).not.toHaveBeenCalled()
+    })
+
     test.each([
         ['core did not answer', () => Promise.resolve({}), 'no answer'],
-        ['the question failed', () => Promise.reject(new Error('disk full')), 'disk full'],
         [
             'the answer is not text of limits',
             () => Promise.reject(refusal('share_download_limits', 'oops')),
@@ -169,9 +193,11 @@ describe('limits that cannot be read', () => {
             'perDay',
         ],
     ])('are an error when %s', async (_case, create, text) => {
-        const transaction = vi.fn(async run => run({}))
+        const { db, kept } = dbWith(create)
         counters.read.mockResolvedValue({ count: 0, dayCount: 0, day: '' })
-        await expect(countShareDownload({ create, transaction }, counters)).rejects.toThrow(text)
+        await expect(countShareDownload(db, counters)).rejects.toThrow(text)
         expect(counters.write).not.toHaveBeenCalled()
+        // The transaction of the question is undone, so no row of it can stay
+        expect(kept).not.toHaveBeenCalled()
     })
 })

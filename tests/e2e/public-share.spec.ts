@@ -6,6 +6,10 @@ import { layoutSizeOf, login, navigateToPackage, PHONE, signInAsCollaborator } f
 import { drawPicture } from './pictures'
 
 const STUB = 'sharestub'
+const DOWNLOAD_LIMIT = 2
+
+// The limit of the operator for each link. A spec reaches it with a few presses
+test.use({ serverEnv: { FERROBASE_PKG_CORE_SHARE_DOWNLOADS_PER_LINK: String(DOWNLOAD_LIMIT) } })
 
 interface SharedFile {
     name: string
@@ -117,7 +121,7 @@ test('a download has the name of the file, counts one time, and stops at the lim
     const keepName = (download: Download) => names.push(download.suggestedFilename())
     visitor.on('download', keepName)
     visitor.context().on('page', tab => tab.on('download', keepName))
-    // The limit of the fixture is 2
+    // As many as `DOWNLOAD_LIMIT`
     for (const expected of [['notes.txt'], ['notes.txt', 'notes.txt']]) {
         await button.click()
         await expect.poll(() => names).toEqual(expected)

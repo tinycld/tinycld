@@ -11,12 +11,16 @@ import {
     type DownloadLimits,
 } from '@tinycld/core/server/sharing/downloads'
 
-/** The `db` of the calling package, with full authority: `ctx.admin.db`. */
-export interface DownloadDb<Tx> {
+/** The part of a transaction that asks core for the limits. */
+export interface QuestionTx {
     create(
         collection: 'core/settings',
         record: { app: string; name: string; value: number }
     ): Promise<unknown>
+}
+
+/** The `db` of the calling package, with full authority: `ctx.admin.db`. */
+export interface DownloadDb<Tx> {
     transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T>
 }
 
@@ -27,18 +31,32 @@ export interface LinkCounters<Tx> {
     write(tx: Tx, next: DownloadCounters): Promise<unknown>
 }
 
-/** It throws when core does not give the limits: a limit that cannot be read is never "no limit". */
-async function operatorLimits<Tx>(db: DownloadDb<Tx>): Promise<DownloadLimits> {
+/**
+ * It throws when core does not give the limits: a limit that cannot be read is never "no limit". The transaction of the
+ * question is always undone, so no row stays also when the hook of core is not there.
+ */
+async function operatorLimits<Tx extends QuestionTx>(db: DownloadDb<Tx>): Promise<DownloadLimits> {
+    // Also the error of the caller when core refused nothing
+    const undo = new Error('share downloads: core gave no answer to the question for the limits')
+    let limits: DownloadLimits | undefined
     try {
-        await db.create('core/settings', { ...LIMITS_QUESTION, value: 0 })
+        await db.transaction(async tx => {
+            try {
+                await tx.create('core/settings', { ...LIMITS_QUESTION, value: 0 })
+            } catch (error) {
+                const isAnswer =
+                    error instanceof Error && 'reason' in error && error.reason === LIMITS_ANSWER
+                if (!isAnswer) throw error
+                // `countDownload` refuses a limit that is not a whole number
+                limits = JSON.parse(error.message)
+            }
+            throw undo
+        })
     } catch (error) {
-        const isAnswer =
-            error instanceof Error && 'reason' in error && error.reason === LIMITS_ANSWER
-        if (!isAnswer) throw error
-        // `countDownload` refuses a limit that is not a whole number
-        return JSON.parse(error.message)
+        if (limits === undefined) throw error
     }
-    throw new Error('share downloads: core gave no answer to the question for the limits')
+    if (limits === undefined) throw undo
+    return limits
 }
 
 /**
@@ -47,7 +65,7 @@ async function operatorLimits<Tx>(db: DownloadDb<Tx>): Promise<DownloadLimits> {
  * write of the new ones are in one transaction of this function. It applies the limits of the operator. When it cannot
  * read them it throws: the route then gives a server error, the server logs it, and nothing is counted.
  */
-export async function countShareDownload<Tx>(
+export async function countShareDownload<Tx extends QuestionTx>(
     db: DownloadDb<Tx>,
     link: LinkCounters<Tx>
 ): Promise<boolean> {
