@@ -215,12 +215,33 @@ test('the log loads more entries, and an earlier day filters it', async ({ page,
     await page.getByTestId('audit-date').click()
     await button(page, 'Previous month').click()
     // Each month has this day, and the server of the worker is younger
-    await page.getByRole('button', { name: /-15$/ }).click()
+    const fifteenth = page.getByRole('button', { name: /^\w+day, \w+ 15, \d{4}$/ })
+    await fifteenth.click()
     await expect(page.getByTestId('audit-date')).toContainText('Until')
     await expect(page.getByText('No changes match.')).toBeVisible()
     await page.getByTestId('audit-date').click()
+    await expect(fifteenth).toHaveAttribute('aria-pressed', 'true')
     await button(page, 'All dates').click()
     await expect(rows(page).first()).toBeVisible()
+})
+
+test('a screen reader reads a day of the calendar, today and the selected one', async ({
+    page,
+}) => {
+    await login(page)
+    await openAuditLog(page)
+    await page.getByTestId('audit-date').click()
+    // The config gives no locale, so the browser reads in en-US
+    const today = new Date().toLocaleDateString('en-US', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+    })
+    // With no filter, today is the selected day too
+    const day = page.getByRole('button', { name: today, exact: true, pressed: true })
+    await expect(day).toHaveAttribute('aria-current', 'date')
+    await expect(page.locator('[aria-current="date"]')).toHaveCount(1)
 })
 
 test('a search that finds too many entries goes on with older ones', async ({ page, server }) => {
