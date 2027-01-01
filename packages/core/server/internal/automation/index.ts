@@ -3,7 +3,11 @@ import { refuseGuest } from '@tinycld/core/server/internal/automation/call-check
 import { catalog } from '@tinycld/core/server/internal/automation/catalog'
 import { CORE_SHAPE } from '@tinycld/core/server/internal/automation/core-shape'
 import { sendEmail } from '@tinycld/core/server/internal/automation/email'
-import { addEntries } from '@tinycld/core/server/internal/automation/entries'
+import { addEntries, provideTriggerParts } from '@tinycld/core/server/internal/automation/entries'
+import {
+    MENTION_PARTS,
+    MENTION_TRIGGER,
+} from '@tinycld/core/server/internal/automation/mention-trigger'
 import { notifyOwner } from '@tinycld/core/server/internal/automation/notify-owner'
 import { postWebhook } from '@tinycld/core/server/internal/automation/webhook'
 import {
@@ -33,6 +37,7 @@ addEntries(
         sends: { notify: notifyOwner, 'post-webhook': postWebhook, 'send-email': sendEmail },
     }
 )
+provideTriggerParts(MENTION_TRIGGER, MENTION_PARTS)
 
 export const automationCatalog = rpc.define(
     'core.automationCatalog',

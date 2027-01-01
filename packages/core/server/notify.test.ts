@@ -219,15 +219,21 @@ describe('notifications', () => {
 })
 
 describe('comment_mentions', () => {
-    test('no client reads or writes a mention, also not one of its own name', async () => {
+    // A personal rule reads the mention as its owner, so the mentioned user reads the own rows
+    // Also an owner, an admin and a guest: `accounts` has one of each role
+    test('a client reads only the mentions of its own user, and writes none', async () => {
         for (const client of users) {
-            expect(await rows(client, MENTIONS)).toEqual([])
+            const own = mentions.filter(({ mentioned_user }) => mentioned_user === client.id)
+            expect((await rows(client, MENTIONS)).map(({ id }) => id).sort()).toEqual(
+                own.map(({ id }) => id).sort()
+            )
             await expect(insert(client, MENTIONS, mention(client.id))).rejects.toMatchObject(denied)
-            for (const { id } of mentions) {
+            for (const { id, mentioned_user } of mentions) {
+                const refused = mentioned_user === client.id ? denied : unseen
                 await expect(
                     update(client, MENTIONS, id, { target_id: 'w2' })
-                ).rejects.toMatchObject(unseen)
-                await expect(remove(client, MENTIONS, id)).rejects.toMatchObject(unseen)
+                ).rejects.toMatchObject(refused)
+                await expect(remove(client, MENTIONS, id)).rejects.toMatchObject(refused)
             }
         }
     })

@@ -3,6 +3,29 @@
 import type { SchemaShape } from '@tinycld/core/server/internal/automation/parts'
 
 export const CORE_SHAPE: SchemaShape = {
+    "core/comment_mentions": {
+        "fields": {
+            "comment_collection": {
+                "type": "text"
+            },
+            "comment_id": {
+                "type": "text"
+            },
+            "target_collection": {
+                "type": "text"
+            },
+            "target_id": {
+                "type": "text"
+            },
+            "mentioned_user": {
+                "type": "relation",
+                "target": "users"
+            },
+            "created_at": {
+                "type": "date"
+            }
+        }
+    },
     "core/form_submissions": {
         "fields": {
             "form": {

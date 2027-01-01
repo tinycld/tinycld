@@ -121,7 +121,8 @@ export interface ActionContext {
      * `run` does not run, and the answer is the stored one. So the answer must be JSON. A transaction has 1 s.
      *
      * Open: a record that a hook of a package writes because of this write has no such mark. Its triggers start at depth
-     * 0, so a hook must not write a record that starts the same rule again.
+     * 0, so a hook must not write a record that starts the same rule again. A mention of a comment is no such case:
+     * its trigger reads the mark of the comment (`causeOf`).
      *
      * A write that is open at the time limit is rolled back.
      */
@@ -235,4 +236,9 @@ export interface AutomationParts {
 export interface CoreTriggerParts extends TriggerParts {
     /** As `files` of `AutomationParts`. */
     files?(record: Row, ctx: FilesContext): Promise<TriggerFile[]>
+    /**
+     * For a record that a hook makes because of a write of another record: that other record. When a rule made that
+     * write, this record counts as written by the rule too. Without it, the chain of the rules starts again at 0.
+     */
+    causeOf?(record: Readonly<Record<string, unknown>>): { collection: string; id: string }
 }
