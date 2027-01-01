@@ -82,6 +82,8 @@ export const org = {
         indexes: [
             { fields: ['label', 'user', 'collection', 'record_id'], unique: true },
             { fields: ['user', 'collection', 'record_id'] },
+            // For the delete of a record: `bindLabels` takes the rows of all users
+            { fields: ['collection', 'record_id'] },
         ],
         rules: {
             read: row => eq(row.user, user.id),

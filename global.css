@@ -80,13 +80,13 @@
 
             /* Status colors (teal-harmonized) */
             --success: 16 185 129;
-            --success-foreground: 255 255 255;
+            --success-foreground: 15 23 42;
             --warning: 245 158 11;
-            --warning-foreground: 255 255 255;
+            --warning-foreground: 15 23 42;
             --danger: 225 29 72;
             --danger-foreground: 255 255 255;
             --info: 6 182 212;
-            --info-foreground: 255 255 255;
+            --info-foreground: 15 23 42;
 
             /* Custom app tokens */
             --rail-background: #0f172a;

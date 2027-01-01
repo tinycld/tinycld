@@ -271,6 +271,31 @@ describe('theme colors', () => {
         expect(contrast(text, fill), `${text} on ${fill}`).toBeGreaterThanOrEqual(4.5)
     })
 
+    // WCAG AA: the text and the icon on each fill of an action of a swiped row
+    it.each([
+        'light',
+        'dark',
+    ])('shows each swipe action with a contrast of 4.5 in %s mode', mode => {
+        const row = readFileSync(
+            join(import.meta.dirname, '../components/SwipeableRow.tsx'),
+            'utf8'
+        )
+        const tones = [
+            ...row.matchAll(/fill: 'bg-([a-z-]+)', text: 'text-([a-z-]+)', icon: '([a-z-]+)' \},/g),
+        ]
+        expect(tones).toHaveLength(5)
+        for (const [, fill, text, icon] of tones) {
+            expect(icon, fill).toBe(text)
+            const fills = valuesOf(mode, fill)
+            const texts = valuesOf(mode, text)
+            // A color theme can change both tokens, or neither
+            for (let theme = 0; theme < Math.max(fills.length, texts.length); theme++) {
+                const [under, over] = [fills[theme] ?? fills[0], texts[theme] ?? texts[0]]
+                expect(contrast(over, under), `${over} on ${under}`).toBeGreaterThanOrEqual(4.5)
+            }
+        }
+    })
+
     // The same text stays on the button under a pointer and while it is pressed
     it.each(
         ['light', 'dark'].flatMap(mode => ['hover', 'active'].map(state => ({ mode, state })))
