@@ -1954,6 +1954,26 @@ checkMentionsDaily({ cron }, { collection, type })
 | `onReply(group, threadId, body)` | `onReply(group, threadId, { body, record })` |
 | `useMentionNames` | Gone: each mention reads its own name |
 
+## Labels
+
+A label assignment names its record with two texts, `collection` and `record_id`, so the database has no cascade for it. **A package binds each collection whose records can have labels,** in its server entry:
+
+```ts
+import { bindLabels } from '@tinycld/core/server/labels'
+
+bindLabels({ cron, hooks, jobs }, 'widgets/parts')
+```
+
+With no binding, the assignments of a deleted record stay for ever, and a count of a label has them.
+
+- The delete of a record puts a job in its transaction, and the job deletes the assignments, those of each user. This is so too for a record that goes with its parent. The number of the assignments cannot make the delete fail.
+- **Until the job ran, a count of a label still has them.** The job runs after the commit, and it can wait behind other jobs.
+- A record that only goes to a trash (an update) keeps its labels, so a restore has them.
+- A daily check deletes the assignments that no delete saw: one that arrived after the delete of its record (a device that was offline), one of a record that went with a deleted user, and one of a record that never was there. Until the check, a count has them.
+- The binding is a `beforeCommit` hook of the collection. Call it after each hook whose work deletes records of this collection, and see **Order** and "A collection that other packages write" in "Go hook to TS hook".
+- The hook shares the 100 ms of the `beforeCommit` hooks of the collection. It adds little: one write of 10,000 records passed with it (83 ms; 58 ms with no hook). With the audit log on the collection, the log sets the limit: 1,000 records took 95 to 100 ms with the hook and 93 to 96 ms without it (5 of 5 passed on an idle Mac, and fewer pass on a busy one). So keep the rule of 200 records in one write (see "A write of many records").
+- A `beforeCommit` hook gets each deleted row in full. For a collection with large texts, many of them fill the memory of the hook, and then the delete fails (see "Comments"). Delete such records in small parts.
+
 ## The text and the compare of HTML on the server
 
 Core has these two only for server code. Import them only in the package that calls them: the HTML parser takes memory of each call that loads it.
