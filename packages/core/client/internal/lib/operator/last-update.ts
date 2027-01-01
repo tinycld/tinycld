@@ -46,6 +46,7 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
     npm_range_missing: NO_VERSION,
     // An app from a git repository
     git_no_version: 'The source of the app has no version that fits.',
+    git_fetch_failed: 'The source of the app did not answer. The next time tries again.',
     git_moving_ref:
         'Its source has no version numbers that the server can follow. Somebody must update it by hand.',
     git_ref_unparsable: 'The server cannot read where it came from. Install the app again.',

@@ -105,6 +105,7 @@ test.each([
     ['peer_conflict', 'It does not fit the other apps.'],
     ['npm_no_version', 'The package registry has no version that fits.'],
     ['git_no_version', 'The source of the app has no version that fits.'],
+    ['git_fetch_failed', 'The source of the app did not answer. The next time tries again.'],
     [
         'git_moving_ref',
         'Its source has no version numbers that the server can follow. Somebody must update it by hand.',
