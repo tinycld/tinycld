@@ -19,7 +19,10 @@ import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { findReferences, trackedFiles } from './core-isolation.mjs'
 import { recipesOf } from './feature-files.mjs'
 import {
+    coreFixtureNames,
     devProblem,
+    e2eLinks,
+    featuresUnderTest,
     fixtureNames,
     holdFixtures,
     linksProblem,
@@ -255,14 +258,14 @@ test('only a run of nothing but specs of features needs no fixture', () => {
 // `pnpm-workspace.yaml` leaves out each `packages/*stub`: else pnpm refuses `pnpm run` while the links are there
 test('the name of each fixture package ends with `stub`', () => {
     assert.match(readFileSync(join(APP_DIR, 'pnpm-workspace.yaml'), 'utf8'), /"!packages\/\*stub"/)
-    const others = fixtureNames(APP_DIR).filter(name => !name.endsWith('stub'))
+    const others = coreFixtureNames(APP_DIR).filter(name => !name.endsWith('stub'))
     assert.deepEqual(others, [])
 })
 
 // The type check of the fixtures proves the recipe that a feature copies
 test('each fixture package has the two tsconfig.json of "Types of a feature"', () => {
     const recipes = recipesOf(readFileSync(join(APP_DIR, 'CONVERSION.md'), 'utf8'))
-    for (const name of fixtureNames(APP_DIR)) {
+    for (const name of coreFixtureNames(APP_DIR)) {
         for (const [file, recipe] of [
             ['tsconfig.json', recipes.tsconfig],
             ['tests/tsconfig.json', recipes.testsTsconfig],
@@ -278,7 +281,7 @@ const isTest = path => path.startsWith('tests/') || /\.test\.tsx?$/.test(path)
 
 // `core-isolation.mjs` knows the packages that are in packages/: in a check it does not know the fixtures
 test('only the specs and the tests name a fixture package', () => {
-    const packages = fixtureNames(APP_DIR).map(name => ({ name, collections: [] }))
+    const packages = coreFixtureNames(APP_DIR).map(name => ({ name, collections: [] }))
     assert.ok(packages.length > 1)
     const files = trackedFiles().filter(({ path }) => !isTest(path))
     assert.deepEqual(findReferences({ files, packages }), [])
@@ -294,10 +297,128 @@ test('the `tsc` of the app leaves the fixtures out', () => {
 
 test('Biome leaves out each generated file of a fixture that it leaves out of a feature', () => {
     const { includes } = JSON.parse(readFileSync(join(APP_DIR, 'biome.json'), 'utf8')).files
-    const ofFeature = includes.filter(entry => entry.startsWith('!packages/*/'))
+    const ofFeature = includes.filter(
+        entry => entry.startsWith('!packages/*/') && !entry.includes('/tests/fixtures/')
+    )
     assert.ok(ofFeature.length > 1)
-    const missing = ofFeature
-        .map(entry => entry.replace('!packages/*/', '!tests/fixtures/packages/*/'))
+    const missing = ['!tests/fixtures/packages/*/', '!packages/*/tests/fixtures/packages/*/']
+        .flatMap(place => ofFeature.map(entry => entry.replace('!packages/*/', place)))
         .filter(entry => !includes.includes(entry))
     assert.deepEqual(missing, [])
+})
+
+/** A feature clone in packages/ with its own fixture packages. */
+function addFeature(app, feature, fixtures = []) {
+    mkdirSync(join(app, 'packages', feature), { recursive: true })
+    writeFileSync(join(app, 'packages', feature, 'manifest.ts'), '')
+    for (const name of fixtures) {
+        const dir = join(app, 'packages', feature, 'tests/fixtures/packages', name)
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, 'manifest.ts'), '')
+    }
+}
+
+test('links the fixtures of core and of each feature, and removes both', () => {
+    const app = makeApp()
+    addFeature(app, 'fruit', ['fruitstub'])
+    addFeature(app, 'mail')
+    const hold = holdFixtures(app)
+    hold.link()
+    const linked = ['core', 'fruit', 'fruitstub', 'mail', 'notestub', 'shortcutstub']
+    assert.deepEqual(packagesOf(app), linked)
+    assert.equal(
+        readlinkSync(join(app, 'packages/fruitstub')),
+        'fruit/tests/fixtures/packages/fruitstub'
+    )
+    assert.ok(existsSync(join(app, 'packages/fruitstub/manifest.ts')))
+    assert.match(linksProblem(app), /is a link to a fixture package/)
+    // A second `link` removes and makes the links of both places again
+    hold.link()
+    assert.deepEqual(packagesOf(app), linked)
+    hold.release()
+    assert.deepEqual(packagesOf(app), ['core', 'fruit', 'mail'])
+    assert.ok(existsSync(join(app, 'packages/fruit/tests/fixtures/packages/fruitstub/manifest.ts')))
+})
+
+test('with features given, links their fixtures only', () => {
+    const app = makeApp()
+    addFeature(app, 'fruit', ['fruitstub'])
+    addFeature(app, 'nut', ['nutstub'])
+    assert.deepEqual(fixtureNames(app, ['fruit']), ['fruitstub'])
+    assert.deepEqual(fixtureNames(app, ['core', 'nothing']), [])
+    const hold = holdFixtures(app)
+    hold.link(['fruit'])
+    assert.deepEqual(packagesOf(app), ['core', 'fruit', 'fruitstub', 'nut'])
+    hold.release()
+})
+
+test('removes the link of a feature fixture after its feature is gone', () => {
+    const app = makeApp()
+    addFeature(app, 'fruit', ['fruitstub'])
+    killedRun(app)
+    rmSync(join(app, 'packages/fruit'), { recursive: true })
+    assert.match(linksProblem(app), /is a link to a fixture package/)
+    holdFixtures(app).release()
+    assert.deepEqual(packagesOf(app), ['core'])
+})
+
+test('two fixtures with one name stop the link with both places, and nothing changes', () => {
+    for (const [first, second, places] of [
+        ['fruit', 'nut', /packages\/fruit\/tests.* and packages\/nut\/tests/],
+        ['fruit', undefined, /tests\/fixtures\/packages\/notestub and packages\/fruit\/tests/],
+    ]) {
+        const app = makeApp()
+        addFeature(app, first, ['notestub'])
+        if (second) addFeature(app, second, ['notestub'])
+        if (second) rmSync(join(app, 'tests/fixtures/packages/notestub'), { recursive: true })
+        const before = packagesOf(app)
+        const hold = holdFixtures(app)
+        assert.throws(() => hold.link(), places)
+        assert.deepEqual(packagesOf(app), before)
+        hold.release()
+    }
+})
+
+// `pnpm-workspace.yaml` would take another name into the workspace, and pnpm then refuses `pnpm run`
+test('a fixture of a feature whose name does not end with `stub` stops the link', () => {
+    const app = makeApp()
+    addFeature(app, 'fruit', ['fruitfake'])
+    const hold = holdFixtures(app)
+    assert.throws(() => hold.link(), /fruitfake: the name of a fixture package ends with `stub`/)
+    assert.deepEqual(packagesOf(app), ['core', 'fruit'])
+    hold.release()
+})
+
+test('an e2e run links all fixtures for specs of core, and else those of the features under test', () => {
+    const app = makeApp()
+    addFeature(app, 'fruit', ['fruitstub'])
+    addFeature(app, 'mail')
+    assert.deepEqual(e2eLinks([], app), { features: undefined })
+    assert.deepEqual(e2eLinks(['tests/e2e/smoke.spec.ts', 'packages/fruit/'], app), {
+        features: undefined,
+    })
+    assert.deepEqual(e2eLinks(['packages/mail/', 'packages/fruit/'], app), {
+        features: ['mail', 'fruit'],
+    })
+    // The app of a feature with no fixture has no link, as before
+    assert.equal(e2eLinks(['packages/mail/'], app), undefined)
+})
+
+test('names the features whose specs an e2e run has', () => {
+    const app = makeApp()
+    const of = args => featuresUnderTest(args, app)
+    assert.deepEqual(of([]), [])
+    assert.deepEqual(of(['tests/e2e/smoke.spec.ts']), [])
+    assert.deepEqual(
+        of([
+            'packages/mail/tests/a.spec.ts',
+            './packages/fruit/',
+            join(app, 'packages/mail/tests'),
+            'packages/core',
+            '--',
+            '-g',
+            'title',
+        ]),
+        ['mail', 'fruit']
+    )
 })

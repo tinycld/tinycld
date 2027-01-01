@@ -271,9 +271,10 @@ A linked fixture package is outside `packages/`, but it is inside the app, so it
 - A `ferrobase build` or `build-native` by hand takes no lock.
 - A build that did not link the fixtures itself is refused while a link is there: the build step of `check`, `scripts/native-debug.mjs`, and `scripts/prove-imports.mjs` (web and `build-native`). A `ferrobase build` or `build-native` by hand has no such guard. The release build must do the same (`CONVERSION.md`, "Open items").
 - The specs of `tests/e2e/core-alone/` are of the app with no package: the start page, the screens that list the apps, and the setup with no app to choose. They are the Playwright project `alone`, and `pnpm run e2e` builds the app for them into `../tinycld-build-alone` (the name of the clone, then `-build-alone`: `workspace.md`, "Two worktrees below one directory"), before it links the fixtures. A lane with a feature in `packages/` leaves them out, with a message.
-- The command removes only links that go to `tests/fixtures/packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
+- The command removes only links that go to `tests/fixtures/packages/`, of the app or of a package in `packages/`. It never removes a clone, and it stops when a clone has the name of a fixture.
+- A feature can have fixtures of its own: see "Fixture packages of a feature" in `CONVERSION.md`. Two fixtures with one name stop the link.
 - The command refuses to start while a `dev` server runs on the same app directory. It knows only a server that `pnpm run dev` started: that writes its process id to `.ferrobase/dev.pid`. To do both at one time, use a second lane directory for the e2e run.
-- Only the specs of core need the fixtures. A run that names only specs of features makes no link. Thus `--skip-build` needs a last build of the same kind.
+- Only the specs of core need the fixtures of core. A run that names only specs of features links only the fixtures of these features, and makes no link when they have none. Thus `--skip-build` needs a last build of the same kind.
 - `pnpm run dev` refuses to start while a link is in `packages/`. After a run that the system killed, delete the links.
 
 The packages are `shortcutstub` (pages, with a guarded editor below `guard/`) and `notestub` (one page), for what needs two packages, and these:

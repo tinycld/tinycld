@@ -1,8 +1,9 @@
 // The e2e run: for each Playwright project that has specs in the arguments, one web build, then Playwright, which starts
 // a Ferrobase test server for each worker.
 //   pnpm run e2e [files…] [--skip-build] [-- playwright args]
-// `alone` (tests/e2e/core-alone) is the app with no package. `app` is all other specs: a run with specs of core links the
-// fixture packages into packages/ before its build, and removes the links at its end. Each project has its own build, so
+// `alone` (tests/e2e/core-alone) is the app with no package. `app` is all other specs: a run with specs of core links all
+// fixture packages (of core and of the features) into packages/ before its build, a run of specs of features only the
+// fixtures of those features, and each run removes the links at its end. Each project has its own build, so
 // `--skip-build` needs a last build of the same kind: for `app`, with the fixtures or without them.
 import './node-version.mjs'
 import { spawn, spawnSync } from 'node:child_process'
@@ -15,10 +16,10 @@ import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import { copyPdfAssets } from './copy-pdf-assets.mjs'
 import { filesOfList, shardArgument, shardFiles } from './e2e-shard.mjs'
-import { devProblem, holdFixtures, linkedFixtures, needsFixtures } from './fixture-links.mjs'
+import { devProblem, e2eLinks, holdFixtures, linkedFixtures } from './fixture-links.mjs'
 import { pinProblem } from './get-ferrobase.mjs'
 import { outDirsOf } from './out-dirs.mjs'
-import { startProjects } from './type-files.mjs'
+import { renameBindings, startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE = resolve(APP_DIR, '../ferrobase/ferrobase')
@@ -98,6 +99,7 @@ function writeTypes() {
         cwd: APP_DIR,
         stdio: ['ignore', 'ignore', 'inherit'],
     })
+    if (status === 0) renameBindings(APP_DIR)
     return status === 0
 }
 
@@ -153,9 +155,9 @@ function writeTypesAgain() {
 
 async function runProjects(hold, args) {
     const projects = projectsOf(playwrightArguments(args))
-    const hasFixtures = projects.includes('app') && needsFixtures(args, APP_DIR)
+    const toLink = projects.includes('app') ? e2eLinks(args, APP_DIR) : undefined
     // Before the first project runs, and not after it
-    const problem = hasFixtures ? devProblem(APP_DIR) : undefined
+    const problem = toLink ? devProblem(APP_DIR) : undefined
     if (problem) throw new Error(problem)
 
     const isBuilt = args.includes(SKIP_BUILD)
@@ -163,9 +165,9 @@ async function runProjects(hold, args) {
     // `alone` is first: it needs packages/ without the fixtures
     for (const project of projects) {
         if (isStopped) return 1
-        const links = project === 'app' && hasFixtures
-        if (links) hold.link()
-        const code = await runProject(project, { args, isBuilt, hasFixtures: links })
+        const hasFixtures = project === 'app' && toLink !== undefined
+        if (hasFixtures) hold.link(toLink.features)
+        const code = await runProject(project, { args, isBuilt, hasFixtures })
         exitCode ||= code
     }
     return exitCode

@@ -36,6 +36,7 @@ import {
     shareTokenOf,
 } from '@tinycld/core/server/sharing/session'
 import { sharedFileResponse } from '@tinycld/core/server/sharing/shared-file'
+import { shareVisitorKind } from '@tinycld/core/server/sharing/visitor'
 import { z } from 'zod'
 import { fields } from './ferrobase-fields'
 
@@ -108,7 +109,11 @@ const countOne = (db: Db, id: string) =>
 
 type PublicContext = RouteContext<true>
 
-const serverOf = (ctx: PublicContext) => ({ db: ctx.admin.db, kv, client: ctx.client })
+const serverOf = (ctx: Pick<PublicContext, 'admin' | 'client'>) => ({
+    db: ctx.admin.db,
+    kv,
+    client: ctx.client,
+})
 
 /** The address of the one file of the link, or null when it is gone. */
 async function addressOf(db: ReadDb, link: CheckedShareLink, use: ShareFileUse) {
@@ -154,6 +159,22 @@ routes.post(
     },
     { public: true }
 )
+
+// Not public: who the signed-in visitor is. The token of the link is in the body, as at the opening
+routes.post('/share/visitor', (request, ctx) => {
+    const { db } = ctx.admin
+    const { user } = ctx
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const check = async () => {
+        const { data } = openArgs.safeParse(await request.json().catch(() => null))
+        return { link: await resolveShareLink(data?.token ?? '', findIn(db)) }
+    }
+    return answerShareRequest(serverOf(ctx), SHARE_LIMITS.link, check, async ({ link }) => {
+        const document = await db.get('sharestub/documents', link.target, { fields: ['owner'] })
+        const role = document?.owner === user.id ? 'owner' : null
+        return Response.json({ kind: shareVisitorKind(user, role), role })
+    })
+})
 
 routes.get(
     '/share/document',

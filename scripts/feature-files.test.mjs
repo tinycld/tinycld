@@ -74,6 +74,33 @@ test('a `.gitignore` with no line of a generated file is refused', () => {
     assert.deepEqual(problemsOf({ '.gitignore': rooted }), [])
 })
 
+test('a feature with a fixture package ignores its generated files, and has its tsconfig.json', () => {
+    const fixture = { 'tests/fixtures/packages/fruitstub/manifest.ts': '' }
+    const ofFixtures = recipes.ignored.map(line => `tests/fixtures/packages/*/${line}`)
+    const { testsTsconfig } = recipes
+    const withoutFixtures = {
+        ...testsTsconfig,
+        exclude: [...testsTsconfig.exclude, 'fixtures/packages'],
+    }
+    const correct = {
+        ...fixture,
+        'tests/tsconfig.json': JSON.stringify(withoutFixtures),
+        'tests/fixtures/tsconfig.json': '{ "extends": "../../../../tsconfig.json" }',
+        '.gitignore': [...recipes.ignored, ...ofFixtures].join('\n'),
+    }
+    const source = 'CONVERSION.md, "Fixture packages of a feature"'
+    assert.deepEqual(problemsOf(correct), [])
+    assert.deepEqual(problemsOf(fixture), [
+        `tests/tsconfig.json is not that of ${source}`,
+        ...ofFixtures.map(line => `.gitignore has no line \`${line}\``),
+        `tests/fixtures/tsconfig.json is not there: write that of ${source}`,
+    ])
+    // A feature with no fixture keeps the exact text of "Types of a feature"
+    assert.deepEqual(problemsOf({ 'tests/tsconfig.json': JSON.stringify(withoutFixtures) }), [
+        'tests/tsconfig.json is not that of CONVERSION.md, "Types of a feature"',
+    ])
+})
+
 test('a library of the root and a version that is not exact are refused', () => {
     const problems = problemsOf(
         manifest({

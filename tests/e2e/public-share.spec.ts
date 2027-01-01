@@ -2,7 +2,7 @@
 // shows comes from the link. The server has its tests in `packages/core/server/sharing/`.
 import type { Download, Page, Request } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { layoutSizeOf, login, navigateToPackage, PHONE } from './helpers'
+import { layoutSizeOf, login, navigateToPackage, PHONE, signInAsCollaborator } from './helpers'
 import { drawPicture } from './pictures'
 
 const STUB = 'sharestub'
@@ -52,6 +52,12 @@ const downloadButton = (page: Page, name: string) =>
     page.getByRole('button', { name: `Download ${name}`, exact: true })
 const pathsOf = (requests: Request[]) => requests.map(request => new URL(request.url()).pathname)
 
+/** A request with the access of the link only. The question who the visitor is goes as the signed-in user. */
+const isOfLink = (request: Request) => {
+    const { pathname } = new URL(request.url())
+    return pathname.startsWith('/api/sharestub/') && !pathname.endsWith('/share/visitor')
+}
+
 /** The page reads the link again when the visitor comes back to its tab, but not a moment after the last read. */
 async function comeBackUntil(page: Page, isDone: () => Promise<void>): Promise<void> {
     await expect(async () => {
@@ -88,7 +94,7 @@ test('shows a picture to a person who cannot read the record, and puts no lastin
         // Chromium can report the absent header as an empty one
         expect(request.headers().referer ?? '').toBe('')
     }
-    const shared = api.filter(request => request.url().includes('/api/sharestub/'))
+    const shared = api.filter(request => isOfLink(request))
     for (const request of shared) expect(request.headers().authorization).toBeUndefined()
 
     // A view is no download
@@ -151,11 +157,50 @@ for (const [change, title] of [
         requests.length = 0
         await visitor.goto(path)
         await expect(heading(visitor, title)).toBeVisible()
-        const asked = pathsOf(requests).filter(name => name.startsWith('/api/sharestub/'))
+        const asked = pathsOf(requests.filter(isOfLink))
         expect(asked).toEqual(['/api/sharestub/share/open'])
         await close()
     })
 }
+
+/** A new tab of the browser of `page`, which loads the address of the link as a whole document. */
+async function openInNewTab(page: Page, path: string) {
+    const tab = await page.context().newPage()
+    const requests: Request[] = []
+    tab.on('request', request => requests.push(request))
+    // full load: a person opens a share link in a new tab
+    await tab.goto(path)
+    return { tab, requests }
+}
+
+// full load: the three visitors open a share link, a public page
+test('nobody and a member with no own right get the link, and one with a right goes to the app', async ({
+    page,
+}) => {
+    const file = text('plan.txt', 'the shared words')
+    const { visitor, path, requests, close } = await openShare(page, file)
+    await visitor.goto(path)
+    await expect(visitor.getByText('the shared words')).toBeVisible()
+    expect(pathsOf(requests)).not.toContain('/api/sharestub/share/visitor')
+
+    const owner = await openInNewTab(page, path)
+    await expect(owner.tab.getByTestId('sharestub-landing')).toBeVisible()
+    expect(new URL(owner.tab.url()).pathname).toBe('/a/sharestub')
+    // A member who goes to the app does not open the link
+    expect(pathsOf(owner.requests)).not.toContain('/api/sharestub/share/open')
+
+    const collaborator = await signInAsCollaborator(page)
+    const answered = collaborator.page
+        .context()
+        .waitForEvent('response', response => response.url().endsWith('/share/visitor'))
+    const other = await openInNewTab(collaborator.page, path)
+    // The server was asked as the signed-in member, and did not give them the app
+    expect(await (await answered).json()).toEqual({ kind: 'visitor', role: null })
+    await expect(other.tab.getByText('the shared words')).toBeVisible()
+    expect(new URL(other.tab.url()).pathname).toBe(path)
+    await collaborator.close()
+    await close()
+})
 
 // full load: a typed address of a public page
 test('a token that nobody made has the page of a link that is gone', async ({ page }) => {
