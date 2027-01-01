@@ -5,6 +5,7 @@ import { useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packag
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { type Shortcut, useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts'
+import { isPageCovered } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useMemo } from 'react'
 import { loadPackageKeys, type PackageShortcut } from './package-keys'
 
@@ -21,6 +22,8 @@ const shortcutOf = ({ package: name, label, letter }: PackageShortcut): Shortcut
     group: 'Navigation',
     description: `Go to ${label}`,
     run: () => openPage(packageHref(name)),
+    // A change of page closes a dialog or a sheet, and what the user typed in it is then lost
+    when: () => !isPageCovered(),
 })
 
 /** The keys `t` then a letter, for each app that shows for this user and gives a letter. Only below `DataProvider`. */
@@ -28,8 +31,7 @@ export function usePackageKeyShortcuts(): void {
     const { data = NO_KEYS } = useQuery({
         queryKey: ['core', 'package-keys'],
         queryFn: () => loadPackageKeys(slot('core.packageKey'), apps),
-        // The entries are a part of the app: no server answers this, and a second read would log each defect again
-        staleTime: Number.POSITIVE_INFINITY,
+        // Stale at once, as the other readers of a slot: a later mount or focus of the window loads a failed entry again
         networkMode: 'always',
     })
     const open = useOpenPackages(data, packageOf)

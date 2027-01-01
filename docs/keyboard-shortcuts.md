@@ -71,6 +71,8 @@ function ComposeFooter({ send }: { send: () => void }) {
 
 `t` then a letter opens a package. The package gives the letter in the slot `core.packageKey`: see "The key of a package" in `CONVERSION.md`. Core registers these keys for the signed-in user, as `global` shortcuts of the group "Navigation". So `t` is not the first key of a shortcut of a package.
 
+The keys do nothing while a dialog or a sheet is open, and also while a drawer or, on the web, a menu or a popover is open (`isPageCovered` of `ui/overlay/front-layer.tsx`): a change of page closes it, and an unsaved draft is lost. The other `global` shortcuts do not change.
+
 ## Layers
 
 - A dialog and a sheet push the `modal` scope, so the shortcuts of the screen below do not run. A menu and a popover push no scope.

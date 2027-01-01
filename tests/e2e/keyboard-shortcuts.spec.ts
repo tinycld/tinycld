@@ -90,17 +90,37 @@ test('a user with no access to the package has no key', async ({ page, browser, 
 
     const choose = await manageAccess(page, account.email)
     await choose('none')
+    // This is the proof: the list reads the registry of the matcher, so no line means no key. A press of the keys adds
+    // nothing, because a check for "the page did not change" can pass before the app changes the page
     await expect(keyLine(person)).toHaveCount(0)
-    await closeHelp(person)
-    await pressPackageKey(person)
-    // The list opens after the two keys, so the app read them
-    await openHelp(person)
-    await expect(person.getByTestId('pkg-access-denied')).toHaveCount(0)
-    await expect(person.getByTestId('settings-index')).toBeVisible()
 
     await choose('default')
     await expect(keyLine(person)).toBeVisible()
     await context.close()
+})
+
+test('the keys of a package do nothing while a dialog is open', async ({ page }) => {
+    await login(page)
+    await waitForKey(page)
+    await openMembers(page)
+    await page.getByTestId('members-invite').click()
+    const email = page.getByTestId('invite-email')
+    await email.fill('draft@example.com')
+    // Out of the text field, where the app reads the keys
+    const dialog = page.getByRole('dialog').filter({ has: email })
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus()
+    await pressPackageKey(page)
+    // The list opens over the dialog and closes again, so the app had the time to act on the two keys
+    await openHelp(page)
+    await closeHelp(page)
+    await expect(email).toHaveValue('draft@example.com')
+    await expect(packageScreen(page, 'shortcutstub')).toHaveCount(0)
+
+    // With the dialog closed, the same keys open the package
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await pressPackageKey(page)
+    await expectPackageOpen(page)
 })
 
 test('the letters in a text field open nothing', async ({ page }) => {

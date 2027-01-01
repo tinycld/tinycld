@@ -599,7 +599,8 @@ export default { letter: 'w' } satisfies PackageKey
 - The letter is the one of the old `nav.shortcut`. It is one small letter, `a` to `z`.
 - The help list shows it as "Go to Widgets", with the label of the `nav`, in the group "Navigation". It opens the start page of the package.
 - A package needs a `nav` and a page. A user who cannot open the package has no key.
-- When two packages give one letter, the first one in the order of the `nav` has it. The log has one line, `core.package-key`. A wrong letter or an entry that does not load gives one line, `core.slot`.
+- When two packages give one letter, the first one in the order of the `nav` has it, also for a user who cannot open that package. The log has a line, `core.package-key`. A wrong letter or an entry that does not load gives a line, `core.slot`. A later mount or focus of the window reads the entries again.
+- The keys do nothing while a dialog or a sheet is open, and also while a drawer or, on the web, a menu or a popover is open. A change of page would close it, and what the user typed in it would be lost.
 - A package does not use `t` as the first key of an own shortcut.
 
 ## Setup step

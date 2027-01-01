@@ -27,7 +27,7 @@ Select **Settings** in the bar at the left. On a phone, open **More**, then **Se
 These keys work in a browser on a computer:
 
 - Press ⇧? to see the keyboard shortcuts of the page. It does nothing while you type in a text field.
-- To open an app, press **t** and then the letter of the app. The list of shortcuts shows the letters, below **Navigation**.
+- To open an app, press **t** and then the letter of the app. The list of shortcuts shows the letters, below **Navigation**. These keys do nothing while a dialog or a panel is open.
 - Hold ⌘ for a moment. Each button that has a shortcut then shows it. When a button shows **then** and a letter, release the key first, and then press the letter.
 - Point at a button that has a shortcut to see the shortcut beside its name.
 - Press ⌘Enter in a dialog to use its main button, for example **Save** or **Invite**. Some dialogs do not have this shortcut.
