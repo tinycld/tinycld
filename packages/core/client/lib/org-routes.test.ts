@@ -176,6 +176,14 @@ describe('packageOfAppRoute', () => {
     })
 })
 
+// `one` gives a layout such a name when a page below it has the name of its folder
+describe('a layout that `one` renamed', () => {
+    it('is still of its package', () => {
+        expect(packageOfAppRoute('__one_layout:./a/(app)/cogs/_layout.tsx')).toBe('cogs')
+        expect(packageOfAppRoute('__one_layout:./a/(app)/settings/_layout.tsx')).toBeNull()
+    })
+})
+
 describe('isSetupStepPath', () => {
     it('is true for the steps only, and not for the page of the setup token', () => {
         expect(isSetupStepPath('/a/setup/next')).toBe(true)

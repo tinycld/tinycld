@@ -4,14 +4,16 @@ import { describe, expect, test } from 'vitest'
 
 const original = StackRouter({})
 const router = { ...original, ...signedInPagesRouter(original) }
-const options = {
-    routeNames: ['a/(app)', 'p/page'],
-    routeParamList: {},
-    routeGetIdList: {},
-}
 
-/** The screens of the stack after the moves that a link makes. */
-function namesAfter(...names: string[]) {
+/** The screens of a stack that starts at `start`, after the moves that a link or a button makes. */
+function namesAfter(start: string, ...names: string[]) {
+    const screens = ['a/(app)', 'p/page', 'a/setup/[step]']
+    const options = {
+        // A stack starts at its first screen
+        routeNames: [start, ...screens.filter(name => name !== start)],
+        routeParamList: {},
+        routeGetIdList: {},
+    }
     let state = router.getInitialState(options)
     for (const name of names) {
         const next = router.getStateForAction(state, CommonActions.navigate(name), options)
@@ -23,10 +25,15 @@ function namesAfter(...names: string[]) {
 
 describe('signedInPagesRouter', () => {
     test('a link from a public page does not add a second screen of the signed-in pages', () => {
-        expect(namesAfter('p/page', 'a/(app)')).toEqual(['a/(app)'])
+        expect(namesAfter('a/(app)', 'p/page', 'a/(app)')).toEqual(['a/(app)'])
     })
 
     test('another screen is added as the stack does it', () => {
-        expect(namesAfter('p/page')).toEqual(['a/(app)', 'p/page'])
+        expect(namesAfter('a/(app)', 'p/page')).toEqual(['a/(app)', 'p/page'])
+    })
+
+    test('the steps of the setup leave the stack when a signed-in page opens', () => {
+        expect(namesAfter('a/setup/[step]', 'a/(app)')).toEqual(['a/(app)'])
+        expect(namesAfter('p/page', 'a/setup/[step]', 'a/(app)')).toEqual(['p/page', 'a/(app)'])
     })
 })

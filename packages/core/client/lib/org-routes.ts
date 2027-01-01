@@ -39,9 +39,13 @@ export function pathOfRoute(name: string): string {
     return `/${parts.join('/')}`
 }
 
+/** `one` gives a layout this name, with its file, when a page below it has the name of the layout. */
+const RENAMED_LAYOUT = /^__one_layout:\.\/(.*)\/_layout\.[jt]sx?$/
+
 /** The name of the package of a route of the navigator of `a/(app)`, or null for a page of the app. */
 export function packageOfAppRoute(name: string): string | null {
-    return activePackageFromPathname(pathOfRoute(`a/(app)/${name}`))
+    const folder = RENAMED_LAYOUT.exec(name)?.[1]
+    return activePackageFromPathname(pathOfRoute(folder ?? `a/(app)/${name}`))
 }
 
 /** True for a step of the setup. It needs a user, but it has no rail. The page of the setup token is `/a/setup` itself. */
