@@ -66,3 +66,26 @@ it('permits images of the server, and no connection and no form', () => {
 it('keeps CSS with the end of a style element in its place', () => {
     expect(pageOf('', 'a{}</style><b>')).toContain('a{}<\\/style><b>')
 })
+
+it('tells its script how many pictures load at one time, and changes nothing else', () => {
+    const plain = surfaceDocument({ html: '', css: '', origin })
+    const queued = surfaceDocument({ html: '', css: '', origin, imagesAtOnce: 4 })
+    const without = (document: { page: string; key: string }) =>
+        document.page.replaceAll(document.key, 'nonce')
+    expect(without(plain)).not.toContain('data-images-at-once')
+    expect(without(queued)).toBe(
+        without(plain).replace('<script ', '<script data-images-at-once="4" ')
+    )
+})
+
+it.each([
+    [0.5, 1],
+    [16, 16],
+    [1000, 16],
+    // A number that is not finite would end in an endless loop, or load nothing
+    [Number.POSITIVE_INFINITY, 16],
+    [Number.NaN, 16],
+])('gives from 1 to 16 pictures at a time: %s', (imagesAtOnce, given) => {
+    const { page } = surfaceDocument({ html: '', css: '', origin, imagesAtOnce })
+    expect(page).toContain(`data-images-at-once="${given}"`)
+})

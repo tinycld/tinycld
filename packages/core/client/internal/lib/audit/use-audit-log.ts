@@ -37,8 +37,6 @@ export interface AuditFilter {
 
 type Entries = FerrobaseCollection<typeof schema.audit_logs>
 
-/** The server gives a live query at most 1,000 rows, and each page asks for one row more, to know if there is a next one. */
-const MOST_ROWS = 950
 /**
  * A search is not read in pages: the server sends all its rows at the start. It can send more: each entry with the same
  * time as the last one comes too, and a new entry does not push an old one out.
@@ -198,7 +196,6 @@ export function useAuditLog(filter: AuditFilter) {
     const isEndOfCut = isCut && (lastId === oldest?.id || lastId === nextOldest?.id)
     const shown = isCut ? older.data.filter(({ id }) => id !== oldest?.id) : older.data
     const entries = top === null ? [] : shown
-    const isFull = isEndOfCut || (entries.length >= MOST_ROWS && older.hasNextPage)
     const reload = () => {
         // A search that failed does not start again: the caller mounts the list again
         if (search !== null) return
@@ -214,15 +211,15 @@ export function useAuditLog(filter: AuditFilter) {
         isTooWide: search !== null && source.health.error?.code === 'too_many_rows',
         /** Reads the log again after a failure. For a search, mount the list again too. */
         reload,
-        hasMore: older.hasNextPage && !isFull,
+        hasMore: older.hasNextPage && !isEndOfCut,
         isLoadingMore: older.isFetchingNextPage,
         isNextFailed,
         loadMore: () => {
             setAsked({ list: older.collection, pages: older.pages.length + 1 })
             void older.fetchNextPage()
         },
-        /** The list has as many entries as it can have. Older ones need a filter by date. */
-        isFull,
+        /** The list has all that its search found, and the search left out older ones. Those need a filter by date. */
+        isFull: isEndOfCut,
         hasNew: top !== null && newestAt > top,
         showNew: () => opened && setOpened({ ...opened, top: newestAt }),
     }

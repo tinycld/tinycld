@@ -3,6 +3,7 @@
 import { type SeedStart, startServer, type TestServer } from '@ferrobase/client/testing'
 import { type Browser, type BrowserContext, test as base } from '@playwright/test'
 import { startAtRealTime } from '../../real-time-server'
+import { startWithReport } from '../../start-report'
 import { type NewMember, type NewMemberRole, newMemberOf, nextAddress } from './accounts'
 import { giveIdleTime } from './clock'
 import { prepareTraces } from './frame-trace'
@@ -73,17 +74,24 @@ const SETTINGS = {
 // `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
 // `accounts.ts` and for `giveAddress`
 const start = (env: string, { serverSettings, serverEnv }: ServerOptions) =>
-    withEnvironmentAtSpawn(serverEnv, () =>
-        startAtRealTime(startServer, {
-            app: '.',
-            // Relative too: `global-setup.ts`
-            prebuilt: process.env.TINYCLD_E2E_BUILD,
-            env,
-            binary: process.env.FERROBASE_BIN,
-            trustProxy: true,
-            settings: { ...SETTINGS, ...serverSettings },
-        })
+    startWithReport(
+        () =>
+            withEnvironmentAtSpawn(serverEnv, () =>
+                startAtRealTime(startServer, {
+                    app: '.',
+                    // Relative too: `global-setup.ts`
+                    prebuilt: process.env.TINYCLD_E2E_BUILD,
+                    env,
+                    binary: process.env.FERROBASE_BIN,
+                    trustProxy: true,
+                    settings: { ...SETTINGS, ...serverSettings },
+                })
+            ),
+        { limitMs: START_LIMIT_MS }
     )
+
+// Below the 30 s of the fixture and of a test, whose own error has nothing of the server
+const START_LIMIT_MS = 28_000
 
 /**
  * `startServer` takes no environment: the server gets the one of this process. It spawns before its first wait, so

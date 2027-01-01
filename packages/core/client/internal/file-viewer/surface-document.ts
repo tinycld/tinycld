@@ -25,7 +25,19 @@ interface SurfaceDocument {
     /** The origin of the server, for its script and its images. */
     origin: string
     lang?: string
+    /**
+     * With a number, the script loads the pictures of `data-surface-src`, at most so many at one time: from 1 to 16, and
+     * 16 for a number that is not finite.
+     */
+    imagesAtOnce?: number
 }
+
+const MOST_IMAGES_AT_ONCE = 16
+
+const limitOf = (atOnce: number) =>
+    Number.isFinite(atOnce)
+        ? Math.min(MOST_IMAGES_AT_ONCE, Math.max(1, Math.floor(atOnce)))
+        : MOST_IMAGES_AT_ONCE
 
 /**
  * The page of `HtmlSurface` around a fragment of HTML that the server made. The fragment has the text of other users, so
@@ -36,7 +48,10 @@ interface SurfaceDocument {
  *
  * `key` is the nonce. The script puts it in each message, so a message with it is not from another page.
  */
-export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocument) {
+export function surfaceDocument(document: SurfaceDocument) {
+    const { html, css, origin, lang = '', imagesAtOnce } = document
+    const atOnce =
+        imagesAtOnce === undefined ? '' : ` data-images-at-once="${limitOf(imagesAtOnce)}"`
     const nonce = newNonce()
     const policy = policyParts(origin, [nonce]).join('; ')
     const page = [
@@ -48,7 +63,7 @@ export function surfaceDocument({ html, css, origin, lang = '' }: SurfaceDocumen
         // does nothing, and does not take the place of the document.
         `<base href="${origin}/" target="_blank">`,
         `<style>${BASE_CSS}</style><style>${styleText(css)}</style>`,
-        `<script nonce="${nonce}" src="${origin}${SCRIPT}"></script>`,
+        `<script${atOnce} nonce="${nonce}" src="${origin}${SCRIPT}"></script>`,
         `</head><body><div id="surface">${withoutPageTags(html)}</div></body></html>`,
     ].join('\n')
     return { page, key: nonce }
