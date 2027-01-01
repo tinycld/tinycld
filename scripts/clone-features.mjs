@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { childEnv, packageDirFor } from './lane.mjs'
+import { startProjects } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const ORGANIZATION = 'tinycld'
@@ -105,6 +106,8 @@ export async function cloneFeatures({ appDir, read, clone = gitClone, print = co
         if (!hasSchema) writeNameOnly(target, name)
         print(`${dir}: ${hasSchema ? 'name and collections' : 'name only, no schema.ts'}`)
     }
+    // Ferrobase reads the manifests of packages/, and a tsconfig of a clone can extend a file that git does not have
+    startProjects(appDir)
 }
 
 if (import.meta.main) await cloneFeatures({ appDir: APP_DIR })
