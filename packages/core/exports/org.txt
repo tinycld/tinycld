@@ -16,6 +16,7 @@
 @tinycld/core/client/lib/groups/use-group-summary
 @tinycld/core/client/lib/labels/use-label-mutations  @tinycld/core/ui/hooks/useLabelMutations
 @tinycld/core/client/lib/labels/use-labels  @tinycld/core/ui/hooks/useLabels
+@tinycld/core/client/lib/members/guest-shares
 @tinycld/core/client/lib/members/invite-schema
 @tinycld/core/client/lib/members/member-panel
 @tinycld/core/client/lib/members/use-invite-member

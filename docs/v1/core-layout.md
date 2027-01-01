@@ -74,7 +74,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 - The check reads each `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file.
 - Biome refuses the globals of a browser and of Node, and `fetch`, in `packages/core/shared/` (`noRestrictedGlobals` in `biome.json`).
 - **Not covered:** server code of a feature that imports a package for the client with no `react` in its name (`uniwind`, `zustand`, `@expo/ui`, `moti`). The list of packages holds only for core, because a feature decides which packages its server code has. G77 covers a part: such a package that imports `react-native` is then refused.
-- Ferrobase refuses server code in a client build too (`server_code_imported`), also through another file. It will also refuse client code in the server build: see G77 in `FERROBASE-GAPS.md`.
+- Ferrobase refuses server code in a client build too (`server_code_imported`), also through another file. It also refuses client code in the server build (`client_code_imported`). No package here names a `client.only` folder yet: see G77.
 
 ## Where each file went
 

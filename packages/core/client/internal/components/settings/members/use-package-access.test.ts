@@ -25,7 +25,11 @@ vi.mock('ferrobase:packages', () => {
         settings: [],
         help: [],
     })
-    return { packages: [entry('core', null), entry('widgets', 'Widgets'), entry('cogs', null)] }
+    return {
+        packages: [entry('core', null), entry('widgets', 'Widgets'), entry('cogs', null)],
+        // `widgets` has shares that a guest can use
+        slot: (name: string) => (name === 'core.guestShares' ? [{ package: 'widgets' }] : []),
+    }
 })
 
 let server: TestServer
@@ -70,6 +74,18 @@ it('lists each installed package but core, by its label, with the level of the r
         expect(packages).toEqual([
             { name: 'cogs', label: 'cogs', choice: 'default', defaultLevel: 'full' },
             { name: 'widgets', label: 'Widgets', choice: 'default', defaultLevel: 'full' },
+        ])
+    })
+})
+
+it('gives a guest with no level what is shared, only in a package with shares', async () => {
+    const { id } = await server.signIn({ role: 'guest' })
+    const { until } = renderAccess({ id, role: 'guest' })
+    await until(({ isReady, packages }) => {
+        expect(isReady).toBe(true)
+        expect(packages.map(({ name, defaultLevel }) => [name, defaultLevel])).toEqual([
+            ['cogs', 'none'],
+            ['widgets', 'shared'],
         ])
     })
 })

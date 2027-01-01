@@ -29,9 +29,6 @@ const question = (page: Page) => page.getByTestId('member-remove-dialog')
 const confirmButton = (page: Page) => page.getByTestId('member-remove-confirm')
 const nameField = (page: Page) => page.getByTestId('member-remove-name')
 const preview = (page: Page) => page.getByTestId('member-remove-preview')
-const guestNote = (page: Page) => page.getByTestId('heir-guest-note')
-const GUEST_NOTE =
-    'A guest cannot own shared links or rules of the organization. The links close, also those that the new owner has already, and the rules go off. The guest gets the reports, published reports too, and can change, share and delete them. Nobody can delete a report that comes with an app.'
 
 async function openRemoval(page: Page, email: string) {
     await openMembers(page)
@@ -124,22 +121,9 @@ for (const { layout, viewport } of [
         await find.fill(leaver.email)
         await expect(question(page)).toContainText('No person found')
 
-        // A guest can get the work, and the manager reads first what a guest cannot own
+        // A guest cannot get the work
         await find.fill(guest.email)
-        const guestRow = page.getByRole('button', {
-            name: `Give the work to ${NAME}, a guest`,
-            exact: true,
-        })
-        await expect(guestRow).toContainText('Guest')
-        await guestRow.click()
-        await expect(
-            page.getByRole('group', { name: `The new owner is ${NAME}, a guest`, exact: true })
-        ).toContainText('Guest')
-        await expect(guestNote(page)).toHaveText(GUEST_NOTE)
-        await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
-        await expect(confirmButton(page)).toBeEnabled()
-        await page.getByRole('button', { name: 'Choose another person', exact: true }).click()
-        await expect(find).toBeFocused()
+        await expect(question(page)).toContainText('No person found')
 
         await find.fill(TEST_USER_EMAIL)
         await page.getByTestId(`heir-${TEST_USER_EMAIL}`).click()
@@ -149,16 +133,15 @@ for (const { layout, viewport } of [
         )
         await expect(page.getByTestId('work-of-core')).toContainText('that get the new owner1')
         await expect(page.getByTestId('rules-not-moved')).toHaveCount(0)
-        await expect(guestNote(page)).toHaveCount(0)
 
         await page.getByRole('button', { name: 'Choose another person', exact: true }).click()
+        await expect(find).toBeFocused()
         await expect(preview(page)).toHaveCount(0)
         await expect(confirmButton(page)).toBeDisabled()
         // A member cannot own a rule of the organization
         await find.fill(heir.email)
         await page.getByTestId(`heir-${heir.email}`).click()
         await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
-        await expect(question(page)).not.toContainText('published reports too')
         await expect(confirmButton(page)).toBeEnabled()
 
         await addNote(worker.page, 'A note after the count')
@@ -194,47 +177,27 @@ async function makeOrgRule(page: Page) {
     await expect(page.getByTestId('rule-builder')).toHaveCount(0)
 }
 
-test('the work is counted again when the chosen person becomes a guest', async ({
+test('a chosen person who becomes a guest is not chosen any more', async ({
     page,
-    browser,
     server,
     newMember,
 }) => {
-    const leaver = await newMember('admin')
+    const leaver = await newMember()
     const heir = await newMember('admin')
-    const worker = await openAs(browser, leaver)
-    await makeOrgRule(worker.page)
-    await worker.close()
     await login(page)
     await openRemoval(page, leaver.email)
     await nameField(page).fill(NAME)
     await page.getByTestId('work-give').click()
-    await page.getByRole('textbox', { name: 'Find the new owner', exact: true }).fill(heir.email)
+    const find = page.getByRole('textbox', { name: 'Find the new owner', exact: true })
+    await find.fill(heir.email)
     await page.getByTestId(`heir-${heir.email}`).click()
-    await expect(page.getByTestId('work-of-core')).toContainText('that get the new owner1')
-    await expect(guestNote(page)).toHaveCount(0)
+    await expect(confirmButton(page)).toBeEnabled()
 
-    // The button is off until the new count is there
-    const answer = Promise.withResolvers<void>()
-    await page.route(ONE_USER, async route => {
-        if (isDelete(route)) await answer.promise
-        return route.fallback()
-    })
     await changeRole(server, heir.id, 'guest')
-    await expect(page.getByTestId('heir-chosen')).toContainText('Guest')
-    await expect(guestNote(page)).toHaveText(GUEST_NOTE)
-    await expect(preview(page)).toContainText('Counting the work')
+    await expect(page.getByTestId('heir-chosen')).toHaveCount(0)
+    await expect(preview(page)).toHaveCount(0)
     await expect(confirmButton(page)).toBeDisabled()
-    answer.resolve()
-    await expect(page.getByTestId('rules-not-moved')).toContainText('1 rule')
-    await expect(page.getByTestId('work-of-core')).not.toContainText('that get the new owner')
-    await expect(confirmButton(page)).toBeEnabled()
-
-    await changeRole(server, heir.id, 'admin')
-    await expect(page.getByTestId('work-of-core')).toContainText('that get the new owner1')
-    await expect(guestNote(page)).toHaveCount(0)
-    await expect(page.getByTestId('rules-not-moved')).toHaveCount(0)
-    await expect(confirmButton(page)).toBeEnabled()
+    await expect(question(page)).toContainText('No person found')
 })
 
 test('a chosen person who is disabled is not chosen any more', async ({

@@ -5,13 +5,18 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import {
     useAreAppsKnown,
+    useHasPackageSettings,
     useOpenPackages,
     usePackageGate,
 } from '@tinycld/core/client/internal/lib/closed-packages'
 import { retryMissingAccess, useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
 import { renderLiveHook } from '@tinycld/core/client/internal/lib/render-live-hook'
 import { type Db, openDb } from '@tinycld/core/client/lib/data'
-import { usePkgAccess, usePkgAccessResult } from '@tinycld/core/client/lib/use-pkg-access'
+import {
+    usePkgAccess,
+    usePkgAccessResult,
+    usePkgGrant,
+} from '@tinycld/core/client/lib/use-pkg-access'
 import {
     type Client,
     insert,
@@ -32,8 +37,13 @@ vi.mock('ferrobase:packages', () => {
         help: [],
     })
     return {
-        packages: [{ ...entry('core'), mount: null, nav: null }, entry('shop'), entry('stock')],
-        slot: () => [],
+        packages: [
+            { ...entry('core'), mount: null, nav: null },
+            entry('shop'),
+            entry('stock'),
+            entry('cart'),
+        ],
+        slot: (name: string) => (name === 'core.guestShares' ? [{ package: 'cart' }] : []),
     }
 })
 
@@ -117,6 +127,45 @@ it.each([
     await until(value => expect(value).toMatchObject({ access: 'full', gate: 'open' }))
     await remove(manager, 'core/org_pkg_access', row.id)
     await until(value => expect(value).toMatchObject(byRole))
+})
+
+const useCart = () => ({
+    access: usePkgAccess('cart'),
+    grant: usePkgGrant('cart'),
+    gate: usePackageGate('cart'),
+    open: useOpenPackages(['shop', 'cart'], nameOf),
+    hasSettings: useHasPackageSettings()('cart'),
+})
+
+// `cart` gives to the slot `core.guestShares`
+it('opens a package with shares for a guest with no row, and closes it for the row `none`', async () => {
+    const { id, db } = await signIn('guest')
+    const { until } = renderLiveHook(useCart, { db })
+    await until(value =>
+        expect(value).toEqual({
+            access: 'none',
+            grant: 'shared',
+            gate: 'open',
+            open: ['cart'],
+            hasSettings: false,
+        })
+    )
+    await insert(manager, 'core/org_pkg_access', {
+        id: newId(),
+        user: id,
+        pkg: 'cart',
+        access: 'none',
+    })
+    await until(value =>
+        // The gate already closes the screens of the package
+        expect(value).toEqual({
+            access: 'none',
+            grant: 'none',
+            gate: 'denied',
+            open: [],
+            hasSettings: true,
+        })
+    )
 })
 
 it('keeps the full level of an admin with a row', async () => {

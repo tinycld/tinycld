@@ -109,20 +109,15 @@ function useRemoval(member: Member, isOpen: boolean, onRemoved: () => void) {
     const heir = heirList.heirs.find(({ id }) => id === heirId)
     const { mutate: count, variables: countedHeir } = preview
     const isCountOfHeir = heir !== undefined && countedHeir?.id === heir.id
-    const isOldCount = isCountOfHeir && countedHeir.isGuest !== heir.isGuest
-    const isCounted = isCountOfHeir && !isOldCount && preview.isSuccess
+    const isCounted = isCountOfHeir && preview.isSuccess
     const isReady = isFormSubmittable(useFormState({ control })) && (!isGiving || isCounted)
     const chooseHeir = (id: string) => {
         setValue('heir', id, { shouldValidate: true })
         const chosen = heirList.heirs.find(person => person.id === id)
         if (chosen) count(chosen)
     }
-    // Another manager can make a guest of the chosen person, or a member of a guest. Then other work moves
-    useEffect(() => {
-        if (isOldCount && !isBusy) count(heir)
-    }, [isOldCount, isBusy, heir, count])
-    // Another manager can disable or remove the chosen person. When that is taken back, an old count must not come back
-    // with the person.
+    // Another manager can disable or remove the chosen person, or make a guest of them. When that is taken back, an old
+    // count must not come back with the person.
     const isHeirGone = heirId !== '' && heir === undefined
     useEffect(() => {
         if (isHeirGone) setValue('heir', '', { shouldValidate: true })
@@ -202,7 +197,6 @@ export function RemoveMemberDialog(props: RemoveMemberDialogProps) {
                         />
                         <Preview
                             isVisible={heir !== undefined}
-                            isGuest={heir?.isGuest === true}
                             preview={preview}
                             onRetry={() => form.chooseHeir(heir?.id ?? '')}
                         />
@@ -244,36 +238,20 @@ function Heir({ isVisible, children }: { isVisible: boolean; children: ReactNode
 
 interface PreviewProps {
     isVisible: boolean
-    /** The new owner is a guest. */
-    isGuest: boolean
     preview: ReturnType<typeof useRemovalPreview>
     onRetry: () => void
 }
 
 /** What the chosen person gets. Without it the manager does not know what the press does, so the button is off. */
-function Preview({ isVisible, isGuest, preview, onRetry }: PreviewProps) {
+function Preview({ isVisible, preview, onRetry }: PreviewProps) {
     const { data, error, isPending } = preview
     if (!isVisible) return null
     return (
         <View testID="member-remove-preview" accessibilityLiveRegion="polite" className="gap-2">
-            <GuestNote isVisible={isGuest} />
             <Counting isVisible={isPending} />
             <PreviewFailure error={error} onRetry={onRetry} />
             <Moved answer={data} />
         </View>
-    )
-}
-
-/** Also when the count has no rule and no link: each package names its own counts, so core cannot know which are links. */
-function GuestNote({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
-    return (
-        <Text testID="heir-guest-note" className="text-sm text-foreground">
-            A guest cannot own shared links or rules of the organization. The links close, also
-            those that the new owner has already, and the rules go off. The guest gets the reports,
-            published reports too, and can change, share and delete them. Nobody can delete a report
-            that comes with an app.
-        </Text>
     )
 }
 

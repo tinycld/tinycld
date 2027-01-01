@@ -288,40 +288,25 @@ describe('a user who is deleted', () => {
         expect((await leaver.fetch('/api/auth/sessions')).status).toBe(401)
     })
 
-    test('a guest can get the work, but no rule of the organization', async () => {
+    test('a guest cannot get the work, and the removal changes nothing', async () => {
         const leaver = await makeLeaver()
         const guest = await clients.signIn('guest')
         const before = await stateOf(leaver)
-        const packages = {
-            alpha: { guests: 1 },
-            core: {
-                orgRulesMoved: 0,
-                orgRulesOff: 1,
-                orgRulesNotMoved: 1,
-                personalRulesStopped: 1,
-            },
-            widgets: { keysMoved: 2 },
+        const detail = {
+            package: 'core',
+            reason: 'offboard_guest_heir',
+            message:
+                'A guest cannot get the work of another person. Choose a member, an admin or an owner.',
         }
+        const refused = { status: 409, body: { error: { code: 'offboard_refused', detail } } }
+        const isRefused = true
         for (const isDryRun of [true, false]) {
-            expect(await removeUser(leaver, { to: guest, isDryRun })).toMatchObject({
-                status: 200,
-                body: {
-                    dryRun: isDryRun,
-                    reassigned: { 'widgets/parts.owner': 1 },
-                    packages,
-                },
-            })
-            if (isDryRun) expect(await stateOf(leaver)).toEqual(before)
+            expect(await removeUser(leaver, { to: guest, isRefused, isDryRun })).toMatchObject(
+                refused
+            )
         }
-
-        const after = await stateOf(leaver)
-        expect(kept(after)).toEqual(kept(before))
-        expect(after.access).toEqual([])
-        expect(after.owned).toEqual([])
-        expect((await stateOf(guest)).owned).toHaveLength(1)
-        // Both are still of the leaver, and the one of the organization keeps its secret
-        expect(after.rules.map(({ enabled }) => enabled)).toEqual([false, false])
-        expect(after.secrets).toHaveLength(1)
+        expect(await stateOf(leaver)).toEqual(before)
+        expect((await stateOf(guest)).owned).toEqual([])
     })
 
     test('a user with no metadata and no level of access can go', async () => {

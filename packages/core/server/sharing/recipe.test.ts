@@ -288,38 +288,18 @@ describe('the owner of a link leaves', () => {
         expect((await linkOfOther.change()).status).toBe(204)
     })
 
-    test('with a guest as the new owner, the links close, also for an open session', async () => {
+    test('a guest is not the new owner, and the links stay as they are', async () => {
         const [leaver, guest] = [await clients.signIn('member'), await clients.signIn('member')]
-        const other = await share(await clients.signIn('member'))
-        const [link, second, closed] = [
-            await share(leaver),
-            await share(leaver),
-            await share(leaver),
-        ]
-        await changeRow(closed, { is_active: false })
-        // The new owner was a member, and made a link then
+        const link = await share(leaver)
+        // The guest was a member, and made a link then
         const ofGuest = await share(guest)
         await changeUser(guest, { role: 'guest' })
-        // The link of the guest is closed at once, and the one of the member goes on
-        expect((await ofGuest.change()).status).toBe(410)
-        expect((await link.change()).status).toBe(204)
 
-        const { status, answer } = await remove(leaver, guest)
-        expect(status).toBe(200)
-        expect(answer.reassigned).toEqual({ 'widgets/share_links.owner': 3 })
-        expect(answer.packages.widgets).toEqual({ linksClosed: 3 })
-        for (const [{ change, open, read }, maker] of [
-            [link, leaver],
-            [second, leaver],
-            [ofGuest, guest],
-        ] as const) {
-            expect(await refusalOf(await change())).toEqual([410, 'link_gone'])
-            expect(await refusalOf(await open())).toEqual([410, 'link_gone'])
-            const expected = { is_active: false, owner: guest.id, created_by: maker.id }
-            expect(await read()).toMatchObject(expected)
-        }
-        expect((await other.change()).status).toBe(204)
-        // Why they close: the guest cannot see them
+        expect((await remove(leaver, guest)).status).toBe(409)
+        expect(await link.read()).toMatchObject({ is_active: true, owner: leaver.id })
+        expect((await link.change()).status).toBe(204)
+        // The link of a person who is a guest now is closed, and the guest cannot see it
+        expect(await refusalOf(await ofGuest.open())).toEqual([410, 'link_gone'])
         expect(await rows(guest, 'widgets/share_links')).toEqual([])
     })
 

@@ -8,7 +8,7 @@ Rules:
 2. If you solve a new kind of problem, add the recipe in the same PR as the first solution.
 3. If a recipe is wrong, correct it. In the correction, name the lanes that used it.
 
-The examples use a package `widgets` that does not exist. A `G` number is a row of `FERROBASE-GAPS.md`.
+The examples use a package `widgets` that does not exist. A `G` number is a gap of Ferrobase, in `docs/v1/gaps/`.
 
 ## Files of a feature
 
@@ -2315,7 +2315,7 @@ export function useOrderAutoSave(host: FormHost, order: Order, lines: Line[] | u
 
 ## Package access
 
-An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest has `none`, and a row can raise it. Test: `packages/core/server/org-pkgaccess.test.ts`.
+An owner or an admin sets the level of a user in a package: `full`, `readonly` or `none`. An owner and an admin always have `full`. A member has `full`, and a row of `core/org_pkg_access` can lower it. A guest with no row can use only what people shared with them (see "A guest with no row" below), and a row gives a guest a level as for a member. Tests: `packages/core/server/org-pkgaccess.test.ts`, `packages/core/server/guest-default.test.ts`.
 
 **Which package needs it:** each one with collections that a user writes. The old server found the collections by the prefix of their names. Now the package names them:
 
@@ -2355,6 +2355,52 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
 
+### A guest with no row: the share is the grant
+
+A guest for whom no admin set a level can use what a member shared with them, with the right of that share. They see nothing else and make nothing of their own. This is for a package with shares that have roles. A package with no shares does nothing: it stays closed to such a guest.
+
+A package with shares gives a **share function** for each write that a share can permit:
+
+```ts
+const isEditor = async (board: unknown, { user, db }) => { /* a share of the board for this user, with a role that writes */ }
+
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/boards', 'widgets/cards'], {
+    ofShares: {
+        'widgets/boards': { update: (board, context) => isEditor(board.id, context) },
+        'widgets/cards': {
+            create: (card, context) => isEditor(card.board, context),
+            update: (card, context) => isEditor(card.board, context),
+            delete: (card, context) => isEditor(card.board, context),
+        },
+    },
+})
+```
+
+- A write with no function is refused. Only `true` passes, and an error refuses. The rules of the collection run as before.
+- The function runs for the row before the write and for the row after it. So a guest cannot move a row into a share or out of one.
+- It gets the row and `{ user, db }`. `db` reads with the rights of the user. It runs only for a guest with no row.
+- The row of a create has only the fields that the user sent. A read of a field that the row does not have throws, and the write is refused. For a field that can be absent, ask `'field' in row` first, and refuse when it is not there. A `null` is a value: never put one in a query as the id of a share. Do not copy the row: a read of a copy does not throw.
+- It reads the data from before the write. So in one batch, a guest cannot make a container and then a row in it. A share that ends while a write is on its way can still let that write pass, as a change of the level can.
+- The manifest gives `'core.guestShares'` a module with `export default true satisfies GuestShares` (`@tinycld/core/client/lib/members/guest-shares`). The app then opens the package for such a guest. With nothing shared, the package shows its empty state.
+- `pnpm run check` fails for a package with one half, and for a function that gives `true` over an empty database.
+- Code with full authority names the share itself: `requirePackageWrite({ db: ctx.admin.db, reject }, ctx.user, 'widgets', () => isEditor(board, { user: ctx.user, db: ctx.db }))`. Without the last argument, a guest with no row is refused.
+- `packageAccessOf` and `usePkgAccess` still give `none` for such a guest, so code that does not ask stays closed. `packageGrantOf` and `usePkgGrant` give `shared`.
+
+**The checklist of a lane with shares:**
+
+- `ofShares` names each write that needs a share with a role that writes. No function has an arm that is true for everybody, or for the owner of a row alone when a guest can make such a row.
+- Never name the create of a thing of its own (a top container), a member, a share, a link or a setting.
+- Server tests with a guest with no row, for each collection and operation: no share is refused, a viewer is refused, an editor passes, and a move to a place that is not shared is refused.
+- The same tests for each path with its own code: routes, jobs, DAV, WebDAV, file replacement, snapshots, restores, new documents, and system writes of a Rust peer.
+- A rule that refuses each guest (`notGuest`) must take the share in place of the role.
+- The screens use `usePkgGrant`: with `shared`, there is no "New …" control, and each write control follows the role of the share. This is also true for what the package gives to core, such as slot entries: an open package gives them to such a guest. A slot entry asks `usePkgGrant` of its own package. Core hides the settings screens of the package from such a guest, also the `account-…` ones.
+
+**Owner rules, for each package:**
+
+- A guest never gets a managing role of a shared thing: no admin of a book, no Manager of a calendar.
+- A guest makes no shares and no links.
+- A new item that a guest makes in a shared container belongs to the owner of the top container of that share, and its storage counts for that owner.
+
 ### The reads
 
 A user with a row of the level `none` must read nothing of the package: by sync, by DAV, and through `ctx.db` and `db.as(user)`. All of these use the read rules. So each read rule of the package has the term `mayReadPackage`. Test: `packages/core/server/package-level.test.ts`.
@@ -2374,12 +2420,12 @@ What each person gets:
 |---|---|---|
 | Owner or admin, with or with no row | yes | as the rule says |
 | Member with no row | yes | as the rule says |
-| Guest with no row | no | as the rule says: a record shared with them stays readable |
+| Guest with no row | only what a share function permits | as the rule says: a record shared with them stays readable |
 | Guest with the row `full` | yes | as the rule says |
 | Member or guest with the row `readonly` | no | as the rule says |
 | Member or guest with the row `none` | no | nothing |
 
-- So a guest with no row differs: they cannot write, but they read what a rule gives them, as before this term. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
+- So a guest with no row differs: they read what a rule gives them, as before this term, and they write only what a share function permits. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
 - The term only takes away. It is true for a user who is not signed in, so it is no rule by itself. Use it with `and`.
 - It reads the rows of the name that you give, and asks no list of the installed packages. A wrong name refuses nobody, so take care that it is the name in the manifest.
 - A read of your collections by another package (a peer, through `db.as(user)`) runs your rules: a user with the level `none` in your package sees nothing there too, also with `full` in that package.
@@ -3924,15 +3970,14 @@ routes.get(
   - A route of a link is public, and has no signed-in user. So the read of `users` runs with full authority (`ctx.admin.db`), and the visitor gets nothing of the row: only the answer of a closed link.
   - It is a read, and not a hook on `users`: the sign-in system writes a role or a disable with no `before` and no `beforeCommit` hook of `users`, and an `after` hook can run some minutes late.
   - To prove it in your package, give `suspendOwner` to `proveShareContract` (below). Also test that the first opening of the link is refused after a disable, and after a change to guest.
-- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, and at a transfer to a guest, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"). With no such code, `ownerCanHold` still keeps the link closed, but its row says that it is open, and it opens again when that guest becomes a member. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
+- **When the owner of the link leaves,** somebody must hold the access, or the link closes. At a transfer, Ferrobase gives the marked field `owner` to the new owner, and the link stays open. At a delete with no transfer, close the link in `hooks.offboard` (see "Offboard" in "Available at this pin"). A guest is never the new owner: core refuses one. With no such code, `ownerCanHold` still keeps the link closed, but its row says that it is open. `created_by` never changes (owner decision, 2026-12-23): it says who made the link.
 
 ```ts
 import { hooks } from 'ferrobase:server'
 
 hooks.offboard(async ({ user, to, db }) => {
-    if (to !== null && to.role !== 'guest') return
-    // Ferrobase gave the links to the new owner before this hook. A guest cannot read them, so nobody could close them
-    const where = { owner: { _eq: (to ?? user).id }, is_active: { _eq: true } }
+    if (to !== null) return
+    const where = { owner: { _eq: user.id }, is_active: { _eq: true } }
     const open = await db.find('widgets/share_links', {
         where,
         // No limit: a link after a limit would stay open
@@ -3943,10 +3988,9 @@ hooks.offboard(async ({ user, to, db }) => {
 })
 ```
 
-  - The new owner can be a guest. The read rule gives a guest no link, so nobody could close it. For this reason the hook closes the links then, for good, and the row stays with the guest as its `owner`. The dialog that removes a member says this before the delete.
-  - The hook also closes and counts each open link that the guest made before, as a member. Nobody could close these links either. A guest can make no new link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
+  - A guest makes no link, because `sharePhoto` reads the photo with the rules of the caller. A package that shares records which a guest can read must refuse a guest in that function.
   - An open session of a visitor goes on after a transfer to a member. When the link closes, its next request gets 410 `link_gone`. The row stays, with its `created_by` and its `owner`.
-  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`, also those whose link then closes.
+  - The answer of the delete has the count: `packages.widgets.linksClosed`. The rows of a transfer are in `reassigned`.
   - One hook closes many links. On a busy development machine, 1,500 took 0.3 to 0.4 s, and 9,999 took 0.8 to 2.5 s. A transfer of 9,999 took 0.3 s. All writes wait for this time. The hooks of a delete have 5 s together: above it the delete fails, and no link changes.
   - This `find` must have no `limit`: the links after the limit would stay open, and nobody would know. The rows are small, because only the server writes a link. If you add a text that a user writes, give it a largest size. `find` with no `limit` gives every row and never a part: above 10,000 open links it throws `too_many_rows`, and then the delete fails with `offboard_failed`. The transfer has no such limit.
 
@@ -5240,7 +5284,7 @@ const notes = collection({
 
 Mark only the owner of a thing, never an author, a creator or an actor. For a table of memberships, use the hook.
 
-**Your package must handle a guest as the new owner.** This is a duty of each package with a marked field or with share links: core and Ferrobase refuse no guest, and give the field to the guest. Look at `to?.role === 'guest'` in your `hooks.offboard`, and close, hand over or refuse what a guest cannot see or manage. The dialog tells the manager that the links close, so each package with links must do it: copy the hook of "Share links". A package with share links has one more duty, also with no delete: its `findIn` gives `ownerCanHold` with `shareOwnerCanHold`. Without it, the links of disabled people and of guests stay open, and nobody can close them (see "A link of a guest or of a disabled person is closed" in "Share links").
+**A guest is never the new owner** (owner decision, 2027-01-01). Core's `hooks.offboard` refuses one with `offboard_guest_heir`, so a package handles no guest there. A package with share links has one duty, also with no delete: its `findIn` gives `ownerCanHold` with `shareOwnerCanHold`. Without it, the links of disabled people and of guests stay open, and nobody can close them (see "A link of a guest or of a disabled person is closed" in "Share links").
 
 **The hook.** At most one `hooks.offboard.before` and one `hooks.offboard` for each package. The first runs before the marked fields change, the second after:
 
@@ -5258,8 +5302,8 @@ hooks.offboard(async ({ user, to, db }) => {
 
 - The context is `{ user, to, actor, options, dryRun, self, db }`. `to` is null when there is no new owner. `db` has full authority. The hook gives nothing, or a record of counts.
 - **The names of the counts are for the user.** The dialog that removes a member shows, before the delete, each count that is not zero, below the label of the `nav` of the package. A key shows as words: `keysHandedOver` is "Keys handed over". A marked field shows with the name of its collection. So give each count a name that a user understands, and give none that says nothing to a user.
-- **Changed behavior: who can get the work.** The old server (`core/server/offboard/offboard.go`) looked only if the new owner exists and is not the leaver. So a guest or a disabled user could get the work. A guest still can (owner decision, 2026-12-24). Ferrobase refuses an unknown, a deleted or a disabled user, and the leaver (`transfer_target_invalid`, 400).
-- **What your hooks know of `to`:** when it is not null, it is a live user at the time of the delete, of any role. So look at `to.role` before you give a thing that a guest cannot see or manage. Ferrobase also gives each marked field to a guest. When the rules of the collection let only its owner manage a record, and no guest, then nobody can manage it after that. Close it in `hooks.offboard`, as the example of "Share links" does, or refuse, as the example above does. Core promises nothing for later, when that person can become a guest or leave too.
+- **Changed behavior: who can get the work.** The old server (`core/server/offboard/offboard.go`) looked only if the new owner exists and is not the leaver. So a guest or a disabled user could get the work. Core refuses a guest. Ferrobase refuses an unknown, a deleted or a disabled user, and the leaver (`transfer_target_invalid`, 400).
+- **What your hooks know of `to`:** when it is not null, it is a live user at the time of the delete: an owner, an admin or a member. A hook of a package that runs before core's can still see a guest; core's refusal then takes its writes back. Core promises nothing for later, when that person can become a guest or leave too.
 - **The message of a `reject` is for the user.** The dialog shows it alone, up to 500 characters. So say what the user must do first.
 - **All or nothing.** A `throw`, a time-out or a refusal stops the whole delete. `fetch` and `mail` are not there, and `jobs.enqueue` waits for the commit.
 - **Which hooks of a collection run in the delete** (`packages/core/server/offboard.test.ts` proves it). The README at the pin says that no `after` hook runs. That is wrong: Ferrobase confirms the behavior of the server, and corrects the text after the pin:
@@ -5277,7 +5321,7 @@ hooks.offboard(async ({ user, to, db }) => {
 **A part of core.** Core has one `hooks.offboard` too, in `packages/core/server/internal/offboard/index.ts`. So each part of core with rows of a user gives a function, and this hook calls it. The example is `offboardRules` in `packages/core/server/internal/automation/offboard.ts`, with its test `offboard.test.ts`:
 
 ```ts
-import { hooks, jobs } from 'ferrobase:server'
+import { hooks, jobs, reject } from 'ferrobase:server'
 import { startCleanUp } from '@tinycld/core/server/internal/automation/deleted-owner'
 import { offboardRules } from '@tinycld/core/server/internal/automation/offboard'
 import { offboardNotifications } from '@tinycld/core/server/internal/notify/deleted-user'
@@ -5287,6 +5331,9 @@ import { removerOf } from '@tinycld/core/server/internal/offboard/remover'
 import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 
 hooks.offboard(async ({ user, to, actor, self, db }) => {
+    if (to !== null && !['owner', 'admin', 'member'].includes(to.role)) {
+        throw reject('offboard_guest_heir', 'A guest cannot get the work of another person. …')
+    }
     const remover = self ? await removerOf(user.id, db) : null
     // One start and one limit for all parts
     const deadline = offboardDeadline({ remover, to })
@@ -5311,11 +5358,11 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 - **The drafts with no share are deleted** when there is no new owner (not published, not shipped, no row in `core/report_shares`). `packages/core/server/internal/reports/drafts.ts` has this work. The transaction of the delete takes at most 100 of them, in at most half of the time that is left, so the time of this work never refuses the removal. A delete of a draft that fails in this transaction fails the whole removal, and nothing changes. The job `reports-removed-drafts` deletes the rest, one in each write, and checks each one again. The dry run counts all of them (`draftsRemoved`). The dialogs do not use it: they call `core.removalDrafts` (`removal-drafts.ts`), which needs no fresh sign-in and holds no writer. It answers for the own account, or for a person whom the caller can remove. The audit log has one entry for each, with the person who did the removal. There is no second job that looks if the work ended: a draft that is left holds no secret, and nobody can read it.
 - **An owner or an admin of the organization changes, unpublishes and deletes each published report,** also of another person. A shipped report is not deleted. An update rule of Ferrobase must pass on the stored row and on the new row, and an unpublish makes the new row a draft. So the rule asks for `published_by`: it is set exactly on a published report, a client cannot write it, and the server code that unpublishes clears it after the rules. `saved.ts` keeps this for each write, also of server code.
 - **A shared draft that stays goes with its last share** (owner decision, 2026-12-25), when its owner is removed: the job `reports-last-shares`, in `drafts.ts`. A `beforeCommit` hook of `core/report_shares` makes one job for a write, also for shares that go with their group, and `offboardReports` makes it for the shares of the leaver. It reads all again, so it can come late and run more than one time. **Not an `after` hook for this:** Ferrobase stores one run for each row, in the transaction of the delete. 1,000 shares then gave 25 s of runs on the one writer, and in CI the delete of a group with 1,000 shares failed. A kept draft that somebody published stays while it is published. An unpublish with no share left deletes it: a `beforeCommit` hook of `core/reports` makes the same job. An admin who has a report only because it is published is asked before the unpublish. The rules do not let that person read the shares, so the text says what happens if there is none.
-- **A guest as the new owner gets the reports as a member does,** also the published and the shipped ones and the drafts (owner decision, 2026-12-24). The guest can then read, change and share them, and delete each one that is not shipped. A guest cannot publish. The dialog says before the delete that a guest gets the reports. A report is only a definition, with no result in it. Each reader runs it with their own rights, and the owner of the report counts for nothing, also a guest as the owner: `packages/core/server/internal/reports/routes.test.ts` proves it.
+- **A report is only a definition,** with no result in it. Each reader runs it with their own rights, and the owner of the report counts for nothing, also a person who is a guest now: `packages/core/server/internal/reports/routes.test.ts` proves it.
 - `offboardAccount` deletes the rows of `core/org_pkg_access` and clears `metadata` of the row in `users`.
 - **A new relation to `users` in core** also needs its place in a list of `packages/core/server/internal/offboard/offboard.test.ts`: what goes, what moves, or what stays. The test fails until it is there. The test looks in each column of each table for the id of the leaver, also in a text and in the private tables of Ferrobase, so a new pin can change the lists. It writes a row only for a relation to `users`: for another column that keeps the id of a user, make a row in the test.
 - The function takes only what it needs of the context, and gives counts. All the counts of core are in one object, so each name says its part: `orgRulesMoved`, not `moved`.
-- The function decides if `to` can own its rows. A member or a guest cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
+- The function decides if `to` can own its rows. A member cannot own a rule of the organization, so `offboardRules` then does the same as with no new owner, and counts it in `orgRulesNotMoved`.
 - **Which work is in the transaction, and which in a job.** In the transaction: what another person must own or see at once, such as the rules of the organization. In a job: what only the leaver has, such as the personal rules. Work in a job cannot stop the delete, so a person with very many or very large rows can go. The example is `startCleanUp` in `packages/core/server/internal/automation/deleted-owner.ts`. For such a job:
   - **The delete must be safe with no job.** From the commit on, nothing may act as the leaver, and nobody may read a secret of the leaver. One check in the code gives that, not the job: `ruleActor` in `owner.ts` for each run, and `secretOfAction` in `stored-secret.ts` for each secret. Test each way while the rows are as before the job. One gap stays: `sendOnce` checks the owner in its transaction and sends after the commit of it. So a delete between the two lets that one message go. A send that did not have this commit does not start.
   - Do a small, fixed part in the transaction when it is cheap: about the first 1,000 secrets go with the delete, so almost nobody has one left.
@@ -5374,7 +5421,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 
 ### A page in a frame of another website
 
-For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/gaps/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages. Add the collection to the schema of the example:
+For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/briefs/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages. Add the collection to the schema of the example:
 
 ```ts
 // `origins` is 'any' or a list, such as ['https://www.example.com']. No client reads or writes a row
