@@ -106,6 +106,7 @@
 @tinycld/core/client/lib/use-record
 @tinycld/core/client/lib/use-safe-area
 @tinycld/core/client/lib/use-scroll-shadow
+@tinycld/core/client/lib/use-touch-target
 @tinycld/core/client/lib/use-url
 @tinycld/core/client/lib/use-url-state-sync
 @tinycld/core/client/lib/use-user-preference
