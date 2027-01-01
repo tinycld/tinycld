@@ -12,6 +12,7 @@ export default defineManifest({
         publicRoutes: 'public-routes',
         slots: {
             'core.eventSources': 'client/event-sources',
+            'core.mailSenders': 'client/mail-sender',
             'core.packageKey': 'client/package-key',
         },
     },

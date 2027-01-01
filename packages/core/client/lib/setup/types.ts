@@ -37,6 +37,12 @@ export interface SetupStepModule {
  */
 export type SetupTeamPart = ComponentType
 
+/** What a package that sends mail gives to the slot `core.mailSenders`: the Email step of the setup names it. */
+export interface MailSender {
+    /** True when it sends with the mail settings of the server, which the step sets. */
+    usesServerMail: boolean
+}
+
 /** What the frame of the steps shows about them. */
 export interface WizardSummary {
     steps: { id: string; label: string; phase: 'done' | 'skipped' | 'todo' }[]
