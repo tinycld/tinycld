@@ -14,7 +14,6 @@ import { setOS } from '../../../../tests/native-os'
 // gives it, and counts how often it mounts, because a new one is closed.
 interface Swipeable {
     renderRightActions: () => ReactElement<{ onActionPress: (action: SwipeAction) => void }>
-    onSwipeableOpenStartDrag?: () => void
 }
 
 const swipe = vi.hoisted(() => ({ mounts: 0, props: null as unknown }))
@@ -54,26 +53,29 @@ function row(rowId: string, action: SwipeAction) {
 }
 
 const props = () => swipe.props as Swipeable
-const startSwipe = () => act(() => props().onSwipeableOpenStartDrag?.())
-
-test('a swiped row that gets another record is a new, closed row', () => {
-    const { rerender } = render(row('a', actionOf(vi.fn())))
-    startSwipe()
-    rerender(row('b', actionOf(vi.fn())))
-    expect(swipe.mounts).toBe(2)
-})
-
-// The start of a drag reaches JavaScript late, and the row can have another record by then
-test('a drag that started on the record before does not open the row', () => {
-    const { rerender } = render(row('a', actionOf(vi.fn())))
-    const finger = { identifier: 0, pageX: 0, pageY: 0, target: screen.getByText('a') }
+// A swipe starts with a touch on the row
+function touch(text: string) {
+    const finger = { identifier: 0, pageX: 0, pageY: 0, target: screen.getByText(text) }
     fireEvent.touchStart(finger.target, { changedTouches: [finger], touches: [finger] })
+    fireEvent.touchEnd(finger.target, { changedTouches: [finger], touches: [] })
+}
+
+test('a touched row that gets another record is a new, closed row', () => {
+    const { rerender } = render(row('a', actionOf(vi.fn())))
+    touch('a')
     rerender(row('b', actionOf(vi.fn())))
-    startSwipe()
     expect(swipe.mounts).toBe(2)
 })
 
-test('a row that was not swiped stays when it gets another record', () => {
+test('a second touch, on the new record, does not keep the swipe of the record before', () => {
+    const { rerender } = render(row('a', actionOf(vi.fn())))
+    touch('a')
+    rerender(row('b', actionOf(vi.fn())))
+    touch('b')
+    expect(swipe.mounts).toBe(2)
+})
+
+test('a row with no touch stays when it gets another record', () => {
     const { rerender } = render(row('a', actionOf(vi.fn())))
     rerender(row('b', actionOf(vi.fn())))
     expect(swipe.mounts).toBe(1)
@@ -83,7 +85,7 @@ test('a press on a button of the record before does nothing', () => {
     const onFirst = vi.fn()
     const onSecond = vi.fn()
     const { rerender } = render(row('a', actionOf(onFirst)))
-    startSwipe()
+    touch('a')
     const old = props().renderRightActions()
     rerender(row('b', actionOf(onSecond)))
     act(() => old.props.onActionPress(actionOf(onFirst)))
@@ -94,7 +96,7 @@ test('a press on a button of the record before does nothing', () => {
 test('a press on a button of the record of the row acts', () => {
     const onPress = vi.fn()
     render(row('a', actionOf(onPress)))
-    startSwipe()
+    touch('a')
     act(() => props().renderRightActions().props.onActionPress(actionOf(onPress)))
     expect(onPress).toHaveBeenCalledOnce()
 })

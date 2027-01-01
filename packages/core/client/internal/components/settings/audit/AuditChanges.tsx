@@ -224,15 +224,19 @@ function ListEnd({ log, onShowBefore }: ListEndProps) {
             </ListColumn>
         )
     }
-    if (waitText !== null) return <ListMessage text={waitText} />
+    // The button stays while the page waits: a browser takes the focus with a button that goes
+    const waiting = waitText === null ? null : <ListMessage text={waitText} />
     return (
-        <MoreButton
-            isVisible={log.hasMore}
-            isLoading={log.isLoadingMore}
-            label={`Load ${AUDIT_PAGE_SIZE} more`}
-            onPress={log.loadMore}
-            testID="audit-load-more"
-        />
+        <ListColumn>
+            {waiting}
+            <MoreButton
+                isVisible={log.hasMore}
+                isLoading={log.isLoadingMore}
+                label={`Load ${AUDIT_PAGE_SIZE} more`}
+                onPress={log.loadMore}
+                testID="audit-load-more"
+            />
+        </ListColumn>
     )
 }
 

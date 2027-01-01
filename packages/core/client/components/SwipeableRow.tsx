@@ -70,15 +70,16 @@ const TONES = {
 /**
  * A list that recycles its rows gives a row to another record. An open swipe and a press must not reach that record.
  *
- * So a row that was swiped mounts its swipe again for another record: it is closed from its first frame, and no gesture
- * or animation of the record before goes on. A row that was never swiped keeps its swipe.
+ * So a row that was touched mounts its swipe again for another record: it is closed from its first frame, and no gesture
+ * or animation of the record before goes on. Only a touch can start a swipe, so a row with no touch keeps its swipe.
+ * The touch, not the start of the drag: that reaches JavaScript late, when the row can already have another record.
  */
 function useRecordOfSwipe(rowId: string) {
-    const [swipedId, setSwipedId] = useState<string | null>(null)
+    const [touchedId, setTouchedId] = useState<string | null>(null)
     const [generation, setGeneration] = useState(0)
     // In the render, so that no frame shows the open swipe with the new record
-    if (swipedId !== null && swipedId !== rowId) {
-        setSwipedId(null)
+    if (touchedId !== null && touchedId !== rowId) {
+        setTouchedId(null)
         setGeneration(generation + 1)
     }
     const shownId = useRef(rowId)
@@ -86,16 +87,10 @@ function useRecordOfSwipe(rowId: string) {
         shownId.current = rowId
     }, [rowId])
 
-    // The start of a drag reaches JavaScript late, when the row can already have another record. The touch of the drag
-    // comes before it, so the drag belongs to the record of the touch. A screen reader sends no touch
-    const touchedId = useRef<string | null>(null)
-    const touch = useCallback(() => {
-        touchedId.current = rowId
-    }, [rowId])
-    const startSwipe = useCallback(() => setSwipedId(touchedId.current ?? rowId), [rowId])
+    const touch = useCallback(() => setTouchedId(rowId), [rowId])
     const isShown = useCallback((id: string) => id === shownId.current, [])
 
-    return { generation, touch, startSwipe, isShown }
+    return { generation, touch, isShown }
 }
 
 function ActionButton({ action, onPress }: { action: SwipeAction; onPress: () => void }) {
@@ -139,7 +134,7 @@ function NativeSwipeableRow({
 }) {
     const swipeableRef = useRef<SwipeableMethods | null>(null)
     const ctx = useContext(SwipeableRowContext)
-    const { generation, touch, startSwipe, isShown } = useRecordOfSwipe(rowId)
+    const { generation, touch, isShown } = useRecordOfSwipe(rowId)
 
     useEffect(() => {
         ctx?.register(swipeableRef)
@@ -166,7 +161,6 @@ function NativeSwipeableRow({
             ref={swipeableRef}
             renderRightActions={renderRightActions}
             onSwipeableOpen={handleOpen}
-            onSwipeableOpenStartDrag={startSwipe}
             rightThreshold={40}
             overshootRight={false}
             enabled={enabled}
