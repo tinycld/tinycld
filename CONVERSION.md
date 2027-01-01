@@ -3316,6 +3316,24 @@ A collection without the prefix `<package>/` is one of a peer, and it gets **no 
 - The bytes count against the limits, so they can stop the writes of the packages with own sources.
 - After a delete in the peer, an own write can still get `storage_full` for up to 1 hour, although there is space. The space comes back at the next recount.
 
+**When no one field says whose the bytes are**, a source of a peer has `bytesByUser` in place of `ownerField`:
+
+```ts
+{
+    package: 'widgets',
+    collection: 'sprockets/boxes',
+    sizeField: 'used',
+    // The bytes of each of `ids`, at most 99 users. `db` is the transaction of the recount, with full authority
+    bytesByUser: async (db, ids) => bytesOfKeepers(db, ids),
+}
+```
+
+- It gives a `Map` from the id of a user to bytes. A user with no bytes can be absent: the counter of that user goes to 0.
+- The total of the organization stays the sum of `sizeField` of all rows. It does not use the function, so a change of who counts never changes it.
+- A user who is not in `ids`, or a number that is below 0 or not whole (also `NaN` and `Infinity`), is an error: that part of the recount fails, and the job runs again. A number above `Number.MAX_SAFE_INTEGER` counts as that number.
+- The function runs while the transaction holds the only writer, for each 99 users. Read with a fixed number of calls, not with one for each row or user, and give each `find` a `limit`.
+- A collection of the package itself cannot have it, because its hooks count from `ownerField`. A source with both is refused too. Each is an error when the server loads the code.
+
 All sources of one call have the same `package`. Core cannot check `package`: it must be the name of the calling package. A wrong name makes the recount of one package overwrite the counters of another. Ferrobase refuses a collection of a package that is no peer only when the recount reads it: the server starts, and the job fails with `collection_not_a_peer`. Only one package of the app may count a collection, its owner included: core does not check this, and with two, each byte counts two times. For the index of such a collection, see below.
 
 | Old | New |
