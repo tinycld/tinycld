@@ -34,6 +34,12 @@ export async function storageRoom(
     db: RoomDb,
     { package: pkg, user, bytes }: RoomRequest
 ): Promise<StorageRoom> {
+    // Both would give a wrong answer with no message: an empty name is the counter of the organization, and a size that
+    // is no number of bytes counts as 0
+    if (user === '') throw new Error('storageRoom: user is a user id or null, not an empty text')
+    if (!Number.isSafeInteger(bytes) || bytes < 0) {
+        throw new Error(`storageRoom: bytes is a whole number of 0 or more, not ${bytes}`)
+    }
     const source = { package: pkg, collection: pkg, sizeField: 'bytes', ownerField: 'user' }
     const undo = new Error('the count of a question about room is not kept')
     let room: StorageRoom | undefined

@@ -3194,7 +3194,7 @@ All sources of one call have the same `package`. Core cannot check `package`: it
 | `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
 | `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
 
-**Ask before a write.** A write over the limit is refused by itself. When a package must know it earlier, for example to answer a file client with the status 507 and a text, it calls `storageRoom` with the full authority of its route, function or job:
+**Ask before a write.** A write over the limit is refused by itself. When a package must know it earlier, for example to answer a file client with the status 507 and a text, it calls `storageRoom` with a `db` of full authority: `ctx.admin.db` in a route or a function, and `ctx.db` in a job or in a registry function (such as `dav.hooks`), which has no `ctx.admin`:
 
 ```ts
 import { storageRoom } from '@tinycld/core/server/quota/storage-room'

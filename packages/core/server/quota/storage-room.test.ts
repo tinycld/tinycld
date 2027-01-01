@@ -11,7 +11,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
-import type { StorageRoom } from '@tinycld/core/server/quota/storage-room'
+import { type StorageRoom, storageRoom } from '@tinycld/core/server/quota/storage-room'
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
@@ -99,6 +99,21 @@ const full = (scope: 'Organization' | 'User') => ({
     hasRoom: false,
     code: 'storage_full',
     message: expect.stringContaining(`${scope} storage limit exceeded`),
+})
+
+// Each would give a wrong answer with no message: an empty name is the counter of the organization, and a size that is
+// no number of bytes counts as 0
+test.each([
+    ['an empty name of a user', '', 1, /user/],
+    ['a size below 0', null, -1, /bytes/],
+    ['a size that is not a number', null, Number.NaN, /bytes/],
+    ['a size with a part of a byte', null, 1.5, /bytes/],
+    ['a size with no end', null, Number.POSITIVE_INFINITY, /bytes/],
+])('a question with %s is a fault of the caller', async (_case, user, bytes, text) => {
+    const transaction = vi.fn()
+    const question = storageRoom({ transaction }, { package: 'widgets', user, bytes })
+    await expect(question).rejects.toThrow(text)
+    expect(transaction).not.toHaveBeenCalled()
 })
 
 // The tests of one server share its data, and run in this order
