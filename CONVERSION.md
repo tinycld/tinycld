@@ -173,8 +173,35 @@ rules: { read: row => eq(row.user, user.id) }
 - `exists` is one level deep: no `exists` inside an `exists`. Its condition is only `eq`, joined by `and`.
 - A comparison with a null field denies. Test for null with `isNull(x)`.
 - A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there. For the rules of a peer, see "Rules on the collections of a peer".
+- An `exists` on the own collection of the rule counts the new row at a create. So with `create: row => manages(row.widget)`, where `manages` asks the members, a user could add the own row as a manager: write `and(ne(row.user, user.id), manages(row.widget))`.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
+
+**A copy row with less content,** for persons who may know that a record is there and may not see the whole of it. A field rule can hide a field and cannot give another text in its place, so make a second row:
+
+```ts
+// `widgets/items` also has `is_copy` and `copy_of` (relation to `items`, unique, cascade): fieldRules `{ write: () => or() }`
+const COPIED = ['list', 'start', 'ends'] as const // a test fails for a new field of the schema that is not sorted
+
+// in `beforeCommit` of `widgets/items`, for a private record `item` that is no copy
+const values = Object.fromEntries(COPIED.map(name => [name, item[name]]))
+await db.create('widgets/items', { ...values, title: 'Busy', is_copy: true, copy_of: item.id })
+```
+
+- The read rule gives the record to those who may see it, and the copy (`is_copy`) to the others. No client writes a copy.
+- Update or delete the copy in the same hook when the record changes. The cascade deletes it with the record.
+- A unique field of the copy gets a random value. A value that a user can guess lets the user block the write.
+- The copy gets no audit entry: the entry of its record says what happened. Give `auditCollection` hooks that leave the copies out (`AuditHooks` of `@tinycld/core/server/audit`):
+
+```ts
+const withoutCopies: AuditHooks = {
+    beforeCommit: (_address, run) =>
+        hooks.beforeCommit('widgets/items', ({ changes, user, db }) =>
+            run({ changes: changes.filter(({ record, old }) => !(record ?? old)?.is_copy), user, db })
+        ),
+}
+auditCollection({ hooks: withoutCopies }, 'widgets/items', { redact: ['title'] })
+```
 
 **Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
 
@@ -1805,10 +1832,20 @@ await cancelNotification(`widgets-${event.id}`)
 - A notification belongs to the signed-in user on the server of the screen. A sign-out takes the planned ones away, and those that show. A press opens `path` only for that user.
 - `path` takes the place of the old `data`. The old `calendar` gave only the id of the event, so a press opened no page.
 - Do not cancel the planned ones when your component unmounts: they must come while the app is closed.
-- The same `identifier` replaces the notification that is planned. Put the name of your package in it: `cancelAllNotifications` cancels those of all packages.
+- The same `identifier` replaces the notification that is planned. Put the name of your package in it: `cancelAllNotifications` cancels those of all packages. On the web, two open tabs with the same `identifier` show one notification.
 - iOS keeps the 64 next notifications of the app. Plan only the next days, and plan again when the app opens.
 - Android can show one some minutes late. The web shows one only while the page is open, and Chrome on Android shows none.
 - The time is a moment, not a time on the clock: it does not move with the time zone.
+
+**The switch of the user.** The switch in Settings → Notifications works in `notifyUsers` on the server. It does not reach a notification that the app plans on the device, so ask for it before you plan one. When the type is off, also cancel those that you planned.
+
+```ts
+import { useNotificationType } from '@tinycld/core/client/lib/notify/use-notification-type'
+
+// `isOn` is true while the switches are not read, so wait for `isReady`
+const { isOn, isReady } = useNotificationType('widgets_due')
+const mayPlan = isReady && isOn
+```
 
 ## Comments
 
@@ -2563,6 +2600,26 @@ cron.schedule(JOB, '30 3 * * *', JOB)
 - **No user.** A hook gets `user === null` for the writes of the job.
 - **A schedule that a user makes** cannot be a cron entry. Store it as a row with an indexed field for the next time. One cron entry reads the rows that are due. For each row, one transaction reads it again, sets the next time after now and does the work. So one time never runs two times. Example: `packages/core/server/internal/automation/schedules.ts`.
 - **Batches.** One transaction can take 1 s of CPU time, and can hold the writer for 3 s. Delete or change at most some 100 rows in one transaction, and give each of these transactions a key of its own. Example: `packages/core/server/internal/automation/prune.ts`.
+- **The next due row,** such as a reminder of `widgets`. A row has `at` (indexed) and `tried`. A job of each minute takes the due rows that are left, those with no open try first:
+
+  ```ts
+  const due = await db.find('widgets/dues', {
+      where: and(lte(f.at, now), or(isNull(f.tried), lt(f.tried, since))),
+      orderBy: [{ field: 'tried', direction: 'asc', nulls: 'first' }, { field: 'at', direction: 'asc' }],
+      limit: 200,
+  })
+  // for each row, in its own `try`, until the time budget of the run ends:
+  await db.update('widgets/dues', row.id, { tried: Date.now() }, { record: false }) // before the work
+  await send(db, row) // one keyed transaction: reads the row again, does the work, sets the next `at`, `tried: null`
+  ```
+
+  A row that fails keeps `tried`, so each other row goes before it. `since` is the start of the first run: give it to the next run (`jobs.enqueue`), so a chain tries each row one time. Give work that can be long for one row (a walk over a repeat) a budget of its own, and end such a row with a line in the log.
+- **A large delete** that one transaction cannot take, such as a list of `widgets` with its items:
+  1. A function sets `is_deleting` (`bool`, which no client writes) on the list and enqueues the job, in one transaction. A small list it deletes at once, and a `before` hook refuses the direct delete of a large one.
+  2. The rules take no new item while the mark is set.
+  3. The job deletes a part in each transaction, with a key that has the id of the first item, and then the list. In each transaction it reads the mark and the rights again, and writes as the user (`tx.as(user)`).
+  4. At the last attempt, or when the right is gone, it removes the mark and tells the user with a notification, in one transaction.
+  5. A job writes no audit entry by itself: call `auditEvent` for the list.
 - **Large rows.** A run has 16 MiB in all, and `find` gives full rows. For a delete, read only the ids, with `idPartsOf` or `datedPartsOf` of `packages/core/server/internal/ids.ts`. The server also holds each deleted row until the commit, with about two times its bytes. One transaction may change 256 MiB (`write_too_large`). With rows that can have 1 MiB, the prune of core deletes 25 in one transaction.
 - **At least one run.** A schedule whose time passed while the server was off runs one time at the next start, not once for each missed time. A run can occur two times, and two runs can be at the same time: a row that another run took first is no error.
 - **It stops and goes on.** A run has 10 s. A run that is longer is cut and starts again later, and after 5 runs the job fails. So a job over many rows stops after half of that time and enqueues itself with the place where it stopped. Keep the place as the last row that it looked at (its sort values and its id), not as an offset over rows that the job deletes. A row that fails is then behind the place, so it cannot make the job go on without end.
@@ -2788,7 +2845,7 @@ provideAutomation('widgets', definitions, {
     - **Write at most 1,000 records of a collection that can have a trigger in one transaction.** Your own hooks share the 100 ms, and your records can be larger than those of the measurement. A person can add a rule at any time, so a write that commits today can be refused tomorrow.
     - **The bound is 2,000 records of one collection that rules wait for** (`MAX_EVENTS_OF_WRITE` in `packages/core/server/internal/automation/limits.ts`). Each collection has its own hook, so each one counts alone. A record counts one time for each trigger that has a rule. A write with more is refused with the reason `too_many_records`, and nothing of it is written. The number decides, and not the time, so the answer is the same on each computer. With no rule on the trigger there is no such refusal.
     - **The person who writes gets the text**, and a rule can be of another person. So it names no rule: "This write has 2001 records of widgets/orders, and automation waits for them. The most is 2000 at one time. Turn off the rules for them, or write the records in parts. A rule can be of another person." A delete has the same text with "This delete removes" and "delete the records in parts". When more than one trigger waits, the text gives the number of the events, which is not that of the records.
-    - **A delete with a cascade counts too.** The records that go with their parent are in the same write. So when a trigger is on their delete, first delete them in parts of at most 1,000 in a job, and then the parent. `calendar` has such a trigger today: with a rule on it, the delete of a calendar with more than 2,000 events is refused.
+    - **A delete with a cascade counts too.** The records that go with their parent are in the same write. So when a trigger is on their delete, first delete them in parts of at most 1,000 in a job, and then the parent: see "A large delete" in "Cron to job".
     - **Put no `delete` or `update` trigger on `core/label_assignments`, `core/rule_runs` or `core/classifications`** while the bound exists. The delete of a label, a rule or a label of the classifier changes many of their records, and a rule would stop it. Nothing checks this at the load. The limit goes away at the pin with the durable `after` hooks (G88).
     - **The delete of a user is never refused for this**, however many records it changes: the fields with `offboard: 'reassign'`, and what `hooks.offboard` writes. Ferrobase runs no `beforeCommit` hook for that transaction. For the same reason, these changes start no rule.
     - **Below the bound, a write can still fail with `hook_timeout`** when its records have many fields or long texts, or when your hooks take the time.
@@ -5982,6 +6039,9 @@ const room = useDocumentRoom(page.body, {
 | `formatMoney`, `textFromCents`, `centsFromText` and `MAX_STORED_AMOUNT` of `lib/money` of the reports | The same names, of `@tinycld/core/shared/lib/money`. `formatMoney(cents, currency)` writes the text of a report cell, also with no `Intl`. `formatCents` is not public: use `formatMoney` |
 
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
+- **Time zones.** The app has `Intl`. Server code has none (G51), so it cannot convert between a moment and a local time in a named zone. Store the moment (`date`) and the IANA name of the zone (`text`), such as `new Intl.DateTimeFormat('en-US').resolvedOptions().timeZone`. A whole-day `widgets` record that is a moment starts at 00:00 UTC of its first day and ends at 00:00 UTC after its last day.
+- Code of both sides that needs local times goes in `shared/` and gets a clock as an argument: `occurrencesOf(widget, clock)`. The app gives a clock that is made with `Intl` (client code). The server gives a clock that reads each zone as UTC, so its result for a repeat after a time change is one hour wrong until G51.
+- Hermes has no `formatToParts`: a clock for the app reads the text of `format`. A zone name from a device can be unknown to `Intl`, which then throws: fall back to UTC.
 - **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
 - A component of a form host (`BuiltinFieldProps`) gets `isInvalid` and `errorId`. Put them on its input for a screen reader: `{...invalidA11y(isInvalid ?? false, errorId)}`, of `@tinycld/core/client/lib/a11y-state`.
 - In such a component, and from `form.watch` of a form of the engine, a value that is missing can be null, and not only `undefined`. Compare with `== null` or use `??`, and never `=== undefined`. A save gets no null that the user did not make.
@@ -6028,7 +6088,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | **Known state, which the owner accepts for now: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | Nothing to do before the next pin. The PR that raises the pin to a commit with the durable `after` hooks (G88) closes it: the rules then start after the commit, and the bound goes away |
 | A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. Each mail of a rule has the second one. At the pin `a30a320c8` the filters run for a received mail that no earlier step refused or stopped. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. A new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation. The codes are there since the pin `fb8af7eb`, and the new try is not built |
-| The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
 | Push on a real phone, on iOS and on Android. The steps are in "Notifications of the phone" in `docs/v1/native-trial.md`. They need the credentials of Apple and Google | Before the switch, with the owner |
 | On Android, a press on a push opens the app and not the page, and an open app shows no push (G128). Old pushes can stay on the lock screen after a sign-out. After a sign-out with no network, the server keeps the phone until the session ends | The pin that has G128: see "Next pin raise" in `FERROBASE-GAPS.md` |
 | The release build must refuse a linked fixture package, as the builds of `scripts/` do (`linksProblem` of `scripts/fixture-links.mjs`). A run that was killed leaves the links, and a release built then has the stubs in it. There is no production build script for v1 yet; the old `Dockerfile` builds the old stack | The switch |

@@ -22,7 +22,10 @@ class FakeNotification {
     static permission = 'granted'
     isClosed = false
     onclick: (() => void) | null = null
-    constructor(readonly title: string) {
+    constructor(
+        readonly title: string,
+        readonly options: NotificationOptions = {}
+    ) {
         shown.push(this)
     }
     close() {
@@ -77,6 +80,20 @@ test('the second plan with an identifier takes the place of the first, and a can
     cancelTimer('r2')
     vi.advanceTimersByTime(2 * HOUR)
     expect(titles()).toEqual(['Second'])
+})
+
+// The browser shows one notification for one tag, so two tabs with the same plan show one
+test('the identifier of a plan is in the tag, with the server and the user', () => {
+    const db = currentDb()
+    if (db === null) throw new Error('no connection')
+    startTimer({ title: 'Planned', identifier: 'r1', triggerAt: inMs(0) })
+    startTimer({ title: 'No name', triggerAt: inMs(0) })
+    showInBrowser({ title: 'Now' })
+    expect(shown.map(({ options }) => options.tag)).toEqual([
+        `${db.url} ${db.userId} r1`,
+        undefined,
+        undefined,
+    ])
 })
 
 test('a time in some weeks waits, and does not ask again without an end', () => {
