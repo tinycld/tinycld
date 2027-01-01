@@ -4131,6 +4131,8 @@ A spec of core imports the same names by a relative path: `./harness/test`, `./h
 
 Each worker has one server with the seed of the environment `test`, and the specs of the worker share its database. `docs/v1/test-harness.md` has the replacement of each old helper.
 
+**Settings of the server.** A peer can be inactive until its settings have a value. At the top of the spec file: `test.use({ serverSettings: { 'pkg.<peer>.<key>': 'value' } })`. `serverEnv` takes environment variables, for what a setting cannot give, such as `FERROBASE_LISTENERS_BIND`. Both also apply to `startSecondServer`. For `pnpm run dev`, write `FERROBASE_PKG_<PEER>_<KEY>=value` in `<data>/.env` (the data directory of `dev`, mode 0600).
+
 **Run it.** Each command makes a build, so give all files to one command. Each directory in `packages/` must have its `manifest.ts`, or no server starts:
 
 ```sh
