@@ -13,7 +13,8 @@ import { offboardReports } from '@tinycld/core/server/internal/reports/offboard'
 hooks.offboard(async ({ user, to, actor, self, db }) => {
     // For each package, also one whose part ran before: the refusal takes the whole delete back (owner decision,
     // 2027-01-01). A guest gets nothing that a share did not give them
-    if (to?.role === 'guest') {
+    // Each role but these three is a guest, also an unknown one
+    if (to !== null && !['owner', 'admin', 'member'].includes(to.role)) {
         throw reject(
             'offboard_guest_heir',
             'A guest cannot get the work of another person. Choose a member, an admin or an owner.'
