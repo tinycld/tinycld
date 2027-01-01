@@ -1,7 +1,9 @@
 // The generated type files: what `ferrobase types` needs before it, and what a check needs after it.
+//   node scripts/type-files.mjs     writes them, also in a new clone
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
 
@@ -43,4 +45,16 @@ export function writtenAgain(appDir, printed) {
         if (status > 1) throw new Error(stderr.trim())
         return status === 1
     })
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+    startProjects(appDir)
+    const ferrobase = resolve(appDir, '../ferrobase/ferrobase')
+    const { status, error } = spawnSync(ferrobase, ['types', '--app', '.'], {
+        cwd: appDir,
+        stdio: 'inherit',
+    })
+    if (error) console.error(`cannot run ${ferrobase}: ${error.message}`)
+    process.exitCode = status ?? 1
 }

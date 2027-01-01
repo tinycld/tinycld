@@ -6,11 +6,14 @@ import { refusedLines } from './lint-rules.mjs'
 
 /** The lines that the rules refuse in `file`, when it has `wrong` and then `right`. */
 function check(file, wrong, right) {
-    const found = refusedLines({ [file]: [...wrong, ...right] })[file]
-    assert.deepEqual(
-        found.map(({ line }) => line),
-        wrong
-    )
+    const all = [...wrong, ...right]
+    const found = refusedLines({ [file]: all })[file]
+    assert.deepEqual(inOrder(found, all), wrong)
+}
+
+/** The refused lines in the order of `all`: Biome gives the refusals of a file in no fixed order. */
+function inOrder(found, all) {
+    return found.map(({ line }) => line).sort((a, b) => all.indexOf(a) - all.indexOf(b))
 }
 
 test('a seed takes no date from the clock of the machine', () => {
@@ -73,6 +76,9 @@ test('server code reads rows with a limit and named fields', () => {
             "server.db.as(actor).find('widgets/orders', { where, orderBy })",
             "db.find('widgets/orders', { where, fields, limitless })",
             "db.find('widgets/orders', { where }) // No limit: outside the options",
+            "db?.find('widgets/orders')",
+            "ctx.db?.as(actor)?.find('widgets/orders', { where })",
+            // The one case of two lines is the last one, so each line before it keeps its number
             "ctx.db\n    .find('widgets/orders')",
         ],
         [
@@ -81,6 +87,8 @@ test('server code reads rows with a limit and named fields', () => {
             'server.db.as(actor).find(collection, query)',
             'rows.find(isOpen)',
             'rows.find(row => row.id === id)',
+            'rows?.find(isOpen)',
+            "db?.find('widgets/orders', { where, fields, limit })",
         ]
     )
     const all = (comment, fields) => [
@@ -90,15 +98,21 @@ test('server code reads rows with a limit and named fields', () => {
         `    ${fields}`,
         '})',
     ]
+    const chain = find => ['ctx.db', '    .as(actor)', find]
     const files = {
         'packages/widgets/server/a.ts': all('// No limit: each link must close', "fields: ['id'],"),
         'packages/widgets/server/b.ts': all('// No limit:', "fields: ['id'],"),
         'packages/widgets/server/c.ts': all('// No limit: each link must close', ''),
+        'packages/widgets/server/d.ts': chain("    .find('widgets/orders')"),
+        'packages/widgets/server/e.ts': chain("    .find('widgets/orders', { where })"),
+        'packages/widgets/server/f.ts': chain(
+            "    .find('widgets/orders', { where, fields, limit })"
+        ),
     }
     const found = refusedLines(files)
     assert.deepEqual(
         Object.values(found).map(lines => lines.length),
-        [0, 1, 1]
+        [0, 1, 1, 1, 1, 0]
     )
 })
 
@@ -107,8 +121,9 @@ const SPECS = ['tests/e2e/orders.spec.ts', 'packages/widgets/tests/helpers.ts']
 /** As `check`, but one line can have two refusals. */
 function checkSpec(wrong, right) {
     for (const file of SPECS) {
-        const found = refusedLines({ [file]: [...wrong, ...right] })[file]
-        assert.deepEqual([...new Set(found.map(({ line }) => line))], wrong)
+        const all = [...wrong, ...right]
+        const found = refusedLines({ [file]: all })[file]
+        assert.deepEqual([...new Set(inOrder(found, all))], wrong)
     }
 }
 
@@ -147,10 +162,23 @@ test('an e2e spec has no longer limit, no retry and no serial run', () => {
             'await expect(a).toBeVisible({ timeout: 10000 })',
             'await expect(a).toBeVisible({ timeout: 60 * 1000 })',
             'await expect(a).toBeVisible({ timeout: 6e4 })',
+            'await expect(a).toBeVisible({ timeout: 6E4 })',
+            'await expect(a).toBeVisible({ timeout: 0 })',
+            'await expect(a).toBeVisible({ timeout: 0.0 })',
+            'await expect(a).toBeVisible({ timeout: (60000) })',
+            'await expect(a).toBeVisible({ timeout: 60 * 1000 * 2 })',
+            'await expect(a).toBeVisible({ timeout: slow ? 60000 : 5000 })',
+            'await expect(a).toBeVisible({ timeout: Math.max(10000, n) })',
+            "await expect(a).toBeVisible({ timeout: '60000' })",
+            'await expect(a).toBeVisible({ timeout: slow ? 5000 : 6e4 })',
+            'await expect(a).toBeVisible({ timeout: n || 6e4 })',
+            'await expect(a).toBeVisible({ timeout: -6e4 })',
         ],
         [
             'await expect(a).toBeVisible({ timeout: 5_000 })',
+            'await expect(a).toBeVisible({ timeout: 5000 })',
             'await expect(a).toBeVisible({ timeout: 100 })',
+            'await expect(a).toBeVisible({ timeout: 10 })',
             'window.setTimeout(run, 100)',
         ]
     )

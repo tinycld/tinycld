@@ -75,6 +75,15 @@ export async function layoutSizeOf(target: Locator): Promise<{ width: number; he
     })
 }
 
+/**
+ * A button is 44 px high for a finger, at each width. The spec sets `hasTouch: true`: the size follows the pointer. The
+ * check is soft, so that one run names each small button.
+ */
+export async function expectTouchSize(target: Locator): Promise<void> {
+    const { height } = await layoutSizeOf(target)
+    expect.soft(height, String(target)).toBeGreaterThanOrEqual(44)
+}
+
 /** The app after a sign-in: `nav-home` is of the wide layout, `nav-more` of the phone. */
 export const appShell = (page: Page): Locator =>
     page.getByTestId('nav-home').or(page.getByTestId('nav-more')).first()

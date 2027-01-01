@@ -2,7 +2,7 @@
 
 TinyCld is an app of the Ferrobase server framework, with core and a set of feature packages. It runs on web, iOS and Android. This file is for all work on the branch `v1`, in this repo and in each feature clone below `packages/`. Start each session in the root of this repo.
 
-**Not built yet (2026-12-24):** the public pages of a package, such as a share link (G33; `app/p/` has only the forms); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); `reports/` of core; the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
+**Not built yet (2026-12-24):** the public pages of a package, such as a share link (G33; `app/p/` has only the forms); some settings screens of core (the frame is there, and each built screen has a row in `client/internal/components/settings/links/`); the rights of a registry entry (G35); the mount below `/a` (G33). The G numbers are rows of `FERROBASE-GAPS.md`. The rules below describe them as they will be, and an import of `@tinycld/core/...` works only when its file is there. `legacy/` holds the old code and is the list of open work. `docs/v1/README.md` has the lanes that move it.
 
 A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
 
@@ -181,7 +181,7 @@ Server code is TypeScript in `packages/<package>/server/`. It uses `ferrobase:se
 
 ```sh
 pnpm run check                      # all steps: types, manifests, migrations, tsc, Biome, unit tests, build, imports of the features, spec list
-pnpm run check --package mail       # Biome, unit tests and the spec list only for packages/mail
+pnpm run check --package mail       # the steps of a feature only for packages/mail: tsc, Biome, unit tests, the package checks, the files of the feature, the spec list
 FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run <file>    # one unit test
 pnpm run e2e tests/e2e/smoke.spec.ts packages/mail/tests/inbox.spec.ts
 pnpm run e2e <files…> -- -g "title" # more Playwright arguments
@@ -217,7 +217,7 @@ pnpm run e2e --skip-build <files…>  # only when no source file changed since t
 - File names: components `CustomerList.tsx`, hooks `useThing`, other modules in kebab-case.
 - **Light and dark mode:** no raw hex colors. Use tokens (`className="text-foreground bg-background"`), or `useThemeColor('foreground')` where a prop needs a color value.
 - **A table never scrolls sideways,** at any width. Lower the minimum widths of the columns, or change to cards when the table does not fit.
-- Four lint plugins protect native, accessibility and motion on the web. See [Lint and format](CONTRIBUTING.md#lint-and-format).
+- Lint plugins in `biome-plugins/` refuse what web runs do not show, and rules of these documents. See [Lint and format](CONTRIBUTING.md#lint-and-format).
 
 ### State
 
