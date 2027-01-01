@@ -20,6 +20,7 @@
         "./schema": "./schema.ts",
         "./e2e-helpers": "./e2e-helpers.ts",
         "./playwright-config": "./playwright-config.ts",
+        "./server-test-helpers": "./server-test-helpers.ts",
         "./vitest-config": "./vitest-config.ts"
     }
 }

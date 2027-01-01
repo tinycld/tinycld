@@ -32,7 +32,7 @@ In `client/` and `shared/`, the folders below have the names of the old code: `c
 These files stay in the root of the package:
 
 - Ferrobase reads `manifest.ts`, `schema.ts`, `seed.ts`, `migrations/`, `help/` and `seed-assets/` there. `schema/` has the parts of `schema.ts`. `ferrobase types` writes files in `server/`, and `ferrobase-slots.ts` in the root. `server/index.ts` is the entry of the server.
-- Only Node loads `e2e-helpers.ts`, `playwright-config.ts`, `vitest-config.ts` and `scripts/`.
+- Only Node loads `e2e-helpers.ts`, `playwright-config.ts`, `server-test-helpers.ts`, `vitest-config.ts` and `scripts/`.
 - `exports/` has the lists of the public modules.
 
 ## Add a file
