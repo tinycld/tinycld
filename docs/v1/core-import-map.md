@@ -242,6 +242,7 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 | `lib/stores/takeout-import-store` | `shell` | `gtakeout`, which gets the store |
 | `lib/stores/auth-store` | `shell` | Package lanes: `useAuth`, or `currentSession()` of `lib/session` |
 | `lib/packages/use-packages` | `shell` | Package lanes: `lib/packages` |
+| `lib/editor/use-share-visitor-role` | `sharing` | Package lanes. `useShareVisitor` of `client/lib/share-visitor` takes the place of `useShareLinkVisitorRole`. The kinds `loading`, `member` and `guest` stay, and `anon` is now `anonymous`. `unknown` is gone: a person with no own right is a `visitor`, and stays on the link. The package gives the route, with `shareVisitorKind` of `server/sharing/visitor`. The types are in `shared/lib/share-visitor`. See "The signed-in visitor" in `CONVERSION.md` |
 | `components/workspace/FrozenStack` | `shell` | Package lanes: `components/PageStack` |
 | `components/workspace/PackageProviderWrapper` | `shell` | `drive`, for its page of a shared link |
 

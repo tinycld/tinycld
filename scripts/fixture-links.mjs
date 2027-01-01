@@ -2,6 +2,7 @@
 // the app for each command, so the links are there only while a run holds them (docs/v1/test-harness.md, "Stub
 // packages").
 import {
+    existsSync,
     lstatSync,
     mkdirSync,
     readdirSync,
@@ -18,22 +19,65 @@ const FIXTURES = 'tests/fixtures/packages'
 /** The process id of a running `pnpm run dev`: `scripts/dev.mjs` writes it. */
 export const DEV_PID_FILE = '.ferrobase/dev.pid'
 
-export function fixtureNames(appDir) {
-    return readdirSync(join(appDir, FIXTURES), { withFileTypes: true })
+function statOf(path) {
+    return lstatSync(path, { throwIfNoEntry: false })
+}
+
+function directoriesIn(dir) {
+    // Not `lstatSync`: it throws for a path below a file, as a note in packages/ gives
+    if (!existsSync(dir)) return []
+    return readdirSync(dir, { withFileTypes: true })
         .filter(entry => entry.isDirectory())
         .map(entry => entry.name)
 }
 
-function statOf(path) {
-    return lstatSync(path, { throwIfNoEntry: false })
+export const coreFixtureNames = appDir => directoriesIn(join(appDir, FIXTURES))
+
+// A fixture that is linked is no feature: its link is not a place of fixtures
+function featureDirs(appDir) {
+    const packages = join(appDir, 'packages')
+    if (!statOf(packages)) return []
+    return readdirSync(packages).filter(name => name !== 'core' && !isFixtureLink(appDir, name))
 }
+
+/**
+ * Each fixture package by its name, with its directory from the root of the app: those of core and of each feature in
+ * packages/. With `features`, only those of these features. It throws when two have one name, or when one of a feature
+ * has a name that `pnpm-workspace.yaml` would take into the workspace.
+ */
+function fixturesOf(appDir, features) {
+    const places = (features ?? featureDirs(appDir)).map(name => `packages/${name}/${FIXTURES}`)
+    if (features === undefined) places.unshift(FIXTURES)
+    const found = new Map()
+    for (const place of places) {
+        for (const name of directoriesIn(join(appDir, place))) {
+            const dir = `${place}/${name}`
+            const other = found.get(name)
+            if (other) {
+                throw new Error(
+                    `two fixture packages have the name ${name}: ${other} and ${dir}. Rename one.`
+                )
+            }
+            if (place !== FIXTURES && !name.endsWith('stub')) {
+                throw new Error(`${dir}: the name of a fixture package ends with \`stub\``)
+            }
+            found.set(name, dir)
+        }
+    }
+    return found
+}
+
+export const fixtureNames = (appDir, features) => [...fixturesOf(appDir, features).keys()]
+
+const FEATURE_PLACE = new RegExp(`^(?!\\.\\.)[^/]+/${FIXTURES}$`)
 
 // By the target and not by the name: a link of a fixture that is gone must go too, and a clone never goes
 function isFixtureLink(appDir, name) {
     const path = join(appDir, 'packages', name)
     if (!statOf(path)?.isSymbolicLink()) return false
-    const target = resolve(appDir, 'packages', readlinkSync(path))
-    return resolve(target, '..') === resolve(appDir, FIXTURES)
+    const place = resolve(appDir, 'packages', readlinkSync(path), '..')
+    const inPackages = relative(resolve(appDir, 'packages'), place).split(sep).join('/')
+    return place === resolve(appDir, FIXTURES) || FEATURE_PLACE.test(inPackages)
 }
 
 export function linkedFixtures(appDir) {
@@ -63,22 +107,23 @@ export function linksProblem(appDir) {
     return `packages/${name} is a link to a fixture package, so a build would hold it. An e2e run or a check uses it, or one was killed. With no run, delete the links in packages/.`
 }
 
-function link(appDir) {
+function link(appDir, features) {
     const problem = devProblem(appDir)
     if (problem) throw new Error(problem)
-    const names = fixtureNames(appDir)
-    const taken = names.find(
+    const fixtures = fixturesOf(appDir, features)
+    const taken = [...fixtures.keys()].find(
         name => statOf(join(appDir, 'packages', name)) && !isFixtureLink(appDir, name)
     )
     if (taken) {
         throw new Error(
-            `packages/${taken} is not a link to a fixture, and ${FIXTURES}/${taken} has its name. Move it away.`
+            `packages/${taken} is not a link to a fixture, and ${fixtures.get(taken)} has its name. Move it away.`
         )
     }
 
     removeLinks(appDir)
-    for (const name of names) {
-        symlinkSync(join('..', FIXTURES, name), join(appDir, 'packages', name))
+    for (const [name, dir] of fixtures) {
+        const packages = join(appDir, 'packages')
+        symlinkSync(relative(packages, join(appDir, dir)), join(packages, name))
     }
 }
 
@@ -104,7 +149,8 @@ export function holdFixtures(appDir, { afterUnlink, isLocked = false } = {}) {
         return afterUnlink?.() !== false
     }
     return {
-        link: () => link(appDir),
+        /** With `features`, the fixtures of these only. With none, all. */
+        link: features => link(appDir, features),
         unlink,
         release() {
             try {
@@ -120,12 +166,12 @@ export function holdFixtures(appDir, { afterUnlink, isLocked = false } = {}) {
  * Holds and links the fixtures for `use`, and gives its outcome: a failed one with the reason when it cannot. A signal
  * ends this process only after the links are gone.
  */
-export function withFixtures(appDir, use, { isLocked } = {}) {
+export function withFixtures(appDir, use, { isLocked, features } = {}) {
     return throughSignals(async () => {
         let hold
         try {
             hold = holdFixtures(appDir, { isLocked })
-            hold.link()
+            hold.link(features)
             return await use()
         } catch (error) {
             return { status: 'failed', output: error.message }
@@ -135,17 +181,36 @@ export function withFixtures(appDir, use, { isLocked } = {}) {
     })
 }
 
+// An argument that is no path, such as the title after `-g`, names no spec
+const specPaths = args =>
+    args.filter(arg => !arg.startsWith('-') && (arg.includes('/') || arg.includes('.spec')))
+
+/** The feature of a path of specs, or undefined for a path of core or the shell. */
+function featureOf(path, appDir) {
+    const [top, name] = relative(appDir, resolve(appDir, path)).split(sep)
+    return top === 'packages' && name !== 'core' ? name : undefined
+}
+
 /**
- * If the e2e run with these arguments needs the fixtures: all runs but one that names only specs of features. An
- * argument that is no path, such as the title after `-g`, names no spec.
+ * If the e2e run with these arguments needs the fixtures of core: all runs but one that names only specs of features.
  */
 export function needsFixtures(args, appDir) {
-    const paths = args.filter(
-        arg => !arg.startsWith('-') && (arg.includes('/') || arg.includes('.spec'))
-    )
-    const isFeature = path => {
-        const [top, name] = relative(appDir, resolve(appDir, path)).split(sep)
-        return top === 'packages' && name !== undefined && name !== 'core'
-    }
-    return paths.length === 0 || !paths.every(isFeature)
+    const paths = specPaths(args)
+    return paths.length === 0 || !paths.every(path => featureOf(path, appDir))
+}
+
+/**
+ * What an e2e run with these arguments links: `features` for `link` of a hold, or undefined for no link. A run of specs
+ * of features has only their fixtures, so the app of a feature in its CI has no fixture of core.
+ */
+export function e2eLinks(args, appDir) {
+    if (needsFixtures(args, appDir)) return { features: undefined }
+    const features = featuresUnderTest(args, appDir)
+    return fixtureNames(appDir, features).length > 0 ? { features } : undefined
+}
+
+/** The features whose specs the arguments of an e2e run name. */
+export function featuresUnderTest(args, appDir) {
+    const names = specPaths(args).flatMap(path => featureOf(path, appDir) ?? [])
+    return [...new Set(names)]
 }
