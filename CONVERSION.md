@@ -34,6 +34,22 @@ Typical cases for `shared/`:
 - The data of the seed that the app also uses.
 - A zod schema that a form and a function use.
 
+## The first steps of a package lane
+
+1. Make the empty package and its CI the first PR. Copy `docs/v1/feature-ci.yml` to `.github/workflows/ci.yml` of the feature repo, and set its values:
+
+```yaml
+env:
+  PACKAGE: widgets
+  PEERS: ''          # the repo names of the required peers
+  HAS_E2E: 'true'    # 'false' only with no Playwright spec
+```
+
+2. See that the CI passes before you add code. See "The CI of a feature repo" in `docs/v1/workspace.md`.
+3. Write the server tests with `@tinycld/core/server-test-helpers`: see "Server test of a package".
+4. A test or a comment that names a gap needs the row of the gap on `v1` of core BEFORE the PR of the package. Without the row, the check "gap numbers" fails in the CI of the package. So merge the PR of core with the row first.
+5. `lib/` of a feature is client code. Put code that both sides use in `shared/`, with its test beside it: see "Files of a feature".
+
 ## Names of collections and fields
 
 Ferrobase refuses a SQLite keyword as the name of a collection or a field. This is a decision of Ferrobase, not a gap. Use these names, so that all packages use the same ones:
@@ -233,6 +249,9 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
+- **A long list** reads in pages with `useLiveInfiniteQuery`, and stops at 950 rows with a notice (G194). Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`.
+- Sort a long list only by a field with nearly unique values (G195). Over a join, only a `left` join ordered by a field of the first collection pages (G196).
+- A search of a long list asks for one row more than it shows, and says that it cut the result. Examples: `packages/core/client/internal/lib/audit/use-audit-log.ts`, and in `contacts` `hooks/use-contacts.ts` and `hooks/use-contact-search.ts`.
 - To show only a number of rows, do not load them. `ferrobaseAggregate` of `@ferrobase/client` gives a live count for each value of a field (`packages/core/client/internal/lib/groups/use-member-count.ts`). Limits: 16 aggregates for each connection, so share one for all rows of a list, and 1,000 groups in one answer. When it fails later, it keeps its old numbers: read `health.hasErrors`.
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
 - `useUserPreference(app, name, defaultValue)` gives `[value, setValue, { isReady, isError, retry }]`. `setValue` does nothing before `isReady`.
@@ -2637,6 +2656,7 @@ provideAutomation('widgets', definitions, {
 - **The fields that `owners` reads.** Its record has only the id, the fields that the trigger shows, and the owner field (`ownerField`, else `user`, `owner` or `author`). When it reads another field, name the field in `ownerFields` beside it. The event then holds the value, and no rule sees it. The values are those of the event: with a value of now, a new owner would get an event from before.
 - **A trigger on `users` can start late.** The sign-in system makes a user with no `beforeCommit` hook, so core binds an `after` hook there. A stop of the server does not lose the event. It is lost, for example, when each attempt fails, or when a new build changes or moves the code of this hook while a run waits. When this hook runs again for the same commit, it starts no rule again: a key in `kv` has the trigger, the id and the `seq` of the commit. For each other collection it binds one `beforeCommit` hook, also when two packages have a trigger on it. The hook puts the values of the record in a job, so a rule sees the values at the event. A trigger on the delete of a user is refused, because the row stays: use an update.
 - **A param with a secret** has `secret: true`. An action has one at most. The catalog tells the client, which does not show the value again. It takes no placeholders, because a key can contain `{{`. The rule holds `SAVED_SECRET` in place of the value, and the value is in `core/rule_secrets`, which no client reads. The action gets the secret of now in its `params`. When the action of the rule changed since the event, it does not run. The engine takes the secret out of the text of an error and of the log, but it cannot find a part of it. So put no secret in an error.
+- **Private rows in a rule of the organization** (a decision of the owner). Such a rule, which only an owner or an admin makes, may see the private rows of each person through the fields of its trigger. Its run history shows these values to owners and admins. No package refuses this on its own. A personal rule sees only the rows of its owner. Say this plainly in the help topic of the package.
 - **A check of each rule that a user saves** is `provideRuleCheck((rule, db) => …)` of the same module. An example is a rule that needs proof of work. It runs in the transaction of the write, on the row as it is stored, and it refuses with `reject`. It runs for each write of a user that leaves the rule on, also the one that turns it on. It does not run for a write that leaves the rule off (`enabled` false). It also runs when a user starts a rule that is off with "Run now": one time in the call and one time in the job. Then it gets the rule with `enabled` true. It does not run for a write of a job or of an `after` hook. `db` is the one of core, with full authority. All the checks share the 100 ms of the `beforeCommit` hooks of `core/rules`.
 - **The test of conditions in the rule builder** is the function `<package>.automationDryRun`. `provideAutomation` defines it for each package with a trigger, so do not define it. It reads the newest 50 records one after the other with the rules of the caller, and leaves out one above 4 MiB: no rule runs when such a record is made or changed. Then it asks `accepts`, `owners`, `wantsRule` and `fields`. There, `db` of the context has the rules of the caller, and the record has no key for a field that the caller may not read. The `db` of `ferrobase:server` throws `unavailable_here` in it, so these four functions read only through the `db` that they get. `dryRunWhere` gives the filter for the config of the rule, as filter JSON: `({ form }) => (form ? { form: { _eq: form } } : null)`. Null reads no record. Without `owners`, the test reads only the records whose owner field is the caller. With `owners`, the newest 50 can all be of other users, and then the test finds none.
 - **What a save refuses** is in `server/internal/automation/rule-checks.ts`. A save checks only the parts that changed, so a rule of a package that is not installed any more can still be renamed or turned off. A personal rule with a trigger whose records nobody owns is refused (`trigger_org_only`), also in a seed. The conditions have a limit: 20 groups, 100 conditions in all the groups together, and 200 characters in a value. A full rule has a limit too, also in a write of server code: 100 actions, 1,500 JSON values, and 65,536 characters of JSON (`RULE_LIMITS` in `packages/core/shared/internal/lib/automation/rule-size.ts`). A write that changes none of the name, the config, the conditions and the actions is not checked. More than a limit gives the reason `too_large`, with a text for the user. These three numbers stay because of the time of the checks on a slow machine: see "Open items". The server sets `size` of the rule, about its bytes in the memory of server code: read it with `db.aggregate` before you read a rule. The conditions of a rule also have 500 ms for one record. All the personal rules of one user have 1 s together for one event. A rule that uses its 500 ms ends with an error, which counts as a failure of the rule. When the 1 s of the user is used, no other personal rule of this user starts for the event. Each of these rules gets a run with the error "Your other rules used the time for this event.", which counts as no failure. The rules of the organization and of other users go on.
@@ -3245,6 +3265,66 @@ export const useSearchActions = () => ({ onSelect })
 - A user types the `name` of the package and a colon to search only that package.
 - The search leaves out a hidden app, and one whose terms are not accepted: no name and no call.
 - `tests/fixtures/packages/searchalphastub` and `searchbetastub` are two full examples.
+
+## A search text with an email
+
+A live search of the client (`ferrobaseSearch`) gets the text that the user typed. Do not send it as it is: with an `@` in a term, the server looks for the words of the term side by side. Make each run of letters and digits a term of its own:
+
+```ts
+// lib/search-text.ts
+const TERM = /[\p{L}\p{M}\p{N}]+/gu
+
+export const searchTextOf = (typed: string) => (typed.match(TERM) ?? []).slice(0, 16).join(' ')
+```
+
+- A search takes at most 16 terms and 256 bytes. Cut the text at 256 bytes too, as `lib/search-text.ts` of `contacts` does.
+- `\p{M}` keeps an accent that comes as a character of its own with its letter.
+- A text of signs alone gives an empty text. Show no result, and send nothing.
+- One letter finds nothing on the server. Send a text of 2 characters or more.
+- Give `prefix: true`, so the last term also finds the start of a word.
+- For rows that are all on the device, match the same terms on the device: `lib/match-search.ts` of `contacts`.
+- This is not `searchText` of "Search", which is for the `request` of the server.
+
+## A collection that DAV serves
+
+`dav` of Ferrobase serves a collection of address books and a collection of cards. Give `dav` in `peerVersions`. In `schema.ts`:
+
+```ts
+// `dav` signs in with a session of the kind `server`
+const ofServer = () => eq(session.kind, 'server')
+
+// in the collection of the cards
+indexes: [
+    { fields: ['book', 'dav_name'], unique: true },
+    { fields: ['book', 'uid'] }, // not unique
+],
+fieldRules: {
+    vcf: { read: ofServer, write: ofServer },
+    vcf_mark: { read: ofServer, write: ofServer },
+    dav_name: { write: ofServer },
+},
+```
+
+In the server entry:
+
+```ts
+registries.provide('dav.addressbooks', {
+    name: 'widgets',
+    versions: ['4.0', '3.0'],
+    parent: { collection: 'widgets/books', owner: 'owner', name: 'name' },
+    objects: {
+        collection: 'widgets/cards', parent: 'book', raw: 'vcf', mark: 'vcf_mark',
+        href: 'dav_name', deletedAt: 'deleted_at', modified: 'updated',
+        index: { uid: 'uid', fullName: 'full_name', email: 'email', note: 'notes' },
+    },
+})
+```
+
+- `ofServer` does not mean "DAV": each server code that acts as a user has this kind, such as `db.as(user)`. So no automation action sets these fields.
+- No client reads `vcf`: the web app does not use it, and a stored card can be many MB.
+- A deleted row keeps its UID, and a phone can send the same card again. So the index of `(book, uid)` is not unique. A `before` hook on create and update refuses a second live row of a UID in a book, also at a restore.
+- On GET, `dav` merges the values of the row into the stored card, so a web edit reaches the phone and the photo stays. The merge changes only the first line of a property (G192).
+- Each refusal of your hooks gives the phone 403 `need-privileges` (G193).
 
 ## Address lookup and contact suggestions
 
@@ -5092,6 +5172,8 @@ auditCollection({ hooks }, 'widgets/orders', { label: 'title' })
 ```
 
 **Your own files.** Use a relative import, or your own npm name. Your own name reaches each file of the package, also one that `exports` does not have: `import { total } from '@tinycld/widgets/lib/total'`.
+
+When client code uses a file of `shared/`, server code imports it by your own npm name. A relative import makes it server code, and the web build then stops with `server_code_imported`.
 
 **To give modules to other packages,** write `exports` with one line for each public folder, with no extension. A target with an extension hides the `.web` and `.native` files from other tools.
 
