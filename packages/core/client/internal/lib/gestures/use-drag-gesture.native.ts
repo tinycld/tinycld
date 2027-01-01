@@ -110,9 +110,8 @@ export function useDragGesture(opts: UseDragGestureOptions): DragGestureHandlers
                 s.lastY = e.nativeEvent.pageY
                 s.dx = g.dx
                 s.dy = g.dy
-                const threshold = optsRef.current.threshold ?? 3
                 if (!s.engaged) {
-                    if (Math.abs(g.dx) < threshold && Math.abs(g.dy) < threshold) return
+                    if (!movedPast(g, optsRef.current.threshold)) return
                     // A long-press drag moved too soon: this gesture is a scroll, not a drag.
                     if (optsRef.current.longPressMs !== undefined) {
                         clearPressTimer(s)
@@ -150,6 +149,15 @@ export function useDragGesture(opts: UseDragGestureOptions): DragGestureHandlers
                     wasDraggedRef.current = true
                     forceRender(n => n + 1)
                 }
+                const { onTap, disabled, threshold } = optsRef.current
+                // The release can be the first event that reports a movement.
+                if (!s.engaged && !s.gestureRefused && !disabled && !movedPast(g, threshold))
+                    onTap?.({
+                        pointer: pointerLikeFromGesture(e),
+                        deltaX: g.dx,
+                        deltaY: g.dy,
+                        startRect: s.startRect,
+                    })
                 stateRef.current = null
                 setIsDragging(false)
             },
@@ -174,6 +182,10 @@ export function useDragGesture(opts: UseDragGestureOptions): DragGestureHandlers
         isDragging,
         wasDragged: wasDraggedRef.current,
     }
+}
+
+function movedPast(g: PanResponderGestureState, threshold = 3) {
+    return Math.abs(g.dx) >= threshold || Math.abs(g.dy) >= threshold
 }
 
 function pointerLikeFromGesture(e: GestureResponderEvent): PointerLike {
