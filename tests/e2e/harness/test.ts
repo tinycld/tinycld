@@ -39,7 +39,15 @@ interface WorkerBrowser {
     watch?: (context: BrowserContext) => void
 }
 
-interface WorkerFixtures {
+/** What a spec file adds to each server that the harness starts for it, with `test.use`. */
+interface ServerOptions {
+    /** Settings as `--set` gives them. A test server refuses `mail.*`, `listeners.*` and `http.publicUrl` here. */
+    serverSettings: Record<string, string>
+    /** Environment variables of the server process only, for what `serverSettings` cannot give. */
+    serverEnv: Record<string, string>
+}
+
+interface WorkerFixtures extends ServerOptions {
     workerBrowser: WorkerBrowser
     /** The seed environment of the server of the worker. */
     seedEnv: string
@@ -64,16 +72,35 @@ const SETTINGS = {
 
 // `app` and `prebuilt` are relative: the command runs Playwright in the root of the app. `trustProxy` is for `fetchFrom` in
 // `accounts.ts` and for `giveAddress`
-const start = (env: string) =>
-    startAtRealTime(startServer, {
-        app: '.',
-        // Relative too: `global-setup.ts`
-        prebuilt: process.env.TINYCLD_E2E_BUILD,
-        env,
-        binary: process.env.FERROBASE_BIN,
-        trustProxy: true,
-        settings: SETTINGS,
-    })
+const start = (env: string, { serverSettings, serverEnv }: ServerOptions) =>
+    withEnvironmentAtSpawn(serverEnv, () =>
+        startAtRealTime(startServer, {
+            app: '.',
+            // Relative too: `global-setup.ts`
+            prebuilt: process.env.TINYCLD_E2E_BUILD,
+            env,
+            binary: process.env.FERROBASE_BIN,
+            trustProxy: true,
+            settings: { ...SETTINGS, ...serverSettings },
+        })
+    )
+
+/**
+ * `startServer` takes no environment: the server gets the one of this process. It spawns before its first wait, so
+ * `values` are gone again before any other code runs, and no other server gets them.
+ */
+function withEnvironmentAtSpawn<T>(values: Record<string, string>, spawn: () => T): T {
+    const before = Object.keys(values).map(name => [name, process.env[name]] as const)
+    Object.assign(process.env, values)
+    try {
+        return spawn()
+    } finally {
+        for (const [name, value] of before) {
+            if (value === undefined) delete process.env[name]
+            else process.env[name] = value
+        }
+    }
+}
 
 /**
  * Each context is another client for the server, as persons on their own devices are. With one address for all, the specs
@@ -89,9 +116,11 @@ const FREEZES_MS = 60_000
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
     seedEnv: ['test', { option: true, scope: 'worker' }],
+    serverSettings: [{}, { option: true, scope: 'worker' }],
+    serverEnv: [{}, { option: true, scope: 'worker' }],
     server: [
-        async ({ seedEnv }, use) => {
-            const server = await start(seedEnv)
+        async ({ seedEnv, serverSettings, serverEnv }, use) => {
+            const server = await start(seedEnv, { serverSettings, serverEnv })
             await use(server)
             await server.stop()
         },
@@ -164,10 +193,10 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     newMember: async ({ server }, use) => {
         await use(role => newMemberOf(server, role))
     },
-    startSecondServer: async ({ seedEnv }, use) => {
+    startSecondServer: async ({ seedEnv, serverSettings, serverEnv }, use) => {
         const started: Promise<TestServer>[] = []
         await use((env = seedEnv) => {
-            const server = start(env)
+            const server = start(env, { serverSettings, serverEnv })
             started.push(server)
             return server
         })

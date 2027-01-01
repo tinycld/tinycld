@@ -172,7 +172,7 @@ rules: { read: row => eq(row.user, user.id) }
 - The server checks the update rule on the old row and on the new row. So `eq(row.user, user.id)` also stops a user who gives the row away.
 - `exists` is one level deep: no `exists` inside an `exists`. Its condition is only `eq`, joined by `and`.
 - A comparison with a null field denies. Test for null with `isNull(x)`.
-- A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
+- A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there. For the rules of a peer, see "Rules on the collections of a peer".
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
 
@@ -2672,7 +2672,7 @@ provideAutomation('widgets', definitions, {
 - **An own `db.transaction`** in an action, in `onRun`, in `handle` of a webhook source and in `onResult` of a classifier source needs a key that names exactly the ids that it writes: see "Jobs" above.
 - **An action can run again** after a stop of the server. Its write through `write` does not repeat, but a `fetch` can. For the two actions of core that send a message, `sendOnce` in `packages/core/server/internal/automation/budget.ts` prevents this: a mark in `kv` before the send, in a transaction with a new `key` for each attempt. Without a new `key`, the next attempt gets the stored answer of the first one.
 - **`sendGuards.<address>`** is asked only for `core:send-email`, not for a webhook. It gets the record as `files` gets it. When the record is gone, core skips the email and does not call the function. So a rule on a delete sends no email for a collection with a guard. The old code called the guard with the deleted record.
-- **Each mail of a rule has the header `X-TinyCld-Loop`.** Its value is the host of the public URL, with the port when the URL has one: `app.example.com`, `127.0.0.1:8090`. A package that receives mail keeps this fact with the record, and reads it in its `sendGuards`, so that a rule sends no mail about a mail of a rule of this server. The sender of a mail can write this header, so it gives no right and proves no origin.
+- **Each mail of a rule has the header `X-TinyCld-Loop`.** Its value is the host of the public URL, with the port when the URL has one: `app.example.com`, `127.0.0.1:8090`. With no public URL, or with a host of more than 256 bytes, the value is `unknown`. A package that receives mail keeps this fact with the record, and reads it in its `sendGuards`, so that a rule sends no mail about a mail of a rule of this server. The sender of a mail can write this header, so it gives no right and proves no origin.
 - **An action must not send its secret.** A person who edits the rule keeps the stored secret, does not see it, and can enter a new address. Use the secret only to sign.
 - **`onRun` runs at least one time for a run.** The transaction that ends the run makes a job for the call, and the job runs again after a stop of the server. So give each notification a key of its own, such as `` `my-package:run-failed:${outcome.runId}` ``, and write data that a second call does not change. After an error of the function, or a call of more than 2 s, the job runs again, and after five attempts the notice is lost. A run that the server refused, or that it ended after 30 days with no end, makes no notice. So a missing notice does not say that there was no run. `limitReached` is true when a limit of sends skipped an action.
 - **A value of the record must not turn a rule off.** When a filled param fails a check of an action of core, and the text of the rule has a placeholder of a field there, the action is `skipped`. A failure of another server that a value can cause is an error that does not count. For an email, that is each refused or failed send when `to`, `subject` or `body` has a placeholder. For a webhook of a run with a record, it is status 400, 413, 422 and 500; 414 and 431 when the address has a placeholder; and 404, 409, 410 and a 3xx when its path has one. 502, 503 and 504 count. When a rule of the database refuses a write (`rule_denied`) and a param has a value of the record, the error does not count. For a native action, this is also for `rejected`, `invalid_row` and `conflict`. The server cannot see if the author lost the right: then the rule stays on, with an error in each run. Only an action that succeeded sets the count of failures to 0.
@@ -4140,6 +4140,8 @@ A spec of core imports the same names by a relative path: `./harness/test`, `./h
 
 Each worker has one server with the seed of the environment `test`, and the specs of the worker share its database. `docs/v1/test-harness.md` has the replacement of each old helper.
 
+**Settings of the server.** A peer can be inactive until its settings have a value. At the top of the spec file: `test.use({ serverSettings: { 'pkg.<peer>.<key>': 'value' } })`. `serverEnv` takes environment variables, for what a setting cannot give, such as `FERROBASE_LISTENERS_BIND`. Both also apply to `startSecondServer`. For `pnpm run dev`, write `FERROBASE_PKG_<PEER>_<KEY>=value` in `<data>/.env` (the data directory of `dev`, mode 0600).
+
 **Run it.** Each command makes a build, so give all files to one command. Each directory in `packages/` must have its `manifest.ts`, or no server starts:
 
 ```sh
@@ -5287,6 +5289,43 @@ ferrobase-optional.d.ts
 - `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
 
+## Rules on the collections of a peer
+
+For a package whose rules must ask the same question as the rules of a required peer, such as "can this user read this part?". A schema file can import only `@ferrobase/client/schema` and the files of its own package, also when the peer exports the module (G211). So the package has a copy of the rules module of the peer.
+
+1. **The source,** in `parts`: `schema/part-rules.ts`. It imports only `@ferrobase/client/schema`. It names each collection with `peerCollection`, also those of its own package, so that one text works in both packages. Its first line names the file itself.
+
+```ts
+// copy-of: @tinycld/parts/schema/part-rules.ts
+import { and, eq, exists, peerCollection, user } from '@ferrobase/client/schema'
+
+const access = peerCollection('parts/part_access', ['part', 'user'])
+
+/** The signed-in user has access to the part `partId`. */
+export const canReadPart = (partId: Parameters<typeof eq>[1]) =>
+    exists(access, row => and(eq(row.part, partId), eq(row.user, user.id)))
+```
+
+The schema of `parts` uses it too: `rules: { read: row => canReadPart(row.id) }`.
+
+2. **The copy,** in `widgets`: the same file, byte for byte, with the same first line. Keep it in `schema/`: server code must not import a file of `lib/`.
+3. **The peer.** The manifest of `widgets` has `parts` in `peerVersions`, and not in `optionalPeers`.
+4. **The schema** of `widgets`:
+
+```ts
+import { canReadPart } from './schema/part-rules'
+
+const orders = collection({
+    fields: { part: relation('parts/parts', { required: true, onDelete: 'cascade' }) },
+    rules: { read: row => canReadPart(row.part) },
+})
+```
+
+- `pnpm run check` compares each copy with its source (`scripts/core-layout.mjs`). An old copy can give a right that the source took away. The first line is the npm name of the source package (`name` of its `package.json`, with any scope or none), then the path from its root, with the file extension.
+- With no package of that name in `packages/`, nothing is compared, and there is no error: a clone can lack the peer. **So a wrong npm name also gives no error.** Copy the first line from the source. Name the repo of the peer in `PEERS` of the CI of your feature: its job `check` then compares the copy. To see that the check reads your copy, change one character of it and run `node scripts/core-layout.mjs`.
+- After a change of the source, copy it again in each package that has a copy.
+- Test the rules of the copy in your own package, as each other rule.
+
 ## Imports of core
 
 The import text of a file of core names its side. The rest of the path is the same as before:
@@ -5752,6 +5791,7 @@ const room = useDocumentRoom(page.body, {
 | `''` as an empty date | `null` |
 | `formatDate(row.updated)` and the others of `lib/format-utils`, with a text | The same functions, of `@tinycld/core/shared/lib/format-utils`, with the number or null of a `date` field. For a `YYYY-MM-DD` text, use `fromDateString` of `@tinycld/core/shared/lib/dates` |
 | `formatTimeAgo(iso, new Date())` | `formatTimeAgo(row.sent_at, Date.now())`. The second value can be left out |
+| `formatMoney`, `textFromCents`, `centsFromText` and `MAX_STORED_AMOUNT` of `lib/money` of the reports | The same names, of `@tinycld/core/shared/lib/money`. `formatMoney(cents, currency)` writes the text of a report cell, also with no `Intl`. `formatCents` is not public: use `formatMoney` |
 
 - A date is a number: milliseconds since 1970 UTC. For a day with no time, use a `text` field with `YYYY-MM-DD`.
 - **`NumberInput` keeps each typed text.** A text that is no number, such as `1,2,3`, stays in the field as a text, and a number outside `min` and `max` comes too. So the zod schema of the form must refuse both, with a text for the user: `z.number('Enter a number').min(0, 'Enter 0 or more')`. In the old app, the input dropped a wrong key, and the user could save another number. With `onChangeText` (`books`: `AdjustmentLineCells.tsx`), the caller must refuse a text that is no number and give `error`.
@@ -5798,7 +5838,7 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | A demo environment of the seed, with its accounts. Core refuses the name `demo` today | Before a lane needs a demo |
 | Too many rules on ONE trigger. A job has the ids and the small fields of all of them in memory. Measured at `6fcd7676`: 10,000 rules of the organization pass, and 20,000 do not. Of the personal rules, only those of the people of the event count, together: 20,000 pass, and 50,000 do not, but an event for one person works also with 50,000 on the trigger. Above that, the event starts no rule. The administrators get the notice "Some rules do not run", at most one time a day, and its text blames the app of the trigger. The server log has the numbers of the rules. The history: with too many rules of the organization, no rule has a line for the event. With too many personal rules, each rule of the organization has "The server could not find out if this event is for this rule.", and no personal rule has a line. The way: read the rules of the organization in parts, in the order of their position and id, with an index that has both | When an organization comes near these numbers |
 | **Known state, which the owner accepts for now: one person can cause the refusal of a large import.** A write with more than 2,000 records that rules wait for is refused (see "A large write"). An owner or an admin can make a rule of the organization on each trigger. Each member can also make a personal rule, on each trigger that has an owner for its records (`owners`, or an owner field: `ownerField`, else `user`, `owner` or `author`). The server does not ask if the member may read the records, or if one of them is theirs. A guest can make no rule. So a rule of one member stops the import of another person, whose error does not say whose rule it is. It also stops a large delete of another person, for example of a parent whose cascade has more than 2,000 records. A package that writes at most 1,000 records in one transaction does not have the problem, if its collection has rules on at most two triggers of the same event | Nothing to do before the next pin. The PR that raises the pin to a commit with the durable `after` hooks (G88) closes it: the rules then start after the commit, and the bound goes away |
-| A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. Each mail of a rule has the second one. At the pin `a30a320c8` the filters run for a received mail that no earlier step refused. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane. See G14 in `FERROBASE-GAPS.md` |
+| A loop of mails between a rule and the automatic reply of another server. The check belongs in `mailproto.filters`, where `reject` or `junk` stops a mail before it is stored. It reads `input.headers['auto-submitted']` and `input.headers['x-tinycld-loop']`. Each mail of a rule has the second one. At the pin `a30a320c8` the filters run for a received mail that no earlier step refused or stopped. The lane decides which mails are a loop: `Auto-Submitted` alone is not sufficient, because a receipt has it too. The input after the delivery has no headers. Fields after the first 64 KiB are left out, so the header can be missed, and the limit of mails for each rule in an hour stays the last guard. A mail that a person sends gives `autoSubmitted: 'no'` | `mail` lane. See G14 in `FERROBASE-GAPS.md` |
 | A new try of an email of a rule. Today each failure of a send is final, and the history of the rule shows it. A new try is safe after the error `mail_deferred`, and after `rate_limited`. After `mail_failed` it is not: the mail was possibly sent. Such a try can need some minutes, and the next actions and rules of an event wait for a step. So the new try is a job of its own, with a later time | Automation. The codes are there since the pin `fb8af7eb`, and the new try is not built |
 | The delete of a calendar. `calendar` has a trigger on the delete of an event, so with a rule on it, a cascade with more than 2,000 events is refused (see "A large write"). Delete the events in parts of at most 1,000 in a job, and then the calendar | `calendar` lane. Not necessary after the pin with the durable `after` hooks (G88) |
 | Push on a real phone, on iOS and on Android. The steps are in "Notifications of the phone" in `docs/v1/native-trial.md`. They need the credentials of Apple and Google | Before the switch, with the owner |
