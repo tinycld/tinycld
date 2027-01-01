@@ -63,7 +63,7 @@ export const UPLOADS_AT_ONCE = 12
 // two persons, or two tabs
 export const UPLOADS_AT_ONCE_OF_NETWORK = 4
 // An upload holds its place as a short lease, which it takes again while its body arrives. The server cuts a body that is
-// too slow from outside, so no code of the route runs that could free the place: the lease then ends by itself
+// too slow from outside, so the route is not sure to run the code that frees the place: the lease then ends by itself
 export const UPLOAD_LEASE_MS = 60_000
 export const UPLOAD_LEASE_RENEW_MS = 20_000
 export const BUSY_RETRY_SECONDS = 10
