@@ -8,7 +8,7 @@ Rules:
 2. If you solve a new kind of problem, add the recipe in the same PR as the first solution.
 3. If a recipe is wrong, correct it. In the correction, name the lanes that used it.
 
-The examples use a package `widgets` that does not exist. A `G` number is a row of `FERROBASE-GAPS.md`.
+The examples use a package `widgets` that does not exist. A `G` number is a gap of Ferrobase, in `docs/v1/gaps/`.
 
 ## Files of a feature
 
@@ -5355,7 +5355,7 @@ hooks.offboard(async ({ user, to, actor, self, db }) => {
 
 ### A page in a frame of another website
 
-For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/gaps/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages. Add the collection to the schema of the example:
+For lane 1b and `boards`. "A page in a frame of another site" in the README, and `docs/v1/briefs/g11.md`. No other website can show a page of the app in a frame, but a package can permit it for some pages. Add the collection to the schema of the example:
 
 ```ts
 // `origins` is 'any' or a list, such as ['https://www.example.com']. No client reads or writes a row
