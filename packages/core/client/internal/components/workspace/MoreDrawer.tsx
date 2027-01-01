@@ -14,6 +14,7 @@ import { ServersDrawerSection } from '@tinycld/core/client/internal/components/w
 import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useOpenSearch } from '@tinycld/core/client/internal/lib/search/use-open-search'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
+import { useOpenPackage } from '@tinycld/core/client/internal/lib/use-open-package'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAuth } from '@tinycld/core/client/lib/auth'
@@ -155,9 +156,16 @@ function NotificationsRow({ onNavigate }: OverflowProps) {
 
 function OverflowPackages({ onNavigate }: OverflowProps) {
     const entries = useOpenApps().slice(MAX_VISIBLE_TABS)
+    // Here and not in each row, as in the tab bar
+    const activePackage = useActivePackage()
     if (entries.length === 0) return null
     const rows = entries.map(entry => (
-        <PackageRow key={entry.package} entry={entry} onNavigate={onNavigate} />
+        <PackageRow
+            key={entry.package}
+            entry={entry}
+            isActive={entry.package === activePackage}
+            onNavigate={onNavigate}
+        />
     ))
     return (
         <>
@@ -167,10 +175,14 @@ function OverflowPackages({ onNavigate }: OverflowProps) {
     )
 }
 
-function PackageRow({ entry, onNavigate }: OverflowProps & { entry: NavPackage }) {
-    const isActive = useActivePackage() === entry.package
+function PackageRow({
+    entry,
+    isActive,
+    onNavigate,
+}: OverflowProps & { entry: NavPackage; isActive: boolean }) {
     const lastHref = useWorkspaceStore(s => s.lastPackageHref[entry.package])
-    const open = () => openPage(packageReturnHref(entry.package, lastHref), { action: 'navigate' })
+    const openPackage = useOpenPackage()
+    const open = () => openPackage(packageReturnHref(entry.package, lastHref))
     return (
         <DrawerRow
             testID={`nav-${entry.package}`}

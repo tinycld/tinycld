@@ -143,7 +143,7 @@ test('the owner accepts in the settings, and each part of the package shows', as
     startSecondServer,
 }) => {
     const { url } = await startSecondServer()
-    await login(page, { startAt: `${url}/automationstub` })
+    await login(page, { startAt: `${url}/a/automationstub` })
     const slotItem = page.getByTestId('termsstub-slot-item')
     await expect(page.getByTestId('package-sidebar-mounted')).toBeVisible()
     await expect(slotItem).toHaveCount(0)
@@ -185,7 +185,7 @@ test('the owner accepts in the settings, and each part of the package shows', as
 })
 
 test('the start asks one time for each load, and does not interrupt a link', async ({ page }) => {
-    await login(page, { startAt: '/notestub' })
+    await login(page, { startAt: '/a/notestub' })
     await expect(page.getByTestId('notestub-landing')).toBeVisible()
     await expect(termsList(page)).toHaveCount(0)
 

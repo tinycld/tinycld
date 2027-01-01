@@ -63,7 +63,7 @@ const causeOf = (error: unknown) => ({
 
 /**
  * Counts the bytes of the package, and refuses a write that passes the storage limit of the organization or of the
- * owner. Call it one time in the server entry of the package, with all its sources:
+ * owner. A collection of a peer is only counted, and only at the recount: no write of it is refused. Call it one time in the server entry of the package, with all its sources:
  * `registerStorageSources({ cron, hooks, jobs, log, reject }, [{ package: 'widgets', collection: 'widgets/files', sizeField: 'size', ownerField: 'owner' }])`.
  */
 export function registerStorageSources(
@@ -71,12 +71,21 @@ export function registerStorageSources(
     sources: readonly [StorageSource, ...StorageSource[]]
 ): void {
     const pkg = sources[0].package
+    let hasPeerSource = false
     for (const source of sources) {
-        // The recount of the other package would take these bytes away again
-        if (source.package !== pkg || !source.collection.startsWith(`${pkg}/`)) {
+        // The counters and the recount of one call are those of one package. Core cannot check that `package` is the
+        // name of the calling package, and a wrong name makes the recount of one package overwrite the counters of
+        // another. The prefix of `collection` does not tell: it can be a peer
+        if (source.package !== pkg) {
             throw new Error(
                 `the storage source ${source.collection} of ${source.package} is not of the package ${pkg}`
             )
+        }
+        // A hook on a collection of a peer runs in the writes of the peer. When it refuses or fails, so does that write,
+        // and a mail server then refuses an incoming mail. So only the recount counts a peer
+        if (!source.collection.startsWith(`${pkg}/`)) {
+            hasPeerSource = true
+            continue
         }
         own.hooks.beforeCommit(source.collection, async ({ changes, db }) => {
             try {
@@ -89,7 +98,8 @@ export function registerStorageSources(
         })
     }
     const report = (corrections: Correction[]) => {
-        if (corrections.length === 0) return
+        // With a peer source a difference is normal, because no hook counts the peer
+        if (hasPeerSource || corrections.length === 0) return
         own.log.warn('quota.recount', 'the recount corrected counters of the storage', {
             package: pkg,
             count: corrections.length,
@@ -123,15 +133,16 @@ export function registerStorageSources(
         // Only the ids, and before the transactions: a user can write a very large text in the own row
         for await (const ids of idPagesOf(db, 'users', { size: OWNERS_PER_READ })) {
             // The next run can find other users, and then other pages. With both ends in the key, it skips a page only
-            // when no user of it can be missed: one who came between the two ends has a counter that is right. The hook
-            // counts a file that comes after the page. Only the raw SQL of that time is not in the counter of the user,
-            // until the recount of the next night. The key has at most 64 characters, so it does not have the name of the
-            // job.
+            // when no user of it can be missed: one who came between the two ends has a counter that is right for the own collections. The bytes of a peer come at the next recount. The hook
+            // counts a file that comes after the page. Only the raw SQL and the writes of a peer of that time are not in the
+            // counter of the user, until the next recount. The key has at most 64 characters, so it does not have the name
+            // of the job.
             const key = `owners-${ids[0]}-${ids[ids.length - 1]}`
             report(await runPart(key, tx => recountOwners(tx, pkg, sources, ids)))
         }
         // Last, because it reads each row: when it is too slow, the counters of the users are right
         report(await runPart(`${RECOUNT}-total`, tx => recountTotal(tx, pkg, sources)))
     })
-    own.cron.schedule(RECOUNT, '10 4 * * *', RECOUNT)
+    // A counter is one number for all sources of the package, so a recount sums all of them, also each hour
+    own.cron.schedule(RECOUNT, hasPeerSource ? '10 * * * *' : '10 4 * * *', RECOUNT)
 }

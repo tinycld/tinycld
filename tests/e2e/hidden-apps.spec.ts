@@ -46,7 +46,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             const app = card(page, 'Automation Stub')
             await expect(app).toBeChecked()
             const collaborator = await signInAsCollaborator(page, {
-                startAt: `${url}/automationstub`,
+                startAt: `${url}/a/automationstub`,
             })
             const member = collaborator.page
             if (isPhone) await member.setViewportSize(PHONE)
@@ -85,7 +85,7 @@ for (const { layout, options, isPhone } of LAYOUTS) {
             startSecondServer,
         }) => {
             const { url } = await startSecondServer()
-            await login(page, { startAt: `${url}/automationstub` })
+            await login(page, { startAt: `${url}/a/automationstub` })
             await openSettingsItem(page, 'Apps')
             await card(page, 'Automation Stub').click()
             await expect(nav(page)).toHaveCount(0)

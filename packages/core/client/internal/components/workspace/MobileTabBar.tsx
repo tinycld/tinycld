@@ -6,7 +6,7 @@ import {
     useUnreadCount,
 } from '@tinycld/core/client/internal/lib/notify/use-notifications'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
-import { openPage } from '@tinycld/core/client/lib/open-page'
+import { useOpenPackage } from '@tinycld/core/client/internal/lib/use-open-package'
 import { packageReturnHref } from '@tinycld/core/client/lib/org-routes'
 import type { NavPackage } from '@tinycld/core/client/lib/packages'
 import { useWorkspaceStore } from '@tinycld/core/client/lib/stores/workspace-store'
@@ -23,11 +23,19 @@ export const MAX_VISIBLE_TABS = 4
 export function MobileTabBar({ isVisible }: { isVisible: boolean }) {
     const apps = useOpenApps()
     const { bottom, left, right } = useDeviceInsets()
+    // Here and not in each tab: React warns when one move of the navigation renders more than 10 subscribers
+    const activePackage = useActivePackage()
     if (!isVisible) return null
 
     const tabs = apps
         .slice(0, MAX_VISIBLE_TABS)
-        .map(entry => <PackageTab key={entry.package} entry={entry} />)
+        .map(entry => (
+            <PackageTab
+                key={entry.package}
+                entry={entry}
+                isActive={entry.package === activePackage}
+            />
+        ))
     return (
         <View
             className="flex-row items-center border-t border-border bg-rail-background pt-2"
@@ -61,13 +69,13 @@ function MoreTab() {
     )
 }
 
-function PackageTab({ entry }: { entry: NavPackage }) {
-    const isActive = useActivePackage() === entry.package
+function PackageTab({ entry, isActive }: { entry: NavPackage; isActive: boolean }) {
     const lastHref = useWorkspaceStore(s => s.lastPackageHref[entry.package])
     const setMoreOpen = useWorkspaceStore(s => s.setMoreOpen)
+    const openPackage = useOpenPackage()
     const open = () => {
         setMoreOpen(false)
-        openPage(packageReturnHref(entry.package, lastHref), { action: 'navigate' })
+        openPackage(packageReturnHref(entry.package, lastHref))
     }
     return (
         <Tab

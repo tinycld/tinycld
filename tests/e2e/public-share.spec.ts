@@ -1,6 +1,5 @@
-// The public page of a share link, with the fixture package `sharestub`. Until a package can have a public page (G33), its
-// page is behind the sign-in: the visitor here is another member, who cannot read the document. The page asks with no
-// sign-in, so all that it shows comes from the link. The server has its tests in `packages/core/server/sharing/`.
+// The public page of a share link, with the fixture package `sharestub`. The visitor has no session, so all that the page
+// shows comes from the link. The server has its tests in `packages/core/server/sharing/`.
 import type { Download, Page, Request } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { layoutSizeOf, login, navigateToPackage, PHONE, signInAsCollaborator } from './helpers'
@@ -18,8 +17,16 @@ interface SharedFile {
 async function shareFile(owner: Page, file: SharedFile): Promise<string> {
     await owner.getByLabel('File to share').setInputFiles(file)
     const link = owner.getByTestId('sharestub-link')
-    await expect(link).toHaveText(/^\/sharestub\/share\/[A-Za-z0-9]{64}$/)
+    await expect(link).toHaveText(/^\/p\/sharestub\/share\/[A-Za-z0-9]{64}$/)
     return (await link.textContent()) ?? ''
+}
+
+/** A browser of its own that nobody signed in with. */
+async function openAsNobody(page: Page) {
+    const browser = page.context().browser()
+    if (browser === null) throw new Error('the page has no browser that can open a second context')
+    const context = await browser.newContext()
+    return { page: await context.newPage(), close: () => context.close() }
 }
 
 /** The page of the owner, and the one of a visitor who opens the link of the file. */
@@ -27,7 +34,7 @@ async function openShare(page: Page, file: SharedFile, viewport?: typeof PHONE) 
     await login(page)
     await navigateToPackage(page, STUB)
     const path = await shareFile(page, file)
-    const { page: visitor, close } = await signInAsCollaborator(page)
+    const { page: visitor, close } = await openAsNobody(page)
     if (viewport) await visitor.setViewportSize(viewport)
     const requests: Request[] = []
     visitor.on('request', request => requests.push(request))
@@ -44,6 +51,12 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const downloadButton = (page: Page, name: string) =>
     page.getByRole('button', { name: `Download ${name}`, exact: true })
 const pathsOf = (requests: Request[]) => requests.map(request => new URL(request.url()).pathname)
+
+/** A request with the access of the link only. The question who the visitor is goes as the signed-in user. */
+const isOfLink = (request: Request) => {
+    const { pathname } = new URL(request.url())
+    return pathname.startsWith('/api/sharestub/') && !pathname.endsWith('/share/visitor')
+}
 
 /** The page reads the link again when the visitor comes back to its tab, but not a moment after the last read. */
 async function comeBackUntil(page: Page, isDone: () => Promise<void>): Promise<void> {
@@ -81,7 +94,7 @@ test('shows a picture to a person who cannot read the record, and puts no lastin
         // Chromium can report the absent header as an empty one
         expect(request.headers().referer ?? '').toBe('')
     }
-    const shared = api.filter(request => request.url().includes('/api/sharestub/'))
+    const shared = api.filter(request => isOfLink(request))
     for (const request of shared) expect(request.headers().authorization).toBeUndefined()
 
     // A view is no download
@@ -144,17 +157,55 @@ for (const [change, title] of [
         requests.length = 0
         await visitor.goto(path)
         await expect(heading(visitor, title)).toBeVisible()
-        const asked = pathsOf(requests).filter(name => name.startsWith('/api/sharestub/'))
+        const asked = pathsOf(requests.filter(isOfLink))
         expect(asked).toEqual(['/api/sharestub/share/open'])
         await close()
     })
 }
 
+/** A new tab of the browser of `page`, which loads the address of the link as a whole document. */
+async function openInNewTab(page: Page, path: string) {
+    const tab = await page.context().newPage()
+    const requests: Request[] = []
+    tab.on('request', request => requests.push(request))
+    // full load: a person opens a share link in a new tab
+    await tab.goto(path)
+    return { tab, requests }
+}
+
+// full load: the three visitors open a share link, a public page
+test('nobody and a member with no own right get the link, and one with a right goes to the app', async ({
+    page,
+}) => {
+    const file = text('plan.txt', 'the shared words')
+    const { visitor, path, requests, close } = await openShare(page, file)
+    await visitor.goto(path)
+    await expect(visitor.getByText('the shared words')).toBeVisible()
+    expect(pathsOf(requests)).not.toContain('/api/sharestub/share/visitor')
+
+    const owner = await openInNewTab(page, path)
+    await expect(owner.tab.getByTestId('sharestub-landing')).toBeVisible()
+    expect(new URL(owner.tab.url()).pathname).toBe('/a/sharestub')
+    // A member who goes to the app does not open the link
+    expect(pathsOf(owner.requests)).not.toContain('/api/sharestub/share/open')
+
+    const collaborator = await signInAsCollaborator(page)
+    const answered = collaborator.page
+        .context()
+        .waitForEvent('response', response => response.url().endsWith('/share/visitor'))
+    const other = await openInNewTab(collaborator.page, path)
+    // The server was asked as the signed-in member, and did not give them the app
+    expect(await (await answered).json()).toEqual({ kind: 'visitor', role: null })
+    await expect(other.tab.getByText('the shared words')).toBeVisible()
+    expect(new URL(other.tab.url()).pathname).toBe(path)
+    await collaborator.close()
+    await close()
+})
+
 // full load: a typed address of a public page
 test('a token that nobody made has the page of a link that is gone', async ({ page }) => {
-    await login(page)
     for (const token of ['x'.repeat(64), 'short']) {
-        await page.goto(`/sharestub/share/${token}`)
+        await page.goto(`/p/sharestub/share/${token}`)
         await expect(heading(page, 'Link not found')).toBeVisible()
     }
 })

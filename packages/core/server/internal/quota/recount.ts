@@ -1,4 +1,4 @@
-// Raw SQL runs no hook, so its rows are not in the counters. The recount sums the rows again.
+// Raw SQL runs no hook, so its rows are not in the counters. The recount sums the rows again, also the raw SQL and the collections of a peer.
 import type { Address } from 'ferrobase:server'
 import {
     type CounterDb,
@@ -141,7 +141,8 @@ export async function recountTotal(
 
 /**
  * Corrects the counters of these users, at most `OWNERS_PER_READ`. The list of the ids can be older than the transaction:
- * - A user who came after it is not in it, and needs no correction: the hooks counted each write of this user.
+ * - A user who came after it is not in it, and needs no correction for the own collections: the hooks counted their writes.
+ *   The bytes of a peer come at the next recount. Only the recount counts raw SQL and the collections of a peer.
  * - A user who is gone has no row and no counter, because the relations of both follow the delete. So the sum is 0, and
  *   nothing is written.
  */

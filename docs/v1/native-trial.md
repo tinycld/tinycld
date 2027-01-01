@@ -628,9 +628,13 @@ Three repairs were necessary:
 
 "Goes to the landing page" in the table comes from the code and the web run. On that date, the screen of the device did not show it. On Android, on 2026-12-24, the "Back" control showed it: from **Servers**, "Add server" and "Back", the page of the first app opened, and not **Servers**. The device did show the other results: no error, and a swipe that does nothing.
 
-- **The user does not return to the page before.** The state of a private page goes away when a public page opens, so `router.back()` starts at `/a`, and that page sends the user to the landing target. In this run the target was also `/a/settings`, so the screen did not show the difference. An e2e test showed the address `/a` for the same call on web, which now uses the history of the browser.
-- The swipe needs a stack, and the root of the app is a `Slot`. The swipe works inside the settings, which have a stack.
-- The root stack that corrects both waits for G33: see "Next pin raise" in `FERROBASE-GAPS.md`.
+**The root stack corrects this** (2027-01-01, iOS simulator and Android emulator, `ferrobase dev`). From a nested settings page to `/a/connect`, the "Back" control, the swipe of iOS and the system back of Android return to the page before. Also seen:
+
+- A deep link, cold and warm, opens `/a/...` and `/p/...`, with and without a user.
+- After a switch of the app in the tab bar, the swipe from the left edge does not go back to the app before (iOS).
+- After a sign-out, the sign-in form shows. After a removal of the current server, the list of servers shows, and the swipe opens no page (iOS).
+- The status bar is readable in light and in dark (iOS).
+- **A development build:** the warning about `ONE_SERVER_URL` is over the tab bar after each cold start, and takes the first press there. Close it before you test the tab bar.
 
 **A replace can lose the pages behind it (native, also in a release build).** This is a fault of One 2.24.0, from its source: `linkTo` in `src/router/router.ts` and `getNativeStackReplaceAction.ts`. A `replace` opens its page as the only page of the app in three cases:
 

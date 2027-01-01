@@ -1,7 +1,4 @@
 import { goBack } from '@tinycld/core/client/internal/lib/page-moves'
 
-/**
- * Goes back from a public page. On native a private page below it opens at the landing page: its own state goes away
- * with the frame. The root stack corrects that ("Next pin raise" in `FERROBASE-GAPS.md`).
- */
+/** Goes back from a public page. On native the root stack has the page before, with its state. */
 export const leavePublicPage = () => goBack()

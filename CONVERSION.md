@@ -344,9 +344,18 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 **Where a page goes.** Move `tinycld/<name>/screens/<path>.tsx` to `packages/<name>/routes/<path>.tsx`, with a default export. No route file in the app names it. A settings screen goes in `packages/<name>/settings/`, and `client.settings` of the manifest names it. The app shows it at `/a/settings/<name>/<id>`.
 
-**What a page gets.** The root layout, `app/_layout.tsx`, puts each page below the sign-in gate, `DataProvider` and the frame (rail, tab bar). So a page always has a user, and its hooks can read records. A page at `/p/...` has none of them.
+**What a page gets.** The root navigator (`packages/core/client/internal/components/pages/`) puts each page of `routes` below the sign-in gate, `DataProvider` and the frame (rail, tab bar). So such a page always has a user, and its hooks can read records. A public page, at `/p/...`, has none of them.
 
-**Addresses.** Users keep `/a/<package>` and `/p/<package>`. Until G33 is in the pin, the pages of a package are at `/<package>`. So no code writes the address of a package as text. The build gives it, and `packageHref` reads it. One address changes: `/a/google-takeout-import` becomes `/a/gtakeout`.
+**A public page** opens with no session, such as a share link. A package declares it with two things:
+
+- `client.publicRoutes: 'public-routes'` in its manifest. It has no default. The file `public-routes/share/[token].tsx` is then the page `/p/<package>/share/<token>`.
+- Each file of that folder exports `ErrorBoundary`, as each route does.
+
+Rules for a public page: no hook that reads the records of a user, and no `useServerFetch`. It asks with the token of its link (see "Share links"). Keep it in `public-routes`, and keep code that both kinds of page use in another folder: the build does not refuse an import of a private page. Make its address with `packagePublicHref` of `@tinycld/core/client/lib/org-routes`.
+
+**On native** the pages are screens of a stack, so "back" from a public page returns to the page before. The gate of a package is around each screen.
+
+**Addresses.** Users keep `/a/<package>` and `/p/<package>`. No code writes the address of a package as text. The build gives it, and `packageHref` or `packagePublicHref` reads it. One address changes: `/a/google-takeout-import` becomes `/a/gtakeout`.
 
 | Old | New |
 |---|---|
@@ -474,7 +483,7 @@ export default function WidgetsLayout() {
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature yet. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
-**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G33).
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame is not there yet.
 
 1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. A screen with a long virtual list has `isVirtualList` on the frame, and the list then scrolls itself and has its own padding and column, as `MembersScreen`: in the scroll view of the frame, each row would be in the page. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
@@ -1600,7 +1609,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
-- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
+- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. That is the address of the page, so the list of notifications opens it.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a client and server code that lists the rows load them whole.
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
@@ -3169,11 +3178,27 @@ registerStorageSources({ cron, hooks, jobs, log, reject }, [
 ])
 ```
 
+**A peer holds the bytes.** `collection` can be of a required peer, and then `package` is still the caller:
+
+```ts
+// `sprockets` is a required peer. A change of `used` there counts for `widgets`
+{ package: 'widgets', collection: 'sprockets/boxes', sizeField: 'used', ownerField: 'owner' },
+```
+
+A collection without the prefix `<package>/` is one of a peer, and it gets **no hook**. A hook runs in the writes of the peer: when it refused or failed, so did the write, and a mail server then refused an incoming mail. So:
+
+- A write of the peer is never refused by this limit.
+- Its bytes count only at the recount, which runs each hour (at minute 10) for a call with a source of a peer. Until then a counter can be too low or too high by the writes of the peer. A new installation also has its first number then.
+- The bytes count against the limits, so they can stop the writes of the packages with own sources.
+- After a delete in the peer, an own write can still get `storage_full` for up to 1 hour, although there is space. The space comes back at the next recount.
+
+All sources of one call have the same `package`. Core cannot check `package`: it must be the name of the calling package. A wrong name makes the recount of one package overwrite the counters of another. Ferrobase refuses a collection of a package that is no peer only when the recount reads it: the server starts, and the job fails with `collection_not_a_peer`. Only one package of the app may count a collection, its owner included: core does not check this, and with two, each byte counts two times. For the index of such a collection, see below.
+
 | Old | New |
 |---|---|
 | `quota.RegisterSources` | `registerStorageSources`, one call for each package with all its sources |
 | `Slug`, `Collection`, `SizeField`, `OwnerField` | `package`, `collection` (an address), `sizeField`, `ownerField` |
-| A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change |
+| A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change of an own collection. The recount counts a collection of a peer |
 | The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
 | `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
 | `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
@@ -3198,6 +3223,7 @@ files: collection({
 ```
 
 - **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`. The index `['owner', 'size']` is a must, and a source with no owner must have the index `['bytes']` (its `sizeField`). With an index of the owner only, the recount failed at 500,000 rows.
+- **A collection of a peer has the indexes of the peer.** A package cannot add one. A small collection needs none: the recount then reads each row. Measured on an idle development machine, with no index on the size field: rows of four short fields passed at 6,000,000 and failed at 8,000,000 (`hook_timeout`), and rows with 4,000 bytes of text passed at 1,000,000, which is the most that was measured. A busy machine fails earlier. For a collection that can have hundreds of thousands of rows, ask the peer for the index.
 - **The rules must control the owner.** Core counts the owner that the row names. A row with no owner counts only for the organization, and a row with the owner B counts for B. So a user who can choose the owner passes the own limit, or fills that of another user. The create rule makes the sender the owner. The update rule reads the old and the new row, so it also refuses another owner and null. When other users can also change the row (a shared file), a rule cannot do this alone: refuse a change of the owner in a `guard`, or in a `before` hook that tests `user !== null` and compares `record.owner` with `old.owner`.
 - **What the user sees.** The write fails, and the form shows the text at `sizeField`: "User storage limit exceeded: 4.0 GB used of 5.0 GB limit, 1.0 GB available but 2.0 GB requested". The text starts with "Organization" when that limit is passed, and that check is the first.
 - **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
@@ -3205,7 +3231,7 @@ files: collection({
 - **A counter stops at `Number.MAX_SAFE_INTEGER`** and logs the warning `quota.count`. With no limit, one user can reach it, and the writes of the others continue. With a limit, a full counter counts as over the limit.
 - **A full counter is not exact.** When the very large file is deleted, the counter is too low until the next recount, and a limit that is set in this time passes too much. To repair it at once, enqueue the recount: `jobs.enqueue('storage-recount', {})`.
 - **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
-- **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
+- **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC (each hour with a source of a peer, and then it sums all sources of the package), and corrects the counters. With only own sources it logs a warning (`quota.recount`) with the difference. With a source of a peer it logs no difference, because one is normal there. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
 - **The recount holds the only writer** while it sums, and a transaction ends after 1 s of CPU time or 3 s of clock. So it has one transaction for at most 99 users, and a last one for the total. It reads the ids of the users before that, with `idPagesOf`, and never their rows: a user can write a very large text in the own row. When one fails, the parts before it stay corrected, and the job runs again from there. A list of ids comes in parts, and a transaction ends with its part, so 5,000 users had 58 to 139 transactions. That is the most that was measured: the full job took 0.2 to 1 s, and one time 4.3 s on a busy machine. A run ends after 10 s. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
 
 | Rows | The total | The slowest part of 99 users | The full job |
@@ -3831,6 +3857,61 @@ export function SharedPhoto({ token }: { token: string }) {
 }
 ```
 
+### The signed-in visitor
+
+A person who opens a link can have a session of the app. `useShareVisitor` of `@tinycld/core/client/lib/share-visitor` says who this is. It is the one session hook of a public page: with no session it answers `anonymous`, and it needs no `DataProvider`.
+
+| `kind` | Meaning | The page of the link |
+|---|---|---|
+| `loading` | Not known yet | Wait: do not open the link yet |
+| `anonymous` | Nobody is signed in | Show the link |
+| `member` | An owner, admin or member with an own right on the target | Go to `href`, the page of the target in the app, with `useLandingRedirect` |
+| `guest` | A guest with an own right | Show the link, with the own `role` |
+| `visitor` | Signed in, with no own right | Show the link |
+
+A member with no own right must not go to the app: they would see nothing there. The package gives the route, which is **not** public, and reads the own right without the link:
+
+```ts
+import { shareVisitorKind } from '@tinycld/core/server/sharing/visitor'
+
+routes.post('/share/visitor', (request, ctx) => {
+    const { db } = ctx.admin
+    const { user } = ctx
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const check = async () => {
+        const { data } = openArgs.safeParse(await bodyOf(request))
+        return { link: await resolveShareLink(data?.token ?? '', findIn(db)) }
+    }
+    const server = { db, kv, client: ctx.client }
+    return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+        // The own right of your package. In the example, only the owner of the photo has one
+        const photo = await db.get('widgets/photos', link.target)
+        const role = photo?.owner === user.id ? 'owner' : null
+        return Response.json({ kind: shareVisitorKind(user, role), role })
+    })
+})
+```
+
+The page asks with `currentDb()?.fetch` of `@tinycld/core/client/lib/data`, because it has no `DataProvider`, and adds `href` for a `member`:
+
+```tsx
+function Visit({ token }: { token: string }) {
+    const visitor = useShareVisitor(() => askVisitor(token), token)
+    const target = visitor.kind === 'member' ? (visitor.href as Href | null) : null
+    // The first argument is the address of this page
+    useLandingRedirect(`${packagePublicHref('widgets')}/share/${token}`, target)
+    if (visitor.kind === 'loading' || target !== null) return <LoadingState />
+    return <SharedPhoto token={token} />
+}
+```
+
+The page of the link is a public page (`/p/widgets/...`). The `href` of a `member` is a page of the app, from `packageHref`.
+
+- The second argument is the token of the link: each link and each user has its own answer.
+- The hook asks only when a user is signed in. When the question fails, the answer is `visitor`, and the log gets one line: the page of the link shows nothing that the link does not give.
+- The request to this route goes as the user. Each other request of the page goes with the session of the link only.
+- A whole example is the fixture `tests/fixtures/packages/sharestub`.
+
 | Old | New |
 |---|---|
 | `useShareSession(token)` | `useShareSession({ address, token, enabled? })`, with the path of the route of the package. It gives `session`, `error` and `request` |
@@ -3840,7 +3921,7 @@ export function SharedPhoto({ token }: { token: string }) {
 | `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
 | `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session, for as long as the page is mounted, also for a signed-in user. Only a request that no hook makes reads `shareTokenHeaders()` |
 
-- **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
+- **The page is a public route** of the package (see "Route and link"). `tests/fixtures/packages/sharestub` is the example that runs.
 - **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
 - **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`. The path that your `renderedHtml` function gives must then be a public route that checks the session of the link.
 - **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
@@ -4113,6 +4194,18 @@ Run it in the root of the app: `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm
 | `denied`, `unseen`, `taken` | The three refusals: a rule, a row that the user cannot read, a unique index or an id |
 | `untilPasses(check)` | Waits for a check that passes only after work of the server, with no limit of its own |
 | `startWithJobs`, `settleJobs` | For a test with jobs: see "Tests with jobs" in "Cron to job" |
+| `makeFeatureApp(...directories)` | A copy of the app with core and these package directories only, for a test with a fixture package: see below |
+
+**A test with a fixture package.** Vitest links no fixture, so `startCoreServer` does not have one. Start a copy of the app with the feature and its fixture:
+
+```ts
+const own = resolve(import.meta.dirname, '..')
+const app = makeFeatureApp(own, join(own, 'tests/fixtures/packages/widgetsstub'))
+const server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
+// In `afterAll`: await server.stop(), then app.remove()
+```
+
+Each directory is a package with the name of the directory. The copy has no `tests/`, and an empty page in place of the shell. Give each required peer of the packages too.
 
 ## e2e helper
 
@@ -5285,6 +5378,27 @@ ferrobase-optional.d.ts
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
 - **A package whose name is an export of `ferrobase:server`** (such as `jobs` or `log`) gets no types for its collections from `ferrobase types` (G216). Write the type files with `node scripts/type-files.mjs`, which renames the binding in `server/ferrobase-env.d.ts`, as `check`, `e2e` and `lane.mjs` do; after `ferrobase types`, `dev` or a test server, run it again before `tsc`.
 
+### Fixture packages of a feature
+
+A feature that other packages use (a peer) can have packages of its own for its tests, in `packages/<name>/tests/fixtures/packages/<fixture>/`. `scripts/fixture-links.mjs` links each one to `packages/<fixture>`, as the fixtures of core (`docs/v1/test-harness.md`, "Stub packages"). So:
+
+- The name ends with `stub`, and no other fixture has it, also not one of core or of another feature.
+- It has the files of a feature: `package.json`, `manifest.ts`, and the two `tsconfig.json` of "Types of a feature".
+- In `packages/<name>/tests/tsconfig.json`, add `"fixtures/packages"` as the last entry of `exclude`. Without it, the project of the tests also compiles the fixtures, with the types of the feature and not those of each fixture, and in a new clone their generated files are not there.
+- Write `packages/<name>/tests/fixtures/tsconfig.json`: `{ "extends": "../../../../tsconfig.json" }`. The build of Ferrobase reads it for the `../../tsconfig.json` of a fixture.
+- Add each line of the `.gitignore` above a second time, after `tests/fixtures/packages/*/`, such as `tests/fixtures/packages/*/server/tsconfig.json`: `ferrobase types` writes these files into a linked fixture.
+- A fixture with a `schema.ts` has its migrations. To make one, link the fixtures and run `ferrobase migrate generate --package <fixture> --name <what>`.
+
+When they are linked:
+
+| Command | Linked fixtures |
+|---|---|
+| `pnpm run check` | All, in the step "tsc of the fixture packages" |
+| `pnpm run check --package <name>` | Those of the feature, in the same step |
+| `pnpm run e2e` with a spec of core | All, of core and of each feature in `packages/` |
+| `pnpm run e2e` with specs of features only | Those of these features |
+| Vitest | None: use `makeFeatureApp` of "Server test of a package" |
+
 ## Rules on the collections of a peer
 
 For a package whose rules must ask the same question as the rules of a required peer, such as "can this user read this part?". A schema file can import only `@ferrobase/client/schema` and the files of its own package, also when the peer exports the module (G211). So the package has a copy of the rules module of the peer.
@@ -5824,7 +5938,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the builder of the automation rules.** The same is true for one user on two devices. The builder takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). So a save puts back the old value of each field that another person changed since then, with no word. `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
-| "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
 | Files on the text editor, by hand in real browsers, because the tests make the events themselves. In an editor with `onImageDrop` and in one without: (1) Word on a Mac and on Windows, in Chrome and Safari: paste a text, a text with a picture, and only a picture. The text comes one time. A picture that does not come gives a message. (2) Excel: paste some cells. No image comes. (3) Safari, Firefox and Chrome: drag an image from another page to the editor. It comes one time, or goes to the zone. No message names a file that came (Firefox can give a file item with no file). (4) Each browser: move an image in the text. No upload starts. (5) Safari: copy an image of a page, and paste it. Then copy a text with pictures from a web page, and paste it. The text comes, and a message tells of the pictures that do not come. (6) Each browser: drag a PDF to an editor with no zone. The pointer refuses it, and the browser does not open it. (7) iPad: drag a file to the native editor. The app stays open, and a message names the file if a drop comes | Before the switch |
@@ -5857,7 +5970,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
 | Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |
-| The role of the visitor of a share link who is signed in: a guest or a member of the organization. It reads the shares of a document. The old hook is `legacy/core/lib/editor/use-share-visitor-role.tsx` | `drive` lane |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |

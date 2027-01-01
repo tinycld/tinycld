@@ -45,6 +45,11 @@ export interface UseDragGestureOptions {
     // Absent, web still ends a cancelled drag through onDragEnd and native
     // drops it silently, as before.
     onDragCancel?: (ctx: DragContext) => void
+    // Native only (web ignores it: the click stays, so use onPress there).
+    // The native drag takes the touch at its start, so a Pressable below the
+    // handle gets no press. Fires at the release when the drag did not engage,
+    // the gesture was not given up and the pointer stayed inside `threshold`.
+    onTap?: (ctx: DragContext) => void
     // Movement threshold in px before onDragStart fires. Defaults to 3.
     threshold?: number
     // If true, the hook measures the originating element on drag-start
