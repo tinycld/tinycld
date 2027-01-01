@@ -44,7 +44,7 @@ When a rule is over a limit, a message shows the limit and what your rule has. T
 
 ## What you can always use
 
-Each app that is installed can add triggers and actions. While an app is turned off, or you do not have access to it, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already. The list says so at each of these rules, and you can still change them. These triggers and actions are always there:
+Each app that is installed can add triggers and actions. While an app is turned off, or you do not have access to it, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already, with one exception: while you have no access to an app, your personal rules with its triggers do not run, and their history says why. The list says so at each of these rules, and you can still change them. These triggers and actions are always there:
 
 - **I'm mentioned in a comment:** starts when a comment [mentions](help://core:comments-and-mentions) you, in each app that has comments. An edit starts it only for a person whom the comment did not name before. Your own mention does not start it. In a rule of the organization, it starts for the mention of each person. The conditions can use the **Comment type** and the **Record**. They show internal names and ids. A rule of the organization also shows the id of a record that its admin cannot open.
 - **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.

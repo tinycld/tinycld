@@ -22,6 +22,8 @@ export interface PushPayload {
     tries?: Record<string, number>
     /** A run with this one was cut, so it has a job of its own. */
     isAfterCut?: boolean
+    /** As in the request of these notifications. Not in the row, because the user can change the row. */
+    dataPackage?: string
 }
 
 export const pushJob = (pkg: string) => `${pkg}.notify.push`
@@ -74,6 +76,7 @@ interface Run {
     until: number
     /** The run before this one, or the one that made this job, was cut. */
     isAfterCut: boolean
+    dataPackage: string | undefined
     /** The time for the sends ended. What has no result then is tried again. */
     isOver: boolean
     db: Db
@@ -169,7 +172,7 @@ async function sendOne(
     isLastTry: boolean,
     run: Run
 ): Promise<Result> {
-    const { until, db, server } = run
+    const { until, db, server, dataPackage } = run
     const { log } = server
     // A device that has the push stays in the row, whatever ends the others
     const end = async (state: PushState | null): Promise<Result> => {
@@ -198,7 +201,7 @@ async function sendOne(
     if ((isLastTry || run.isAfterCut) && !open.isSent) {
         await mark(id, { push_state: 'no_answer' }, run)
     }
-    const decisions = await decideFor(db, owner, { type, userIds: [user], record })
+    const decisions = await decideFor(db, owner, { type, userIds: [user], record, dataPackage })
     const decision = decisions.get(user)
     if (decision === 'unknown_kind') {
         const text = 'no package gives this type now, and the push does not go out'
@@ -238,7 +241,7 @@ async function sendOne(
 
 /** `attempt` is 1 for the first time that the job runs. */
 export async function sendPushes(
-    { ids, until, tries = {}, isAfterCut = false }: PushPayload,
+    { ids, until, tries = {}, isAfterCut = false, dataPackage }: PushPayload,
     attempt: number,
     db: Db,
     pkg: string,
@@ -275,7 +278,13 @@ export async function sendPushes(
         // One of them can cut each run, and nobody can tell which. So each one goes on in a job of its own
         const split = async () => {
             for (const id of open) {
-                const next = { ids: [id], until, tries: { [id]: tryOf(id) - 1 }, isAfterCut: true }
+                const next: PushPayload = {
+                    ids: [id],
+                    until,
+                    tries: { [id]: tryOf(id) - 1 },
+                    isAfterCut: true,
+                    ...(dataPackage !== undefined && { dataPackage }),
+                }
                 await jobs.enqueue(pushJob(pkg), next)
             }
         }
@@ -288,7 +297,14 @@ export async function sendPushes(
     const openOf = (id: string) => rows.get(id) ?? { isSent: false, devices: null }
     for (const id of open) owed.set(id, await readOwed(db, id, openOf(id)))
 
-    const run: Run = { until, isAfterCut: isAfterCut || isCut, isOver: false, db, server }
+    const run: Run = {
+        until,
+        isAfterCut: isAfterCut || isCut,
+        dataPackage,
+        isOver: false,
+        db,
+        server,
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     const limit = new Promise<Result>((_, reject) => {
         timer = setTimeout(() => {
@@ -322,6 +338,7 @@ export async function sendPushes(
             until,
             tries: Object.fromEntries(counts),
             isAfterCut: run.isAfterCut,
+            ...(dataPackage !== undefined && { dataPackage }),
         }
         await jobs.enqueue(pushJob(pkg), next, { delay: nextTurnMs() })
     } else if (again.length > 0) {

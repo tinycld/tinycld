@@ -111,7 +111,7 @@ async function refusalOfOwner(
     db: Db
 ): Promise<Requested | null> {
     if (rule.scope !== 'personal') return null
-    const actor = await ruleActor(db, rule)
+    const actor = await ruleActor(db, rule, rule.trigger_ref)
     if ('refused' in actor) return ended({ error: actor.refused })
     const seen = await entry.parts.server.db.as(actor).get(collection as Address, id)
     return seen === null ? refusedRun(NOT_FOR_RECORD) : null

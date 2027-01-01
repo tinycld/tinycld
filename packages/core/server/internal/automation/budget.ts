@@ -108,7 +108,7 @@ export async function sendOnce(
             if (!(await step.isOpen(tx))) return { is: 'ended' }
             if ((await kv.get(claimKey(step))) !== null) return { is: 'claimed' }
             // What comes before a send can take some seconds
-            const actor = await runActor(tx, step.rule, step.owner.id)
+            const actor = await runActor(tx, step.rule, step.owner.id, step.trigger.ref)
             if ('refused' in actor) throw new Error(actor.refused)
             const reached = await takePlaces(kv, hours, now)
             if (reached !== null) return { is: 'over', reached }
