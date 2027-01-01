@@ -4091,6 +4091,8 @@ test('two users', async ({ page, newMember, browser }) => {
 
 **Move in the app.** `navigateToPackage(page, name)`, `clickSidebarItem(page, label)`, `openSettings(page)`, `openSettingsItem(page, label, package)` and `openUserMenu(page)`. `openSettingsItem` with no `package` opens a screen of core. For a screen of a package, give the name of the package, because two screens can have the same label. They work at both widths, but on a phone the sidebar is a closed drawer: open it before `clickSidebarItem`. The specs of core use `navigateToPackage`, `packageScreen` and `openSettingsItem` with the fixture packages. `package-terms-blocked.spec.ts` uses `clickSidebarItem` at both widths, with the sidebar of `automationstub`.
 
+**A write that is held, refused or lost.** `holdWrites(page)`, called before the page loads the app, holds each write after `start()` until `accept()`, `refuse(code)`, `loseAnswer()` (the server saves it) or `loseWrite()`. Use it for a refusal that no user can cause, or to prove that a second save after a lost answer makes no second record. `watchSaves(page)` lists the writes that the server accepted.
+
 **A phone.** Run a flow at 390 × 844 when the phone draws other components (tabs, drawers, cards, sheets) or uses other logic. A phone run of the same code is a duplicate.
 
 ```ts
