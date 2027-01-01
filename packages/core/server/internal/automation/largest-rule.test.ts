@@ -38,7 +38,8 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 // The largest rule that a save takes, with the real limit of time of a hook. The test proves no margin for a machine that
-// is slower than the one that runs it (G120). A rule above the limits comes only from raw SQL.
+// is slower than the one that runs it: most of the time is in our own hook. A rule above the limits comes only from raw
+// SQL.
 
 // Each action with params that it declares: a save refuses each other one
 const PARAMS = Array.from({ length: 21 }, (_, index) => `p${index}`)
@@ -219,8 +220,8 @@ async function removeUser({ id, connection }: SignedInClient, to?: SignedInClien
     return answer.packages.core
 }
 
-// Else a change of the name of the line would make `inTime` pass each write. Server code does the write, because the
-// client would send it again. `inTime` counts only the lines of its own writes, so the other tests do not see this one
+// Else a change of the name of the line would make `inTime` pass each write. Server code does the write, which gets the
+// code of the refusal back. `inTime` counts only the lines of its own writes, so the other tests do not see this one
 test('`inTime` sees a hook that runs out of time', async () => {
     const linesOfLabels = () => linesOf(logs, 'hook_timeout', 'collection="core/labels"')
     expect(linesOfLabels()).toEqual([])

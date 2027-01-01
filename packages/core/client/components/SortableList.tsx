@@ -95,38 +95,40 @@ export function SortableList<T>({
         }
     }
 
+    const rows = sortable.data.map((item, index) => (
+        <SortableItem
+            // Not drax's stableKeyExtractor (`__drax_${index}`): an index key
+            // hands a row's state, such as an open menu, to the next item.
+            key={keyExtractor(item, index)}
+            sortable={sortable}
+            index={index}
+            dragHandle
+            fixed={moves.isFixed(item, index)}
+            // Drax makes each row a slider ("Item 1 of 3") that a long press moves.
+            // It has no such action, so a screen reader would offer a false one.
+            accessibilityRole={undefined}
+            accessibilityHint={undefined}
+            role="group"
+            accessibilityLabel={labelOf(item)}
+            // The events of the row: `onDragEnd` of the list does not come after a
+            // release outside the list
+            onDragStart={() => moves.startDrag(keyExtractor(item, index))}
+            onSnapEnd={moves.endDrag}
+        >
+            {/* Inside the item: the hover copy has only the children of the item */}
+            <SortableRowContext value={rowOf(item, index)}>
+                {renderItem({ item, index })}
+            </SortableRowContext>
+        </SortableItem>
+    ))
+
     return (
         <SortableContainer sortable={sortable} scrollRef={scrollRef}>
             {/* Not a `ScrollView` with no scroll: Android then gives no hover to its rows, and TalkBack does not find
                 them by touch. Drax only measures and scrolls this view, and this list never scrolls. The classes are the
                 styles of a `ScrollView`: its size in a flex parent, and on web no page scroll from a finger on a row */}
             <View ref={scrollRef} className="grow shrink web:overflow-hidden web:touch-none">
-                {sortable.data.map((item, index) => (
-                    <SortableItem
-                        // Not drax's stableKeyExtractor (`__drax_${index}`): an index key
-                        // hands a row's state, such as an open menu, to the next item.
-                        key={keyExtractor(item, index)}
-                        sortable={sortable}
-                        index={index}
-                        dragHandle
-                        fixed={moves.isFixed(item, index)}
-                        // Drax makes each row a slider ("Item 1 of 3") that a long press moves.
-                        // It has no such action, so a screen reader would offer a false one.
-                        accessibilityRole={undefined}
-                        accessibilityHint={undefined}
-                        role="group"
-                        accessibilityLabel={labelOf(item)}
-                        // The events of the row: `onDragEnd` of the list does not come after a
-                        // release outside the list
-                        onDragStart={() => moves.startDrag(keyExtractor(item, index))}
-                        onSnapEnd={moves.endDrag}
-                    >
-                        {/* Inside the item: the hover copy has only the children of the item */}
-                        <SortableRowContext value={rowOf(item, index)}>
-                            {renderItem({ item, index })}
-                        </SortableRowContext>
-                    </SortableItem>
-                ))}
+                {rows}
             </View>
             <Announcement {...moves.announcement} />
         </SortableContainer>

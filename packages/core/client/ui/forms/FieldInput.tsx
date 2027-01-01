@@ -60,6 +60,8 @@ export interface FieldInputProps {
     /** Create mode on a page with no session: hold picked files until submit. */
     pendingFiles?: boolean
     isInvalid?: boolean
+    /** The form requires a value now: by the field, or by a rule. */
+    isRequired?: boolean
     /** The ids of the error and the note that the cell shows now, for a screen reader. */
     errorId?: string
 }
@@ -128,17 +130,18 @@ function CheckboxRows({
     isInvalid: boolean
     errorId?: string
 }) {
+    const rows = options.map(o => (
+        <CheckboxRow
+            key={o.value}
+            option={o}
+            isChecked={selected.includes(o.value)}
+            onToggle={onToggle}
+            disabled={disabled}
+        />
+    ))
     return (
         <View testID={testID} {...groupA11y(label, isInvalid, errorId)}>
-            {options.map(o => (
-                <CheckboxRow
-                    key={o.value}
-                    option={o}
-                    isChecked={selected.includes(o.value)}
-                    onToggle={onToggle}
-                    disabled={disabled}
-                />
-            ))}
+            {rows}
         </View>
     )
 }
@@ -254,7 +257,8 @@ export function rendersOwnLabel(
 }
 
 function labelsOf(value: unknown, opts: { value: string; label: string }[]): string {
-    const chosen = Array.isArray(value) ? value : value ? [value] : []
+    const single = value ? [value] : []
+    const chosen = Array.isArray(value) ? value : single
     return chosen.map(v => opts.find(o => o.value === v)?.label ?? String(v)).join(', ')
 }
 

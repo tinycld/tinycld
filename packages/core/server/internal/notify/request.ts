@@ -23,7 +23,8 @@ export interface NotificationRequest {
     details?: Record<string, string | number | boolean | null>
 }
 
-// A write gives the whole row back to the job. A row that does not fit in its memory ends the job (G121).
+// A client loads whole rows, and so does server code that lists them: a row that does not fit in the memory of a call
+// ends it.
 export const MAX_DETAILS_BYTES = 8 * 1024
 export const MAX_RECORD_PART = 200
 

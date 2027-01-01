@@ -5,6 +5,7 @@ import {
     AuditFilters,
 } from '@tinycld/core/client/internal/components/settings/audit/AuditFilters'
 import { AuditRow } from '@tinycld/core/client/internal/components/settings/audit/AuditRow'
+import { AuditTime } from '@tinycld/core/client/internal/components/settings/audit/AuditTime'
 import { MoreButton } from '@tinycld/core/client/internal/components/settings/audit/log-parts'
 import {
     LoadFailure,
@@ -74,7 +75,12 @@ function FilteredLog({ onRetry, ...filters }: FilteredLogProps) {
         <Entries
             log={log}
             labelOfType={facets.labelOfType}
-            header={<AuditFilters {...filters} {...facets} />}
+            header={
+                <View>
+                    <AuditTime />
+                    <AuditFilters {...filters} {...facets} />
+                </View>
+            }
             isFiltered={search !== null || Object.values(choices).some(value => value !== null)}
             onRetry={retry}
             onShowBefore={before => onChoose({ ...choices, before })}

@@ -116,6 +116,7 @@ function store(db: Db, delivery: Delivery): Promise<boolean> {
         // A transaction holds the only writer, so no other request can add the row after this
         const [known] = await tx.find('core/webhook_deliveries', {
             where: { source: { _eq: source }, delivery_id: { _eq: delivery_id } },
+            fields: ['id'],
             limit: 1,
         })
         if (known !== undefined) return false

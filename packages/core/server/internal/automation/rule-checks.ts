@@ -151,6 +151,29 @@ function isOfType(
     }
 }
 
+interface Declared {
+    byKey: ReadonlyMap<string, ParamDef>
+    required: readonly string[]
+}
+
+const declaredParams = new WeakMap<ActionDef, Declared>()
+
+/** The params of an action by key. A rule can have the same action 100 times, and the hook of a save has little time. */
+function declaredOf(schema: SchemaShape, action: ActionDef): Declared {
+    const known = declaredParams.get(action)
+    if (known) return known
+    const params: readonly ParamDef[] = action.params ?? []
+    const isRequired = (param: ParamDef) =>
+        ('required' in param && param.required === true) ||
+        targetOf(schema, action, param) !== undefined
+    const declared = {
+        byKey: new Map(params.map(param => [param.key, param])),
+        required: params.filter(isRequired).map(param => param.key),
+    }
+    declaredParams.set(action, declared)
+    return declared
+}
+
 /** `stored` is the action with the same `uid` in the stored rule. */
 export function checkAction(
     { ref, params }: RuleActionItem,
@@ -160,28 +183,28 @@ export function checkAction(
     const found = findAction(ref)
     if (!found) throw refusal('unknown_action', 'This action is not available.', `${at}.ref`)
     const { entry, action } = found
-    const declared = action.params ?? []
+    const { byKey, required } = declaredOf(entry.parts.schema, action)
     // A param that an update of a package removed stays: the builder cannot show it, so it must not stop an edit.
     // Only with its stored value: another one has no check, and could be a secret that would stay in the rule.
     const kept = stored?.ref === ref ? stored.params : {}
-    const unknown = Object.keys(params).find(
-        key =>
-            !declared.some(param => param.key === key) &&
-            ownValue(kept, key) !== ownValue(params, key)
+    const keys = Object.keys(params)
+    const unknown = keys.find(
+        key => !byKey.has(key) && ownValue(kept, key) !== ownValue(params, key)
     )
     if (unknown !== undefined) {
         throw refusal('unknown_param', 'The action has no such value.', `${at}.params.${unknown}`)
     }
-    for (const param of declared) {
-        const isRequired =
-            ('required' in param && param.required === true) ||
-            targetOf(entry.parts.schema, action, param) !== undefined
-        const value = ownValue(params, param.key)
-        const field = `${at}.params.${param.key}`
-        if (isRequired && String(value ?? '').trim() === '') {
-            throw refusal('param_required', 'Enter a value.', field)
+    for (const key of required) {
+        if (String(ownValue(params, key) ?? '').trim() === '') {
+            throw refusal('param_required', 'Enter a value.', `${at}.params.${key}`)
         }
+    }
+    for (const key of keys) {
+        const value = params[key]
         if (value === undefined || value === '') continue
+        const param = byKey.get(key)
+        if (param === undefined) continue
+        const field = `${at}.params.${key}`
         const check = ownValue(ownValue(entry.sends, action.id)?.checks, param.key)
         const checked = check?.safeParse(String(value))
         if (checked?.success === false) {

@@ -13,7 +13,7 @@ import {
     WRITE_IN_TOTAL,
 } from './draft'
 
-// bind.go writeIn: the builder refuses what the engine refuses of a write-in column.
+// The builder refuses what the engine refuses of a write-in column.
 const countSheet: ReportSpec = {
     version: CURRENT_SPEC_VERSION,
     source: SALES_KEY,

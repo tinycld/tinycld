@@ -7,7 +7,7 @@ import { type SignedInClient, testClients } from '@tinycld/core/server/internal/
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { linesOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
-    isLimitOfTime,
+    isLoggedLimitOfTime,
     settleJobs,
     startWithJobs,
     type TestServer,
@@ -108,13 +108,13 @@ async function prune() {
     for (const wait of ROUND_WAITS) {
         const added = failures().slice(known)
         known += added.length
-        if (!added.some(isLimitOfTime)) break
+        if (!added.some(isLoggedLimitOfTime)) break
         await server.clock.advance(wait)
         await settleJobs(server)
     }
     return failures()
         .slice(first)
-        .filter(line => !isLimitOfTime(line))
+        .filter(line => !isLoggedLimitOfTime(line))
 }
 
 beforeEach(() => {

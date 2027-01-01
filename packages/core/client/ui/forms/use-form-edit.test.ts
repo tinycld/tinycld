@@ -367,7 +367,7 @@ describe('useFormEdit', () => {
         expect(accepted?.columns).toEqual({ amount: 3 })
     })
     it('keeps a value of a kind whose input is not available yet', async () => {
-        const kinds = ['user', 'richtext', 'markdown', 'file'] as const
+        const kinds = ['richtext', 'markdown', 'file'] as const
         const later = {
             id: 'f3',
             definition: definitionSchema.parse({
@@ -378,7 +378,7 @@ describe('useFormEdit', () => {
                 ],
             }),
         }
-        const kept = { a_user: 'u1', a_richtext: '<p>x</p>', a_markdown: '# x', a_file: 'x.pdf' }
+        const kept = { a_richtext: '<p>x</p>', a_markdown: '# x', a_file: 'x.pdf' }
         const stored = { ...record, form: 'f3', fields: { ...record.fields, ...kept } }
         const choices = { forms: [later], defaultForm: later, isReady: true }
         const { result } = renderHook(() => useWidgetEdit(host, stored, ctx, choices))

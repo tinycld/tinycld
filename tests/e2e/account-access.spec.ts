@@ -119,9 +119,9 @@ test('the dialog says how many report drafts the delete removes', async ({
     server,
     newMember,
 }) => {
-    // No screen makes a report yet, so the route of `notestub` does it, as the user
     const { email, password } = await newMember()
     const user = await server.signInAs(email)
+    // raw write: no screen makes a report yet, so the route of `notestub` does it, as the user
     for (const title of ['First draft', 'Second draft']) {
         const body = JSON.stringify({ title, published: false })
         const { status } = await user.fetch('/api/notestub/reports', { method: 'POST', body })
@@ -266,6 +266,8 @@ test('the connection that comes back tells that the account is probably deleted'
     newMember,
 }) => {
     const account = await newMember()
+    // The app waits longer between its tries at each failure, and the test does not
+    await page.clock.install()
     const server = await serverSwitch(page)
     await page.route(OWN_ACCOUNT, async route => {
         if (!isDelete(route)) return route.fallback()
@@ -278,5 +280,9 @@ test('the connection that comes back tells that the account is probably deleted'
     await confirmButton(page).click()
     await expect(refusal(page)).toContainText('it is not known')
     await server.stop()
-    await expect(notice(page)).toHaveText(PROBABLY_DELETED)
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(notice(page)).toHaveText(PROBABLY_DELETED, { timeout: 500 })
+    }).toPass()
 })

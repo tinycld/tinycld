@@ -20,15 +20,22 @@ function fitBody(body: string, room: number) {
     return ''
 }
 
-/** The push of a notification. The user can change the row before it, so each value is checked again. */
-export function pushMessage({ id, user, title, body, path }: PushedRow): PushSendOptions {
+/**
+ * The push of a notification, to all devices of its user, or only to `devices`. The user can change the row before it,
+ * so each value is checked again.
+ */
+export function pushMessage(
+    { id, user, title, body, path }: PushedRow,
+    devices: string[] | null = null
+): PushSendOptions {
     const page = safePath(path ?? null)
     const message = {
-        users: [user],
+        ...(devices === null ? { users: [user] } : { devices }),
         // The push service refuses a control character in a title
         title: fitText(title, TITLE).replace(/[\n\t]/g, ' '),
-        // A second send for the same notification replaces the first one on the phone
-        collapseKey: id,
+        // A second send for the same notification replaces the first one on the phone, also when that one shows. No
+        // `collapseKey` beside it: a service keeps only four keys of those for a phone that is off, and then drops pushes
+        tag: id,
         // Without it, an iPhone is silent
         sound: 'default',
         // The name `notification` is refused: a push service has its own field with this name

@@ -4,9 +4,9 @@ import { type ScopeOwner, useShortcutScope } from '@tinycld/core/client/lib/shor
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { ReactNode } from 'react'
 import { Platform, View } from 'react-native'
-import type { ReportViewModel } from '../hooks/useReportView'
-import type { RowDrill } from '../hooks/useRowLinks'
-import { shownRunKey, type TableLayout, useTableLayout } from '../hooks/useTableLayout'
+import type { ReportViewModel } from '../hooks/use-report-view'
+import type { RowDrill } from '../hooks/use-row-links'
+import { shownRunKey, type TableLayout, useTableLayout } from '../hooks/use-table-layout'
 import { layoutNoticeOf } from '../lib/notices'
 import { TOO_LARGE_TO_RUN } from '../lib/run-client'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
@@ -18,6 +18,7 @@ import { ReportDocumentHeader } from './ReportDocumentHeader'
 import { ReportHeader } from './ReportHeader'
 import { ReportManualBand } from './ReportManualBand'
 import { ReportNotices } from './ReportNotices'
+import { ReportRefreshFailed } from './ReportRefreshFailed'
 import { EmptyBody, LoadingBody, ProblemsBody } from './ReportStates'
 import { ReportTable } from './ReportTable'
 
@@ -242,6 +243,7 @@ function ReportTop({
             />
             <ReportControls model={model} isSortMenuShown={isSortMenuShown} />
             <ReportManualBand run={model.run} scopeOwner={refreshScope} />
+            <ReportRefreshFailed run={model.run} />
             <ReportNotices
                 notices={model.notices}
                 layoutNotice={layoutNotice}

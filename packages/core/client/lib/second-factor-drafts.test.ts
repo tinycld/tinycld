@@ -57,12 +57,6 @@ vi.mock('@tinycld/core/client/internal/lib/token-storage', () => ({
     },
 }))
 
-// The phone also has its own way to renew a session
-vi.mock(
-    '@tinycld/core/client/internal/lib/session-fetch',
-    () => import('@tinycld/core/client/internal/lib/session-fetch.native')
-)
-
 beforeEach(() => {
     localStorage.clear()
     keyStore.tokens.clear()

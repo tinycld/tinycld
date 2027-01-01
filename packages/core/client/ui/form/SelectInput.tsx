@@ -2,7 +2,7 @@ import { describedBy, invalidA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { ChevronDown } from 'lucide-react-native'
-import { Fragment, useCallback, useId, useRef } from 'react'
+import { Fragment, useCallback, useId, useRef, useState } from 'react'
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { Pressable, Text, View, type ViewInstance, type ViewProps } from 'react-native'
 import type { SelectOption } from './ButtonGroup'
@@ -77,6 +77,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
         hideError,
     })
     const ownErrorId = useId()
+    const [isOpen, setOpen] = useState(false)
     const hasError = !!error
     const shown = options.find(option => option.value === field.value)?.label ?? placeholder
 
@@ -99,10 +100,11 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
 
     const menuRows = selectSections(options).map((run, index) => {
         const key = `run-${index}`
-        if (run.label === null) return <Fragment key={key}>{run.options.map(itemOf)}</Fragment>
+        const items = run.options.map(itemOf)
+        if (run.label === null) return <Fragment key={key}>{items}</Fragment>
         return (
             <Menu.Section key={key} label={run.label}>
-                {run.options.map(itemOf)}
+                {items}
             </Menu.Section>
         )
     })
@@ -112,7 +114,10 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             ref={triggerRef}
             className={`flex-row items-center justify-between gap-2 border rounded-md px-3 ${hasError ? 'border-danger' : 'border-border'}`}
             style={{ minHeight: 44 }}
+            accessibilityRole="button"
             accessibilityLabel={`${label}: ${shown}`}
+            aria-haspopup="menu"
+            aria-expanded={isOpen}
             disabled={disabled}
             aria-disabled={disabled}
             accessibilityState={{ disabled }}
@@ -132,7 +137,7 @@ export function SelectInput<T extends FieldValues = Record<string, unknown>>({
             {label && !hideLabel ? (
                 <Text className="text-sm font-semibold text-foreground">{label}</Text>
             ) : null}
-            <Menu presentation="popover" trigger={trigger}>
+            <Menu presentation="popover" trigger={trigger} onOpenChange={setOpen}>
                 {menuRows}
             </Menu>
             {hint && !hasError ? (

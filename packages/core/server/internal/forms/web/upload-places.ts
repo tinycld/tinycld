@@ -18,13 +18,13 @@ async function takeOne(prefix: string, count: number) {
 
 /**
  * The places of one upload of the form, or null when there is none: one of the form and, with a known network, one of
- * the network on the form, so that one network cannot hold all places of the form. The network is only in the key of this
- * limit, which goes away with the upload. `free` gives them back at the end of the upload.
+ * the network on all forms together. The network is only in the key of this limit, which goes away with the upload.
+ * `free` gives them back at the end of the upload.
  */
 export async function takePlaces(client: RouteContext<true>['client'], publication: string) {
     let ofNetwork: string | null = null
     if (client !== null) {
-        const prefix = `forms.uploading-from:${publication}:${client.network}`
+        const prefix = `forms.uploading-from:${client.network}`
         ofNetwork = await takeOne(prefix, UPLOADS_AT_ONCE_OF_NETWORK)
         if (ofNetwork === null) return null
     }

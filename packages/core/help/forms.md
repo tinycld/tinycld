@@ -31,7 +31,7 @@ A text or a long text with no maximum length can have at most 10,000 characters.
 
 A record keeps the values of fields that its form does not have now: of an earlier form of the record, or of a field that you removed. These values count too. When they take the most, the message names the field. To make such a value smaller, give the record a form that has the field, change the value there, and then go back to the other form.
 
-A form can be at most 32 KB. This is enough for about 200 fields. When a form is larger, **Save** names the field or the rules that take the most. Make them smaller, or make a second form.
+A form can be at most 32 KB. This is enough for about 200 fields. When a form is larger, **Save** names the field or the rules that take the most. Make them smaller, or make a second form. All parts of a form together (pages, fields, options, rules and the parts of formulas) can be at most 2,000. When there are more, **Save** says so.
 
 If someone else saves the form while you edit it, the editor keeps your changes and says so. **Reload** drops your changes and shows their version.
 
@@ -43,7 +43,7 @@ In the phone app, **More**, then **Settings** also asks nothing, because it keep
 
 A form has the **built-in fields** of its record and the **custom fields** that you add. You can rename, move, hide or give a default to a built-in field, but you cannot delete it. You cannot hide a field that the record requires or locks.
 
-A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a file, a **table** or a **calculated value**. The feature of a record can offer fewer kinds. It offers **File** only when it can keep files.
+A custom field can be text, long text, a number, a date, a toggle, a choice list, a checklist, a person, a file, a **table** or a **calculated value**. The feature of a record can offer fewer kinds. It offers **File** only when it can keep files. A web form has no person field and no person column, so a visitor never sees the names of members.
 
 A file that you add to a record that exists, or remove from it, is saved at once, also when you do not select **Save**. A file that you choose for a new record is saved with the record. You cannot remove the last file of a required field: add the new one first, or for a field with one file, choose a new one.
 
@@ -53,13 +53,23 @@ The key of a field is set when you make it and never changes, so a new label kee
 
 A field with **Hidden** on is not shown until a rule shows it. A web form sends its default, or the value that a rule sets. A choice list sends nothing while a rule takes that value out of its options. A hidden value is not secret: a visitor with technical knowledge can read it and change it. A field that a rule hides sends nothing, and the rules and formulas of the web form read it as empty. When the field shows again, its value comes back.
 
+## Persons
+
+To add a person field, select **Add field**, then **Person** under **People**. Turn on **Allow several people** for a list. The default can be **Current user** (only for one person) or none.
+
+To choose a person, select the button, then type a part of the name or email, and select the person. To remove the choice of one person, select **None**. A required field has no **None**. For a list, select **Add person**, and remove a person with the button beside the name.
+
+The list does not offer a person who is disabled or deleted. A record still shows the name of a person who left, and you can save it.
+
+In a rule, "is" and a person compares with that one person.
+
 ## Table columns
 
 To add a table or a calculated value, select **Add field**, then **Table** or **Calculated value** under **Tables and totals**. A new table has one text column, Item. A new calculated value starts at 0.
 
 Select a table to see **Columns** in its panel:
 
-- To add a column, select **Add column**, its kind (Text, Number, Toggle, Date, Choice list or Calculated), then type its name. Formulas use this name, and you cannot change the kind later.
+- To add a column, select **Add column**, its kind (Text, Number, Toggle, Date, Choice list, Person or Calculated), then type its name. A person cell holds one person. Formulas use this name, and you cannot change the kind later.
 - To change a column, select its name. You can set **Label**, **Required** and **Hidden**. A number column also has **Minimum** and **Maximum**, a text column **Maximum length**, and a choice list its **Options**.
 - To move or remove a column, use the arrow buttons or the remove button. A table always keeps one column.
 

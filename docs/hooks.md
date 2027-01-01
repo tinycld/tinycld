@@ -1,5 +1,7 @@
 # Server-side extensions: package Go + TS hooks
 
+> **This file describes the old stack of `main`. Do not follow it on `v1`.** Use `CLAUDE.md`, `CONVERSION.md` and `docs/v1/`.
+
 A feature package extends the PocketBase server in two complementary ways:
 
 - **Go** — the package ships its own Go module (`server/`, declared by the

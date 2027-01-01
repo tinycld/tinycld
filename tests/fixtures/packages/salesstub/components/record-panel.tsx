@@ -1,4 +1,4 @@
-import { usePanelTitle } from '@tinycld/core/client/reports/hooks/usePanelTitle'
+import { usePanelTitle } from '@tinycld/core/client/reports/hooks/use-panel-title'
 import { Text, View } from 'react-native'
 
 // The record that a row of "Stub sales by time" opens. The report screen shows it beside the report through the slot

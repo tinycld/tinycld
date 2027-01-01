@@ -138,7 +138,7 @@ test('a save writes only what its admin changed, after both saved', async ({ pag
     await openPublishTab(page)
     await savePublication(page)
     const other = await page.context().newPage()
-    // The one legitimate goto: the first load of a new tab
+    // full load: the first load of a second tab
     await other.goto(page.url())
     await other.getByTestId('form-tab-publish').click()
 

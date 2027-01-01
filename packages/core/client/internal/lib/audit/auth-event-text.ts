@@ -10,6 +10,8 @@ const NAMES: Record<AuthEventName, string> = {
     sign_out: 'Signed out',
     'sign_out.all': 'Signed out everywhere',
     'session.reuse': 'An old session key was used again',
+    'session.reissue': 'Sign-in renewed again after a lost answer',
+    'session.late_refresh': 'Sign-in renewed late',
     'session.expired': 'Session ended',
     'password.changed': 'Password changed',
     'password.reset': 'Password reset',
@@ -59,7 +61,7 @@ const NAMES: Record<AuthEventName, string> = {
     'operator.grant.revoked': 'Permission for a server change revoked',
     'operator.settings.set': 'Server setting changed',
     'operator.settings.removed': 'Server setting removed',
-    'operator.settings.api_token_step_up': 'Step-up rule for API tokens changed',
+    'operator.settings.api_token_step_up': 'Rule for server changes with API tokens changed',
     'operator.secrets.set': 'Server secret set',
     'operator.secrets.removed': 'Server secret removed',
     'operator.mfa.set': 'Two-step verification requirement changed',
@@ -75,6 +77,9 @@ export const eventName = (event: string): string =>
     Object.hasOwn(NAMES, event) ? NAMES[event as AuthEventName] : wordsOf(event)
 
 const FACTS = ['name', 'role', 'email', 'method', 'protocol', 'reason'] as const
+
+/** The facts whose value is a word of the server, such as `recovery_code`. A name and an email stay as they are. */
+const CODES = new Set<string>(['role', 'method', 'protocol', 'reason'])
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
@@ -115,7 +120,8 @@ export function eventFacts({ detail }: Pick<EventRow, 'detail'>): string | null 
     if (!isRecord(detail)) return null
     const facts = FACTS.flatMap(key => {
         const value = detail[key]
-        return isText(value) ? [`${wordsOf(key)}: ${value.replaceAll('_', ' ')}`] : []
+        if (!isText(value)) return []
+        return [`${wordsOf(key)}: ${CODES.has(key) ? value.replaceAll('_', ' ') : value}`]
     })
     const count = typeof detail.count === 'number' ? [`Count: ${detail.count}`] : []
     const refused = REFUSED.has(String(detail.outcome)) ? ['Refused'] : []

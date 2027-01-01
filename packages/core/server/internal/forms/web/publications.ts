@@ -23,10 +23,15 @@ import type { FormDefinition } from '@tinycld/core/shared/lib/forms/definition'
 import type { z } from 'zod'
 
 type Publication = Rec<'core/form_publications'>
+/** What a public route needs of a publication. */
+type LiveRow = Pick<
+    Publication,
+    'id' | 'form' | 'enabled' | 'confirmation' | 'require_pow' | 'max_upload_mb'
+>
 type Row = Record<string, unknown>
 
 export interface LivePublication {
-    publication: Publication
+    publication: LiveRow
     form: Rec<'core/forms'>
     definition: FormDefinition
 }
@@ -197,6 +202,7 @@ export async function livePublication(db: ReadDb, token: string): Promise<LivePu
     if (token === '') return null
     const [publication] = await db.find('core/form_publications', {
         where: { token: { _eq: token } },
+        fields: ['form', 'enabled', 'confirmation', 'require_pow', 'max_upload_mb'],
         limit: 1,
     })
     if (publication === undefined || !publication.enabled) return null

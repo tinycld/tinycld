@@ -16,6 +16,7 @@ export const COLUMN_KIND_LABELS: Record<TableColumnKind, string> = {
     toggle: 'Toggle',
     date: 'Date',
     select: 'Choice list',
+    user: 'Person',
     computed: 'Calculated',
 }
 

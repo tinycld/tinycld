@@ -18,7 +18,7 @@ import {
     Text,
     View,
 } from 'react-native'
-import { type OptionsSource, useParamOptions } from '../hooks/useParamOptions'
+import { type OptionsSource, useParamOptions } from '../hooks/use-param-options'
 import { isNearEnd } from '../lib/near-end'
 import {
     hasOptionGroups,
@@ -56,7 +56,7 @@ function AllOfGroup({
 }) {
     if (!isVisible) return null
     const tone = isPicked ? 'border-primary bg-primary' : 'border-border bg-transparent'
-    const textTone = isPicked ? 'text-primary-foreground' : 'text-primary'
+    const textTone = isPicked ? 'text-primary-foreground' : 'text-link'
     return (
         <PressableChoice
             testID={`report-filter-group-${value}`}

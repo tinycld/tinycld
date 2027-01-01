@@ -4,7 +4,7 @@ import type schema from '../schema'
 
 export type Order = FerrobaseRow<typeof schema.orders>
 type Line = FerrobaseRow<typeof schema.order_lines>
-type LineFields = Pick<Line, 'kind' | 'note' | 'item' | 'qty' | 'rate' | 'position'>
+type LineFields = Pick<Line, 'kind' | 'note' | 'item' | 'qty' | 'rate' | 'who' | 'position'>
 
 // The amount is not here: the server computes it
 export const lineMapper: TableRowMapper<Line, LineFields> = {
@@ -14,6 +14,7 @@ export const lineMapper: TableRowMapper<Line, LineFields> = {
         item: line.item,
         qty: line.qty,
         rate: line.rate,
+        who: line.who,
     }),
     positionOf: line => line.position,
     toRecord: (row, position) => ({
@@ -22,6 +23,7 @@ export const lineMapper: TableRowMapper<Line, LineFields> = {
         item: typeof row.item === 'string' ? row.item : null,
         qty: typeof row.qty === 'number' ? row.qty : null,
         rate: typeof row.rate === 'number' ? row.rate : null,
+        who: typeof row.who === 'string' && row.who !== '' ? row.who : null,
         position,
     }),
 }

@@ -56,24 +56,21 @@ function RightActions({
     onActionPress: (action: SwipeAction) => void
 }) {
     const iconColor = useThemeColor('primary-foreground')
-    return (
-        <View className="flex-row">
-            {actions.map(action => (
-                <Pressable
-                    key={action.label}
-                    className="w-[72px] justify-center items-center gap-1"
-                    style={{ backgroundColor: action.backgroundColor }}
-                    accessibilityRole="button"
-                    onPress={() => onActionPress(action)}
-                >
-                    <action.icon size={20} color={iconColor} />
-                    <Text className="text-primary-foreground text-[10px] font-semibold">
-                        {action.label}
-                    </Text>
-                </Pressable>
-            ))}
-        </View>
-    )
+    const buttons = actions.map(action => (
+        <Pressable
+            key={action.label}
+            className="w-[72px] justify-center items-center gap-1"
+            style={{ backgroundColor: action.backgroundColor }}
+            accessibilityRole="button"
+            onPress={() => onActionPress(action)}
+        >
+            <action.icon size={20} color={iconColor} />
+            <Text className="text-primary-foreground text-[10px] font-semibold">
+                {action.label}
+            </Text>
+        </Pressable>
+    ))
+    return <View className="flex-row">{buttons}</View>
 }
 
 function NativeSwipeableRow({

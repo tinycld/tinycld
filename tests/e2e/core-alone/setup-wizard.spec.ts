@@ -70,11 +70,13 @@ test('a new organization is set up, left and opened again', async ({ page, start
     await login(page, { startAt: `${server.url}/`, landed: setupDone(page) })
     await openAppFromSetup(page)
     await expect.poll(() => saves.at(-1)).toContain('completedAt')
+    // full load: a new load of the second server shows that the steps stay closed
     await page.goto(`${server.url}/a`)
     await expect(page.getByTestId('settings-index')).toBeVisible()
     await expect(anySetupStep(page)).toHaveCount(0)
 })
 
+// full load: the start of a second server after a save is the subject
 test('a logo that is saved first does not end the setup', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     const saves = watchSaves(page)
@@ -89,6 +91,7 @@ test('a logo that is saved first does not end the setup', async ({ page, startSe
     await expectSetupStep(page, WORKSPACE)
 })
 
+// full load: a second tab on a second server, and the typed address of a step
 test('a tab that is behind does not open the steps again', async ({ page, startSecondServer }) => {
     const server = await startSecondServer()
     await openSetup(page, server)
@@ -125,6 +128,7 @@ test('a member never gets the steps', async ({ page, newMember }) => {
     await loginAs(page, email, password, { startAt: '/' })
     await expect(page.getByTestId('settings-index')).toBeVisible()
     expect(await hasSeenSetup()).toBe(false)
+    // full load: the member types the address of a step, the app has no link to it
     for (const step of ['next', 'core~workspace', 'done']) {
         await page.goto(`/a/setup/${step}`)
         await expect(appShell(page)).toBeVisible()
@@ -192,14 +196,24 @@ test('a loss of the connection keeps the text, and the save works when it is bac
 }) => {
     const server = await startSecondServer()
     const down = await serverSwitch(page)
+    // The app waits longer between its tries at each failure, and the test does not
+    await page.clock.install()
     await openSetup(page, server)
     await setupWorkspaceName(page).fill('Harbor Dental')
     await down.start()
     const next = setupStep(page, WORKSPACE).getByTestId(SETUP_CONTINUE_TEST_ID)
-    await expect(next).toBeDisabled({ timeout: 10_000 })
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(next).toBeDisabled({ timeout: 500 })
+    }).toPass()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await down.stop()
-    await expect(next).toBeEnabled({ timeout: 10_000 })
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(next).toBeEnabled({ timeout: 500 })
+    }).toPass()
     await expect(setupWorkspaceName(page)).toHaveValue('Harbor Dental')
     await next.click()
     await continueSetupStep(page, APPS)

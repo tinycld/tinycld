@@ -35,7 +35,13 @@ export function SettingsInputs({ control }: { control: Control<Settings> }) {
     return (
         <>
             <TextInput control={control} name="title" label="Title" />
-            <TextInput control={control} name="secret" label="Secret" secureTextEntry />
+            <TextInput
+                control={control}
+                name="secret"
+                label="Secret"
+                secureTextEntry
+                textContentType="none"
+            />
             <TextAreaInput control={control} name="about" label="About" />
             <NumberInput control={control} name="days" label="Days" />
             <Toggle control={control} name="isOpen" label="Open" />

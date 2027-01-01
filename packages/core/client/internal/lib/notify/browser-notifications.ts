@@ -4,7 +4,7 @@ import type {
     PlannedNotification,
 } from '@tinycld/core/client/internal/lib/notify/local-types'
 import { hrefOfNotification } from '@tinycld/core/client/internal/lib/notify/open-notification'
-import { currentDb, type Db } from '@tinycld/core/client/lib/data'
+import { currentDb, type Db, subscribeDb } from '@tinycld/core/client/lib/data'
 import { log } from '@tinycld/core/client/lib/logger'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import type { Href } from 'one'
@@ -16,17 +16,36 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
 const isAllowed = () => typeof Notification !== 'undefined' && Notification.permission === 'granted'
 
-/** `db` ends with the sign-out of the user, and with the change to another one. */
-function showFor(db: Db, { title, body, path }: LocalNotification): void {
-    if (db.isClosed || !isAllowed()) return
+const onScreen = new Set<Notification>()
+
+/** A server and a user. The same one can get a new `Db`, when the app connects again. */
+const ownerOf = (db: Db | null) => (db === null ? null : `${db.url} ${db.userId}`)
+
+/** Whose notifications show and wait. */
+let owner: string | null = null
+
+// What one user got must not show to the next one, nor after a sign-out
+subscribeDb(() => {
+    if (ownerOf(currentDb()) === owner) return
+    cancelAllTimers()
+    for (const shown of onScreen) shown.close()
+    onScreen.clear()
+    owner = ownerOf(currentDb())
+})
+
+function show({ title, body, path }: LocalNotification): void {
+    if (currentDb() === null || !isAllowed()) return
+    owner = ownerOf(currentDb())
+    const shownFor = owner
     try {
         const shown = new Notification(title, { body })
-        db.closed.addEventListener('abort', () => shown.close(), { once: true })
+        onScreen.add(shown)
+        shown.onclose = () => onScreen.delete(shown)
         shown.onclick = () => {
             const href = hrefOfNotification(path)
             shown.close()
             window.focus()
-            if (href !== null && !db.isClosed) openPage(href as Href)
+            if (href !== null && ownerOf(currentDb()) === shownFor) openPage(href as Href)
         }
     } catch (error) {
         // Chrome on Android shows a notification only from a service worker
@@ -35,10 +54,7 @@ function showFor(db: Db, { title, body, path }: LocalNotification): void {
     }
 }
 
-export function showInBrowser(notification: LocalNotification): void {
-    const db = currentDb()
-    if (db !== null) showFor(db, notification)
-}
+export const showInBrowser = (notification: LocalNotification): void => show(notification)
 
 export function startTimer({
     triggerAt,
@@ -48,6 +64,7 @@ export function startTimer({
     const db = currentDb()
     if (db === null || !isAllowed()) return null
     cancelTimer(identifier)
+    owner = ownerOf(db)
     const wait = () => {
         const ms = triggerAt.getTime() - Date.now()
         if (ms > 0) {
@@ -55,9 +72,8 @@ export function startTimer({
             return
         }
         timers.delete(identifier)
-        showFor(db, notification)
+        show(notification)
     }
-    db.closed.addEventListener('abort', cancelAllTimers, { once: true })
     wait()
     return identifier
 }

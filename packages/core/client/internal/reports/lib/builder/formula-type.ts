@@ -35,7 +35,7 @@ export function typesOf(ctx: ReportFormulaContext): FormulaTypes {
     }
 }
 
-// params.go paramExpr: a date range is read only by between, as dates.
+// A date range is read only by between, as dates.
 const PARAM_TYPES: Record<ParamType, FieldType> = {
     date: 'date',
     asOf: 'date',
@@ -66,7 +66,7 @@ const BOOL_PARTS: ReadonlySet<string> = new Set([
     'notExists',
 ])
 
-/** The formula's result type, as the engine types it (formula.go operatorExpr). */
+/** The formula's result type, as the engine types it. */
 export function formulaType(node: SpecNode, types: FormulaTypes): FormulaType {
     const t = (n: SpecNode | undefined): FormulaType => (n ? formulaType(n, types) : '')
     const args = node.args ?? []
@@ -123,7 +123,7 @@ export function formulaType(node: SpecNode, types: FormulaTypes): FormulaType {
                 : null
             return info?.field.type ?? ''
         }
-        // lookup.go lookupIn: a count is a number; a sum keeps its value's type.
+        // A count is a number; a sum keeps its value's type.
         case 'lookup':
             if (node.pick === 'count') return 'number'
             return formulaType(lookupValueNode(node), { ...types, source: node.source ?? null })
@@ -188,7 +188,7 @@ export function formulaType(node: SpecNode, types: FormulaTypes): FormulaType {
 const ADDABLE: ReadonlySet<FormulaType> = new Set(['number', 'money'])
 
 /**
- * The matches a lookup may take: lookup.go lookupIn refuses Add up on a value that is
+ * The matches a lookup may take: the engine refuses Add up on a value that is
  * not a number or an amount. Add up stays while it is the pick, so a refused pick
  * still shows selected and can be changed.
  */

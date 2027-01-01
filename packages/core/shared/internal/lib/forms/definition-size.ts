@@ -8,8 +8,10 @@ import type { FormDefinition } from './definition-schema'
  * stores it.
  *
  * The time of the `before` hook of `core/forms` sets the number: its own parse of the definition takes most of it. On a
- * developer machine, a save of each kind of form of this size passes with 25 ms for a hook, a quarter of its limit. A
- * slow server is about four times slower. With 64 KiB a save does not end in 25 ms.
+ * developer machine, a save of each kind of form of this size passes with 25 ms for a hook, a quarter of its limit.
+ * With 64 KiB a save does not end in 25 ms. The largest form, and the largest record of a host (256 KiB), need a
+ * machine at most about 4 times slower than the development Mac. The correction of G120 makes this better: see "Next
+ * pin raise" in `FERROBASE-GAPS.md`.
  */
 export const DEFINITION_MAX_BYTES = 32 * 1024
 

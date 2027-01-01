@@ -1,4 +1,5 @@
 import type { Group } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
 import {
     useMemberCount,
@@ -14,6 +15,7 @@ interface GroupListProps {
     groups: Group[]
     isReady: boolean
     isError: boolean
+    onRetry: () => void
     onOpen: (groupId: string) => void
     /** Gets the row `openedId`, while that row is there. */
     openedRow: Ref<ViewInstance>
@@ -21,8 +23,17 @@ interface GroupListProps {
 }
 
 export function GroupList(props: GroupListProps) {
-    const { groups, isReady, isError, onOpen, openedRow, openedId } = props
-    if (isError) return <ListMessage text="The groups did not load." />
+    const { groups, isReady, isError, onRetry, onOpen, openedRow, openedId } = props
+    if (isError) {
+        return (
+            <LoadFailure
+                testID="groups-failure"
+                text="The groups did not load."
+                isVisible
+                onRetry={onRetry}
+            />
+        )
+    }
     if (!isReady) return null
     if (groups.length === 0) {
         return (

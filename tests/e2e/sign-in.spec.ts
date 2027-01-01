@@ -29,6 +29,26 @@ test('a wrong password shows one message and keeps the email', async ({ page }) 
     await expect(appShell(page)).toBeVisible()
 })
 
+test('the spinner of the sign-in button has the color of its text', async ({ page }) => {
+    const held = Promise.withResolvers<void>()
+    await page.route('**/api/auth/sign-in', async route => {
+        await held.promise
+        await route.continue()
+    })
+    await page.goto('/')
+    await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    const button = page.getByTestId('login-submit')
+    const text = await button
+        .getByText('Sign in', { exact: true })
+        .evaluate(element => getComputedStyle(element).color)
+    await expect(button.getByRole('progressbar').locator('circle').first()).toHaveCSS(
+        'stroke',
+        text
+    )
+    held.resolve()
+    await expect(appShell(page)).toBeVisible()
+})
+
 test('an empty form names the fields and sends nothing', async ({ page }) => {
     const requests: string[] = []
     page.on('request', request => {
@@ -191,6 +211,7 @@ for (const { way, press } of [
         const server = await startSecondServer()
         const { email, password } = await newMemberOf(server)
         await requireMfa(server)
+        // full load: the first load of a second server
         await page.goto(server.url)
         await signInWith(page, email, password)
         await page.getByTestId('enroll-totp').click()
@@ -260,9 +281,12 @@ test('with no answer from the server the user can choose another one, and the ap
     await page.getByTestId('connect-back').click()
     await expect(page.getByTestId('server-unreachable')).toBeVisible()
 
+    // Before the route goes, so that the first answer is not missed
+    const answered = page.waitForResponse('**/api/auth/refresh')
     await page.unroute('**/api/auth/refresh')
-    // The app asks again after 1, 2, 4 and 8 s, and then each 15 s, so the next answer can take 15 s
-    await expect(appShell(page)).toBeVisible({ timeout: 20_000 })
+    // The app asks again after 1, 2, 4 and 8 s, and then each 15 s: the answer says when it did
+    await answered
+    await expect(appShell(page)).toBeVisible()
 })
 
 test.describe('on a phone', () => {

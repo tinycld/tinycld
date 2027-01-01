@@ -1,3 +1,4 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -6,8 +7,8 @@ import type { ParamDef, SpecNode } from '@tinycld/core/shared/internal/reports/d
 import type { CatalogSource } from '@tinycld/core/shared/internal/reports/types'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { firstTextField } from '../../lib/builder/columns'
 import {
     type BuilderDraft,
@@ -381,11 +382,13 @@ interface TextActionProps {
 }
 
 function TextAction({ isVisible, text, label, onPress, testID }: TextActionProps) {
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
+            className={target}
             onPress={onPress}
             accessibilityLabel={label}
             testID={testID}
@@ -412,7 +415,7 @@ function openingCellCaption(row: OpeningCellRow, hasValue: boolean) {
 }
 
 // One column of the opening row: no value, or a formula worked out on the level's
-// rows (levels.go levelCtx: totals, group fields, lookups, asked values). A stale
+// rows (totals, group fields, lookups, asked values). A stale
 // cell (Save refuses it) shows its refusal and Remove only.
 function OpeningCell({ builder, index, row, opening, onChange, testID }: OpeningCellProps) {
     const formula = opening.cells[row.col] ?? null

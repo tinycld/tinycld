@@ -11,16 +11,17 @@ export interface CategoryNavProps {
 
 /** The icon row that jumps the grid to a category. */
 export function CategoryNav({ categories, active, onSelect }: CategoryNavProps) {
+    const buttons = categories.map(category => (
+        <CategoryButton
+            key={category}
+            category={category}
+            isActive={category === active}
+            onPress={() => onSelect(category)}
+        />
+    ))
     return (
         <View className="flex-row items-center justify-between border-b border-border px-2 pb-1.5">
-            {categories.map(category => (
-                <CategoryButton
-                    key={category}
-                    category={category}
-                    isActive={category === active}
-                    onPress={() => onSelect(category)}
-                />
-            ))}
+            {buttons}
         </View>
     )
 }

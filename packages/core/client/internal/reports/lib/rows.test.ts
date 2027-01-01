@@ -903,7 +903,7 @@ describe('figureTone', () => {
     })
 })
 
-// The case table that export_grouponly_test.go runs through exportRows too, so
+// The case table of the export too, so
 // the view and the export keep a group-only column's cell on the same rows.
 type GroupRowCase = (typeof groupRowCells.cases)[number]
 type GroupOnlyColumn = Pick<ResultColumn, 'id' | 'groupOnly'>

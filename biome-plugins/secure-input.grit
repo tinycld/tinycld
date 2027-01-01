@@ -1,0 +1,16 @@
+// Flags a secret input with no `textContentType`. Without it, iOS decides what the input holds: it can offer a strong
+// password of its own, or the password of the account. `none` says that the secret is no password of a user.
+language js(jsx)
+
+or {
+    JsxSelfClosingElement(name = $name, attributes = $attrs),
+    JsxOpeningElement(name = $name, attributes = $attrs)
+} where {
+    $attrs <: contains JsxAttribute(name = $secure) where { $secure <: `secureTextEntry` },
+    $attrs <: not contains JsxAttribute(name = $type) where { $type <: `textContentType` },
+    register_diagnostic(
+        span = $name,
+        message = "Give an input with secureTextEntry a textContentType: password, newPassword, or none for a secret that is no password of a user.",
+        severity = "error"
+    )
+}

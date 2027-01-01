@@ -46,17 +46,19 @@ export function useGateOf(): (name: string) => PackageGate {
     const terms = useTermsFacts()
     const { hasUser, state: accessState, levelOf } = useAccessFacts()
     return useCallback(
-        (name: string) =>
-            gateOf(name, {
+        (name: string) => {
+            const userLevel = () => (accessState === 'ready' ? levelOf(name) : null)
+            return gateOf(name, {
                 hidden,
                 hiddenReady,
                 // With no limit of time, as the terms. With no user, such as in the help of the setup, no level counts
-                access: !hasUser ? 'full' : accessState === 'ready' ? levelOf(name) : null,
+                access: hasUser ? userLevel() : 'full',
                 pendingTerms: terms.pending,
                 // With no limit of time, unlike the hidden apps: nobody may use an app before its terms are accepted
                 termsReady: !terms.unknown.has(name),
                 declaresTerms: terms.declared.has(name),
-            }),
+            })
+        },
         [hidden, hiddenReady, terms, hasUser, accessState, levelOf]
     )
 }

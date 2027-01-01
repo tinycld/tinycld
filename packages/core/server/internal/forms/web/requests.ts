@@ -22,6 +22,14 @@ export const invalidStamp = () =>
     refusal(400, 'invalid_stamp', 'Please reload the form and try again')
 export const invalidProof = () => refusal(400, 'invalid_proof', 'Please wait and try again')
 
+/** The visitor sends something for a field that the form lost. The page reads the form again. */
+export const formChanged = () =>
+    refusal(
+        409,
+        'form_changed',
+        'This form changed while you filled it in. Check your answers and send it again.'
+    )
+
 /** No place for the upload now. */
 export function busy() {
     const response = refusal(503, 'busy', 'The server is busy. Try again in a moment.')
@@ -36,6 +44,7 @@ export function busy() {
 export async function allowNetwork(ctx: RouteContext<true>, rule: RateRule, publication: string) {
     if (ctx.client === null) return true
     const key = `${publication} ${ctx.client.network}`
+    // Full authority: the counts of a limit are of no user, and a visitor has no session
     return allowRequest({ db: ctx.admin.db, kv }, rule, key)
 }
 

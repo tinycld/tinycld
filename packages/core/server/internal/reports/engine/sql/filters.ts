@@ -5,6 +5,7 @@ import {
 
 // The server puts a filter beside the read rule, so an index can find the rows also when the rule hides some. The same test
 // is beside the rows too: a filter only makes the read shorter, and one that the server would refuse is left out.
+// A filter takes values only (G151 of FERROBASE-GAPS.md), and none on a column with a read rule (G152).
 
 /** The server refuses a longer list, and a text of more than 64 KiB in UTF-8. */
 const MOST_IN_LIST = 100

@@ -1,5 +1,5 @@
 import { existsSync, globSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, test } from 'vitest'
 
@@ -17,6 +17,16 @@ const readFile: Read = path => {
     return existsSync(file) ? readFileSync(file, 'utf8') : null
 }
 
+/** The directory of each package by its npm name, which can differ from the name of the directory. */
+type Packages = ReadonlyMap<string, string>
+
+const packages: Packages = new Map(
+    globSync('packages/*/package.json', { cwd: root }).map(file => [
+        JSON.parse(readFileSync(join(root, file), 'utf8')).name,
+        dirname(file),
+    ])
+)
+
 /** The modules that a file loads at its start: not those of `import type` or of `import()`. */
 function staticImports(source: string): string[] {
     const { statements } = ts.createSourceFile('a.ts', source, ts.ScriptTarget.Latest)
@@ -29,29 +39,44 @@ function staticImports(source: string): string[] {
     })
 }
 
-function fileOf(text: string, from: string, read: Read): string | undefined {
-    const [, name, rest] = /^@tinycld\/([^/]+)\/(.+)$/.exec(text) ?? []
-    const isLocal = text.startsWith('.')
-    if (!isLocal && !name) return
-    const path = isLocal
-        ? relative(root, resolve(root, from, '..', text))
-        : `packages/${name}/${rest}`
+/** The path of an import of a file of a package, or undefined for another library. */
+function pathOf(text: string, from: string, dirs: Packages): string | undefined {
+    if (text.startsWith('.')) return relative(root, resolve(root, from, '..', text))
+    const [, name, rest] = /^((?:@[^/]+\/)?[^/]+)\/(.+)$/.exec(text) ?? []
+    const dir = dirs.get(name ?? '')
+    if (dir) return `${dir}/${rest}`
+    // Each name of this scope is a package of the app, so an absent one is an error
+    if (name?.startsWith('@tinycld/')) throw new Error(`${from} imports ${text}, which is no file`)
+}
+
+function fileOf(specifier: string, from: string, read: Read, dirs: Packages): string | undefined {
+    const text = specifier.replace(/\?optional$/, '')
+    // The build gives `undefined` for an optional peer that is not here, so it loads nothing
+    const isOptional = text !== specifier
+    const name = /^(?:@[^/]+\/)?[^/]+/.exec(text)?.[0] ?? ''
+    if (isOptional && !text.startsWith('.') && !dirs.has(name)) return
+    const path = pathOf(text, from, dirs)
+    if (path === undefined) return
     const file = [path, `${path}.ts`, `${path}/index.ts`].find(
         one => one.endsWith('.ts') && read(one) !== null
     )
-    if (!file) throw new Error(`${from} imports ${text}, which is no file`)
+    if (!file) throw new Error(`${from} imports ${specifier}, which is no file`)
     return file
 }
 
 /** The files on the way from an entry file to the engine, or null. */
-function wayToEngine(entry: string, read: Read = readFile): string[] | null {
+function wayToEngine(
+    entry: string,
+    read: Read = readFile,
+    dirs: Packages = packages
+): string[] | null {
     const seen = new Set([entry])
     const ways = [[entry]]
     for (const way of ways) {
         const from = way.at(-1) ?? entry
         if (ENGINE.test(from)) return way
         for (const text of staticImports(read(from) ?? '')) {
-            const file = fileOf(text, from, read)
+            const file = fileOf(text, from, read, dirs)
             if (!file || seen.has(file)) continue
             seen.add(file)
             ways.push([...way, file])
@@ -125,6 +150,39 @@ describe('the way to the engine', () => {
             [load]: '',
         }
         expect(wayOf(files)).toEqual([entry, reports, run, load])
+    })
+
+    // The name of a package can differ from its directory, and an optional peer can be absent
+    const dirs = new Map([['@tinycld/fruit-takeout', 'packages/ftake']])
+    const fromEntry = (source: string, files: Record<string, string> = {}) =>
+        wayToEngine(entry, path => ({ [entry]: source, ...files })[path] ?? null, dirs)
+
+    test('goes through a package whose name differs from its directory', () => {
+        const engine = 'packages/core/server/internal/reports/engine/run.ts'
+        const files = {
+            'packages/ftake/lib/read.ts': "import '../../core/server/internal/reports/engine/run'",
+            [engine]: '',
+        }
+        for (const text of ['lib/read', 'lib/read?optional']) {
+            const way = fromEntry(`import '@tinycld/fruit-takeout/${text}'`, files)
+            expect(way).toEqual([entry, 'packages/ftake/lib/read.ts', engine])
+        }
+    })
+
+    test('does not stop at an optional import of an absent package', () => {
+        expect(fromEntry("import pears from '@tinycld/pears/lib/list?optional'")).toBeNull()
+        expect(fromEntry("import pears from '@acme/pears/lib/list?optional'")).toBeNull()
+    })
+
+    test.each([
+        '@tinycld/pears/lib/list',
+        '@tinycld/fruit-takeout/lib/none',
+        '@tinycld/fruit-takeout/lib/none?optional',
+        './none',
+        // A relative path is of no package, so the build does not take it as optional
+        './none?optional',
+    ])('stops at %s, which is no file', text => {
+        expect(() => fromEntry(`import '${text}'`)).toThrow('which is no file')
     })
 
     test('does not go through import() or the import of a type', () => {

@@ -31,6 +31,22 @@ const currentRow = (page: Page, url: string) =>
 const removeButton = (page: Page, url: string) =>
     servers(page).getByRole('button', { name: `Remove ${hostOf(url)}`, exact: true })
 
+// An icon takes its color from a hook and not from a class, so only a new render can change it
+test('a mounted icon takes the color of a new color theme', async ({ page, newMember }) => {
+    const { email, password } = await newMember()
+    await loginAs(page, email, password)
+    await openSettingsItem(page, 'Appearance')
+    const mark = page.getByTestId('theme-system').locator('svg')
+    await expect(mark).toHaveAttribute('stroke', '#0c8378')
+
+    await page.getByTestId('color-theme-coral-sunset').click()
+    await expect(page.locator('html')).toHaveClass(/\btheme-coral-sunset\b/)
+    await expect(mark).toHaveAttribute('stroke', '#e80d33')
+
+    await page.getByTestId('color-theme-ocean-teal').click()
+    await expect(mark).toHaveAttribute('stroke', '#0c8378')
+})
+
 for (const { layout, options } of LAYOUTS) {
     test.describe(layout, () => {
         test.use(options)
@@ -46,6 +62,7 @@ for (const { layout, options } of LAYOUTS) {
             await expect(page.getByTestId('theme-system')).toBeChecked()
             await expect(page.getByTestId('color-theme-ocean-teal')).toBeChecked()
             const other = await context.newPage()
+            // full load: the first load of a second tab
             await other.goto('/a/settings/appearance')
             await expect(other.getByTestId('theme-system')).toBeChecked()
 
@@ -84,6 +101,7 @@ for (const { layout, options } of LAYOUTS) {
             await page.getByTestId('settings-add-server').click()
             await page.getByTestId('server-address').fill(second)
             await page.getByTestId('connect-submit').click()
+            // the address is the subject: the sign-in form of each server looks the same
             await expect(page).toHaveURL(`${second}/`)
             await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
             await expectSignedInAs(page, TEST_COLLABORATOR_EMAIL)

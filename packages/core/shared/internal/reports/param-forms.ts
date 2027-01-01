@@ -82,7 +82,7 @@ export const choicesSchema = z.object({
     values: z.array(z.string()).min(1, 'Choose at least one'),
 })
 
-/** The most characters an option search has (options.go maxOptionSearch, in runes). */
+/** The most characters an option search has (in code points). */
 export const MAX_OPTION_SEARCH = 200
 export const TOO_MANY_RECORDS_MESSAGE = `Pick at most ${MAX_CHOICE_VALUES} records, or pick a whole group`
 
@@ -115,7 +115,7 @@ export const amountValueSchema = z.object({
     amount: z.string().superRefine((text, ctx) => {
         const cents = amountCents(text)
         if (cents === null) ctx.addIssue({ code: 'custom', message: AMOUNT_MESSAGE })
-        // The engine holds whole cents up to 2^53-1 (params.go maxAmountCents).
+        // The engine holds whole cents up to 2^53-1.
         else if (!Number.isSafeInteger(cents)) {
             ctx.addIssue({ code: 'custom', message: AMOUNT_TOO_LARGE_MESSAGE })
         }

@@ -1,12 +1,13 @@
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
 import { ShortcutButton } from '@tinycld/core/client/ui/shortcut-button'
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react-native'
 import { Text, View } from 'react-native'
-import { useBuilderError } from '../../hooks/useBuilderError'
-import { useBuilderShortcut } from '../../hooks/useBuilderShortcut'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import { useBuilderError } from '../../hooks/use-builder-error'
+import { useBuilderShortcut } from '../../hooks/use-builder-shortcut'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { MAX_LAYOUT_ITEMS, nextColumnId } from '../../lib/builder/columns'
 import {
     cellColumnIds,
@@ -75,6 +76,7 @@ function RemoveRowFormula({
     onPress: () => void
     testID: string
 }) {
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <View className="flex-row items-center gap-2">
@@ -84,6 +86,7 @@ function RemoveRowFormula({
             <Button
                 variant="outline"
                 size="sm"
+                className={target}
                 onPress={onPress}
                 accessibilityLabel="Remove the formula for the other columns"
                 testID={testID}
@@ -99,6 +102,7 @@ function RemoveRowFormula({
 function RowFormula({ builder, items, index }: ItemProps) {
     const item = items[index]
     const refusal = useBuilderError(builder, `layout.${index}.formula`)
+    const target = useTouchTarget()
     if (item?.kind !== 'row') return null
     const setFormula = (formula: FormulaDraft | null) =>
         builder.setLayout(
@@ -121,6 +125,7 @@ function RowFormula({ builder, items, index }: ItemProps) {
                 <Button
                     variant="outline"
                     size="sm"
+                    className={target}
                     onPress={addFormula}
                     testID={`report-builder-layout-${index}-formula-add`}
                 >
@@ -234,12 +239,14 @@ function CellRow({
 }) {
     const testID = `report-builder-layout-${index}-cell-${row.col}`
     const error = useBuilderError(builder, `layout.${index}.cells.${row.col}`)
+    const target = useTouchTarget()
     const caption = `This column: ${row.label}`
     if (!row.formula) {
         return (
             <Button
                 variant="outline"
                 size="sm"
+                className={target}
                 onPress={() => onChange(NEW_FORMULA)}
                 testID={`${testID}-add`}
             >
@@ -256,6 +263,7 @@ function CellRow({
                 <Button
                     variant="outline"
                     size="sm"
+                    className={target}
                     onPress={() => onChange(null)}
                     accessibilityLabel={`Remove the formula for ${row.label}`}
                     testID={`${testID}-remove`}
@@ -429,6 +437,7 @@ function AddButtons({
 }) {
     const sectionShortcut = useBuilderShortcut('s')
     const rowShortcut = useBuilderShortcut('m')
+    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <View className="flex-row flex-wrap gap-2">
@@ -438,6 +447,7 @@ function AddButtons({
                 shortcut={sectionShortcut}
                 variant="outline"
                 size="sm"
+                className={target}
                 onPress={onAddSection}
             />
             <ShortcutButton
@@ -446,6 +456,7 @@ function AddButtons({
                 shortcut={rowShortcut}
                 variant="outline"
                 size="sm"
+                className={target}
                 onPress={onAddRow}
             />
         </View>

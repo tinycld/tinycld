@@ -48,7 +48,13 @@ test('after a failure the text and its record stay for the next try', async () =
     const sent = sendDraft(KEY, save, onError)
     reject(new Error('refused'))
     await sent
-    expect(draft()).toEqual({ body: 'Hello', record, wantsFocus: false, isSending: false })
+    expect(draft()).toEqual({
+        body: 'Hello',
+        record,
+        wantsFocus: false,
+        isSending: false,
+        original: '',
+    })
     expect(onError).toHaveBeenCalledOnce()
     expect(onSent).not.toHaveBeenCalled()
     // The user cancels
@@ -60,8 +66,9 @@ test('after a failure the text and its record stay for the next try', async () =
 test('two drafts do not touch each other', async () => {
     const other = replyKey('b')
     const { save, resolve } = heldSave()
-    start(KEY)
-    start(other)
+    const place = { document: 'doc', filter: 'open' as const }
+    start(KEY, place)
+    start(other, place)
     write(KEY, 'One')
     write(other, 'Two')
     expect(draft().record).not.toBe(draft(other).record)

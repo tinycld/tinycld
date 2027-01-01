@@ -34,6 +34,14 @@ function shownValue(
             const chosen = Array.isArray(value) ? value : [value]
             return chosen.map(v => options.find(o => o.value === v)?.label ?? String(v)).join(', ')
         }
+        case 'user': {
+            // The names come from the caller. An id is never shown
+            if (options.length === 0) return undefined
+            const chosen = Array.isArray(value) ? value : [value]
+            return chosen
+                .map(v => options.find(o => o.value === v)?.label ?? 'Unknown person')
+                .join(', ')
+        }
         default:
             return undefined
     }
@@ -59,10 +67,17 @@ export function shortNote(text: string): string {
 }
 
 /** The text under a cell that the user and another person changed. */
-export function cellNoteText(column: HostTableColumn, mine: unknown, theirs: unknown) {
+export function cellNoteText(
+    column: HostTableColumn,
+    mine: unknown,
+    theirs: unknown,
+    /** The names of the persons of a column of the kind `user`. */
+    persons?: readonly SelectOption[]
+) {
     // Only the component knows what its value means: it can be an id
     const kind = column.component ? 'custom' : column.kind
-    return otherValueText(kind, mine, theirs, column.kind === 'select' ? column.options : undefined)
+    const options = column.kind === 'select' ? column.options : persons
+    return otherValueText(kind, mine, theirs, options)
 }
 
 /** The text of a row: another person removed it, or changed a cell of it that `drawn` lacks. */

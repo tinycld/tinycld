@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
+import { create } from '@tinycld/core/client/lib/store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { create } from 'zustand'
 
 // `setParams` takes the parameters that the hook puts in the place of the route's, which are in `current`
 const h = vi.hoisted(() => ({ isFocused: true, setParams: vi.fn(), current: {} }))

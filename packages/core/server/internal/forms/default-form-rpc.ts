@@ -21,6 +21,7 @@ export const ensureDefaultFormCall = rpc.define(
         // Most calls find the form. A transaction takes the one writer of the server, so a plain read comes first
         const [current] = await ctx.db.find('core/forms', {
             where: { host: { _eq: host.key }, is_default: { _eq: true } },
+            fields: ['id'],
             limit: 1,
         })
         if (current !== undefined) return { form: current.id }

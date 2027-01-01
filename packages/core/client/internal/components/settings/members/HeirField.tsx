@@ -3,11 +3,20 @@ import { SearchField } from '@tinycld/core/client/internal/components/settings/l
 import { afterKeyboard } from '@tinycld/core/client/internal/lib/after-keyboard'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
+import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { type Ref, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, type TextInputInstance, type TextInstance, View } from 'react-native'
+import {
+    type HostInstance,
+    Platform,
+    Pressable,
+    Text,
+    type TextInputInstance,
+    type TextInstance,
+    View,
+} from 'react-native'
 
 const nameOf = ({ name, email }: Person) => name || email || 'No name'
 
@@ -34,10 +43,25 @@ function useFocusAfterChoice(
         cancel.current = afterKeyboard(focus)
     })
     useEffect(() => () => cancel.current(), [])
-    return () => {
-        cancel.current()
+    const cancelMove = () => cancel.current()
+    const oweFocus = () => {
+        cancelMove()
         isOwed.current = true
     }
+    return { oweFocus, cancelMove }
+}
+
+/**
+ * After "Change", the search field has the focus: it is new, so `autoFocus` gives it. On native that does not take the
+ * cursor of the screen reader with it.
+ */
+function useSearchAfterChange(isChanged: boolean) {
+    const input = useRef<TextInputInstance>(null)
+    useEffect(() => {
+        if (Platform.OS === 'web' || !isChanged || !input.current) return
+        moveFocus(input.current as unknown as HostInstance)
+    }, [isChanged])
+    return input
 }
 
 function findPersons(persons: Person[], query: string) {
@@ -72,19 +96,22 @@ interface HeirFieldProps {
 export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps) {
     const { heirs, isReady, isError, retry } = list
     const [query, setQuery] = useState('')
-    const input = useRef<TextInputInstance>(null)
+    const [isChanged, setChanged] = useState(false)
+    const input = useSearchAfterChange(isChanged)
     const chosenName = chosen ? `The new owner is ${spokenNameOf(chosen)}` : ''
     const chosenRow = useBoxFocus(chosenName)
-    const oweFocus = useFocusAfterChoice(chosen, chosenRow.focus)
+    const { oweFocus, cancelMove } = useFocusAfterChoice(chosen, chosenRow.focus)
     if (isError) return <PersonsFailure onRetry={retry} />
     if (!isReady) {
         return <Text className="text-sm text-muted-foreground">Loading the persons…</Text>
     }
     if (chosen) {
         const change = () => {
+            // A move to the row of the choice that waits for the keyboard
+            cancelMove()
+            setChanged(true)
             onChange('')
             setQuery('')
-            requestAnimationFrame(() => input.current?.focus())
         }
         return (
             <ChosenPerson
@@ -99,6 +126,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const choose = (person: Person) => {
         // The pressed row goes away
         oweFocus()
+        setChanged(false)
         onChange(person.id)
     }
     const found = findPersons(heirs, query)
@@ -113,6 +141,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
                 placeholder="Search by name or email"
                 value={query}
                 onChange={setQuery}
+                autoFocus={isChanged}
             />
             <View>{rows}</View>
             <ListNote count={found.length} />
@@ -151,7 +180,10 @@ interface PersonLineProps {
 function PersonLine({ person, nameRef }: PersonLineProps) {
     return (
         <>
-            <Avatar user={{ ...person, name: nameOf(person) }} size={28} />
+            {/* The name is beside it, and a screen reader must say it one time */}
+            <View aria-hidden>
+                <Avatar user={{ ...person, name: nameOf(person) }} size={28} />
+            </View>
             <View className="min-w-0 flex-1">
                 <Text ref={nameRef} className="text-sm text-foreground" numberOfLines={1}>
                     {nameOf(person)}

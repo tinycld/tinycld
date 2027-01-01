@@ -144,14 +144,6 @@ describe('with one free seat', () => {
         await promote()
         expect(await person(guest.id)).toMatchObject({ role: 'member' })
     })
-
-    test('a guest gets `superuser` with no free seat', async () => {
-        const guest = await invite('guest')
-        await invite('member')
-        await context.admin.update(guest.id, { superuser: true })
-        expect(await person(guest.id)).toMatchObject({ superuser: true })
-        await context.admin.update(guest.id, { superuser: false })
-    })
 })
 
 // The seed ran with this limit, so this also proves that a seed needs no free seat

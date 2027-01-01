@@ -25,7 +25,17 @@ import { addPage, makeFixtureApp, type ScratchApp } from '@tinycld/core/server/i
 import { startWithLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
 import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+    vi,
+} from 'vitest'
 import stubSchema from '../../../../tests/fixtures/packages/automationstub/schema'
 import { shape } from '../../../../tests/fixtures/packages/automationstub/server/shape'
 
@@ -505,8 +515,15 @@ describe('a rule sees what its owner sees', () => {
     test('an action of a member who may only read the package cannot write', async () => {
         const add = action('automationstub:add-gizmo', { title: 'refused', owner: member.id })
         const rule = await makeRule(member, 'gizmo-added', { actions: [add] })
-        const access = { user: member.id, pkg: 'automationstub', access: 'readonly' }
-        await insert(boss, 'core/org_pkg_access', { id: newId(), ...access })
+        const access = {
+            id: newId(),
+            user: member.id,
+            pkg: 'automationstub',
+            access: 'readonly',
+        }
+        await insert(boss, 'core/org_pkg_access', access)
+        // The later tests let `member` write a gizmo
+        onTestFinished(() => remove(boss, 'core/org_pkg_access', access.id))
         await addSecret({ watcher: member.id })
         expect(await runsOf(member, rule)).toMatchObject([
             { results: [{ ref: add.ref, status: 'error' }] },

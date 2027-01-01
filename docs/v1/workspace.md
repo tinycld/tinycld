@@ -109,7 +109,7 @@ pnpm install
 
 - `pnpm run check` compares `pnpm-lock.core.yaml` with the manifests only in a clone with no feature. With a feature it prints `skipped`.
 - `scripts/native-debug.mjs` needs a `pnpm-lock.yaml` that is current for the manifests of the lane. It can differ from `pnpm-lock.core.yaml`.
-- **Not decided:** if a feature must also name in its `package.json` a library that the root `package.json` pins. With `nodeLinker: hoisted`, the feature finds the copy of the root in both cases.
+- A feature does not name in `dependencies` or `devDependencies` a library that the root `package.json` pins (`scripts/feature-files.mjs`). With `nodeLinker: hoisted`, it finds the copy of the root.
 
 ### Work in a lane
 
@@ -191,10 +191,12 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "fb8af7ebf47e57d9bf243054125c0f83d7038ae4" }
+{ "commit": "a30a320c8f76a16ad12802213cc75abeccf52599" }
 ```
 
-**At this pin, a data directory of an older pin does not start.** The start stops with the code `storage`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
+**At this pin, a data directory of an older pin does not start.** The start stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
+
+**Do the same after the merge that adds `real_created` to `classifications`.** That field is in the migration `0006_automation.sql`, which was changed in place because no version has it yet. With a database that already has the old form of this migration, the start stops with the code `changed_checksum`.
 
 - A lane that needs a newer Ferrobase changes this file in a PR of the `tinycld` repo.
 - After a change of the pin, run `node scripts/get-ferrobase.mjs`, then `../ferrobase/ferrobase ota patch --app .`, then `pnpm install`. The second command writes the patch of One in `patches/`. After a new version of One, run the last two. `pnpm run check` fails when the installed One does not have the patch.
@@ -255,7 +257,11 @@ for ref in "${GITHUB_HEAD_REF:-}" "${GITHUB_BASE_REF:-}"; do
 done
 ```
 
-A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies. It was not run.
+A feature with a required peer finds that peer in the same way. The workflow must also start on `v1`: the `mail` workflow of today starts only for `main`. `feature-ci.yml` in this directory is the workflow that a feature repo copies.
+
+Its job `check` runs `pnpm run check --package <name>`. This also runs the unit tests of core that read all packages (`APP_WIDE_TESTS` of `scripts/check-run.mjs`), and reads the files of the feature repo (`scripts/feature-files.mjs`). Its job `native` builds the iOS and Android bundles of the app with the feature, with Hermes bytecode.
+
+**It did not run on GitHub.** On 2026-12-31, on macOS, a script ran the `run` commands of each job for a small feature with a page, a collection, a migration, a help topic, a unit test, a server test and one spec, with no peer. The actions of GitHub did not run: a local clone replaced each checkout, the app was the commit of the branch and not the one of `v1`, and the Ferrobase build of the pin was in the cache. So these are not proven: the cache and the build of Ferrobase, the install of the build tools and of Chromium on Linux, the clone of a peer, and a feature with `HAS_E2E: 'false'`.
 
 ### The isolation check in the CI of core
 
@@ -419,10 +425,10 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 
 ## Not verified
 
-- A real feature repo in this layout. The real `tinycld` repo with no feature works in it.
-- The native build with a feature clone, and the refused imports in a native build. The app with no feature runs on both platforms (`native-trial.md`).
+- A real feature repo in this layout. The real `tinycld` repo with no feature works in it, and so does the small feature of "The CI of a feature repo".
+- The app with a feature clone on a device, and the refused imports in a native build. The bundles with a feature clone build for both platforms, and the app with no feature runs on both (`native-trial.md`).
 - Biome in a clone that the parent repo ignores.
-- `feature-ci.yml` in a feature repo. The CI of `tinycld`, `scripts/get-ferrobase.mjs` and the build of Ferrobase from source are proven: they passed on the pull request of the base lane (2026-12-22).
+- `feature-ci.yml` on GitHub, in a feature repo. The CI of `tinycld`, `scripts/get-ferrobase.mjs` and the build of Ferrobase from source are proven: they passed on the pull request of the base lane (2026-12-22).
 - Rows 1 to 7 of "Evidence" on Node 26. They ran on Node 24.11.1, which is older than the `>=26` that the client and `tinycld` need. Only row 8 ran on both.
 
 ## Work for other lanes
@@ -430,4 +436,4 @@ So a local package outside the app directory is accepted. It needs no gap row. I
 - **Before the first lane:** nothing. The `v1` branch is on the remote of `tinycld` and of the nine feature repos (2026-12-21).
 - **Base lane:** `ferrobase-version.json`, `scripts/get-ferrobase.mjs`, `scripts/lane.mjs`, `.gitignore`, `pnpm-workspace.yaml`, the v1 workflows, and `CLAUDE.md`, the rules file of v1. The change of the `detached-dev` skill waits for the switch.
 - **Each lane** ("this file" is `CLAUDE.md`): A lane that changes a rule, a command or a path changes this file in the same PR. A lane that finds a new kind of change writes the recipe in `CONVERSION.md`.
-- **Each package lane:** put `server/ferrobase-env.d.ts`, `server/ferrobase-fields.ts`, `server/tsconfig.json`, `ferrobase-slots.ts`, `tsconfig.ferrobase.json` and `ferrobase-optional.d.ts` in the `.gitignore` of the repo. `ferrobase types` writes them all. Commit the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`.
+- **Each package lane:** commit the `.gitignore` and the `tsconfig.json` of "Types of a feature" in `CONVERSION.md`.

@@ -342,6 +342,39 @@ test('the list tells why the groups have no number of members', async ({ page })
     await deleteOpenGroup(page, 'Uncounted')
 })
 
+test('the groups and the members that did not load come after another try', async ({ page }) => {
+    const saves = watchSaves(page)
+    await login(page)
+    await openGroups(page)
+    await makeGroup(page, 'Again')
+    await addPerson(page, TEST_COLLABORATOR_EMAIL)
+    // The member shows before the server has it
+    await expect.poll(() => saves.join()).toContain('"collection":"group_members"')
+    const tryAgain = (testID: string) =>
+        page.getByTestId(testID).getByRole('button', { name: 'Try again' })
+
+    // Empty for none: a request that is no subscription has no collection
+    let refused = 'user_groups'
+    await changeAnswers(page, {
+        refuse: request =>
+            request.collection === refused && request.t !== 'agg' ? 'too_many_rows' : undefined,
+    })
+    // The socket of the page is open, and only a new one goes through the change
+    await page.reload()
+    await expect(page.getByTestId('groups-failure')).toContainText('The groups did not load.')
+    refused = 'group_members'
+    await tryAgain('groups-failure').click()
+
+    await row(page, 'Again').click()
+    await expect(page.getByTestId('group-members-failure')).toContainText(
+        'The members did not load.'
+    )
+    refused = ''
+    await tryAgain('group-members-failure').click()
+    await expect(member(page, TEST_COLLABORATOR_EMAIL)).toBeVisible()
+    await deleteOpenGroup(page, 'Again')
+})
+
 test('a refused change of a member gives the row back, with a message', async ({ page }) => {
     const writes = await holdWrites(page)
     await login(page)

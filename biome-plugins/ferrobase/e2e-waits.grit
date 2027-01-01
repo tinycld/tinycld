@@ -1,0 +1,46 @@
+// Flags an e2e spec that waits for time, for a quiet network or for an address, in place of what the screen shows.
+// `biome.json` gives the plugin the specs and their helpers.
+language js
+
+or {
+    JsCallExpression(callee = $callee) as $call where {
+        $callee <: r"(?s).*\.waitForTimeout",
+        register_diagnostic(
+            span = $call,
+            message = "Do not sleep. Wait for a signal of what you wait for: what the screen shows, a request or an event.",
+            severity = "error"
+        )
+    },
+    JsNewExpression() as $sleep where {
+        $sleep <: r"(?s)new Promise\b[^(]*\(\s*(?:async\s*)?\(?\s*\w*\s*\)?\s*=>\s*\{?\s*(?:(?:window|globalThis)\.)?setTimeout\b.*",
+        register_diagnostic(
+            span = $sleep,
+            message = "Do not sleep. Wait for a signal of what you wait for: what the screen shows, a request or an event.",
+            severity = "error"
+        )
+    },
+    JsImport() as $import where {
+        $import <: r"(?s).*['\x22](?:node:)?timers/promises['\x22].*",
+        register_diagnostic(
+            span = $import,
+            message = "Do not sleep. Wait for a signal of what you wait for: what the screen shows, a request or an event.",
+            severity = "error"
+        )
+    },
+    JsStringLiteralExpression() as $state where {
+        $state <: r"['\x22]networkidle['\x22]",
+        register_diagnostic(
+            span = $state,
+            message = "A quiet network does not say that the page is ready. Wait for what the screen shows.",
+            severity = "error"
+        )
+    },
+    JsCallExpression(callee = $callee) as $call where {
+        $callee <: r"(?s).*\.waitForURL",
+        register_diagnostic(
+            span = $call,
+            message = "The address changes before the screen is there. Wait for what the screen shows.",
+            severity = "error"
+        )
+    }
+}

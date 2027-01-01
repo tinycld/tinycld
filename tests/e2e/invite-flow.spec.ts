@@ -27,6 +27,7 @@ const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, ex
 const status = (page: Page) => page.getByTestId('invite-link-status')
 
 /** Opens the link of `path` in a browser where nobody is signed in, and gives the page to `check`. */
+// full load: a person opens a link of a mail or a message in a browser of their own
 async function withLink(browser: Browser, url: string, check: (page: Page) => Promise<void>) {
     const context = await browser.newContext()
     const page = await context.newPage()

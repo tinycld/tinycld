@@ -2,7 +2,6 @@ import type { CustomKind } from '@tinycld/core/shared/lib/forms/definition'
 import type { FormHostDefInput } from '@tinycld/core/shared/lib/forms/host'
 
 // Core owns this host, so no package manifest declares it.
-export const CORE_FORM_HOST_SLUG = 'core'
 export const WEB_FORM_HOST_KEY = 'core:web_form'
 
 // A web form is filled by a visitor with no session: a person field cannot

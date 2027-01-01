@@ -1,4 +1,4 @@
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { usePendingFiles } from '@tinycld/core/client/internal/lib/web-forms/pending-files-store'
 import type { FormHost } from '@tinycld/core/client/lib/forms/use-form-hosts'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
@@ -99,16 +99,26 @@ export function PreviewDialog({ editor, context, isOpen, onClose }: PreviewDialo
                     onChange={setViewport}
                     isVisible={!isMobile}
                 />
-                {isOpen && host ? (
-                    <PreviewBody
-                        editor={editor}
-                        host={host}
-                        context={context}
-                        onClose={onClose}
-                        viewport={shownViewport}
-                    />
-                ) : null}
+                <OpenPreview
+                    isVisible={isOpen}
+                    editor={editor}
+                    host={host}
+                    context={context}
+                    onClose={onClose}
+                    viewport={shownViewport}
+                />
             </Dialog.Body>
         </Dialog>
     )
+}
+
+type OpenPreviewProps = Omit<PreviewBodyProps, 'host'> & {
+    isVisible: boolean
+    host: PreviewDialogProps['editor']['host']
+}
+
+/** The preview reads the draft only while the dialog is open. */
+function OpenPreview({ isVisible, host, ...props }: OpenPreviewProps) {
+    if (!isVisible || !host) return null
+    return <PreviewBody host={host} {...props} />
 }

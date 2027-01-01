@@ -1,0 +1,49 @@
+// Flags a rule of a form that is not in its zod schema, and a schema that changes the type that it takes.
+//
+// `tsc` finds a `transform` to another type, but no `z.coerce` and no `z.preprocess`. The list at the end has the files
+// that still have one. `scripts/form-rules.test.mjs` has the forms that the rule must know.
+language js(jsx)
+
+or {
+    JsxAttribute(name = $name) as $found where {
+        $name <: `rules`,
+        $found <: within or {
+            JsxSelfClosingElement(name = $element),
+            JsxOpeningElement(name = $element)
+        },
+        $element <: r"(?:.*\.)?Controller",
+        register_diagnostic(
+            span = $found,
+            message = "No rules on a Controller: put each rule in the zod schema of the form.",
+            severity = "error"
+        )
+    },
+    `useController($options)` as $found where {
+        $options <: r"(?s)\{(?:.*[{,\s])?rules\s*[:,}].*",
+        register_diagnostic(
+            span = $found,
+            message = "No rules in useController: put each rule in the zod schema of the form.",
+            severity = "error"
+        )
+    },
+    // The state of the form says if it can be sent: `isValid`. A flag that reads the values is a second rule
+    JsVariableDeclarator(id = $name) as $found where {
+        $name <: r"canSubmit",
+        $found <: not r"(?s).*\bisValid\b.*",
+        register_diagnostic(
+            span = $name,
+            message = "No canSubmit from the values of the fields: the zod schema has the rules, and isValid of the form says if it can be sent.",
+            severity = "error"
+        )
+    },
+    or { `z.coerce`, `z.preprocess` } as $found where {
+        $filename <: r".*/(?:client|shared|app)/.*",
+        // The form engine of core: a number input holds '' while it is empty
+        $filename <: not r".*/packages/core/shared/lib/forms/values\.ts",
+        register_diagnostic(
+            span = $found,
+            message = "No z.coerce and no z.preprocess in a form schema: the schema gives the type that it takes.",
+            severity = "error"
+        )
+    }
+}

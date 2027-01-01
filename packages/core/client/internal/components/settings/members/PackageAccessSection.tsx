@@ -1,3 +1,4 @@
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import {
     MemberSection,
     SectionText,
@@ -29,7 +30,7 @@ const LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {
 const CHOICES: readonly AccessChoice[] = ['default', ...ACCESS_LEVELS]
 
 export function PackageAccessSection({ member }: { member: Member }) {
-    const { packages, isReady, isError } = useMemberPackages(member)
+    const { packages, isReady, isError, retry } = useMemberPackages(member)
     return (
         <MemberSection title="Access to apps">
             <PackageLevels
@@ -37,6 +38,7 @@ export function PackageAccessSection({ member }: { member: Member }) {
                 packages={packages}
                 isReady={isReady}
                 isError={isError}
+                onRetry={retry}
             />
         </MemberSection>
     )
@@ -47,14 +49,25 @@ interface PackageLevelsProps {
     packages: MemberPackage[]
     isReady: boolean
     isError: boolean
+    onRetry: () => void
 }
 
-function PackageLevels({ member, packages, isReady, isError }: PackageLevelsProps) {
+function PackageLevels(props: PackageLevelsProps) {
+    const { member, packages, isReady, isError, onRetry } = props
     if (packages.length === 0) return <SectionText>No apps are installed.</SectionText>
     if (hasEachPackage(member.role)) {
         return <SectionText>An owner and an admin always have full access to each app.</SectionText>
     }
-    if (isError) return <SectionText>The access of this person did not load.</SectionText>
+    if (isError) {
+        return (
+            <LoadFailure
+                testID="package-access-failure"
+                text="The access of this person did not load."
+                isVisible
+                onRetry={onRetry}
+            />
+        )
+    }
     if (!isReady) return null
     const rows = packages.map(entry => (
         <PackageRow key={entry.name} userId={member.id} entry={entry} />

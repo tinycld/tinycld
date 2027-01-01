@@ -159,7 +159,7 @@ export async function visitAnonymously(
     const context = await browser.newContext({ ...(viewport ? { viewport } : {}), ...touch })
     const page = await context.newPage()
     errorsOfVisitors.set(page, watchErrors(page))
-    // The one legitimate goto: the first load of a new, anonymous context.
+    // full load: the first load of a public page, in a context of nobody
     await page.goto(url)
     return page
 }
@@ -242,6 +242,7 @@ export async function postSubmissions(
     // The server refuses a submit that comes faster than a person can fill the form
     await new Promise(resolve => setTimeout(resolve, form.minDelayMs + 500))
     for (let index = 0; index < count; index++) {
+        // raw write: too many or too long submissions for the fields of the public page
         const response = await fetch(`${route}/submit`, {
             method: 'POST',
             headers: {

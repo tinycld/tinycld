@@ -129,6 +129,6 @@ test('the More drawer of a phone closes with Escape and with a press beside it',
 
     await openUserMenu(page)
     await drawer.getByText('Settings', { exact: true }).click()
-    await expect(page).toHaveURL(/\/a\/settings$/)
+    await expect(page.getByTestId('settings-index')).toBeVisible()
     await expect(drawer).toHaveCount(0)
 })

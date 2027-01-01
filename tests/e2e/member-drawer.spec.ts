@@ -96,7 +96,16 @@ for (const { layout, viewport } of [
         await expect(role(page, 'admin')).toBeChecked()
         await expect(membersLink(member.page)).toBeVisible()
 
+        // A guest is in no group, so the app asks first. The person has joined, so it says nothing about a link
         await role(page, 'guest').click()
+        const confirm = dialog(page, 'Change the role')
+        await expect(confirm).toContainText('this person leaves all groups')
+        await expect(confirm).not.toContainText('invite link')
+        await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+        await expect(confirm).toHaveCount(0)
+        await expect(role(page, 'admin')).toBeChecked()
+        await role(page, 'guest').click()
+        await confirm.getByRole('button', { name: /^Change role/ }).click()
         await expect(role(page, 'guest')).toBeChecked()
         await expect(membersLink(member.page)).toHaveCount(0)
 
@@ -138,6 +147,7 @@ for (const { layout, viewport } of [
 
         const context = await browser.newContext()
         const fresh = await context.newPage()
+        // full load: the member opens the reset link in a browser with no session
         await fresh.goto(path)
         await setPassword(fresh, 'ChosenByMember123!')
         // The sessions of the member end with the old password
@@ -421,6 +431,9 @@ test('a sign-out and a new role take the reset link off the screen', async ({
 
     await makeResetLink(page)
     await role(page, 'guest').click()
+    await dialog(page, 'Change the role')
+        .getByRole('button', { name: /^Change role/ })
+        .click()
     await expect(role(page, 'guest')).toBeChecked()
     await expectEndedLink(page)
     // The first role does not bring the link back
@@ -473,6 +486,7 @@ test('a reset that ends after its dialog closed also takes the link away', async
 })
 
 /** What another manager does with the account of an invited person, who has no name. */
+// raw write: the test is of an open drawer when the account changes elsewhere, not of how the other manager changes it
 async function changeElsewhere(
     server: TestServer,
     { id }: Pick<Invite, 'id'>,
@@ -864,6 +878,9 @@ test('an arrow key only moves in the role and in the access, and Space or Enter 
     await expect(role(page, 'guest')).toBeFocused()
     await expect(role(page, 'member')).toBeChecked()
     await page.keyboard.press('Enter')
+    await dialog(page, 'Change the role')
+        .getByRole('button', { name: /^Change role/ })
+        .press('Enter')
     await expect(role(page, 'guest')).toBeChecked()
     await expect(role(page, 'guest')).toBeFocused()
 })

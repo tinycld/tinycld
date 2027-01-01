@@ -142,6 +142,7 @@ test.describe('a page that throws', () => {
 test.describe('a frame that throws', () => {
     test('gives the page of a link with its params after a retry', async ({ page }) => {
         await breakFrame(page)
+        // full load: the test is of a link that a person opens with nobody signed in
         await page.goto(DEEP)
         await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
         await expect(page.getByTestId('error-boundary')).toBeVisible()
@@ -224,6 +225,7 @@ test.describe('the error reports', () => {
         page,
     }) => {
         await breakFrame(page)
+        // full load: the first load of the second server
         await page.goto(server.url)
         await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
         await expect(page.getByTestId('error-boundary')).toBeVisible()

@@ -617,7 +617,7 @@ describe('the parts of a result', () => {
         for (const path of [
             'zoo',
             'zoo/',
-            'mail/m1',
+            'farm/m1',
             'zoo//m1',
             'zoo/m1/',
             'zoo/../x',

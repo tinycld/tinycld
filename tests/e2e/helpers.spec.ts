@@ -107,6 +107,7 @@ test('the server still limits a client that names no address, and a page has its
     // The default `fetch`, so no header of the harness: the server sees the address of this machine
     const owner = createAuth({ url, storage: memoryStorage(), plainStorage: memoryStorage() })
     await owner.signIn(TEST_USER_EMAIL, TEST_USER_PASSWORD)
+    // raw write: the test is of the limit of the server for a client that names no address, and a page names one
     const invite = () => {
         const id = newUserId()
         return owner.admin.invite({ id, email: `${id}@example.com`, role: 'member' })

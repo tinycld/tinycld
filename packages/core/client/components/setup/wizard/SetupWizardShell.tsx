@@ -1,5 +1,5 @@
 import { KeyboardScrollView } from '@tinycld/core/client/components/KeyboardScrollView'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { StepList } from '@tinycld/core/client/internal/components/setup/StepList'
 import {
     SETUP_BACK_TEST_ID,

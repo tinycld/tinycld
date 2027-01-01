@@ -1,0 +1,17 @@
+// Flags a read of the users collection that goes around the one of core, which leaves out the deleted accounts.
+language js
+
+or {
+    `ferrobaseSchema.users`,
+    `ferrobaseSchema?.users`,
+    `ferrobaseSchema['users']`,
+    JsVariableDeclarator() where {
+        $declarator <: r"(?s)\{(?:[^}]*[\s,])?users\b[^}]*\}\s*=\s*ferrobaseSchema"
+    } as $declarator
+} as $read where {
+    register_diagnostic(
+        span = $read,
+        message = "Read the users with `useUsers()` of core.",
+        severity = "error"
+    )
+}

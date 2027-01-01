@@ -1,6 +1,7 @@
 import { log } from '@tinycld/core/client/lib/logger'
 import { type RefObject, useEffect, useInsertionEffect, useRef } from 'react'
 import { Platform } from 'react-native'
+import { watchNewFrontLayer } from './front-layer'
 import { useBlurOnOpen } from './hold-native-focus'
 import { pagePath } from './page-path'
 
@@ -173,13 +174,16 @@ export function useLayerFocus({
         if (Platform.OS === 'web' || !isActive) return
         isOpenRef.current = true
         const openedAt = pagePath()
+        // At the open, and not at the close: the next layer can open in the commit that closes this one
+        const isCovered = watchNewFrontLayer()
         return () => {
             isOpenRef.current = false
             if (!restoreRef.current) return
             nextFrame(() => {
                 // The heading of the new page got the cursor before this, and the opener is on the page that was left.
-                // With a path that changes later, the heading comes after the opener, and wins
-                if (pagePath() !== openedAt) return
+                // With a path that changes later, the heading comes after the opener, and wins. A layer that opened
+                // after this one has the cursor, and the opener is below it
+                if (pagePath() !== openedAt || isCovered()) return
                 const latest = onRestoreFocusRef.current
                 if (latest && !isOpenRef.current) callRestoreFocus(latest)
             })
@@ -393,7 +397,8 @@ function originOf(
 ): Origin {
     // A lower layer can close and open again while the one above it stays
     const isBelowClosed = below?.isClosed === true && !openLayerAround(opener)
-    const closed = isBelowClosed ? below : isGone(opener) ? layers.at(-1) : undefined
+    let closed = below
+    if (!isBelowClosed) closed = isGone(opener) ? layers.at(-1) : undefined
     if (closed === undefined) return { opener, below, outermost }
     const others = layers.filter(layer => layer !== closed)
     return originOf(closed.opener, closed.below, others, closed)

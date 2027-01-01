@@ -89,13 +89,55 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 |---|---|
 | G6 | Passkeys, and the hand-over to the native app |
 | G7 | Connected apps, OAuth clients, and the consent and device pages |
-| G10 | The start of a demo |
 | G16 | "Require two-step verification" for an owner who is not a superuser |
 | G17 | The change of a username |
 | G18 | A user disables the own account |
 | G27 | The spec cases that read a mail |
 
-These parts wait for no gap, and are not built: the screens of the demo, the seed environment `demo`, and the address of a visitor in `demo_leads` with a limit for each network (G19 is merged).
+These parts wait for no gap, and are not built: the start of a demo (G10 is merged), the screens of the demo, and the seed environment `demo`. `demo_leads.ip` is never written, and the limit of the lead route counts for the whole server, not for each network (G19 is merged).
+
+**Known limits, not corrected before the switch.**
+
+| No. | Limit |
+|---|---|
+| 1 | Android, TalkBack: the cursor can go to a key of the keyboard when the question for a proof opens directly after a choice. Seen 1 time in 10. The cause is not known. |
+| 2 | Some touch areas are below 44 pt: the back control (38), the tabs of a form (32), menu rows in landscape (33), and a switch when the next row is nearer than 12 px. |
+| 3 | Android in landscape: the send button of a reply is mostly below the keyboard. |
+| 4 | Help that opens from the menu or the search does not give the cursor back on native. |
+| 5 | A lower layer that changes its options, or comes back from hidden, goes to the top of the Escape order (`layer-stack.ts`). No caller does this today. |
+| 6 | A field that is owed the focus while it is locked takes it when it is unlocked, also much later (`use-field-focus.ts`). |
+| 7 | The action of a toast can be pressed again until the toast goes. |
+| 8 | The wait of `page-moves.ts` ends only when One answers. |
+| 9 | An invite that a removed person sent stays valid until a manager withdraws it. The gap is G182. |
+| 10 | Native: when a layer closes below one that is still open, the control that opened it does not get the cursor of a screen reader back. |
+| 11 | A write of a rule gives no audit entry. The write of an app password does not say so. The `metadata` of `auditEvent` is not cut. |
+| 12 | The id of the last user stays on the device after the server ended the session. |
+| 13 | Void: the owner sets the time (90 days, 1 year, 3 years, never). |
+| 14 | Each update of a user, also a new avatar color, makes each open picker of persons read again. |
+| 15 | More than 10,000 access rows of one user stop the removal of that user (`offboard/account.ts`). |
+| 16 | A press beside the dialog of a new app password closes it, and the password does not show again. |
+| 17 | Above about 9,000 persons each picker fails with "The persons did not load" (G89). |
+| 18 | Each open of a member reads the states of all members. |
+| 19 | A delete of a large group by the API, and not by the app, fails at the limit of the hooks. |
+| 20 | The Linux freeze of `frozen-page.spec.ts` has no known cause. The jobs of the CI keep the token of the checkout, except one. |
+| 21 | After the server is back, the app connects at the first of these: the next try of the client (up to 12 s later), or the next health probe that answers, when a probe failed before (at most one time in a minute). On the web also at the `online` event and when the page shows again. On native also when the app comes to the front. So a short outage can still last about 12 s in the app. A test that waits for this moves the clock of the page. |
+| 22 | Live documents: two people type at the same place before existing text while one of them is offline. When the connection is back, their words can be mixed: `that ` and `the ` before `and so on.` gave `ththe at and so on.` No letter is lost, and both people see the same text. Cause: `updateYText` of `@tiptap/y-tiptap` 3.0.9 finds an edit by comparing the texts and does not know the caret. In the test with short words, 140 of 1,960 cases were mixed, and none at the end of a text (`node scripts/y-tiptap-mixed-words.mjs`; not tested in a browser). The lane of the text package corrects it. |
+| 23 | The server trusts the system clock, and neither Ferrobase nor core guards it (G185). When the clock jumps ahead, each delete by age removes rows that are not old, within about a minute: the audit log at its set time, form submissions past their time, webhook deliveries, classifier results, and the sessions and sign-in events of Ferrobase. With "Never delete", the audit log loses nothing. After a jump, the next run of a scheduled job stays that far in the future, also when the clock is correct again, and after a restart. The operator keeps the clock correct with NTP. |
+| 24 | On web, a sign-in takes the place of a refresh or a sign-out of another tab that hangs, after at most 2 s. When that tab is stopped fully and cannot give way, the late answer of its request can set the old session cookie again. Each tab then has the older session of the same user until the next sign-in, and the new session stays on the server to its idle end. A session of another user is caught at the next refresh. This is limit A of the client of Ferrobase. |
+| 25 | On web, a stopped request can already be at the server, and the browser can send it after the request of the new sign-in. A sign-out that gave way can then end the new session, and the app shows the sign-in again. A sign-in also stops a sign-out that is in flight. When that request did not reach the server, the older session stays there to its idle end, and only the log says it. These are limits B and C of the client of Ferrobase. |
+| 26 | On web, "Sign out everywhere" can end with no confirmation of the server, and the app then says that the other devices can still be signed in. It never says that they are signed out when the server did not confirm it. When another user signs in before the result is there, the first user reads only that the server did not confirm it yet. This can happen when another tab of the same browser signs out at the same moment. A press behind a tab that the browser stops fully waits until that tab runs again. These are limit A, the limit of a third tab and limit D of the client of Ferrobase. |
+
+**Comments, notifications, the text editor and live documents** have these limits also. "Phone" means the native app.
+
+| No. | Limit |
+|---|---|
+| 22 | Comments at a large size. One user can save at most 50 comment texts in 10 s: after a time with no connection, more texts get an error. With very many mentions, up to 5,000 comments on one record, or a package whose read check looks through many folders, a save or a delete can fail at the limit of the hooks. Behind a proxy that is not in `--trusted-proxy`, all visitors of a share link have one rate limit, so one of them can lock out the others. |
+| 23 | Comment text. A reader shows no backslash that the writer meant as text, and the name of a mention loses the spaces at its start and end. A mention in a field that did not send can show a cut name of the caret near the right edge. |
+| 24 | Notifications and sign-out on a phone. A switch to a server while the app removes it is not blocked. When the key store of the phone hangs, the app gives no sign for up to 10 s. When the read of a token takes more than 5 s at a sign-out, the token can stay. When a push service gives no answer, the other pushes of the same package wait behind a large group (with 1,000 users about 500 s for each try), and a push that is older than 1 hour is not sent. On a server with one shared thread, two packages in this state can stop the other background jobs for that time. |
+| 25 | Text editor, web and phone. A press in the empty area below a short text gives no focus. An image as the last block can lose its selection. A code block or a table that is first in a quote keeps its margin. When the list moves because the keyboard closes, it can go to a comment field with the focus. |
+| 26 | Text editor on a phone, seldom: after the menu of the system, the next Bold can change the earlier word, a new color or name can make the editor ignore a move of the caret, and the order of the events can lose a selection. Text typed while the editor moves can be lost, and early letters get no capital letter. With an open edit on Android, the first two Tab keys of a hardware keyboard are lost. |
+| 27 | Text editor on a phone, locked text and layout. A long press on a locked text gives the focus back. With a hardware keyboard, a tap on a locked text loses the first letter. A press on a locked text while its page starts again can leave the editor waiting for the focus. In landscape, the keyboard can cover a line of the list of people, a layer opened directly after a tap on a locked text can lose the focus, and many texts that were not sent leave little room for the comments. After Resolve, a screen reader can stay on a hidden filter. A sheet of the system does not tell the page that it lost the focus. No build check proves that the app has one copy of Yjs; with two, a shared text does not sync. |
+| 28 | Live documents. On a slow network, "Not saved yet" can stay while a person types (G166). A browser tab in the background can leave the list of people and come back. "Back" at the moment of a page load, before the app starts, is ignored. |
 
 When a user deletes the own account, there is no choice of a person who gets the work, as the old dialog had: `auth.deleteAccount` has no `transferTo`. An owner or an admin who removes the user can choose one.
 

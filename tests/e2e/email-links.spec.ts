@@ -32,6 +32,7 @@ const PAGES = [
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 // The session gets the new name or email only with its next token, up to 10 minutes later
+// full load: the address is the link of a mail
 test('the page names the signed-in user as their row has it now', async ({
     page,
     server,
@@ -50,6 +51,7 @@ test('the page names the signed-in user as their row has it now', async ({
 })
 
 for (const { path, request, token, action, done, help } of PAGES) {
+    // full load: each test opens the address of a link of a mail
     test.describe(path, () => {
         test('it sends nothing before the button, and says what to do about an old link', async ({
             page,

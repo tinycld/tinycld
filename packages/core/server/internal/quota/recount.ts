@@ -1,6 +1,6 @@
 // Raw SQL runs no hook, so its rows are not in the counters. The recount sums the rows again.
+import type { Address } from 'ferrobase:server'
 import {
-    type Counter,
     type CounterDb,
     type CounterWrite,
     entryOf,
@@ -15,17 +15,15 @@ type Filter = Record<string, { readonly _gt: number } | { readonly _in: readonly
 
 /** The part of a transaction with full authority that the recount uses. */
 export interface RecountDb extends CounterDb {
-    find(
-        collection: 'core/storage_usage',
-        query: { readonly where: { readonly entry: { readonly _in: readonly string[] } } }
-    ): Promise<Counter[]>
     aggregate(
-        collection: string,
+        collection: Address,
         query: {
             readonly where: Filter
-            readonly groupBy?: readonly string[]
+            // With no collection known, `id` is the one field name that the types of `ferrobase:server` take. A wider
+            // type here would not take the real `db`, so the names of the fields of a source are cast to it
+            readonly groupBy?: readonly 'id'[]
             readonly measures: readonly [
-                { readonly fn: 'sum'; readonly field: string; readonly as: 'bytes' },
+                { readonly fn: 'sum'; readonly field: 'id'; readonly as: 'bytes' },
             ]
         }
     ): Promise<{ readonly group: readonly unknown[]; readonly values: Record<string, unknown> }[]>
@@ -50,11 +48,13 @@ const addTo = (counted: Counted, entry: string, bytes: number) =>
 const withSize = ({ sizeField }: StorageSource): Filter => ({ [sizeField]: { _gt: 0 } })
 
 const bytesOf = ({ sizeField }: StorageSource) =>
-    [{ fn: 'sum', field: sizeField, as: 'bytes' }] as const
+    [{ fn: 'sum', field: sizeField as 'id', as: 'bytes' }] as const
+
+const addressOf = ({ collection }: StorageSource) => collection as Address
 
 async function readTotal(db: RecountDb, source: StorageSource): Promise<number> {
     try {
-        const [sum] = await db.aggregate(source.collection, {
+        const [sum] = await db.aggregate(addressOf(source), {
             where: withSize(source),
             measures: bytesOf(source),
         })
@@ -73,9 +73,9 @@ async function readOwners(
     owners: readonly string[]
 ): Promise<[owner: string, bytes: number][]> {
     try {
-        const groups = await db.aggregate(source.collection, {
+        const groups = await db.aggregate(addressOf(source), {
             where: { ...withSize(source), [ownerField]: { _in: owners } },
-            groupBy: [ownerField],
+            groupBy: [ownerField as 'id'],
             measures: bytesOf(source),
         })
         return groups.map(({ group, values }) => [String(group[0]), Number(values.bytes ?? 0)])
@@ -97,7 +97,11 @@ async function correct(
     entries: readonly string[],
     counted: ReadonlyMap<string, number>
 ): Promise<Correction[]> {
-    const found = await db.find('core/storage_usage', { where: { entry: { _in: entries } } })
+    const found = await db.find('core/storage_usage', {
+        where: { entry: { _in: entries } },
+        fields: ['entry', 'bytes'],
+        limit: MAX_FILTER_VALUES,
+    })
     const counters = new Map(found.map(counter => [counter.entry, counter]))
     // Core does not check the limit of a write that changes `recounted`
     const recounted = Date.now()

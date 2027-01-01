@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { NewMember } from './harness/accounts'
 import { expect, test } from './harness/test'
 import {
+    expectTouchSize,
     findMember,
     layoutSizeOf,
     login,
@@ -108,8 +109,6 @@ async function visitButtons(page: Page, check: (target: Locator) => Promise<void
     }
 }
 
-const isLarge = async (target: Locator) =>
-    expect.soft(await heightOf(target), String(target)).toBeGreaterThanOrEqual(44)
 const isSmall = async (target: Locator) =>
     expect.soft(await heightOf(target), String(target)).toBeLessThan(44)
 
@@ -119,7 +118,7 @@ for (const viewport of [
 ]) {
     test.describe(`with a finger at ${viewport.width}x${viewport.height}`, () => {
         test.use({ viewport, hasTouch: true })
-        test('each button is 44 px high', ({ page }) => visitButtons(page, isLarge))
+        test('each button is 44 px high', ({ page }) => visitButtons(page, expectTouchSize))
     })
 }
 

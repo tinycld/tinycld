@@ -4,7 +4,7 @@ import { createMatcher } from '@tinycld/core/client/lib/shortcuts/matcher'
 import { useShortcutRegistry } from '@tinycld/core/client/lib/shortcuts/registry'
 import { resetScopes, useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
 import { LayerScope } from '@tinycld/core/client/ui/overlay/escape'
-import { useButtonShortcut } from '@tinycld/core/client/ui/shortcut-button/useButtonShortcut'
+import { useButtonShortcut } from '@tinycld/core/client/ui/shortcut-button/use-button-shortcut'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -48,6 +48,15 @@ describe('useButtonShortcut', () => {
         renderInLayer({ onPress })
         expect(press()).toBe(true)
         expect(onPress).toHaveBeenCalledTimes(1)
+    })
+
+    // The first press can open a dialog, and a repeat of a held key would answer it
+    it('takes the key of a repeat, and does not press the button', () => {
+        const onPress = vi.fn()
+        renderInLayer({ onPress })
+        const repeat = { inInput: false, isRepeat: true }
+        expect(createMatcher().feedAtom('$mod+Enter', repeat)).toBe(true)
+        expect(onPress).not.toHaveBeenCalled()
     })
 
     it('leaves the key alone while the button is disabled', () => {

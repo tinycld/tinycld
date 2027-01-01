@@ -24,6 +24,7 @@ import {
     connectAs,
     coreBinary,
     startCoreServer,
+    untilPasses,
 } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest'
 
@@ -164,7 +165,7 @@ describe('on the server of core', () => {
         expect(await rows(person, 'core/reports')).toEqual([])
         expect(await rows(person, 'core/report_shares')).toEqual([])
         expect(await groupsOf(owner, user.id)).toEqual([])
-        await vi.waitFor(() => expect(ofOwner).not.toContain(membership.id))
+        await untilPasses(() => expect(ofOwner).not.toContain(membership.id))
     })
 
     // No hook learns who changed the role, so the entry names no person
@@ -400,6 +401,13 @@ routes.post('/role', async (request, { admin: { db } }) => {
     else await db.update('users', id, { role })
     return Response.json(null)
 }, open)
+// As the job for old entries of the audit log deletes them
+routes.post('/forget', async (request, { admin: { db } }) => {
+    const { id } = await request.json()
+    const entries = await db.find('core/audit_logs', { where: { resource_id: { _eq: id } } })
+    await db.batch(entries.map(entry => ({ delete: 'core/audit_logs', id: entry.id })))
+    return Response.json(entries.length)
+}, open)
 routes.post('/add', async (request, { admin: { db } }) => {
     await db.create('group_members', { ...(await request.json()), id: idOfNow() })
     return Response.json(null)
@@ -476,7 +484,7 @@ routes.post('/add', async (request, { admin: { db } }) => {
 
         expect(await groupsOf(owner, user.id)).toEqual([])
         expect(await groupsOf(owner, stays.id)).toEqual([group])
-        await vi.waitFor(() => expect(found).not.toContain(membership.id))
+        await untilPasses(() => expect(found).not.toContain(membership.id))
         expect(await auditOf(owner, membership.id)).toMatchObject([
             { resource_type: 'group_members', actor: null, metadata: { reason: 'guest' } },
         ])
@@ -521,6 +529,39 @@ routes.post('/add', async (request, { admin: { db } }) => {
         await server.clock.advance(10_000)
         await server.hooks.settled()
         expect(await groupsOf(owner, id)).toEqual([])
+    })
+
+    // No id of server code has a time of the future, so a client wrote this row, and its entry is gone
+    test('also when the job for old entries deleted the entry of that membership', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        const group = await makeGroup(owner)
+        const membership = { ...seat(group, id), id: `7${newId().slice(1)}` }
+        await insert(owner, 'group_members', membership)
+        const forgotten = await post('forget', { id: membership.id })
+        expect(await forgotten.json()).toBe(1)
+        await update(owner, 'user_groups', group, { description: 'locked' })
+        await giveRole(id, 'guest', false)
+        await giveRole(id, 'member', false)
+        await update(owner, 'user_groups', group, { description: null })
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+        expect(await groupsOf(owner, id)).toEqual([])
+    })
+
+    test('a late attempt keeps a new membership whose id has a time of the future', async () => {
+        const { id } = await server.signIn({ role: 'member' })
+        const before = await makeGroup(owner, id)
+        await update(owner, 'user_groups', before, { description: 'locked' })
+        await giveRole(id, 'guest', false)
+        await giveRole(id, 'member', false)
+        // The entry of the new row is later than the role change, by the clock of the server
+        await server.clock.advance(1_000)
+        const later = await makeGroup(owner)
+        await insert(owner, 'group_members', { ...seat(later, id), id: `7${newId().slice(1)}` })
+        await update(owner, 'user_groups', before, { description: null })
+        await server.clock.advance(10_000)
+        await server.hooks.settled()
+        expect(await groupsOf(owner, id)).toEqual([later])
     })
 
     test('a late attempt goes on after the parts that the first one deleted', async () => {

@@ -2,9 +2,9 @@ import { bindNotifications, type NotifyServer } from '@tinycld/core/server/inter
 import { withdraw } from '@tinycld/core/server/internal/notify/withdraw'
 import { expect, test } from 'vitest'
 
-// A run of a job that Ferrobase cuts, and the run after it. Ferrobase does not repeat a transaction of a job that
-// committed. It knows a transaction by its key, and with no key by its place in the run. The second run has fewer rows,
-// so its first transaction is not the first one of the cut run.
+// A run of a job that Ferrobase cuts, and the run after it. With no key, Ferrobase knows a transaction by its place in
+// the run. It runs the callback again: the same writes as those of the cut run are not made again, and other ones are new.
+// The second run has fewer rows, so it writes other ones. `deliver.test.ts` has the withdraw with a real server.
 
 const COUNT = 1000
 const record = { collection: 'widgets/notes', id: 'plan' }
@@ -24,7 +24,8 @@ interface Operation {
 function database() {
     const notifications = new Set(Array.from({ length: COUNT }, (_, at) => idAt(at)))
     const mentions = new Set(notifications)
-    const done = new Set<string>()
+    /** The writes that committed, by their place in the run. */
+    const stored = new Map<number, string>()
     let cutAfter = 0
     let place = 0
 
@@ -56,14 +57,18 @@ function database() {
             if (!rows.delete(id)) throw new Error('not_found')
         }
     }
-    const transaction = async (run: (tx: object) => Promise<void>, options?: { key: string }) => {
+    const transaction = async (run: (tx: object) => Promise<void>) => {
         place += 1
         if (place > cutAfter) throw new Error('timeout: call')
-        const key = options?.key ?? `place-${place}`
-        if (options !== undefined) expect(key).toMatch(/^[\w-]{16,64}$/)
-        if (done.has(key)) return
-        await run({ ...reads, batch })
-        done.add(key)
+        const writes: Operation[] = []
+        await run({
+            ...reads,
+            batch: async (operations: Operation[]) => writes.push(...operations),
+        })
+        const text = JSON.stringify(writes)
+        if (stored.get(place) === text) return
+        await batch(writes)
+        stored.set(place, text)
     }
     const startRun = (most: number) => {
         place = 0

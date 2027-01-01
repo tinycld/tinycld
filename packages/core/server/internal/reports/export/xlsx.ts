@@ -1,4 +1,4 @@
-// The Excel file (GO export_xlsx.go): one sheet named after the title, with a header block, an empty row, the column
+// The Excel file: one sheet named after the title, with a header block, an empty row, the column
 // headings (frozen), one row for each row of the report, and the notices below them. A text is always a string cell, never a formula. The
 // sheet is written row by row into the zip, so the memory holds one batch.
 
@@ -261,10 +261,10 @@ export function createXlsxWriter(sheet: ExportSheet): XlsxWriter {
         const plain = styles.of('', isBold, rule)
         const label = INDENT.repeat(Math.max(row.depth, 0)) + rowLabelText(row, format)
         fit(0, label)
+        const labelValue = label === '' ? null : textValue(label)
         let cells = ''
         for (const [i, column] of columns.entries()) {
-            const value =
-                i === 0 ? (label === '' ? null : textValue(label)) : columnValue(column, row)
+            const value = i === 0 ? labelValue : columnValue(column, row)
             if (value) {
                 if (i > 0) fit(i, value.shown)
                 cells += `<c r="${letters[i]}${rowNumber}" s="${styles.of(value.format, isBold, rule)}"${value.body}`

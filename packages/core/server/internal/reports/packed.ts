@@ -1,8 +1,18 @@
 /** The report does not fit in the memory of the call. A person can choose a smaller one. */
 export class TooLarge extends Error {
-    constructor() {
-        super('the report does not fit in the memory of the call')
+    constructor(message = 'the report does not fit in the memory of the call') {
+        super(message)
         this.name = 'TooLarge'
+    }
+}
+
+/** A shorter period does not help, so the person reads this text in place of the one of the format. */
+export class TooManyChildRows extends TooLarge {
+    constructor() {
+        super(
+            'One row of this report has too many child rows for a file. Filter the child rows, or remove them from the report.'
+        )
+        this.name = 'TooManyChildRows'
     }
 }
 

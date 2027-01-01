@@ -6,19 +6,9 @@ import {
     type TestServer,
     untilPasses,
 } from '@tinycld/core/server/internal/test-server'
-import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, expect, test } from 'vitest'
 import { usePendingFiles } from '../web-forms/pending-files-store'
 import { useFileUploads } from './file-uploads-store'
-
-vi.mock('@tinycld/core/client/internal/lib/token-storage', () => {
-    const tokens = new Map<string, string | null>()
-    return {
-        tokenStorage: {
-            get: async (key: string) => tokens.get(key) ?? null,
-            set: async (key: string, value: string | null) => void tokens.set(key, value),
-        },
-    }
-})
 
 let server: TestServer
 

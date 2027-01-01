@@ -49,7 +49,13 @@ test.each<[string, ActingUser, TargetUser, MemberActions]>([
         'a superuser, another superuser',
         me('owner', true),
         user('admin', { isSuperuser: true }),
-        { ...onActive, roles: ['owner', 'member', 'guest'] },
+        { ...onActive, roles: ['owner', 'member'] },
+    ],
+    [
+        'a superuser, a superuser member',
+        me('owner', true),
+        user('member', { isSuperuser: true }),
+        { ...onActive, roles: ['owner', 'admin'] },
     ],
 ])('%s', (_name, actor, target, actions) => {
     expect(memberActions(actor, target, 2)).toEqual(actions)

@@ -2,7 +2,7 @@ import { TextAreaInput, TextInput, useWatch } from '@tinycld/core/client/ui/form
 import type { Problem } from '@tinycld/core/shared/internal/reports/types'
 import { useEffect, useRef } from 'react'
 import { Text, type TextInputInstance } from 'react-native'
-import type { ReportBuilder } from '../../hooks/useReportBuilder'
+import type { ReportBuilder } from '../../hooks/use-report-builder'
 import { BuilderSection } from './BuilderSection'
 
 // An open link is set in the spec only (Q10): the builder keeps it and says what it does.

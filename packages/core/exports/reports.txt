@@ -1,6 +1,6 @@
 # The public modules of lane 1c (reports). The format is that of base.txt.
-@tinycld/core/client/reports/hooks/usePanelTitle
-@tinycld/core/client/reports/hooks/useReportCatalog
+@tinycld/core/client/reports/hooks/use-panel-title
+@tinycld/core/client/reports/hooks/use-report-catalog
 @tinycld/core/client/reports/lib/report-hosts
 @tinycld/core/client/reports/lib/report-panels
 @tinycld/core/client/reports/screens/NewReportScreen

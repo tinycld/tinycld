@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { LOCK_FILE, takeLock } from './clone-lock.mjs'
 import { findReferences, trackedFiles } from './core-isolation.mjs'
+import { recipesOf } from './feature-files.mjs'
 import {
     devProblem,
     fixtureNames,
@@ -259,15 +260,16 @@ test('the name of each fixture package ends with `stub`', () => {
 })
 
 // The type check of the fixtures proves the recipe that a feature copies
-test('each fixture package has the tsconfig.json of "Types of a feature"', () => {
-    const guide = readFileSync(join(APP_DIR, 'CONVERSION.md'), 'utf8')
-    const recipes = [...guide.matchAll(/```json\n([\s\S]*?)```/g)]
-        .map(([, code]) => code)
-        .filter(code => code.includes('tsconfig.ferrobase.json'))
-    assert.equal(recipes.length, 1)
+test('each fixture package has the two tsconfig.json of "Types of a feature"', () => {
+    const recipes = recipesOf(readFileSync(join(APP_DIR, 'CONVERSION.md'), 'utf8'))
     for (const name of fixtureNames(APP_DIR)) {
-        const file = join(APP_DIR, 'tests/fixtures/packages', name, 'tsconfig.json')
-        assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), JSON.parse(recipes[0]), name)
+        for (const [file, recipe] of [
+            ['tsconfig.json', recipes.tsconfig],
+            ['tests/tsconfig.json', recipes.testsTsconfig],
+        ]) {
+            const path = join(APP_DIR, 'tests/fixtures/packages', name, file)
+            assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), recipe, `${name}/${file}`)
+        }
     }
 })
 

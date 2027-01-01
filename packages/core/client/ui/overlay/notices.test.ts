@@ -24,11 +24,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { h } from '../../../../../tests/element'
 import { setOS } from '../../../../../tests/native-os'
 
-// It asks a server, and there is none
-vi.mock('@tinycld/core/client/internal/lib/use-connection-monitor', () => ({
-    useConnectionMonitor: () => {},
-}))
-
 const content = h(Text, { testID: 'layer', key: 'layer' }, 'layer')
 const LAYERS = {
     'centered dialog': onClose =>

@@ -63,7 +63,8 @@ test('an owner and an admin get the pages, the newest first, each row one time',
 })
 
 test('a text is cut, and only the texts of the asked keys come', async () => {
-    const other = await publishForm(admin, {}, FIELDS)
+    const note = { ...FIELDS[0], key: 'note', label: 'Note', required: false }
+    const other = await publishForm(admin, {}, [...FIELDS, note])
     const long = 'x'.repeat(5_000)
     const answers = { name: long, note: 'kept out', age: 4 }
     const stamp = await oldStamp(forms.server, other)

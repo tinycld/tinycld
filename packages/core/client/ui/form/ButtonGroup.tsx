@@ -105,6 +105,39 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
         if (changed) onValueChange?.(value)
     }
 
+    const buttons = options.map(option => {
+        const isSelected = field.value === option.value
+        return (
+            <Pressable
+                key={option.value}
+                ref={option === focused ? focusRef : undefined}
+                accessibilityLabel={option.label}
+                onPress={() => choose(option.value)}
+                onKeyDown={pressOnSpace}
+                onFocus={onFocus}
+                onBlur={onBlur}
+                disabled={disabled}
+                accessibilityRole="radio"
+                // A radio's state is "checked"; ARIA ignores aria-selected
+                // on it, so a reader would call every option unchecked.
+                accessibilityState={{ checked: isSelected, disabled }}
+                aria-checked={isSelected}
+                aria-disabled={disabled}
+                className={`border rounded-lg py-2 px-4 items-center ${sizeClasses.option} ${isSelected ? 'border-primary bg-primary' : 'border-border bg-transparent'}`}
+                style={{
+                    flex: horizontal ? 1 : undefined,
+                    minWidth: horizontal ? 80 : undefined,
+                }}
+            >
+                <Text
+                    className={`${sizeClasses.text} font-medium ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
+                >
+                    {option.label}
+                </Text>
+            </Pressable>
+        )
+    })
+
     return (
         <View className="gap-1.5 mb-3" {...wrapperProps}>
             {label && !hideLabel ? (
@@ -119,38 +152,7 @@ export function ButtonGroup<T extends FieldValues = Record<string, unknown>>({
                 )}
                 className={horizontal ? 'flex-row gap-2 flex-wrap' : 'flex-col gap-1'}
             >
-                {options.map(option => {
-                    const isSelected = field.value === option.value
-                    return (
-                        <Pressable
-                            key={option.value}
-                            ref={option === focused ? focusRef : undefined}
-                            accessibilityLabel={option.label}
-                            onPress={() => choose(option.value)}
-                            onKeyDown={pressOnSpace}
-                            onFocus={onFocus}
-                            onBlur={onBlur}
-                            disabled={disabled}
-                            accessibilityRole="radio"
-                            // A radio's state is "checked"; ARIA ignores aria-selected
-                            // on it, so a reader would call every option unchecked.
-                            accessibilityState={{ checked: isSelected, disabled }}
-                            aria-checked={isSelected}
-                            aria-disabled={disabled}
-                            className={`border rounded-lg py-2 px-4 items-center ${sizeClasses.option} ${isSelected ? 'border-primary bg-primary' : 'border-border bg-transparent'}`}
-                            style={{
-                                flex: horizontal ? 1 : undefined,
-                                minWidth: horizontal ? 80 : undefined,
-                            }}
-                        >
-                            <Text
-                                className={`${sizeClasses.text} font-medium ${isSelected ? 'text-primary-foreground' : 'text-foreground'}`}
-                            >
-                                {option.label}
-                            </Text>
-                        </Pressable>
-                    )
-                })}
+                {buttons}
             </View>
             {hint && !hasError ? (
                 <Text className="text-xs text-muted-foreground">{hint}</Text>

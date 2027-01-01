@@ -155,6 +155,10 @@ function handleMenuKeyDown(event: KeyboardEvent) {
     const leavesField =
         event.key === 'ArrowDown' && event.target instanceof HTMLInputElement && !event.isComposing
     if (isEditable(event.target) && !leavesField) return
+    const isPrintable = event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey
+    // Also a letter that no row starts with: the page below would run its one-key shortcut. Not Space: React reads the
+    // key above this node, and the row stops it there
+    if (isPrintable && event.key !== ' ') event.stopPropagation()
     // In a sheet, the focus can be on its close button, which is outside the menu
     const scope =
         active?.closest<HTMLElement>('[role="menu"]') ??
@@ -192,7 +196,7 @@ function handleMenuKeyDown(event: KeyboardEvent) {
             return focusAt(rows.length - 1)
     }
 
-    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (isPrintable) {
         const wanted = event.key.toLowerCase()
         for (let step = 1; step <= rows.length; step += 1) {
             const candidate = rows[(index + step) % rows.length]
@@ -576,6 +580,7 @@ function MenuRow({
             if (e.defaultPrevented) return
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
+                e.stopPropagation()
                 activate()
             }
         }

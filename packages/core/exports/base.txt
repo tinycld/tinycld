@@ -38,7 +38,7 @@
 @tinycld/core/client/components/Tooltip
 @tinycld/core/client/components/workspace/PackageSidebar
 @tinycld/core/client/components/workspace/rail-width
-@tinycld/core/client/components/workspace/useBreakpoint
+@tinycld/core/client/components/workspace/use-breakpoint
 @tinycld/core/client/lib/a11y-state
 @tinycld/core/client/lib/auth
 @tinycld/core/shared/lib/avatar
@@ -106,6 +106,7 @@
 @tinycld/core/client/lib/use-record
 @tinycld/core/client/lib/use-safe-area
 @tinycld/core/client/lib/use-scroll-shadow
+@tinycld/core/client/lib/use-touch-target
 @tinycld/core/client/lib/use-url
 @tinycld/core/client/lib/use-url-state-sync
 @tinycld/core/client/lib/use-user-preference
@@ -140,6 +141,6 @@
 @tinycld/core/client/ui/reactions
 @tinycld/core/client/ui/sheet
 @tinycld/core/client/ui/shortcut-button
-@tinycld/core/client/ui/shortcut-button/useButtonShortcut
+@tinycld/core/client/ui/shortcut-button/use-button-shortcut
 @tinycld/core/client/ui/swipe-dismiss
 @tinycld/core/client/ui/switch

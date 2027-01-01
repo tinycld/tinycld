@@ -12,6 +12,7 @@ async function catalogFor(ctx: RouteContext) {
     ])
     const { sources } = reportSources()
     const open = new Set<string>()
+    // Full authority: a caller may not read each field that decides the level. It is safe: the level is of the caller
     for (const pkg of new Set([...sources.keys()].map(packageOfSource))) {
         if ((await packageAccessOf(ctx.admin.db, ctx.user, pkg)) !== 'none') open.add(pkg)
     }

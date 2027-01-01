@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useBreakpoint } from '@tinycld/core/client/components/workspace/useBreakpoint'
+import { useBreakpoint } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import { SearchBar } from '@tinycld/core/client/internal/components/search/SearchBar'
 import {
     type Failure,

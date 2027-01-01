@@ -84,7 +84,7 @@ const REFUSALS: Partial<Record<string, Partial<Refusal>>> = {
     invalid_email: { text: 'Enter a valid email address.', field: 'email' },
     // Another account has the value. The caller knows which field it is.
     conflict: {},
-    // The text of the server tells how to free a seat
+    // The text of the server tells the reason, and what to do
     seat_refused: {},
     // The text of the package: see `refusalTextOf`
     offboard_refused: {},
@@ -300,6 +300,15 @@ const readPendingStep = () => currentSession()?.auth.pending?.purpose ?? null
  */
 export const usePendingStep = () =>
     useSyncExternalStore(subscribeAuth, readPendingStep, readPendingStep)
+
+const readSignInWaiting = () => currentSession()?.auth.signInWaiting ?? false
+
+/**
+ * True on the web while a sign-in waits for an earlier request of the sign-in: a renewal or a sign-out of this browser
+ * that hangs. It stays false when the sign-in can go at once. The button that signs in says it.
+ */
+export const useSignInWaiting = () =>
+    useSyncExternalStore(subscribeAuth, readSignInWaiting, readSignInWaiting)
 
 /**
  * The user of the current server. It throws `AuthRequiredError` when nobody is signed in, so a caller that reads

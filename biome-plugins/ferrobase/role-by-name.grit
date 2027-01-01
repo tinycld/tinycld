@@ -1,0 +1,17 @@
+// Flags an access rule that names a role that it refuses. A new role, and the empty value, then pass the rule.
+// `biome.json` gives the plugin the schema files.
+language js
+
+or {
+    `ne($row.role, $_)`,
+    `ne($_, $row.role)`,
+    `not(eq($row.role, $_))`,
+    `not(eq($_, $row.role))`,
+    `not(inList($row.role, $_))`
+} as $rule where {
+    register_diagnostic(
+        span = $rule,
+        message = "A rule permits roles by name (`inList`). A rule that refuses one role also permits each new and empty one.",
+        severity = "error"
+    )
+}

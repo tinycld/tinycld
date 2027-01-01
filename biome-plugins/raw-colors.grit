@@ -1,0 +1,41 @@
+// Flags a color value and a class of the Tailwind palette: neither follows the
+// light and dark modes or the accent theme. Use a class of a token
+// (`text-foreground`), or `useThemeColor` where a prop needs a value.
+//
+// It does not find a color that the code joins from parts.
+language js(jsx)
+
+or {
+    or { JsStringLiteralExpression(), JsxString(), JsTemplateChunkElement() } as $found where {
+        or {
+            // #fff, #ffffff, #ffffffff and the class bg-[#fff]. A word of three or four hex letters, such as #add,
+            // reads as a color too
+            $found <: r"(?s)(?:.*[\s:(,\['\x22\x60])?#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?:[\s;,)\]'\x22\x60!].*)?",
+            $found <: r"(?s).*(?:rgba?|hsla?)\(\s*[0-9].*",
+            $found <: r"(?s)(?:.*[\s:'\x22\x60!])?-?(?:bg|text|border(?:-[trblxyse])?|ring|ring-offset|fill|stroke|from|to|via|shadow|outline|decoration|placeholder|accent|caret|divide)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3})(?:[\s/'\x22\x60!].*)?"
+        }
+    },
+    // A named color in a prop of an element, also inside its style
+    JsxAttribute(name = $prop, initializer = $found) where {
+        $prop <: r"color|fill|stroke|tintColor|placeholderTextColor|selectionColor|underlayColor",
+        $found <: r"(?s).*['\x22](?:white|black|red|blue|green|gray|grey|yellow|orange)['\x22].*"
+    },
+    JsPropertyObjectMember(name = $key, value = $found) as $member where {
+        $key <: r"color|backgroundColor|borderColor|shadowColor|tintColor",
+        $member <: within JsxExpressionAttributeValue(),
+        $found <: r"['\x22](?:white|black|red|blue|green|gray|grey|yellow|orange)['\x22]"
+    }
+} where {
+    // These files are the colors: the accent themes, the colors that a person picks, and the style sheet of the editor,
+    // which is also the sheet of a page with no tokens
+    $filename <: not or {
+        r".*/client/internal/lib/color-themes\.ts",
+        r".*/client/ui/color-picker/palette\.ts",
+        r".*/client/internal/lib/editor/rich/editor-content-styles\.ts"
+    },
+    register_diagnostic(
+        span = $found,
+        message = "No color value and no palette class: use a token, such as text-foreground, or useThemeColor('foreground').",
+        severity = "error"
+    )
+}

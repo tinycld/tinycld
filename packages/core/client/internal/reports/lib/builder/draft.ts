@@ -136,7 +136,7 @@ export function setOpeningCell(
 
 /**
  * The cells an opening row's editor lists: each own-row column after the first
- * (bind.go opening: the label fills the first, a child row column has none), then
+ * (the label fills the first, a child row column has none), then
  * each cell Save refuses (its column gone, first or of child rows), stale, so it
  * stays in view to be removed.
  */
@@ -345,7 +345,7 @@ function isSectionPercent(column: ColumnDraft): boolean {
     return column.kind === 'formula' && column.formula.node.op === 'percentOfSection'
 }
 
-// section_percent.go: the section a percent divides by must be in the layout, and a
+// The section a percent divides by must be in the layout, and a
 // percent is filled after the statements, so no formula may read it.
 function sectionPercentIssues(draft: BuilderDraft): Issue[] {
     const issues: Issue[] = []
@@ -450,7 +450,7 @@ function groupingIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
         if (!cell || cell.aggregate === '') {
             issues.push({ path: ['pivot', 'cell'], message: 'Choose a column with a total' })
         }
-        // bind.go pivotRange and pivot.order refusals.
+        // The engine's refusals of pivot.range and pivot.order.
         if (draft.pivot.range !== '') {
             const range = draft.params.find(param => param.id === draft.pivot.range)
             if (range?.type !== 'dateRange') {
@@ -538,7 +538,7 @@ const PIVOT_DETAIL = 'A pivot report has no opened rows to label: turn the row l
 const PIVOT_OPEN = 'A pivot report has no detail rows to open'
 const HIDE_EMPTY_LAST = 'The last level has no child groups to be empty of'
 const HIDE_EMPTY_SECTIONS = "A layout's sections always show: hide empty groups on a deeper level"
-// bind.go's inline refusals, in the builder's sentence case.
+// The engine's inline refusals, in the builder's sentence case.
 const INLINE_LAST = "The last level has no child rows to show in the group's place"
 const INLINE_BUCKET = 'A bucketed level always shows its groups'
 const INLINE_SECTIONS = "A layout's sections always show"
@@ -548,13 +548,13 @@ const CELL_COLUMN =
 
 /**
  * A level's "Show only groups where…" is offered unless the level is a layout's first
- * group, whose sections are fixed rows (bind.go layout).
+ * group, whose sections are fixed rows.
  */
 export function offersHaving(draft: Pick<BuilderDraft, 'layout'>, index: number): boolean {
     return index > 0 || draft.layout.length === 0
 }
 
-/** Why a level cannot skip rows with no key (bind.go groupsAndPivot), or undefined. */
+/** Why a level cannot skip rows with no key , or undefined. */
 function blankSkipRefusal(draft: Pick<BuilderDraft, 'groups'>, index: number) {
     if (index === draft.groups.length - 1)
         return 'The last level has no level below for its rows to pass to'
@@ -563,7 +563,7 @@ function blankSkipRefusal(draft: Pick<BuilderDraft, 'groups'>, index: number) {
     return undefined
 }
 
-/** "Rows with no <col>" (bind.go groupsAndPivot: not first, not last, not bucketed). */
+/** "Rows with no <col>" (not first, not last, not bucketed). */
 export function offersBlankSkip(draft: Pick<BuilderDraft, 'groups'>, index: number): boolean {
     if (!draft.groups[index]) return false
     return blankSkipRefusal(draft, index) === undefined
@@ -576,7 +576,7 @@ export function showsBlankSkip(draft: Pick<BuilderDraft, 'groups'>, index: numbe
 
 type HideEmptyDraft = Pick<BuilderDraft, 'groups' | 'layout'>
 
-/** Why a level cannot hide its empty groups (bind.go groupsAndPivot, layout), or undefined. */
+/** Why a level cannot hide its empty groups , or undefined. */
 function hideEmptyRefusal(draft: HideEmptyDraft, index: number) {
     if (index === draft.groups.length - 1) return HIDE_EMPTY_LAST
     if (index === 0 && draft.layout.length > 0) return HIDE_EMPTY_SECTIONS
@@ -585,7 +585,7 @@ function hideEmptyRefusal(draft: HideEmptyDraft, index: number) {
 
 /**
  * "Hide a group when every row in it is hidden": not on the last level, which has no
- * groups under it, nor on a layout's sections, which always show (bind.go). A
+ * groups under it, nor on a layout's sections, which always show. A
  * bucketed level is offered it, as bind accepts it there.
  */
 export function offersHideEmpty(draft: HideEmptyDraft, index: number): boolean {
@@ -600,7 +600,7 @@ export function showsHideEmpty(draft: HideEmptyDraft, index: number): boolean {
 type InlineDraft = Pick<BuilderDraft, 'groups' | 'layout'>
 
 /**
- * Why a level cannot show its groups' rows in their place (bind.go groupsAndPivot,
+ * Why a level cannot show its groups' rows in their place (the engine's rules,
  * layout), or undefined: the last level (a pivot's too) has no child rows, a bucketed
  * level always shows its groups, and a layout's sections always show.
  */
@@ -632,7 +632,7 @@ export function showsMuted(draft: Pick<BuilderDraft, 'groups'>, index: number): 
 
 type HiddenDraft = Pick<BuilderDraft, 'columns' | 'display' | 'pivot' | 'groups'>
 
-/** Why a column cannot be hidden (bind.go hiddenColumns, columns, opening), or undefined. */
+/** Why a column cannot be hidden, or undefined. */
 function hiddenRefusal(draft: HiddenDraft, index: number) {
     const column = draft.columns[index]
     if (!column) return undefined
@@ -651,7 +651,7 @@ function hiddenRefusal(draft: HiddenDraft, index: number) {
 }
 
 /**
- * "Use only to group or sort" (bind.go hiddenColumns): not the first column, which
+ * "Use only to group or sort": not the first column, which
  * labels each row, nor one the display places or fits, nor the pivot's cell column,
  * nor one an opening row fills.
  */
@@ -672,14 +672,14 @@ export function showsHeading(draft: Pick<BuilderDraft, 'columns'>, index: number
     return index > 0 || Boolean(column.heading)
 }
 
-/** "Add a row to this section": the sections before the row (bind.go layout within). */
+/** "Add a row to this section": the sections before the row. */
 export function withinChoices(draft: Pick<BuilderDraft, 'layout'>, index: number): string[] {
     return draft.layout.slice(0, index).flatMap(item => (item.kind === 'section' ? [item.id] : []))
 }
 
 /**
- * "This column: …": number, amount and percent columns after the first (bind.go
- * layoutCells, layout.go computedLeg); the pivot's cell column shows as the pivot's
+ * "This column: …": number, amount and percent columns after the first; the
+ * pivot's cell column shows as the pivot's
  * columns, which the row's formula fills. A Percent of a section's total is filled after
  * the statements run, so no row sets it.
  */
@@ -696,7 +696,7 @@ export function cellColumnIds(
     })
 }
 
-// bind.go groupsAndPivot: a level's blank, hideEmpty and inline, where they are not offered.
+// A level's blank, hideEmpty and inline, where they are not offered.
 function levelFieldIssues(draft: BuilderDraft): Issue[] {
     return draft.groups.flatMap((group, i): Issue[] => {
         const issues: Issue[] = []
@@ -729,9 +729,9 @@ type BlankTextDraft = Pick<BuilderDraft, 'columns' | 'pivot'>
 
 /**
  * Why a column has no blank text, or undefined: a write-in or hidden column and the
- * pivot's cell column (spec.go binder.blankText), and a number, amount or percent
- * column left blank on detail rows, which is not group-only (run.go checkBlankTexts,
- * assemble.go groupOnly). `numericIds` holds the columns whose cells are numbers,
+ * pivot's cell column, and a number, amount or percent
+ * column left blank on detail rows, which is not group-only (the
+ * engine's rules). `numericIds` holds the columns whose cells are numbers,
  * amounts or percents (columnTypes).
  */
 export function blankTextRefusal(
@@ -764,7 +764,7 @@ export function numericColumnIds(types: ReadonlyMap<string, FieldType>): Readonl
     return new Set([...types].flatMap(([id, type]) => (isNumericType(type) ? [id] : [])))
 }
 
-// spec.go binder.blankText: a blank text has no space at either end and at most
+// A blank text has no space at either end and at most
 // MAX_BLANK_TEXT characters (blankTextBoundsSchema), and a column blankTextRefusal
 // names has none. '' is no blank text, so a save writes none.
 function blankTextIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
@@ -784,7 +784,7 @@ export const WRITE_IN_TOTAL = 'A write-in column has no total'
 export const WRITE_IN_HIDDEN = 'A write-in column cannot be hidden'
 export const WRITE_IN_KEY = 'A write-in column cannot be a sort key or a group'
 
-// bind.go writeIn: a write-in column is blank on purpose, so it labels no row,
+// A write-in column is blank on purpose, so it labels no row,
 // totals nothing, is shown, and neither sorts nor groups the rows.
 function writeInIssues(draft: BuilderDraft): Issue[] {
     const writeIns = new Set(draft.columns.filter(c => c.kind === 'writeIn').map(c => c.id))
@@ -812,7 +812,7 @@ function writeInIssues(draft: BuilderDraft): Issue[] {
     return [...columnIssues, ...sortIssues, ...groupIssues]
 }
 
-// bind.go layoutCells and layout.go computedLeg: a row's cells only in the columns
+// A row's cells only in the columns
 // "This column: …" offers.
 function cellIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
     const offered = new Set(cellColumnIds(draft, columnTypes(draft, catalog)))
@@ -838,7 +838,7 @@ export function showsHaving(draft: Pick<BuilderDraft, 'layout' | 'groups'>, inde
 
 /**
  * The row label is offered unless the report pivots: a pivot has no opened rows
- * (bind.go detail.label); a label already set stays in view so it can be turned off.
+ * (the engine's rule); a label already set stays in view so it can be turned off.
  */
 export function showsDetailLabel(draft: Pick<BuilderDraft, 'pivot' | 'detailLabel'>): boolean {
     return !draft.pivot.on || draft.detailLabel !== null
@@ -846,7 +846,7 @@ export function showsDetailLabel(draft: Pick<BuilderDraft, 'pivot' | 'detailLabe
 
 /**
  * The column whose cell names each opened row: the first column, or the column a row
- * label of exactly {col} repeats (assemble.go repeatedColumn). undefined for none.
+ * label of exactly {col} repeats. undefined for none.
  */
 function detailLabelColumn(draft: Pick<BuilderDraft, 'columns' | 'detailLabel'>) {
     const node = draft.detailLabel?.node
@@ -859,7 +859,7 @@ function detailLabelColumn(draft: Pick<BuilderDraft, 'columns' | 'detailLabel'>)
 const nestDepth = (column: ColumnDraft) =>
     column.kind === 'path' ? column.path.filter(hop => hop.mode === 'nest').length : 0
 
-/** A nest level's first column names that level's child rows (nest.go firstLabel). */
+/** A nest level's first column names that level's child rows. */
 function labelsChildRows(columns: readonly ColumnDraft[], index: number) {
     const column = columns[index]
     const depth = column ? nestDepth(column) : 0
@@ -869,7 +869,7 @@ function labelsChildRows(columns: readonly ColumnDraft[], index: number) {
 
 type DetailBlankDraft = Pick<BuilderDraft, 'groups' | 'columns' | 'detailLabel' | 'pivot'>
 
-/** Why a column cannot be blank on opened rows (bind.go detailBlank), or undefined. */
+/** Why a column cannot be blank on opened rows, or undefined. */
 function detailBlankRefusal(draft: DetailBlankDraft, index: number) {
     if (draft.groups.length === 0) return 'Group the report to leave a column blank on opened rows'
     if (draft.pivot.on) return 'A pivot report has no opened rows: show the column on them'
@@ -907,7 +907,7 @@ const OPENING_TOKEN_ONCE = `Write ${LABEL_VALUE_TOKEN} once, where the row’s v
 const OPENING_TOKEN_ONLY = `Write some text besides ${LABEL_VALUE_TOKEN}`
 const OPENING_TOKEN_PLAIN = `This row has no value to name: take ${LABEL_VALUE_TOKEN} out of the label`
 
-// bind.go columns and groupsAndPivot: a rollup replaces a recomputed total of the
+// A rollup replaces a recomputed total of the
 // report's own rows, which an unbucketed group's column never has.
 function rollupIssues(draft: BuilderDraft): Issue[] {
     const grouped = new Set(draft.groups.filter(g => g.bucket === '').map(g => g.col))
@@ -932,7 +932,7 @@ const BLANK_ABOVE_PIVOT = "A pivot's cell column is totalled by its pivot column
 const BLANK_ABOVE_NESTED = 'A child row column has no totals'
 const BLANK_ABOVE_GROUPED = 'A column a group is grouped by shows the group on its total rows'
 
-// bind.go blankAbove: a column with totals of its own, on a grouped report.
+// Blank above: a column with totals of its own, on a grouped report.
 function blankAboveRefusal(draft: BlankAboveDraft, index: number) {
     const column = draft.columns[index]
     if (!column) return undefined
@@ -963,7 +963,7 @@ function blankLevel(draft: BlankAboveDraft, column: ColumnDraft) {
 
 /**
  * The first column `node` reads, directly or through the formula and rollup columns it
- * reads, that is blank above a level deeper than `above` (bind.go blankRead).
+ * reads, that is blank above a level deeper than `above`.
  */
 function blankRead(
     draft: BlankAboveDraft,
@@ -1012,7 +1012,7 @@ const LEVEL_CONDITIONS = ['having', 'inline', 'muted'] as const
 const levelConditionNodes = (group: GroupLevelDraft) =>
     LEVEL_CONDITIONS.flatMap(field => havingNodes(group[field]))
 
-// bind.go blankAboveHavings and section_percent.go: a having, inline or muted above the
+// A having, inline or muted above the
 // column's level, and a percent of a section (whose sections are the first level), read the
 // column where it is blank. A condition's error shows under its own editor; a percent's under
 // its formula, where the formula editor shows the column's other refusals.
@@ -1049,7 +1049,7 @@ function blankReadIssues(draft: BlankAboveDraft): Issue[] {
 }
 
 /**
- * drill.go drillLevels: a drilled column opens its report from each drill level's rows, so
+ * A drilled column opens its report from each drill level's rows, so
  * it cannot be blank there. The first drilled column that would be, read through column
  * `only` when given, and the level it drills from.
  */
@@ -1135,7 +1135,7 @@ function blankDrillMessage(draft: BlankAboveDraft, column: ColumnDraft) {
     return `"${found.drilled.label}" opens a report from the ${rows} rows, where this column is blank: total it up to ${rows} or above`
 }
 
-// bind.go opening: a label that names a value holds the token once, with other
+// A label that names a value holds the token once, with other
 // text (a run with no value shows the label without it); any other label has none.
 function openingLabelIssue(opening: OpeningDraft): string | undefined {
     const parts = opening.label.split(LABEL_VALUE_TOKEN)
@@ -1146,7 +1146,7 @@ function openingLabelIssue(opening: OpeningDraft): string | undefined {
     return parts.join('').trim() === '' ? OPENING_TOKEN_ONLY : undefined
 }
 
-// bind.go groupsAndPivot: an opening row shows under a level that opens, in the
+// An opening row shows under a level that opens, in the
 // report's own-row columns, with its label in the first.
 function openingIssues(draft: BuilderDraft): Issue[] {
     const first = draft.columns[0]?.id
@@ -1198,7 +1198,7 @@ export function draftIssues(draft: BuilderDraft, catalog: Catalog): Issue[] {
     return [...issues, ...levelIssues(draft, catalog), ...displayIssues(draft.display, columnIds)]
 }
 
-// The group pick text the engine refuses (params.go checkGroupLabel), in its order.
+// The group pick text the engine refuses, in its order.
 // Its limit counts characters, as the engine's maxLabel does.
 function paramIssues(params: readonly ParamDef[]): Issue[] {
     return params.flatMap((param, i): Issue[] => {
@@ -1216,8 +1216,7 @@ function paramIssues(params: readonly ParamDef[]): Issue[] {
     })
 }
 
-// The group orders the engine refuses (params.go checkGroupOrder, bind.go
-// groupOrder): an order with no groups, and the field's own order of a group
+// The group orders the engine refuses: an order with no groups, and the field's own order of a group
 // that is not a select.
 function groupOrderIssues(params: readonly ParamDef[], catalog: Catalog): Issue[] {
     return params.flatMap((param, i): Issue[] => {
@@ -1233,7 +1232,7 @@ function groupOrderIssues(params: readonly ParamDef[], catalog: Catalog): Issue[
 }
 
 // What the builder refuses in each display layout: the engine's checks in its
-// order (core/server/reports/display.go display: a second layout for a width;
+// order (a second layout for a width;
 // bad tracks, no cells or more cells than a report has columns stop the
 // layout's checks; each cell whose column the report lacks or another cell
 // placed), then the first cell placeCells refuses (the client alone places
@@ -1563,7 +1562,7 @@ function specColumns(draft: BuilderDraft, catalog: Catalog, types: Types): SpecC
         if (column.total === 'rows' || column.explicitTotal) out.total = column.total
         if (column.labelField !== '') out.labelField = column.labelField
         if (column.detail === 'blank') out.detail = 'blank'
-        // A rollup is worked out on the level rows (levels.go levelCtx.col).
+        // A rollup is worked out on the level rows.
         if (column.rollup) out.rollup = specFormula(column.rollup, levelCtx)
         if (column.heading) out.heading = specFormula(column.heading, headingCtx)
         if (column.hidden) out.hidden = true
@@ -1587,7 +1586,7 @@ function showsFormat(column: ColumnDraft, types: Types): boolean {
 
 /**
  * The source a group's column points at (a record group), or undefined: a bucketed
- * date has no record (rows.go reads a group's target only unbucketed).
+ * date has no record (the engine reads a group's target only unbucketed).
  */
 export function groupTarget(
     draft: TargetDraft,
@@ -1597,7 +1596,7 @@ export function groupTarget(
     return group.bucket ? undefined : columnTarget(draft, catalog, group.col)
 }
 
-// A bucket's key as the engine writes it (rows.go bucketSQL), spelled by the parts
+// A bucket's key as the engine writes it, spelled by the parts
 // of the group's first date: 2026, 2026-Q1, 2026-01. No part reads a day of the
 // month, so a day starts as the first date itself, which labels the level by it.
 function bucketText(bucket: string, first: SpecNode): SpecNode {
@@ -1623,7 +1622,7 @@ function bucketText(bucket: string, first: SpecNode): SpecNode {
 /**
  * The formula a group's label starts as when "Formula…" is chosen: Join text of
  * what labels the level by default, the record's label field or the group's value.
- * A bucketed level has no one value of its date column (levels.go groupKey), so it
+ * A bucketed level has no one value of its date column, so it
  * starts from the bucket's text, read through the column's field; a bucketed date
  * formula column, which a level row has no value of either, starts as empty text.
  */
@@ -1648,7 +1647,7 @@ export function labelStart(
 }
 
 /**
- * What the conditions of group level `index` read (levels.go own): the columns with
+ * What the conditions of group level `index` read: the columns with
  * one value on its rows (no row value, running value or percent) and the records
  * of its own group and the groups around it.
  */
@@ -1724,7 +1723,7 @@ export function keptParams(draft: BuilderDraft, ...added: ParamDef[]): ParamDef[
     for (const param of draft.params) if (param.header) read.add(param.id)
     if (draft.pivot.on && draft.pivot.range !== '') read.add(draft.pivot.range)
     // A kept param's options can be filtered by another param, which then stays too,
-    // and so on (params.go optionsFrom.where).
+    // and so on.
     const byId = new Map([...draft.params, ...added].map(p => [p.id, p]))
     const pending = [...read, ...added.map(p => p.id)]
     for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
@@ -1773,7 +1772,7 @@ function specSort(draft: BuilderDraft, catalog: Catalog): SpecSortKey[] {
     })
 }
 
-// The keys are written in the order spec.go Opening holds them.
+// The keys are written in the order the spec's schema holds them.
 function specOpening(
     opening: OpeningDraft,
     ctx: ReportFormulaContext,
@@ -1825,7 +1824,7 @@ function specPivot(pivot: BuilderDraft['pivot']): NonNullable<ReportSpec['pivot'
         path: pivot.path,
         ...(pivot.bucket !== '' ? { bucket: pivot.bucket } : {}),
         cell: pivot.cell,
-        // The engine shows DEFAULT_PIVOT_COLUMNS when none is said (bind.go pivot).
+        // The engine shows DEFAULT_PIVOT_COLUMNS when none is said.
         ...(pivot.explicitMax || pivot.maxColumns !== DEFAULT_PIVOT_COLUMNS
             ? { maxColumns: pivot.maxColumns }
             : {}),

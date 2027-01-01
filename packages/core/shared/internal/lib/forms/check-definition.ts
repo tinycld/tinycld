@@ -11,6 +11,7 @@ import {
     FIELD_KINDS,
     type FormDefinition,
     fieldSchema,
+    hostAllowsColumnKind,
     keySchema,
     pageSchema,
     type RuleAction,
@@ -25,6 +26,14 @@ import type { z } from 'zod'
 // A definition is a few levels deep, and only a formula goes deeper. The schema of a formula calls itself, so a
 // document that is deep enough ends the stack.
 const MAX_DEPTH = 100
+/**
+ * The most options, rules, fields, parts of formulas and values that a form has together: a limit of the form engine.
+ * Each wrong entry gets a problem, and the hook of `core/forms` has a small time limit, so a definition with more is
+ * refused before any entry is read.
+ *
+ * Measured on the development Mac: with 2,000 entries, wrong ones (`0` as fields, `{}` as options) and the valid parts of a formula pass with 50 ms for the hook. With 3,000, the wrong options do not.
+ */
+export const MAX_ENTRIES = 2000
 // So the answer to a large wrong document stays small
 const MAX_PATHS_OF_ONE_KIND = 20
 const MAX_MESSAGES_AT_ONE_PATH = 20
@@ -48,7 +57,9 @@ function kindOf(path: PropertyKey[]): string {
 }
 
 /** Collects the problems, so one refused save names all of them. */
-function problemList() {
+function problemList(host: FormHostDef) {
+    // For the hint of a wrong column kind, which must not name a kind that the host then refuses
+    const columnKinds = TABLE_COLUMN_KINDS.filter(kind => hostAllowsColumnKind(host, kind))
     const byPath = new Map<string, Set<string>>()
     const pathsOfKind = new Map<string, number>()
     const unlisted = new Set<string>()
@@ -75,6 +86,7 @@ function problemList() {
         return [...messages, ...(others ? [`and ${others} more`] : [])].join('; ')
     }
     return {
+        columnKinds,
         add,
         addIssue: ({ path, message, hint }: DefinitionIssue) =>
             add(path, hint ? `${message}. ${hint}` : message),
@@ -102,6 +114,19 @@ function isDeeperThan(value: unknown, levels: number): boolean {
     return levels === 0 || Object.values(value).some(child => isDeeperThan(child, levels - 1))
 }
 
+/** True when the lists of a value, and the keys of its `defaults`, have more than MAX_ENTRIES entries together. */
+function hasTooManyEntries(raw: unknown): boolean {
+    let left = MAX_ENTRIES
+    if (isObject(raw) && isObject(raw.defaults)) left -= Object.keys(raw.defaults).length
+    const count = (value: unknown) => {
+        if (typeof value !== 'object' || value === null) return
+        if (Array.isArray(value)) left -= value.length
+        if (left >= 0) Object.values(value).forEach(count)
+    }
+    count(raw)
+    return left < 0
+}
+
 function valueAt(value: unknown, path: PropertyKey[]): unknown {
     return path.reduce<unknown>(
         (at, part) => (typeof at === 'object' && at !== null ? Reflect.get(at, part) : undefined),
@@ -110,12 +135,12 @@ function valueAt(value: unknown, path: PropertyKey[]): unknown {
 }
 
 /** The message of zod, with the bad value and what is allowed. */
-function explain(issue: z.core.$ZodIssue, input: unknown): string {
+function explain(issue: z.core.$ZodIssue, input: unknown, columnKinds: string[]): string {
     const value = valueAt(input, issue.path)
     const allowed =
         issue.code === 'invalid_value' ? `Use: ${listNames(issue.values.map(String))}` : ''
     if (issue.path.at(-1) === 'kind' && issue.path.at(-3) === 'columns') {
-        const kinds = `Kinds: ${listNames([...TABLE_COLUMN_KINDS])}`
+        const kinds = `Kinds: ${listNames(columnKinds)}`
         return value === undefined
             ? `is missing. ${kinds}`
             : `${shown(value)} is not a column kind. ${kinds}`
@@ -137,7 +162,7 @@ function read<Output>(
     const parsed = schema.safeParse(value)
     if (parsed.success) return parsed.data
     for (const issue of parsed.error.issues)
-        problems.add([...path, ...issue.path], explain(issue, value))
+        problems.add([...path, ...issue.path], explain(issue, value, problems.columnKinds))
     return undefined
 }
 
@@ -353,10 +378,17 @@ function parseWhole(raw: unknown) {
  * path, also for a value that is no definition at all.
  */
 export function definitionProblems(raw: unknown, host: FormHostDef): DefinitionCheck {
-    const problems = problemList()
+    const problems = problemList(host)
     const refused = () => ({ definition: null, problems: problems.all() })
     if (isDeeperThan(raw, MAX_DEPTH)) {
         problems.add([], 'The definition is nested too deeply')
+        return refused()
+    }
+    if (hasTooManyEntries(raw)) {
+        problems.add(
+            [],
+            `The form has too many parts. It can have at most ${MAX_ENTRIES} options, rules, fields and values together.`
+        )
         return refused()
     }
     const parsed = parseWhole(raw)
@@ -373,6 +405,7 @@ export function definitionProblems(raw: unknown, host: FormHostDef): DefinitionC
     for (const issue of validateDefinitionForHost(checked, host)) problems.addIssue(issue)
     // A refusal always names a problem, also one that the reading by parts does not see
     if (problems.isEmpty() && !parsed.success)
-        for (const issue of parsed.error.issues) problems.add(issue.path, explain(issue, raw))
+        for (const issue of parsed.error.issues)
+            problems.add(issue.path, explain(issue, raw, problems.columnKinds))
     return refused()
 }

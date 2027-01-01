@@ -70,12 +70,11 @@ async function sheetState(sheet: Locator) {
     return { inViewport, atRest, backdropShown: backdropOpacity > 0.99 }
 }
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
 /**
  * A finger drag down from the sheet's handle, sent as raw touch points (see
- * reports-wrap.spec.ts for why not synthesizeScrollGesture). `slow` paces the
- * moves and holds still before the finger lifts, so the drag ends with no flick.
+ * reports-wrap.spec.ts for why not synthesizeScrollGesture). `slow` gives the
+ * moves the times of a slow finger that holds still before it lifts, so the drag
+ * ends with no flick. The page reads the speed from the times of the events.
  */
 async function swipeDown(sheet: Locator, distance: number, slow = false) {
     await swipeFrom(sheet.page(), await centerOf(sheet.getByTestId('sheet-handle')), distance, slow)
@@ -96,24 +95,20 @@ async function centerOf(target: Locator): Promise<Point> {
 async function swipeFrom(page: Page, { x, y }: Point, distance: number, slow = false) {
     const cdp = await page.context().newCDPSession(page)
     const steps = 20
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-    for (let i = 1; i <= steps; i++) {
-        await cdp.send('Input.dispatchTouchEvent', {
-            type: 'touchMove',
-            touchPoints: [{ x, y: y + (distance * i) / steps }],
+    // In seconds. With no `timestamp`, an event has the time at which it is sent
+    let time = Date.now() / 1000
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) => {
+        time += 0.03
+        return cdp.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints: at === undefined ? [] : [{ x, y: at }],
+            ...(slow && { timestamp: time }),
         })
-        if (slow) await pause(30)
     }
-    if (slow) {
-        for (let i = 0; i < 6; i++) {
-            await pause(30)
-            await cdp.send('Input.dispatchTouchEvent', {
-                type: 'touchMove',
-                touchPoints: [{ x, y: y + distance }],
-            })
-        }
-    }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await send('touchStart', y)
+    for (let i = 1; i <= steps; i++) await send('touchMove', y + (distance * i) / steps)
+    if (slow) for (let i = 0; i < 6; i++) await send('touchMove', y + distance)
+    await send('touchEnd')
     await cdp.detach()
 }
 

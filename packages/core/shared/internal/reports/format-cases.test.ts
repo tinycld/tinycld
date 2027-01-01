@@ -13,9 +13,8 @@ import {
 import { emptyMessage, type ParamValue, periodWords, valueText } from './params'
 import type { CellValue, ResolvedParam, ResultColumn, ResultRow } from './types'
 
-// One case list for the client and the server (core/server/reports
-// export_format_test.go runs the same file against export_format.go), so the
-// text of a cell, a label, a heading, the period and the zone line cannot drift.
+// One case list for the client and the server, so the text of a cell, a label,
+// a heading, the period and the zone line cannot drift.
 
 type CellCase = {
     name: string

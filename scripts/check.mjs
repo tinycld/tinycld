@@ -22,10 +22,12 @@ import { parseArgs } from 'node:util'
 import { buildEditorPages } from './build-editor-page.mjs'
 import { buildApp } from './build-warnings.mjs'
 import {
+    featureProjects,
     runSteps,
     shardArgs,
     shardOutcome,
     stepsOfJob,
+    testFilters,
     typesWithLinks,
     withTypes,
 } from './check-run.mjs'
@@ -131,14 +133,14 @@ async function fixtureTypes() {
 
 function typesOf(names) {
     const outcomes = names.flatMap(name => {
-        const config = `packages/${name}/tsconfig.json`
-        if (!existsSync(join(APP_DIR, config))) {
-            const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
-            return [{ status: 'failed', output }]
+        const { missing, projects } = featureProjects(APP_DIR, name)
+        if (missing.length > 0) {
+            return missing.map(config => {
+                const output = `${config} is not there. See "Types of a feature" in CONVERSION.md.`
+                return { status: 'failed', output }
+            })
         }
-        return [config, `packages/${name}/server/tsconfig.json`]
-            .filter(project => existsSync(join(APP_DIR, project)))
-            .map(project => bin('tsc', ['--noEmit', '-p', project]))
+        return projects.map(project => bin('tsc', ['--noEmit', '-p', project]))
     })
     const output = outcomes.flatMap(outcome => outcome.output ?? []).join('\n')
     const isFailed = outcomes.some(({ status }) => status === 'failed')
@@ -206,7 +208,7 @@ function proveImports(mode, file) {
 const proveTestingImports = () => proveImports('--testing', 'scripts/import-texts-testing.txt')
 
 function unitTests() {
-    const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...scope]
+    const vitestArgs = ['run', ...shardArgs(shard, ciJob), ...testFilters(only)]
     const outcome = bin('vitest', vitestArgs, { env: { FERROBASE_BIN: FERROBASE } })
     return shard === undefined ? outcome : shardOutcome(outcome)
 }
@@ -248,6 +250,8 @@ const terms = features => run(process.execPath, ['scripts/package-terms.mjs', ..
 
 const reportSources = features => run(process.execPath, ['scripts/report-sources.mjs', ...features])
 
+const featureFiles = features => run(process.execPath, ['scripts/feature-files.mjs', ...features])
+
 function biome() {
     // A package of only Markdown or SQL has no file for Biome. With no `--package`, no file means a broken config.
     const unmatched = only === undefined ? [] : ['--no-errors-on-unmatched']
@@ -280,6 +284,7 @@ export const steps = [
     ['node --test', () => run(process.execPath, ['--test', 'scripts/**/*.test.mjs'])],
     ['vitest run', () => withTypes(types, unitTests)],
     ['unit tests outside the Vitest directories', strays],
+    ['files of the features', () => withFeatures(featureFiles)],
     ['ferrobase build', build],
     ['guards of the package access', () => withFeatures(guards)],
     ['terms of the packages', () => withFeatures(terms)],
@@ -290,6 +295,27 @@ export const steps = [
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     ['SQL text of the reports', () => run(process.execPath, ['scripts/sql-text.mjs'])],
+    [
+        'comments of the e2e specs',
+        () =>
+            run(process.execPath, [
+                'scripts/spec-rules.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
+    [
+        'words and help links',
+        () =>
+            run(process.execPath, ['scripts/app-text.mjs', ...(only === undefined ? [] : [only])]),
+    ],
+    [
+        'gap numbers',
+        () =>
+            run(process.execPath, [
+                'scripts/gap-numbers.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
     ['core isolation', isolation],
     ['lockfile', lockfile],
 ]

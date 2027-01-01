@@ -124,7 +124,14 @@ test('a second Send with no network ends with a text, as the first does', async 
     await waitForChallenge(visitor)
     await visitor.context().setOffline(true)
     const unreached = visitor.getByText('The server could not be reached.')
+    // The page waits the minimum fill time of the form before it sends
+    // The page waits the minimum fill time of the form, then asks. It asks for a proof again when the first one was not
+    // solved at the Send, and else it posts the answers
+    const lost = visitor.waitForEvent('requestfailed', request =>
+        /\/(challenge|submit)$/.test(request.url())
+    )
     await sendOf(visitor).click()
+    await lost
     await expect(unreached).toBeVisible()
     await expect(sendOf(visitor)).toBeEnabled()
 
@@ -151,7 +158,12 @@ for (const [when, pow] of [
         if (pow) await waitForChallenge(visitor)
         await page.getByTestId('web-form-enabled').click()
         await savePublication(page)
+        // With proof of work, a Send can ask for a proof again first, and then its refusal is the answer
+        const answer = visitor.waitForResponse(response =>
+            /\/(challenge|submit)$/.test(response.url())
+        )
         await sendOf(visitor).click()
+        await answer
         await expect(visitor.getByTestId('web-form-gone')).toHaveText('This form is not available.')
     })
 }
@@ -165,7 +177,7 @@ test('a 404 is not tried again', async ({ page, browser }) => {
         const error = { code: 'form_unavailable', message: 'This form is not available' }
         return route.fulfill({ status: 404, json: { error } })
     })
-    // The one legitimate goto: the first load of a new, anonymous context.
+    // full load: the first load of a public page in a new, anonymous context
     await visitor.goto(url)
     // At once: the challenge of the load says it, before the visitor types
     await expect(visitor.getByTestId('web-form-gone')).toBeVisible()
@@ -343,11 +355,12 @@ test('the theme that a signed-in user chose does not reach the page of a form', 
 
     const own = await page.context().newPage()
     await own.emulateMedia({ colorScheme: 'light' })
-    // The one legitimate goto: the first load of a new tab
+    // full load: the first load of a public page in a new tab
     await own.goto(url)
     await expect(nameOf(own)).toBeVisible()
     await expect(own.locator('html')).toHaveClass(/\blight\b/)
     await expect(own.locator('html')).not.toHaveClass(/\btheme-forest\b/)
+    // full load: the page reads the theme of the address at its load
     await own.goto(`${url}?theme=dark`)
     await expect(nameOf(own)).toBeVisible()
     await expect(own.locator('html')).toHaveClass(/\bdark\b/)

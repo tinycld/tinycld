@@ -82,7 +82,7 @@ test('a signed-in visitor gets no session from a link of the confirmation', asyn
         if (request.url().includes('/auth/')) session.push(request.url())
     })
     visitor.on('websocket', socket => session.push(socket.url()))
-    // The one legitimate goto: the first load of a new tab
+    // full load: the first load of a public page, in a new tab
     await visitor.goto(url)
     await fillAndSend(visitor, 'Member')
     const before = visitor.url()

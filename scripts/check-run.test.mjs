@@ -15,11 +15,13 @@ import { test } from 'node:test'
 import { ShardSequencer } from '../tests/shard-sequencer.ts'
 import { steps as allSteps } from './check.mjs'
 import {
+    APP_WIDE_TESTS,
     OTHER_JOBS,
     runSteps,
     shardArgs,
     shardOutcome,
     stepsOfJob,
+    testFilters,
     typesWithLinks,
     withTypes,
 } from './check-run.mjs'
@@ -325,6 +327,51 @@ test('`check --package` is refused too while a dev server runs', t => {
     assert.match(run.stderr, /a dev server runs/)
     assert.equal(run.stdout, '')
     assert.equal(run.status, 1)
+})
+
+// The ways in which a test can read each package: a glob below `packages`, and the directory itself, as the last part of
+// a path or as the directory of `readdirSync`. A path with one package after `packages` reads only that one.
+const READS_PACKAGES = [
+    /['"`/]packages\/\*/,
+    /['"`/]packages\/?['"`]\s*\)/,
+    /(readdirSync|readdir|opendirSync)\(\s*['"`]packages\/?['"`]/,
+    /['"`]packages['"`]\s*,\s*['"`]\*/,
+]
+const readsPackages = source => READS_PACKAGES.some(form => form.test(source))
+
+test('a test that reads each package is found in each of its forms', () => {
+    for (const source of [
+        "globSync('packages/*/server/index.ts', { cwd: root })",
+        "globSync('packages/**/manifest.ts')",
+        `globSync(\`\${root}/packages/*/schema.ts\`)`,
+        "readdirSync(join(root, 'packages'))",
+        "readdirSync('packages', { withFileTypes: true })",
+        "const directory = resolve(app, 'packages')",
+        `readdirSync(\`\${root}/packages\`)`,
+        "globSync(join(root, 'packages', '*', 'manifest.ts'))",
+    ]) {
+        assert.ok(readsPackages(source), source)
+    }
+    for (const source of [
+        "join(app.dir, 'packages', name)",
+        "join(app.dir, 'packages/core/seed.ts')",
+        "globSync('packages/core/**/*.ts')",
+        "resolve(import.meta.dirname, '../../..')",
+    ]) {
+        assert.ok(!readsPackages(source), source)
+    }
+})
+
+test('`check --package` also runs each test of core that reads all packages', () => {
+    assert.deepEqual(testFilters(undefined), [])
+    assert.deepEqual(testFilters('fruit'), ['packages/fruit/', ...APP_WIDE_TESTS])
+
+    // A new test of core that reads each package must be in the list, or the CI of a feature does not run it
+    const root = join(import.meta.dirname, '..')
+    const reading = globSync('packages/core/**/*.test.{ts,tsx}', { cwd: root })
+        .filter(file => readsPackages(readFileSync(join(root, file), 'utf8')))
+        .sort()
+    assert.deepEqual(reading, [...APP_WIDE_TESTS].sort())
 })
 
 test('a signal ends `check` after the step that runs, and it lets go of the clone', async t => {

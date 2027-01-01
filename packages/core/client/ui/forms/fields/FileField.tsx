@@ -25,6 +25,7 @@ import { useAuth } from '@tinycld/core/client/lib/auth'
 import { errorToString } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useFiles } from '@tinycld/core/client/lib/use-files'
+import { UserError } from '@tinycld/core/client/lib/user-error'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { fileIdsOf } from '@tinycld/core/shared/internal/lib/forms/file-fields'
 import { mimeFromFilename } from '@tinycld/core/shared/lib/file-naming'
@@ -125,6 +126,16 @@ function useIsShown() {
     return shown
 }
 
+/** Nothing is left to send, and the names of the refused files stay until the user discards them. */
+const keepRefusals = (key: string) =>
+    useFileUploads.getState().change(key, { phase: 'failed', message: undefined, picked: [] })
+
+/** For a field that is not on the screen, which cannot name them. */
+function sayRefused(refused: FileUpload['refused'] = []) {
+    for (const { name, message } of refused)
+        showRefusal('save a file', {})(new UserError(`${name}: ${message}`))
+}
+
 interface Job {
     key: string
     upload: FileUpload
@@ -145,22 +156,44 @@ function useUpload(props: FileFieldProps, field: FieldFiles | null) {
                 signal,
                 cache: upload.sent,
                 onProgress: part => change(key, { part }),
+                onRefused: (file, error) => {
+                    const held = useFileUploads.getState().uploads[key]
+                    if (!held) return
+                    const refusal = { name: file.name, message: errorToString(error) }
+                    change(key, {
+                        picked: held.picked.filter(other => other !== file),
+                        refused: [...(held.refused ?? []), refusal],
+                    })
+                },
             })
             change(key, { phase: 'saving', part: 1 })
-            await writeFieldFiles(field, { sent })
-            end(key)
+            if (sent.length > 0) await writeFieldFiles(field, { sent })
+            const refused = useFileUploads.getState().uploads[key]?.refused
+            if (!refused) return end(key)
+            // What could go is stored. The names of the others stay until the user discards them
+            keepRefusals(key)
+            if (!isShown.current) sayRefused(refused)
         },
         onError: (error, { key, upload }) => {
             const { change, end } = useFileUploads.getState()
+            const refused = useFileUploads.getState().uploads[key]?.refused
             // A cancel
-            if (error instanceof Error && error.name === 'AbortError') return end(key)
+            if (error instanceof Error && error.name === 'AbortError') {
+                return refused ? keepRefusals(key) : end(key)
+            }
             // The server deleted an upload that no record had for a day: a second try sends it again
             if (hasCode('invalid_row')(error)) upload.sent.clear()
             change(key, { phase: 'failed', message: errorToString(error) })
-            if (!isShown.current) showRefusal('save a file', {})(error)
+            if (isShown.current) return
+            showRefusal('save a file', {})(error)
+            sayRefused(refused)
         },
     })
-    const start = (picked: FileUpload['picked'], sent: FileUpload['sent']) => {
+    const start = (
+        picked: FileUpload['picked'],
+        sent: FileUpload['sent'],
+        refused?: FileUpload['refused']
+    ) => {
         if (!field) return
         const controller = new AbortController()
         const next: FileUpload = {
@@ -169,14 +202,20 @@ function useUpload(props: FileFieldProps, field: FieldFiles | null) {
             cancel: () => controller.abort(),
             picked,
             sent,
+            refused,
         }
         useFileUploads.getState().start(key, next)
         send.mutate({ key, upload: next, field, signal: controller.signal })
     }
     return {
         upload,
-        start: (picked: FileUpload['picked']) => start(picked, new Map()),
-        retry: () => upload && start(upload.picked, upload.sent),
+        start: (picked: FileUpload['picked']) => {
+            // A field with many files must not lose the ones that failed, and their second try
+            const failed = useFileUploads.getState().uploads[key]
+            if (!props.multiple || failed?.phase !== 'failed') return start(picked, new Map())
+            start([...failed.picked, ...picked], failed.sent)
+        },
+        retry: () => upload && start(upload.picked, upload.sent, upload.refused),
         discard: () => useFileUploads.getState().end(key),
     }
 }
@@ -243,21 +282,26 @@ function FailedUpload({
     const target = useFingerTarget()
     if (upload?.phase !== 'failed') return null
     const names = upload.picked.map(file => file.name).join(', ')
+    const lines = [
+        ...(upload.picked.length > 0 ? [`${names}: ${upload.message}`] : []),
+        ...(upload.refused ?? []).map(({ name, message }) => `${name}: ${message}`),
+    ]
+    const texts = lines.map((line, index) => (
+        // Two files can have one name, so the place is part of the key
+        <Text key={`${index}-${line}`} className="text-destructive text-sm">
+            {line}
+        </Text>
+    ))
     return (
         <View className="gap-1 py-1" role="alert">
-            <Text className="text-destructive text-sm">
-                {names}: {upload.message}
-            </Text>
+            {texts}
             <View className="flex-row gap-2">
-                <Button
-                    variant="outline"
-                    size="sm"
+                <RetryButton
+                    isVisible={upload.picked.length > 0}
                     onPress={onRetry}
                     testID={`${testID}-retry`}
-                    className={target}
-                >
-                    <ButtonText>Try again</ButtonText>
-                </Button>
+                />
+
                 <Button
                     variant="ghost"
                     size="sm"
@@ -269,6 +313,24 @@ function FailedUpload({
                 </Button>
             </View>
         </View>
+    )
+}
+
+function RetryButton({
+    isVisible,
+    onPress,
+    testID,
+}: {
+    isVisible: boolean
+    onPress: () => void
+    testID: string
+}) {
+    const target = useFingerTarget()
+    if (!isVisible) return null
+    return (
+        <Button variant="outline" size="sm" onPress={onPress} testID={testID} className={target}>
+            <ButtonText>Try again</ButtonText>
+        </Button>
     )
 }
 

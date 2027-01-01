@@ -1,6 +1,8 @@
-// Ferrobase runs nothing at a start (G67). So the key `reports.build` in `kv` holds a hash of what the packages gave.
-// While it is another one, a job ships their reports and then checks each saved one.
-import { cron, type Db, jobs, kv, log } from 'ferrobase:server'
+// The key `reports.build` in `kv` holds a hash of what the packages gave. While it is another one, a job ships their
+// reports and then checks each saved one. The hook of a new build enqueues that job. A package has at most one build hook,
+// and this is the one of core. The routes look too: a request can come before the hook ends, `ferrobase dev` has one
+// build id for all code, and a first start has no owner or admin yet, so the first read after that ships the reports.
+import { type Db, hooks, jobs, kv, log } from 'ferrobase:server'
 import { buildHash, digestOf } from '@tinycld/core/server/internal/reports/build-hash'
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
 
@@ -11,7 +13,6 @@ const BUILT = 'reports.build'
  */
 const BUILDING = 'reports.building.'
 const BUILD_JOB = 'core-reports-build'
-const LOOK_JOB = 'core-reports-current'
 /** A job has 10 s, and one check of a definition can take more than 1 s on a slow server. */
 const PART_MS = 4_000
 /** Longer than a part and the start of the next one. A job that is lost holds the work this long. */
@@ -37,7 +38,7 @@ export async function ensureReportsCurrent(): Promise<void> {
     await jobs.enqueue(BUILD_JOB, { hash } satisfies Build, { key: hash })
 }
 
-/** `ensureReportsCurrent` for a route: when it fails, the route still answers, and the schedule tries again. */
+/** `ensureReportsCurrent` for a route: when it fails, the route still answers, and the next call tries again. */
 export async function startReportsCurrent(): Promise<void> {
     try {
         await ensureReportsCurrent()
@@ -128,6 +129,6 @@ async function build(payload: Build, jobId: string, db: Db) {
 
 jobs.define<Build>(BUILD_JOB, ({ payload, job, db }) => build(payload, job.id, db), { attempts: 5 })
 
-// Also for a server that nobody opens the reports of: a scheduled report needs the shipped ones
-jobs.define(LOOK_JOB, ensureReportsCurrent)
-cron.schedule(LOOK_JOB, '* * * * *', LOOK_JOB)
+// So the shipped reports are ready before the first person opens the reports. When the job fails each time, the next
+// request of a reader starts it again
+hooks.build(() => ensureReportsCurrent())

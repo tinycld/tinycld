@@ -185,7 +185,11 @@ export function useNativeRichEditor(options: UseRichEditorOptions = {}): RichEdi
     const { webViewRef, measureRef } = result
     useEffect(() => {
         if (!overlayKey) return
-        return registerEditorOverlay(overlayKey, { webViewRef, measureRef, editorInstanceId })
+        return registerEditorOverlay(overlayKey, {
+            webViewRef: webViewRef ?? null,
+            measureRef,
+            editorInstanceId,
+        })
     }, [overlayKey, webViewRef, measureRef, editorInstanceId])
 
     const commands = useMemo(

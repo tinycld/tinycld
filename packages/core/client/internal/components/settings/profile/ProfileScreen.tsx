@@ -1,5 +1,5 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
-import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { AvatarSection } from '@tinycld/core/client/internal/components/settings/profile/AvatarSection'
 import { EmailSection } from '@tinycld/core/client/internal/components/settings/profile/EmailSection'
 import { NameSection } from '@tinycld/core/client/internal/components/settings/profile/NameSection'
@@ -15,7 +15,7 @@ export function ProfileScreen() {
 }
 
 function ProfileSections() {
-    const { profile, isReady, isError } = useProfile()
+    const { profile, isReady, isError, retry } = useProfile()
     if (profile) {
         return (
             <>
@@ -25,6 +25,12 @@ function ProfileSections() {
             </>
         )
     }
-    if (isReady || isError) return <ListMessage text="Your profile did not load." />
-    return null
+    return (
+        <LoadFailure
+            testID="profile-failure"
+            text="Your profile did not load."
+            isVisible={isReady || isError}
+            onRetry={retry}
+        />
+    )
 }

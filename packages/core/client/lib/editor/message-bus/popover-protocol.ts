@@ -69,27 +69,6 @@ export interface ShowPopoverPayload<TPayload = unknown> {
     editorInstanceId?: string
 }
 
-/** Payload of {@link UI_POPOVER_UPDATE} — a show-popover minus kind and rect. */
-export interface PopoverUpdatePayload<TPayload = unknown> {
-    payload: TPayload
-    editorInstanceId?: string
-}
-
-/** Payload of {@link UI_POPOVER_EXITED}. */
-export interface PopoverExitedPayload {
-    editorInstanceId?: string
-}
-
-/** What the host did with the overlay. */
-export type PopoverResultAction = 'select' | 'dismiss'
-
-/** Payload of {@link UI_POPOVER_RESULT}. */
-export interface PopoverResultPayload<TPayload = unknown> {
-    action: PopoverResultAction
-    /** Present on 'select'. Kind-specific. */
-    payload?: TPayload
-}
-
 /**
  * Contents of a trigger-kind popover — what {@link ShowPopoverPayload.payload}
  * carries for the `trigger:<id>` kinds the rich editor's autocompletes use.

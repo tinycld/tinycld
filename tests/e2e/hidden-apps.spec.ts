@@ -118,6 +118,7 @@ test('with each app off, by the keyboard, the start opens the settings', async (
     }
     await expect.poll(() => saves).toHaveLength(count)
     await expect(page.getByTestId(/^nav-.*stub$/)).toHaveCount(0)
+    // full load: the test is of what the start address of this second server opens
     await page.goto(`${url}/`)
     await expect(page.getByTestId('settings-index')).toBeVisible()
 

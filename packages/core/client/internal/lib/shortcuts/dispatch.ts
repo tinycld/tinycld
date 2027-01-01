@@ -27,6 +27,8 @@ export interface KeyFacts {
     ctrlKey: boolean
     metaKey: boolean
     altKey: boolean
+    /** The key is held, and this is not its first press. */
+    isRepeat?: boolean
     /** The key was typed in a text field (`isInputKeyEvent`). */
     inInput: boolean
     /**
@@ -92,10 +94,11 @@ export function handleKey(input: {
 }): boolean {
     const { matcher, atom, facts, phase } = input
     const target = keyPhase(facts)
-    if (target === 'capture' && facts.inInput) {
+    const { inInput, isRepeat } = facts
+    if (target === 'capture' && inInput) {
         const only = phase === 'capture' ? 'scoped' : 'global'
-        return matcher.feedAtom(atom, { inInput: true, only })
+        return matcher.feedAtom(atom, { inInput, isRepeat, only })
     }
     if (target !== phase) return false
-    return matcher.feedAtom(atom, { inInput: facts.inInput })
+    return matcher.feedAtom(atom, { inInput, isRepeat })
 }

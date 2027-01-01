@@ -1,5 +1,7 @@
 # TinyCld — app shell
 
+> **This file describes the old stack of `main`. Do not follow it on `v1`.** Use `CLAUDE.md`, `CONVERSION.md` and `docs/v1/`.
+
 <p align="center">
     <img src=".github/hero.jpeg" alt="TinyCld — self-hosted Workspace alternative with mail, calendar, and drive on a plug-in package SDK" />
 </p>

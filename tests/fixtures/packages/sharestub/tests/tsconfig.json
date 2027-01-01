@@ -1,0 +1,6 @@
+{
+    "extends": ["../../../tsconfig.json", "../tsconfig.ferrobase.json"],
+    "compilerOptions": { "types": ["react", "vite/client", "node"] },
+    "include": ["..", "../../../*.d.ts", "../../core/ferrobase-slots.ts"],
+    "exclude": ["../node_modules", "../**/dist"]
+}

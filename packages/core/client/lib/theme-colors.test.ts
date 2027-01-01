@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     TOAST_ACTION_COLOR,
@@ -109,8 +109,9 @@ const SURFACES = [
     'unread-background',
     'sidebar-background',
 ]
-// `muted` is no surface: it is a middle gray in both modes, and no color of a brand can be read on it
+// `muted` is no surface: it is a middle gray in both modes, and no text of core can be read on it
 const TEXT_ON: [text: string, surfaces: string[]][] = [
+    ['foreground', SURFACES],
     ['muted-foreground', SURFACES],
     // The color of `link`, which each color theme changes
     ['accent-foreground', SURFACES],
@@ -169,11 +170,11 @@ function drawnValuesOf(mode: string, name: string): string[] {
     const [, plain] = value.match(/^rgb\(var\(--([a-z-]+)\)\)$/) ?? []
     if (plain) return valuesOf(mode, plain)
     const mix =
-        /^color-mix\(in oklab, rgb\(var\(--([a-z-]+)\)\) (\d+)%, rgb\(var\(--([a-z-]+)\)\)\)$/
+        /^color-mix\(in oklab, rgb\(var\(--([a-z-]+)\)\) (\d+)%, (?:rgb\(var\(--([a-z-]+)\)\)|black)\)$/
     const [, one, percent, other] = value.match(mix) ?? []
     if (!one) throw new Error(`cannot read --color-${name}: ${value}`)
     return valuesOf(mode, one).flatMap(first =>
-        valuesOf(mode, other).flatMap(second =>
+        (other ? valuesOf(mode, other) : ['0 0 0']).flatMap(second =>
             [mixOnWeb, mixOnNative].map(mixed => mixed(first, second, Number(percent) / 100))
         )
     )
@@ -188,6 +189,15 @@ const TOAST_PARTS = ['light', 'dark'].flatMap(mode => [
         least: 3,
     })),
 ])
+
+/** The files of the client of core, without its tests, that have the pattern. */
+function filesWith(pattern: RegExp): string[] {
+    const client = join(import.meta.dirname, '..')
+    return readdirSync(client, { recursive: true, encoding: 'utf8' })
+        .filter(file => /(?<!\.test)\.tsx?$/.test(file))
+        .filter(file => pattern.test(readFileSync(join(client, file), 'utf8')))
+        .sort()
+}
 
 describe('theme colors', () => {
     it('defines every color name the type offers, except the listed ones', () => {
@@ -249,9 +259,83 @@ describe('theme colors', () => {
         expect(css.split(link)).toHaveLength(3)
     })
 
+    // WCAG AA: the text of a button that the primary color fills
+    it.each(
+        ['light', 'dark'].flatMap(mode =>
+            COLOR_THEMES.map(({ slug }, theme) => ({ mode, slug, theme }))
+        )
+    )('gives primary-foreground a contrast of 4.5 on $slug in $mode mode', part => {
+        const [text, fill] = ['primary-foreground', 'primary'].map(
+            token => valuesOf(part.mode, token)[part.theme]
+        )
+        expect(contrast(text, fill), `${text} on ${fill}`).toBeGreaterThanOrEqual(4.5)
+    })
+
+    // The same text stays on the button under a pointer and while it is pressed
+    it.each(
+        ['light', 'dark'].flatMap(mode => ['hover', 'active'].map(state => ({ mode, state })))
+    )('keeps a primary button at a contrast of 4.5 on $state in $mode mode', part => {
+        const button = readFileSync(join(import.meta.dirname, '../ui/button/index.tsx'), 'utf8')
+        const state = new RegExp(
+            `default:\\s*'bg-primary .*?data-\\[${part.state}=true\\]:bg-([^ ']+)`
+        )
+        const [color = '', percent] = (button.match(state)?.[1] ?? '').split('/')
+        const fills = drawnValuesOf(part.mode, color)
+        // A mix gives more than one value for each theme
+        const perTheme = fills.length / COLOR_THEMES.length
+        for (const [index, fill] of fills.entries()) {
+            const theme = Math.floor(index / perTheme)
+            const text = valuesOf(part.mode, 'primary-foreground')[theme]
+            // A share of the color lets the surface below through
+            const drawn = percent
+                ? ['background', 'surface', 'card'].map(surface =>
+                      blend(
+                          channels(fill),
+                          channels(valuesOf(part.mode, surface)[0]),
+                          Number(percent) / 100
+                      )
+                          .map(Math.round)
+                          .join(' ')
+                  )
+                : [fill]
+            for (const under of drawn) {
+                expect(contrast(text, under), `${text} on ${under}`).toBeGreaterThanOrEqual(4.5)
+            }
+        }
+    })
+
+    // --primary is a fill. On a dark surface a text in it is below 4.5, so a text takes `text-link`
+    it('gives no text of core the primary color', () => {
+        expect(filesWith(/\btext-primary(?!-foreground)/)).toEqual([])
+    })
+
+    // A text on it has a contrast of 3.8. The track of a switch holds no text
+    it('fills only the track of a switch with muted', () => {
+        expect(filesWith(/\bbg-muted(?!-)/)).toEqual(['ui/switch/index.tsx'])
+    })
+
+    // WCAG AA for a graphic: the part of an upload that is done, beside the rest of its bar
+    it.each(['light', 'dark'])('shows the progress of an upload in %s mode', mode => {
+        const bar = readFileSync(
+            join(import.meta.dirname, '../ui/forms/fields/file-parts.tsx'),
+            'utf8'
+        )
+        const [, color = ''] = bar.match(/h-1\.5 rounded-full bg-([a-z-]+) /) ?? []
+        const [rest] = drawnValuesOf(mode, color)
+        for (const done of valuesOf(mode, 'primary')) {
+            expect(contrast(done, rest), `${done} on ${rest}`).toBeGreaterThanOrEqual(3)
+        }
+    })
+
     // Native takes the themes from color-themes.ts, and the web from global.css
     it.each(['light', 'dark'] as const)('has the same color themes for native in %s mode', mode => {
-        for (const token of ['primary', 'accent', 'accent-foreground']) {
+        for (const token of [
+            'primary',
+            'primary-foreground',
+            'ring',
+            'accent',
+            'accent-foreground',
+        ]) {
             const native = COLOR_THEMES.map(theme => theme[mode][`--${token}`])
             expect(native, token).toEqual(valuesOf(mode, token))
         }

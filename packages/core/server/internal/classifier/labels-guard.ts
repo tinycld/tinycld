@@ -46,6 +46,7 @@ async function refuseDuplicate(db: Tx, record: Option) {
                 { id: { _neq: record.id } },
             ],
         },
+        fields: ['id'],
         limit: 1,
     })
     if (same.length > 0) {

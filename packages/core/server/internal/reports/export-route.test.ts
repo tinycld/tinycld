@@ -8,6 +8,7 @@ import { readSheet } from './export/testing/cells'
 import {
     type Answer,
     apiTokens,
+    asImpersonator,
     ORDERS,
     partsParam,
     plainOrders,
@@ -625,6 +626,29 @@ describe('the audit log', () => {
                 resource_label: 'Orders',
             })
         }
+    })
+
+    // Each manager reads the log, and a manager cannot read the draft of another person
+    test('the entry of a draft has no title', async () => {
+        const { member, addReport } = world
+        const reportId = await addReport(member, plainOrders())
+        await bytesOf(member, reportId)
+        expect(await entriesOf(reportId)).toEqual([
+            expect.objectContaining({ actor: member.id, resource_label: null }),
+        ])
+    })
+
+    test('the entry says that an API token or an administrator made the file', async () => {
+        const { owner, server, addReport } = world
+        const viasOf = async (who: Who) => {
+            const reportId = await addReport(owner, plainOrders(), { published: true })
+            await bytesOf(who, reportId)
+            return (await entriesOf(reportId)).map(({ via }) => via)
+        }
+        const tokenOf = await apiTokens(server)
+        expect(await viasOf(await tokenOf(['read', 'write']))).toEqual(['api_token'])
+        expect(await viasOf(await asImpersonator(server))).toEqual(['impersonation'])
+        expect(await viasOf(owner)).toEqual([null])
     })
 
     test('has none for a refused file', async () => {

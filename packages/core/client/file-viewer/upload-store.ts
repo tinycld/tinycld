@@ -1,6 +1,5 @@
-import { create } from '@tinycld/core/client/lib/store'
+import { create, useShallow } from '@tinycld/core/client/lib/store'
 import { resetOnUserChange } from '@tinycld/core/client/lib/store-reset'
-import { useShallow } from 'zustand/react/shallow'
 
 export type UploadStatus = 'pending' | 'uploading' | 'done' | 'error'
 

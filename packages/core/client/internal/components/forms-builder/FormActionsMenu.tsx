@@ -65,6 +65,7 @@ export function FormActionsMenu({
             title={form.name}
             trigger={
                 <Pressable
+                    accessibilityRole="button"
                     accessibilityLabel={`Actions for ${form.name}`}
                     testID={`forms-menu-${form.id}`}
                     className={size}
