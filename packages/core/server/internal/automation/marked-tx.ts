@@ -65,6 +65,8 @@ interface MarkedWrite {
     owner: Actor
     /** The scope of the rule: it says who may run it. */
     scope: 'personal' | 'org'
+    /** The trigger of the run: its package must be open to the owner of a personal rule. */
+    triggerRef: string
     mark: Mark
     /**
      * The name of the transaction in the job of the step. Without one, Ferrobase knows it by its place among such calls:
@@ -85,13 +87,14 @@ interface MarkedWrite {
  * before it deletes them, they end by themselves.
  */
 export async function markedTransaction<T>(
-    { db, owner, scope, mark, key, server }: MarkedWrite,
+    { db, owner, scope, triggerRef, mark, key, server }: MarkedWrite,
     run: (marked: ActionTx, tx: Tx) => Promise<T>
 ): Promise<T> {
     const markKeys = new Set<string>()
     const answer = await db.transaction(
         async tx => {
-            const actor = await runActor(tx, { id: mark.ruleId, scope }, owner.id)
+            const rule = { id: mark.ruleId, scope }
+            const actor = await runActor(tx, rule, owner.id, triggerRef)
             if ('refused' in actor) throw new Error(actor.refused)
             return run(markedTx(tx.as(actor), server.kv, mark, markKeys), tx)
         },

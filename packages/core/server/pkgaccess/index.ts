@@ -85,24 +85,41 @@ export async function requirePackageWrite(
 /**
  * Refuses each create, update and delete of a user whose level in the package is not `full`. Call it in the server
  * entry of the package, with each collection that a user writes:
- * `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])`. It stops no read.
+ * `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])`. It stops no read: for the
+ * reads, a rule uses `mayReadPackage` (`schema/package-level.ts`).
+ *
+ * `ofPeers` has the collections of a required peer that a user writes for this package, such as those of a Rust
+ * package: `{ ofPeers: ['sprockets/boxes'] }`. The level is that of `pkg`. A collection of core, of the users and of
+ * `pkg` itself is refused here, and Ferrobase refuses one of a package that is no required peer.
  *
  * It runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full
- * authority (`ctx.admin.db`, `db` of a hook or a job), nor for a row that goes with its parent. Code that writes so for
- * a user calls `requirePackageWrite` first.
+ * authority (`ctx.admin.db`, `db` of a hook or a job, the system writes of a Rust peer), nor for a row that goes with
+ * its parent. Code that writes so for a user calls `requirePackageWrite` first.
  */
 export function guardPackageWrites(
     { hooks, reject }: { hooks: PackageAccessHooks; reject: Reject },
     pkg: string,
-    addresses: readonly string[]
+    addresses: readonly string[],
+    { ofPeers = [] }: { readonly ofPeers?: readonly string[] } = {}
 ): void {
     for (const address of addresses) {
         // With a wrong name, no row would ever match, and each member would write
         if (!address.startsWith(`${pkg}/`)) {
             throw new Error(
-                `the package "${pkg}" cannot guard "${address}": the address must start with "${pkg}/"`
+                `the package "${pkg}" cannot guard "${address}": the address must start with "${pkg}/", or be in \`ofPeers\``
             )
         }
+    }
+    for (const address of ofPeers) {
+        // The level of one package must not close the users or a collection that each package uses
+        const [owner, collection] = address.split('/')
+        if (!collection || owner === 'core' || owner === pkg) {
+            throw new Error(
+                `the package "${pkg}" cannot guard "${address}" in \`ofPeers\`: it takes \`<peer>/<collection>\`, not core`
+            )
+        }
+    }
+    for (const address of [...addresses, ...ofPeers]) {
         for (const operation of ['create', 'update', 'delete'] as const) {
             // An error of a read also refuses the write
             hooks.guard(address, operation, ({ user, db }) =>

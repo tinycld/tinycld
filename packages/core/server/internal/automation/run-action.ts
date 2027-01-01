@@ -234,7 +234,9 @@ export function makeActionContext(
             hasWritten = true
             const mark = { ruleId: rule.id, depth }
             const key = 'action-write-of-step'
-            const write = { db: parts.server.db, owner, scope: rule.scope, mark, key, server }
+            const { scope } = rule
+            const triggerRef = step.trigger.ref
+            const write = { db: parts.server.db, owner, scope, triggerRef, mark, key, server }
             return markedTransaction(write, async marked => {
                 const answer = await run(marked)
                 signal.throwIfAborted()

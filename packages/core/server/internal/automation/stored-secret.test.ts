@@ -96,7 +96,8 @@ describe('the secret of an action', () => {
                 return [{ id: 's', rule: 'rule', action_uid: 'a', value: 's3cret' }]
             },
         } as unknown as Db
-        return secretOfAction({ db, rule, owner: { id: 'ada' }, action: ACTION })
+        const trigger = { ref: 'core:user-added' }
+        return secretOfAction({ db, rule, owner: { id: 'ada' }, action: ACTION, trigger })
     }
 
     test('goes only to a rule whose owner is active', async () => {

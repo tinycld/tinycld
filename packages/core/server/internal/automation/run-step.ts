@@ -40,9 +40,9 @@ const NOT_FINISHED =
     'The server could not finish this run. It is not known if the last action was done.'
 
 /** The owner at the event, when the rule may still run. */
-async function actorOf(rule: Rule, { owner, evenIfOff }: RunPlan, db: Db) {
+async function actorOf(rule: Rule, { owner, evenIfOff, trigger }: RunPlan, db: Db) {
     if (!rule.enabled && !evenIfOff) return { refused: RULE_OFF }
-    return runActor(db, rule, owner)
+    return runActor(db, rule, owner, trigger)
 }
 
 /**
