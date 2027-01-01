@@ -3172,7 +3172,7 @@ registerStorageSources({ cron, hooks, jobs, log, reject }, [
 { package: 'widgets', collection: 'sprockets/boxes', sizeField: 'used', ownerField: 'owner' },
 ```
 
-The hook runs for each write of the collection, also one of the peer. All sources of one call have the same `package`. Ferrobase refuses a collection of a package that is no peer, and the server does not start. Only one package of the app may name a collection of a peer: core does not check this, and with two, each byte counts two times. For the index of such a collection, see below.
+The hook runs for each write of the collection, also one of the peer. All sources of one call have the same `package`. Core cannot check `package`: it must be the name of the calling package. A wrong name makes the recount of one package overwrite the counters of another. Ferrobase refuses a collection of a package that is no peer, and the server does not start. Only one package of the app may count a collection, its owner included: core does not check this, and with two, each byte counts two times. The own write of the peer can also fail with `storage_full`, so read what the peer does then. For the index of such a collection, see below.
 
 | Old | New |
 |---|---|

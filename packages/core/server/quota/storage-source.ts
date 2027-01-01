@@ -72,8 +72,10 @@ export function registerStorageSources(
 ): void {
     const pkg = sources[0].package
     for (const source of sources) {
-        // The counters and the recount of one call are those of one package. The collection can be of a peer: Ferrobase
-        // refuses a hook on a collection of another package that is no peer
+        // The counters and the recount of one call are those of one package. Core cannot check that `package` is the
+        // name of the calling package, and a wrong name makes the recount of one package overwrite the counters of
+        // another. The prefix of `collection` does not tell: it can be a peer. Ferrobase refuses a hook on a collection
+        // of a package that is no peer
         if (source.package !== pkg) {
             throw new Error(
                 `the storage source ${source.collection} of ${source.package} is not of the package ${pkg}`
