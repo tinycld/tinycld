@@ -43,7 +43,7 @@ import {
     type RuleCounts,
     type RuleHead,
 } from '@tinycld/core/server/internal/automation/rule-reads'
-import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
+import { JOB_TIME, MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
 
 export const BROKEN_TRIGGER_JOB = 'automation-broken-trigger'
@@ -116,27 +116,62 @@ interface Progress {
     failure?: { error: unknown }
 }
 
-/** Gives false when the owner of the rule may not hear of the event. */
-async function writeRow(
-    rule: RuleHead,
+const markOf = ({ id }: RuleHead) => `automation.broken-trigger-row:${id}`
+
+/** A key has at most 64 characters, so it cannot name each rule. */
+function writeKeyOf(rules: readonly RuleHead[]) {
+    const [first] = rules
+    const count = rules.length === 1 ? '' : `${rules.length}-`
+    return `broken-trigger-of-${count}${first?.id}`
+}
+
+/**
+ * Writes the rows of some rules of one group in one transaction: the rules of one person, or one rule of the
+ * organization. So one read of the access answers for all of them. Gives how many of them have their row, which is less
+ * than all when their owner may not hear of the event.
+ */
+async function writeRowsOfPart(
+    rules: readonly RuleHead[],
     change: EventChange,
     owners: ReadonlySet<string>,
     { trigger, firedAt, db, server: { kv } }: Walk
-): Promise<boolean> {
-    // With the row in one transaction, so a rule has one row, also when two jobs come to it
-    const mark = `automation.broken-trigger-row:${rule.id}`
-    if ((await kv.get(mark)) !== null) return true
+): Promise<number> {
+    const open: RuleHead[] = []
+    for (const rule of rules) {
+        if ((await kv.get(markOf(rule))) === null) open.push(rule)
+    }
+    const [first] = open
+    if (first === undefined) return rules.length
     // Also a run with an error tells the owner about the record
     const subject = failedSubject(trigger, change, owners)
-    if ((await accessOf(rule, subject, db)) === null) return false
+    if ((await accessOf(first, subject, db)) === null) return rules.length - open.length
     await db.transaction(
         async tx => {
-            if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) return
-            await createFailedRun(tx, rule.id, change, firedAt, NOT_KNOWN)
+            for (const rule of open) {
+                // With the row in one transaction, so a rule has one row, also when two jobs come to it
+                const mark = markOf(rule)
+                if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) continue
+                await createFailedRun(tx, rule.id, change, firedAt, NOT_KNOWN)
+            }
         },
-        { key: `broken-trigger-of-${rule.id}` }
+        { key: writeKeyOf(open) }
     )
-    return true
+    return rules.length
+}
+
+/** The rules of a group in the parts that one transaction takes. */
+const partsOf = (rules: readonly RuleHead[]) =>
+    Array.from({ length: Math.ceil(rules.length / MAX_RUNS) }, (_, index) =>
+        rules.slice(index * MAX_RUNS, (index + 1) * MAX_RUNS)
+    )
+
+/** Moves the place of `progress` after a part, of which `written` rules have their row. */
+function goPast(progress: Progress, ofGroup: Place, rules: readonly RuleHead[], written: number) {
+    const last = rules.at(-1)
+    if (last === undefined) return
+    const { place } = progress
+    const counted = ofGroup.scope === 'personal' ? written : 0
+    progress.place = { ...place, after: placeInGroup(ofGroup, last), done: place.done + counted }
 }
 
 /** Goes over the rules, and gives false when no time is left. */
@@ -149,24 +184,34 @@ async function writeRows(
     isLate: () => boolean
 ): Promise<boolean> {
     for (const { place: ofGroup, rules } of groups) {
-        for (const rule of rules) {
+        const parts = partsOf(rules)
+        for (let part = parts.shift(); part !== undefined; part = parts.shift()) {
             // Not before the first one, so each job does a part
             const isStarted = progress.isUseful || progress.failed.length > 0
             if (isStarted && isLate()) return false
-            let isWritten = false
             try {
-                isWritten = await writeRow(rule, change, owners, walk)
+                const written = await writeRowsOfPart(part, change, owners, walk)
                 progress.isUseful = true
+                goPast(progress, ofGroup, part, written)
             } catch (error) {
+                // One by one: one rule that cannot be written, or too many for the time, holds back no other one
+                if (part.length > 1) {
+                    // The rows can all get there one by one, so only this line says that the parts do not work
+                    walk.server.log.warn(
+                        'automation.dispatch',
+                        'the errors of a part go one by one',
+                        {
+                            trigger: walk.trigger.ref,
+                            rules: part.length,
+                            ...kindOfError(error),
+                        }
+                    )
+                    parts.unshift(...part.map(rule => [rule]))
+                    continue
+                }
                 progress.failure ??= { error }
-                progress.failed.push(rule.id)
-            }
-            const { place } = progress
-            const isCounted = isWritten && rule.scope === 'personal'
-            progress.place = {
-                ...place,
-                after: placeInGroup(ofGroup, rule),
-                done: place.done + (isCounted ? 1 : 0),
+                progress.failed.push(...part.map(({ id }) => id))
+                goPast(progress, ofGroup, part, 0)
             }
         }
     }

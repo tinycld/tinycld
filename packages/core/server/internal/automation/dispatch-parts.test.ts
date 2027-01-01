@@ -99,6 +99,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         beforeNote: (_value: unknown): unknown => undefined,
         /** Called for each run that is written. */
         onCreate: () => {},
+        /** The rules of which no run can be written, also not its error. */
+        unwritable: new Set<string>(),
+        /** How many times a user was read, which each check of the access of a rule does. */
+        userReads: 0,
     }
     const card = async () => world.card
     registry.provideAutomation(
@@ -155,6 +159,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         ...fakeRuleReads(
             () => rules,
             () => {
+                world.userReads += 1
                 if (world.isBusy) throw Object.assign(new Error('busy'), { code: 'server_busy' })
                 return rules.map(({ owner }) => ({ id: owner, role: 'admin' }))
             }
@@ -168,6 +173,7 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
             world.onCreate()
             const isFailing = world.failing.has(values.rule) && values.run_plan !== null
             if (world.isFull || isFailing || created > world.fits) throw new Error('too slow')
+            if (world.unwritable.has(values.rule)) throw new Error('too slow')
             made += 1
             const run = { id: `run-${made}`, ...values }
             add(runs, run)
@@ -216,6 +222,9 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
                 body: (given: typeof tx) => unknown,
                 { key }: { key: string }
             ) => {
+                // The same check as the server. The pattern of `\w` is A-Z, a-z, 0-9 and "_"
+                if (!/^[\w-]{16,64}$/.test(key))
+                    throw new TypeError(`db.transaction: ${key} is no key`)
                 if (refusals.has(key)) throw refusals.get(key)
                 if (answers.has(key)) return answers.get(key)
                 world.beforeTransaction(key, attempt)
@@ -803,6 +812,86 @@ describe('when a function of the package fails', () => {
         expect(lines.filter(line => 'ruleIds' in line)).toEqual([])
     })
 
+    describe('the errors of the rules of a person', () => {
+        const people = ['ada', 'bob', 'cleo']
+        const rulesEach = (count: number) =>
+            people.flatMap(owner =>
+                Array.from({ length: count }, (_, index) => of(owner, `${owner}-${index}`))
+            ) as TestRule[]
+        const ofPeople = { accepts: broken, owners: () => people }
+
+        async function startCounting(rules: readonly TestRule[]) {
+            const started = await start(rules, ofPeople)
+            const writes: string[] = []
+            started.world.beforeTransaction = key => {
+                if (key.startsWith('broken-trigger-of-')) writes.push(key)
+            }
+            return { ...started, writes }
+        }
+
+        test('are one write for each person, with one read of their access', async () => {
+            const one = await startCounting(rulesEach(1))
+            await one.runAll()
+            const many = await startCounting(rulesEach(4))
+            await many.runAll()
+
+            expect(many.runs).toHaveLength(12)
+            expect(many.writes).toHaveLength(3)
+            expect(many.world.userReads).toBe(one.world.userReads)
+        })
+
+        test('are in parts of 100 for a person with more rules', async () => {
+            // As long as an id that the server makes
+            const rules = many(250, id => of('ada', `ada-rule-of-ten-digits-${id}`))
+            const { runAll, runs, writes, log } = await startCounting(rules)
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule)).toEqual(idsOf(rules))
+            expect(writes).toHaveLength(3)
+            expect(log.warn).not.toHaveBeenCalled()
+        })
+
+        test('are written one by one, and the log says it, when a part fails', async () => {
+            const { world, runAll, runs, log } = await start(rulesEach(2), ofPeople)
+            world.fits = 1
+            await runAll()
+
+            expect(runs).toHaveLength(6)
+            expect(log.warn).toHaveBeenCalledWith('automation.dispatch', expect.any(String), {
+                trigger: 'stub:card-added',
+                rules: 2,
+                error: 'Error',
+            })
+        })
+
+        test.each(['before', 'after'])('are there one time with a stop %s a write', async at => {
+            const rules = rulesEach(4)
+            const { world, runAll, runs } = await start(rules, ofPeople)
+            let writes = 0
+            // The stop is at the write of the second person, so between two people
+            const stop = (key: string, attempt: number) => {
+                if (attempt > 1 || !key.startsWith('broken-trigger-of-')) return
+                writes += 1
+                if (writes >= 2) throw new Error('a stop')
+            }
+            if (at === 'before') world.beforeTransaction = stop
+            else world.afterTransaction = stop
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule).sort()).toEqual(idsOf(rules).sort())
+        })
+
+        test('are not there for a person who lost the access during the job', async () => {
+            const { world, runAll, runs } = await start(rulesEach(2), ofPeople)
+            world.afterTransaction = key => {
+                if (key.startsWith('broken-trigger-of-')) world.isReadable = false
+            }
+            await runAll()
+
+            expect(runs.map(({ rule }) => rule)).toEqual(['ada-0', 'ada-1'])
+        })
+    })
+
     describe('and one job has no time for all the errors', () => {
         const people = Array.from({ length: 30 }, (_, index) => `person-${index}`)
         const personal = people.flatMap(owner =>
@@ -882,9 +971,7 @@ describe('when a function of the package fails', () => {
 
         test('a rule whose error cannot be written holds back no other one', async () => {
             const { world, runAll, runs, lost } = await startSlow({ owners: () => people })
-            world.beforeTransaction = key => {
-                if (key === 'broken-trigger-of-person-3-rule-1') throw new Error('too slow')
-            }
+            world.unwritable.add('person-3-rule-1')
             await runAll()
             const others = idsOf(all).filter(id => id !== 'person-3-rule-1')
             expect(rulesOf(runs)).toEqual(others.sort())
