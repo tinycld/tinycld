@@ -45,6 +45,12 @@ const downloadButton = (page: Page, name: string) =>
     page.getByRole('button', { name: `Download ${name}`, exact: true })
 const pathsOf = (requests: Request[]) => requests.map(request => new URL(request.url()).pathname)
 
+/** A request with the access of the link only. The question who the visitor is goes as the signed-in user. */
+const isOfLink = (request: Request) => {
+    const { pathname } = new URL(request.url())
+    return pathname.startsWith('/api/sharestub/') && !pathname.endsWith('/share/visitor')
+}
+
 /** The page reads the link again when the visitor comes back to its tab, but not a moment after the last read. */
 async function comeBackUntil(page: Page, isDone: () => Promise<void>): Promise<void> {
     await expect(async () => {
@@ -81,7 +87,7 @@ test('shows a picture to a person who cannot read the record, and puts no lastin
         // Chromium can report the absent header as an empty one
         expect(request.headers().referer ?? '').toBe('')
     }
-    const shared = api.filter(request => request.url().includes('/api/sharestub/'))
+    const shared = api.filter(request => isOfLink(request))
     for (const request of shared) expect(request.headers().authorization).toBeUndefined()
 
     // A view is no download
@@ -144,11 +150,26 @@ for (const [change, title] of [
         requests.length = 0
         await visitor.goto(path)
         await expect(heading(visitor, title)).toBeVisible()
-        const asked = pathsOf(requests).filter(name => name.startsWith('/api/sharestub/'))
+        const asked = pathsOf(requests.filter(isOfLink))
         expect(asked).toEqual(['/api/sharestub/share/open'])
         await close()
     })
 }
+
+// full load: the visitor and the owner open a share link, a public page
+test('a member with an own right goes to the app, and another one stays', async ({ page }) => {
+    const file = text('plan.txt', 'the shared words')
+    const { visitor, path, close } = await openShare(page, file)
+    // The page shows nothing before it knows who the visitor is, so the file proves that this one stays
+    await visitor.goto(path)
+    await expect(visitor.getByText('the shared words')).toBeVisible()
+    expect(new URL(visitor.url()).pathname).toBe(path)
+
+    await page.goto(path)
+    await expect(page.getByTestId('sharestub-landing')).toBeVisible()
+    expect(path.startsWith(`${new URL(page.url()).pathname}/share/`)).toBe(true)
+    await close()
+})
 
 // full load: a typed address of a public page
 test('a token that nobody made has the page of a link that is gone', async ({ page }) => {

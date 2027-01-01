@@ -3829,6 +3829,59 @@ export function SharedPhoto({ token }: { token: string }) {
 }
 ```
 
+### The signed-in visitor
+
+A person who opens a link can have a session of the app. `useShareVisitor` of `@tinycld/core/client/lib/share-visitor` says who this is:
+
+| `kind` | Meaning | The page of the link |
+|---|---|---|
+| `loading` | Not known yet | Wait: do not open the link yet |
+| `anonymous` | Nobody is signed in | Show the link |
+| `member` | An owner, admin or member with an own right on the target | Go to `href`, the page of the target in the app, with `useLandingRedirect` |
+| `guest` | A guest with an own right | Show the link, with the own `role` |
+| `visitor` | Signed in, with no own right | Show the link |
+
+A member with no own right must not go to the app: they would see nothing there. The package gives the route, which is **not** public, and reads the own right without the link:
+
+```ts
+import { shareVisitorKind } from '@tinycld/core/server/sharing/visitor'
+
+routes.post('/share/visitor', (request, ctx) => {
+    const { db } = ctx.admin
+    const { user } = ctx
+    if (user === null) return new Response('Forbidden', { status: 403 })
+    const check = async () => {
+        const { data } = openArgs.safeParse(await bodyOf(request))
+        return { link: await resolveShareLink(data?.token ?? '', findIn(db)) }
+    }
+    const server = { db, kv, client: ctx.client }
+    return answerShareRequest(server, SHARE_LIMITS.link, check, async ({ link }) => {
+        // The own right of your package. In the example, only the owner of the photo has one
+        const photo = await db.get('widgets/photos', link.target)
+        const role = photo?.owner === user.id ? 'owner' : null
+        return Response.json({ kind: shareVisitorKind(user, role), role })
+    })
+})
+```
+
+The page asks with `currentDb()?.fetch` of `@tinycld/core/client/lib/data`, because it has no `DataProvider`, and adds `href` for a `member`:
+
+```tsx
+function Visit({ token }: { token: string }) {
+    const visitor = useShareVisitor(() => askVisitor(token), token)
+    const target = visitor.kind === 'member' ? (visitor.href as Href | null) : null
+    // The first argument is the address of this page
+    useLandingRedirect(`${packageHref('widgets')}/share/${token}`, target)
+    if (visitor.kind === 'loading' || target !== null) return <LoadingState />
+    return <SharedPhoto token={token} />
+}
+```
+
+- The second argument is the token of the link: each link and each user has its own answer.
+- The hook asks only when a user is signed in. When the question fails, the answer is `visitor`, and the log gets one line: the page of the link shows nothing that the link does not give.
+- The request to this route goes as the user. Each other request of the page goes with the session of the link only.
+- A whole example is the fixture `tests/fixtures/packages/sharestub`.
+
 | Old | New |
 |---|---|
 | `useShareSession(token)` | `useShareSession({ address, token, enabled? })`, with the path of the route of the package. It gives `session`, `error` and `request` |
@@ -4111,6 +4164,18 @@ Run it in the root of the app: `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm
 | `denied`, `unseen`, `taken` | The three refusals: a rule, a row that the user cannot read, a unique index or an id |
 | `untilPasses(check)` | Waits for a check that passes only after work of the server, with no limit of its own |
 | `startWithJobs`, `settleJobs` | For a test with jobs: see "Tests with jobs" in "Cron to job" |
+| `makeFeatureApp(...directories)` | A copy of the app with core and these package directories only, for a test with a fixture package: see below |
+
+**A test with a fixture package.** Vitest links no fixture, so `startCoreServer` does not have one. Start a copy of the app with the feature and its fixture:
+
+```ts
+const own = resolve(import.meta.dirname, '..')
+const app = makeFeatureApp(own, join(own, 'tests/fixtures/packages/widgetsstub'))
+const server = await startServer({ app: app.dir, env: 'test', binary: app.binary })
+// In `afterAll`: await server.stop(), then app.remove()
+```
+
+Each directory is a package with the name of the directory. The copy has no `tests/`, and an empty page in place of the shell. Give each required peer of the packages too.
 
 ## e2e helper
 
@@ -5280,6 +5345,26 @@ ferrobase-optional.d.ts
 - `pnpm run check` runs `tsc` for the two projects of each feature, and for its `server/`. By hand: `pnpm exec tsc --noEmit -p packages/<name>`, and the same with `-p packages/<name>/tests`.
 - In a Vitest test, a `?optional` import has the same value as in the build. Run `ferrobase types` after you add or remove a package.
 
+### Fixture packages of a feature
+
+A feature that other packages use (a peer) can have packages of its own for its tests, in `packages/<name>/tests/fixtures/packages/<fixture>/`. `scripts/fixture-links.mjs` links each one to `packages/<fixture>`, as the fixtures of core (`docs/v1/test-harness.md`, "Stub packages"). So:
+
+- The name ends with `stub`, and no other fixture has it, also not one of core or of another feature.
+- It has the files of a feature: `package.json`, `manifest.ts`, and the two `tsconfig.json` of "Types of a feature".
+- Write `packages/<name>/tests/fixtures/tsconfig.json`: `{ "extends": "../../../../tsconfig.json" }`. The build of Ferrobase reads it for the `../../tsconfig.json` of a fixture.
+- Add each line of the `.gitignore` above a second time, after `tests/fixtures/packages/*/`, such as `tests/fixtures/packages/*/server/tsconfig.json`: `ferrobase types` writes these files into a linked fixture.
+- A fixture with a `schema.ts` has its migrations. To make one, link the fixtures and run `ferrobase migrate generate --package <fixture> --name <what>`.
+
+When they are linked:
+
+| Command | Linked fixtures |
+|---|---|
+| `pnpm run check` | All, in the step "tsc of the fixture packages" |
+| `pnpm run check --package <name>` | Those of the feature, in the same step |
+| `pnpm run e2e` with a spec of core | All, of core and of each feature in `packages/` |
+| `pnpm run e2e` with specs of features only | Those of these features |
+| Vitest | None: use `makeFeatureApp` of "Server test of a package" |
+
 ## Rules on the collections of a peer
 
 For a package whose rules must ask the same question as the rules of a required peer, such as "can this user read this part?". A schema file can import only `@ferrobase/client/schema` and the files of its own package, also when the peer exports the module (G211). So the package has a copy of the rules module of the peer.
@@ -5851,7 +5936,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | `onImageDrop` of the editor gives no `commands`. An upload that ends after the edit puts its image in no text, and no message shows | Lane 1e |
 | Two behaviors of `ResponsiveToolbar` have no test: its items are not visible and take no press until the row is measured, and an item with a new key is measured again. The component holds both, not `fit-toolbar-items.ts`, so only a browser can show them | Lane 1e |
 | The four conversions between Markdown or HTML and a document on the server (the Go package `markdown`, and the rest of `html`). The same converter as that of the editor misses the size target in the server | The owner answers. Then with G57, in the `boards` lane |
-| The role of the visitor of a share link who is signed in: a guest or a member of the organization. It reads the shares of a document. The old hook is `legacy/core/lib/editor/use-share-visitor-role.tsx` | `drive` lane |
 | Check with two builds and `ferrobase serve` that an open page loads again after a release that changes only client files. The page now sends its build (G72, `packages/core/client/internal/lib/running-build.ts`), but a test server does not compare builds, so no test covers the reload | Before the switch |
 | Upload the source maps to the error-report service, for the release `tinycld@<build>`. Without them, the stack of a web report has the names of the build. `tests/e2e/source-maps.spec.ts` shows that the maps of a build are right | Before the switch, with the release work |
 | `hooks/useAutoVersions.ts` of `drive` writes `auto_versions_default` in `settings`. It is a value of the organization too: the same control | `drive` lane |
