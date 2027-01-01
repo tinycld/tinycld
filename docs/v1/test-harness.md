@@ -185,12 +185,10 @@ The names are files of `legacy/tests/e2e/`, without `.spec.ts`. Some files hold 
 | 1a org | `admin-sign-in-help` is done in `member-drawer.spec.ts`, but a case that reads the mail of the reset link is not | G27 |
 | A lane of a package with mailboxes | `invite-flow` is done, but one case went away: a person who accepts an invite gets a mailbox. Write it in the package (old text: `git show origin/main:tests/e2e/invite-flow.spec.ts`) | The package |
 | 1a org | The link in the mail that verifies or changes an email: no old spec. `email-links.spec.ts` covers the two pages with an unknown token, and with an answer of the spec | G27 |
-| 1a org | `admin-role-access` (what a member sees) | The settings screens |
 | 1b forms | `web-forms` (the two cases with a frame), `web-forms-rules` | The screens of the lane, and the fixture package of the forms |
 | 1c reports | `reports-export-email`, with `reports-helpers.ts`, `report-view-helpers.ts` and the dialog `legacy/core/reports/components/export/ReportEmailDialog.tsx` | Email of a report: Task 15 of the lane, G14. The test reads the captured mail: G27 |
 | 1c reports | `sheet-swipe-refuse`: the two cases with a refused close. The other cases are in `tests/e2e/sheet-swipe.spec.ts` | The "Email report" dialog, which refuses a close: G14 |
-| 1g settings and help | `admin`, `admin-role-access` (the other cases) | The screens of the lane |
-| 1g settings and help | `admin-builds`, `auto-upgrade`, `settings-backups` | G16 |
+| 1g settings and help | `auto-upgrade`, `settings-backups`: the model for Task 23. `automatic-updates.spec.ts` and `backups-settings.spec.ts` cover the parts that are built | Task 23 of the lane: G16 |
 
 No plan of a lane named `sheet-swipe-refuse` and `sheet-in-drawer` before. They are in 1c because both use the screens or the stub of the reports.
 

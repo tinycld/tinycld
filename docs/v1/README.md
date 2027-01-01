@@ -68,7 +68,30 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 
 **The next raise of the pin** does the work in "Next pin raise" of `FERROBASE-GAPS.md`.
 
-**Open for lane 1g:** the hand checks of `MarkdownRenderer` on a device: see "Markdown" in `native-trial.md`.
+**Lane 1g** has built the settings screens of its area, the help, the branding, the terms and the setup. Two parts wait for Ferrobase, and both are needed before the switch:
+
+| Part | Waits for |
+|---|---|
+| Task 21: the commands of core for the command line, the downloads in About, the help of the command line | G34. The pin has only `ferrobase remote`, with no commands of packages |
+| Task 23: install, upgrade and remove of packages, a package source by hand, "backup now" and restart in the app | Operator routes of Ferrobase (G16) |
+
+A restore stays a command on the server, and the app has no way back to an earlier build (owner decisions).
+
+These functions of the old app have no new form. **The owner decided on them on 2026-12-31:**
+
+| Old function | Decision |
+|---|---|
+| The description of each app, in the Apps step of the setup and in Installed apps | Before the switch. Waits for G188 |
+| One order of the apps for all people | Dropped. Each person sets their own order |
+| The owner edits the name, the icon and the description of an app | Dropped |
+| The owner registers a package source by hand, and removes its row | Before the switch, with the install screen (Task 23) |
+| Automatic updates: the time of the next check | Later. Waits for G189 |
+| Automatic updates: the notice that they are paused, the list of blocked versions, and "Clear" | Later. Waits for G190 |
+| A button that copies a backup command. Now **Show the commands** opens the help, which has no such button | Later, as one button on each code block of the help (`MarkdownRenderer`) |
+
+The Email step of the setup named the apps that send mail with the same settings. The `mail` lane decides if that text comes back, because its app is the one that sends.
+
+**Also open for lane 1g:** the hand checks of `MarkdownRenderer` on a device: see "Markdown" in `native-trial.md`.
 
 **Open until G9 merges:** the sign-in form accepts an email only. The PR that raises the pin to the commit with G9 closes this item:
 

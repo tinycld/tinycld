@@ -42,8 +42,8 @@ core migrations, and restarts. Aside from the longer rebuild, it behaves like th
 updates above: you can move the base without touching your features, and vice
 versa.
 
-The base is the one thing you can't remove: it has no uninstall, no
-enable/disable, and no reorder (it isn't a nav entry). Everything else — picking a
+The base is the one thing you can't remove: it has no uninstall and
+no enable/disable. Everything else — picking a
 version, staging, compatibility checks, and downgrade warnings — works the same as
 for any package.
 
@@ -57,7 +57,7 @@ updates** are locked. Turn the switch off to choose versions yourself.
 2. For each package you want to change, pick a target version from its row's
    picker. Choosing a version different from the current one stages it — the row
    highlights and shows an **upgrade ▲** or **downgrade ▼** flag, and its
-   enable/disable, edit, drag, and uninstall controls lock until you apply or
+   enable/disable and uninstall controls lock until you apply or
    clear the change.
 3. Use **Stage all updates** to queue every package that has a newer version at
    once, or **Clear** to drop your staged changes.

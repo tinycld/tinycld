@@ -57,6 +57,9 @@ test('a new organization is set up, left and opened again', async ({ page, start
     await continueSetupStep(page, APPS)
     await continueSetupStep(page, EMAIL)
     await expect(setupDone(page)).toContainText('Harbor Dental is ready')
+    // The three accounts of the seed
+    await expect(setupDone(page)).toContainText('Your organization has 3 people.')
+    await expect(setupDone(page).getByRole('button')).toHaveText('Open Harbor Dental')
     await expect(heading(page)).toBeFocused()
     // Without the row of the setup, a name says that the setup is not for this server
     await expect.poll(() => saves).toHaveLength(5)

@@ -11,6 +11,8 @@ A backup set holds the database and, for most sets, the files. An owner or an ad
 - **By hand**: made with a command.
 - **Before a change of the database**: made by the server before it changes its database. The server keeps the last 10.
 
+The line above the sets tells when the last backup was made. It has a warning color when there is no backup, or when the last one is more than 7 days old. A set from before a change of the database does not count as a backup.
+
 A set that does not pass its check is not in the list.
 
 ## To set the hours

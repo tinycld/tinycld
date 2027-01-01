@@ -15,6 +15,7 @@ import { useOpenApps } from '@tinycld/core/client/internal/lib/closed-packages'
 import { useOpenSearch } from '@tinycld/core/client/internal/lib/search/use-open-search'
 import { useActivePackage } from '@tinycld/core/client/internal/lib/use-active-package'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref, packageReturnHref } from '@tinycld/core/client/lib/org-routes'
@@ -79,6 +80,7 @@ export function MoreDrawer() {
 function DrawerHeader({ onClose }: { onClose: () => void }) {
     const user = useShownUser()
     const textColor = useThemeColor('rail-text')
+    const touchTarget = useTouchTarget()
     return (
         <View className="flex-row items-center gap-3 px-5 pb-3">
             <View aria-hidden>
@@ -94,7 +96,7 @@ function DrawerHeader({ onClose }: { onClose: () => void }) {
                 accessibilityRole="button"
                 accessibilityLabel="Close menu"
                 onPress={onClose}
-                hitSlop={12}
+                className={`items-center justify-center ${touchTarget}`}
             >
                 <X size={20} color={textColor} />
             </Pressable>
