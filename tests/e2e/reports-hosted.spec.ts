@@ -17,9 +17,10 @@ import {
 
 const SOURCE = 'salesstub.hosted'
 
-async function seedHosted(server: TestServer, title: string) {
+/** A test that reads the rows gives `contains`, a text that only its own teams have. */
+async function seedHosted(server: TestServer, title: string, contains?: string) {
     await buildReports(server)
-    const [id = ''] = await seedReports(server, [{ title, source: SOURCE }])
+    const [id = ''] = await seedReports(server, [{ title, source: SOURCE, contains }])
     return id
 }
 
@@ -148,10 +149,11 @@ test('a copied link opens on the route of the package, and its run has the query
     server,
 }) => {
     const title = uniqueName('Hosted link')
-    const id = await seedHosted(server, title)
+    const own = uniqueName('Link team')
+    const id = await seedHosted(server, title, own)
     await login(page)
-    const north = uniqueName('North team')
-    const south = uniqueName('South team')
+    const north = `North ${own}`
+    const south = `South ${own}`
     await seedStub(page, { teams: [{ name: north }, { name: south, region: 'south' }] })
     const queries: unknown[] = []
     page.on('request', request => {
@@ -172,16 +174,17 @@ test('a copied link opens on the route of the package, and its run has the query
 // full load: a copied link opens with a load
 // the address is the subject: the move to the route of the package keeps the sort
 test('a link keeps its sort on the route of the package', async ({ page, server }) => {
-    const id = await seedHosted(server, uniqueName('Hosted sort'))
+    const own = uniqueName('sort team')
+    const id = await seedHosted(server, uniqueName('Hosted sort'), own)
     await login(page)
-    const first = uniqueName('A team')
-    const last = uniqueName('B team')
+    const first = `A ${own}`
+    const last = `B ${own}`
     await seedStub(page, { teams: [{ name: first }, { name: last }] })
 
     await page.goto(`/a/reports/${id}?s=name%3Adesc`)
 
     await expect(page).toHaveURL(new RegExp(`/salesstub/reports/${id}\\?s=name%3Adesc$`))
-    const cells = page.getByTestId('report-table').getByText(/^[AB] team /)
+    const cells = page.getByTestId('report-table').getByText(own)
     await expect(cells).toHaveText([last, first])
 })
 

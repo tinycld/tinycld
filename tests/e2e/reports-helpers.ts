@@ -83,12 +83,19 @@ const reportRow = (input: {
     /** The field of the one column. A report of a real source takes a field of that source, or it is broken. */
     field?: string
     params?: readonly unknown[]
+    /** Only the rows with this text in the field. The list draws only the rows near the view, and other specs make rows. */
+    contains?: string
 }) => {
-    const { source = 'widgets.orders', field = 'name', params, ...row } = input
-    const columns = [{ id: 'name', path: [{ field }] }]
+    const { source = 'widgets.orders', field = 'name', params, contains, ...row } = input
+    const path = [{ field }]
+    const columns = [{ id: 'name', path }]
+    const filter =
+        contains === undefined
+            ? undefined
+            : { op: 'contains', args: [{ path }, { value: contains }] }
     return {
         collection: 'core/reports',
-        row: { ...row, spec: { version: 4, source, columns, params } },
+        row: { ...row, spec: { version: 4, source, columns, params, filter } },
     }
 }
 
@@ -116,6 +123,7 @@ export async function seedReports(
         description?: string
         field?: string
         params?: readonly unknown[]
+        contains?: string
     }[],
     email?: string
 ): Promise<string[]> {
