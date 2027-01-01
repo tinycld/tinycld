@@ -10,6 +10,8 @@ import {
 export const MONITOR_TICK_MS = 500
 /** One failed check can be a short loss of the network. */
 const DOWN_AFTER_FAILURES = 2
+/** The least time between two ends of a wait of the client, also for the retries of a start. */
+export const SERVER_BACK_GAP_MS = 60_000
 
 interface MonitorOptions {
     /** The status of the connection for live changes. It has no event for a loss, so the monitor asks for it. */
@@ -18,6 +20,11 @@ interface MonitorOptions {
     probe: () => Promise<void>
     /** False while the app is in the background. It then asks nothing. */
     isActive: () => boolean
+    /**
+     * A health check got an answer after one that failed. At most one time in a minute: the caller ends the waits of
+     * the client, and each lost answer of a renewal uses one of the few that the server permits.
+     */
+    onServerBack: () => void
 }
 
 /** The server answered a health check. */
@@ -32,12 +39,18 @@ export function recordServerAnswer(): void {
  * While the connection is lost or the server is called down, it asks the server itself. Without that, a loss of the
  * connection alone tells the app nothing: a write waits up to 60 seconds for the connection, and no request fails.
  */
-export function startConnectionMonitor({ status, probe, isActive }: MonitorOptions): () => void {
+export function startConnectionMonitor({
+    status,
+    probe,
+    isActive,
+    onServerBack,
+}: MonitorOptions): () => void {
     const tracker = createConnectionTracker()
     let isStopped = false
     let isProbing = false
     let lastProbeAt = Number.NEGATIVE_INFINITY
     let failures = 0
+    let lastBackAt = Number.NEGATIVE_INFINITY
     const pauses = createGrowingPause()
     let pause = FIRST_PAUSE_MS
     let couldAsk = true
@@ -59,9 +72,16 @@ export function startConnectionMonitor({ status, probe, isActive }: MonitorOptio
         isProbing = false
         if (isStopped) return
         if (isAnswered) {
+            // Only a check that failed tells that the server was away. A down mark can be of a request that the client
+            // refused by itself, in its wait after failed renewals
+            const isBack = failures > 0 && Date.now() - lastBackAt >= SERVER_BACK_GAP_MS
             failures = 0
             shortenPause()
             recordServerAnswer()
+            if (isBack) {
+                lastBackAt = Date.now()
+                onServerBack()
+            }
             return
         }
         failures += 1

@@ -154,12 +154,14 @@ test('a catalog that fails to load again keeps the draft', async ({ page, server
     await login(page, { startAt: `${HUB}/${id}?edit=1` })
     await titleInput(page).fill('My unsaved work')
     isDown = true
+    // The first request and its two retries. The app waits between them, so the test waits for the third answer
+    const thirdRefusal = page.waitForResponse(() => refused === 3)
     await page.evaluate(() => {
         ;(window as never as { ahead: number }).ahead = 6 * 60_000
         window.dispatchEvent(new Event('visibilitychange'))
     })
-    // The first request and its two retries
-    await expect.poll(() => refused).toBe(3)
+    await thirdRefusal
+    expect(refused).toBe(3)
     await expect(titleInput(page)).toHaveValue('My unsaved work')
 })
 

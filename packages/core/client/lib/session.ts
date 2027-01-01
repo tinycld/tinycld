@@ -6,16 +6,18 @@ import {
     type SignedIn,
     type TokenStorage,
 } from '@ferrobase/client/auth'
+import { SERVER_BACK_GAP_MS } from '@tinycld/core/client/internal/lib/connection-monitor'
 import { getKeyValueStorage, storedKeys } from '@tinycld/core/client/internal/lib/key-value-storage'
 import { onOtherTabChange } from '@tinycld/core/client/internal/lib/other-tabs'
 import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
+import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
-import { sessionFetch } from '@tinycld/core/client/internal/lib/session-fetch'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
 import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-values'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     getResolvedAddress,
+    probeServer,
     subscribeResolvedAddress,
 } from '@tinycld/core/client/lib/server-address'
 import { removeServer, type SavedServer, useServersStore } from '@tinycld/core/client/lib/servers'
@@ -50,6 +52,7 @@ export interface Session {
 
 // The waits before the start asks again, while the user is not known. The last one repeats.
 const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000]
+const HEALTH_TIMEOUT_MS = 3_000
 
 /** A store of this device failed. The server also has an error with the code `storage`, for its own database. */
 export class DeviceStorageError extends FerrobaseError {
@@ -104,7 +107,7 @@ const sharedPlainStorage = checkedStorage(plainStorage())
 const sharedTokenStorage = keepUnsavedValues(checkedStorage(tokenStorage))
 
 const authOf = (url: string, storage: TokenStorage): Auth =>
-    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: sessionFetch })
+    createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: progressFetch })
 
 // While a sign-in runs, no new `Auth` takes the place of the one that gets the answer
 let runningSignIns = 0
@@ -141,27 +144,48 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
     let problem: SessionProblem | null = null
     /** Of the last attempt. `problem` is the one that the app shows. */
     let failure: SessionProblem | null = null
-    // `start` can keep the failure of its first read of a store, and give it again at each call. `accessToken` asks the
-    // server again, so after a failure of a store each attempt takes it, also when a failure of the network came between
-    let hasStoreFailed = false
+    // Only the first attempt calls `start`. A later `start` is the "try again" of a person: it ends the wait that the
+    // client makes after failed renewals, and the server permits only some lost answers of one token. `start` can also
+    // keep the failure of its read of a store. `accessToken` asks the server again, and keeps the wait.
+    let hasStarted = false
     let loggedCode: string | null = null
     let isClosed = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    // The server did not answer the health check of a retry, and no retry got an answer since
+    let wasAway = false
+    let lastBackAt = Number.NEGATIVE_INFINITY
+
+    /**
+     * The request of a retry. The first retry that the server answers again after an outage ends the wait of the client:
+     * the client can else wait more than a minute. Only a health check that failed counts: a server that answers it and
+     * loses the answers of renewals must get no extra one. Health checks can also fail and answer in turn, so this
+     * happens at most one time in a minute.
+     */
+    async function retryRenewal(): Promise<void> {
+        const isAnswered = await probeServer(url, HEALTH_TIMEOUT_MS).then(
+            () => true,
+            () => false
+        )
+        if (isClosed) return
+        const isBack = isAnswered && wasAway && Date.now() - lastBackAt >= SERVER_BACK_GAP_MS
+        wasAway = !isAnswered
+        if (isBack) lastBackAt = Date.now()
+        await (isBack ? auth.renewNow() : auth.accessToken())
+    }
 
     /** One attempt. The answer tells why the user is not known, when that is so after it. */
     async function attempt(): Promise<SessionProblem> {
+        const isFirst = !hasStarted
+        hasStarted = true
         try {
-            await (hasStoreFailed ? auth.accessToken() : auth.start())
+            await (isFirst ? auth.start() : retryRenewal())
         } catch (error) {
             // Ferrobase takes each other error for the network
             if (!(error instanceof FerrobaseError)) return 'unreachable'
             // One line, not one for each attempt
             if (error.code !== loggedCode) log.error('core.session.start', error)
             loggedCode = error.code
-            if (error.code === 'storage') {
-                hasStoreFailed = true
-                return 'storage'
-            }
+            if (error.code === 'storage') return 'storage'
         }
         return 'unreachable'
     }
@@ -343,14 +367,18 @@ export function subscribeSession(listener: () => void): () => void {
  * the user too. Each sign-out of the app goes through here. It never waits for the network and never rejects.
  *
  * `isEnded` tells later if the server did it. It is true when the server said so, and, without `everywhere`, when the
- * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of a request with no answer (30 seconds). Ferrobase renews the token before the sign-out, to see
- * whose the cookie is, so there are two requests and that can take 60 seconds.
+ * server refused the renewal token (`invalid_refresh`). It is false after each other refusal, and after the time-out of a
+ * request with no answer. Ferrobase renews the token before the sign-out, to see whose the cookie is, so there are two
+ * requests: the renewal has 25 seconds (`REFRESH_TIMEOUT_MS`) and the sign-out has 30 (`REQUEST_TIMEOUT_MS`). On web, the
+ * sign-out first waits for a request of this browser that signs in, signs out or renews.
  */
 export async function signOutOf(
     auth: Auth,
     { everywhere = false } = {}
-): Promise<{ isEnded: Promise<boolean> }> {
+): Promise<{ isEnded: Promise<boolean>; wasStopped: Promise<boolean> }> {
     const { server, storage } = await (everywhere ? auth.signOutAll() : auth.signOut())
+    // A sign-in, in this tab or in another one, stops the request of a sign-out (web)
+    const wasStopped = server.then(({ error }) => error?.code === 'aborted')
     const isEnded = server.then(({ serverEnded, error }) => {
         // Exact: a later version of Ferrobase can give a result that this code does not know
         // A renewal that the server refuses means that there was no session to end. That is not true for the other
@@ -365,7 +393,7 @@ export async function signOutOf(
     })
     const { error } = await storage
     if (error) log.error('core.session.sign-out', error)
-    return { isEnded }
+    return { isEnded, wasStopped }
 }
 
 /** `signOutOf` for a server that leaves the list. Nothing of its last user stays, also after an unfinished sign-in. */
