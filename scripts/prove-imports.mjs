@@ -38,6 +38,7 @@ const TEMPORARY = [
     'import-proof-*.vitest.config.ts',
     'import-proof-*.playwright.config.ts',
     'tests/e2e/import-proof-*.spec.ts',
+    'packages/core/server/import-proof-*.test.ts',
 ]
 const USAGE = 'Usage: node scripts/prove-imports.mjs [--web | --testing] <file or directory>'
 const TSC_ERROR = /^(\S[^(]*)\((\d+),\d+\): error /
@@ -112,6 +113,19 @@ export function testingProof(text, index) {
         const file = `import-proof-${index}.playwright.config.ts`
         const command = ['playwright', 'test', '--list', '--config', file]
         return { text, file, source: config, command }
+    }
+    // It imports Vitest, so it loads in a server test, at a path that the config of Vitest runs. With no test found,
+    // Vitest passes by the config: the option refuses this
+    if (name === 'server-test-helpers') {
+        const file = `packages/core/server/import-proof-${index}.test.ts`
+        const source = [
+            `import * as proof from '${text}'`,
+            "import { test } from 'vitest'",
+            "test('import', () => void Object.keys(proof))",
+            '',
+        ].join('\n')
+        const command = ['vitest', 'run', '--passWithNoTests=false', file]
+        return { text, file, source, command }
     }
     const file = `tests/e2e/import-proof-${index}.spec.ts`
     const source = [

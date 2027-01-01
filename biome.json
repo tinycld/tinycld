@@ -36,6 +36,7 @@
             "!import-proof-*.vitest.config.ts",
             "!import-proof-*.playwright.config.ts",
             "!tests/e2e/import-proof-*.spec.ts",
+            "!packages/core/server/import-proof-*.test.ts",
             "!playwright-report",
             "!packages/**/playwright-report",
             "!playwright/.cache",

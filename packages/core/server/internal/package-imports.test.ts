@@ -83,6 +83,11 @@ describe('the build of a feature', () => {
         expect(buildError({ [PAGE]: page, [ENTRY]: entry })).toBeNull()
     })
 
+    test('takes the helpers of a server test in a test of the server', () => {
+        const text = '@tinycld/core/server-test-helpers'
+        expect(buildError({ 'server/rule.test.ts': entryWith(text) })).toBeNull()
+    })
+
     test.each([
         '@tinycld/core/client/internal/lib/failure-text',
         '@tinycld/core/shared/internal/lib/zod-config',

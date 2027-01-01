@@ -37,6 +37,7 @@ test('the side of a file', () => {
         node: [
             'packages/core/client/lib/a.test.ts',
             'packages/core/e2e-helpers.ts',
+            'packages/core/server-test-helpers.ts',
             'packages/core/server/ferrobase-fields.ts',
             'packages/fruit/ferrobase-rpc.ts',
             'packages/fruit/ferrobase-slots.ts',
@@ -373,6 +374,7 @@ test('a file of core is in a list, in internal/, or at a path that needs no list
         'manifest.ts',
         'migrations/0001_init.sql',
         'e2e-helpers.ts',
+        'server-test-helpers.ts',
         'exports/base.txt',
         'server/index.ts',
         'server/ferrobase-env.d.ts',

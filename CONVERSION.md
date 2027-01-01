@@ -134,7 +134,7 @@ rules: { read: row => eq(row.user, user.id) }
 - A comparison with a null field denies. Test for null with `isNull(x)`.
 - A schema file imports another schema file of its package by a relative path. Ferrobase refuses a package name there.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
-- In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`.
+- In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
 
 **Access of a user or a group.** One table has the grants: `user` or `group_id` is set, and the other one is null. The old code also wrote a row for each member of a group. Do not make these rows: the rule finds the members with `through`.
 
@@ -3838,6 +3838,71 @@ test('the late order shows its day', async ({ page, server, seedClock }) => {
 
 **The clocks.** In e2e, the server and the browser have the real time. The anchor can be one day before their day, when the run passes midnight UTC. For the browser, `page.clock` can set the time. The clock of a server can only go forward: see "e2e helper".
 
+## Server test of a package
+
+A test of the server of a package is a file `server/<name>.test.ts`. It starts a Ferrobase server with the seed of the environment `test`, and talks to it as a client does. Take the helpers from `@tinycld/core/server-test-helpers`: a feature cannot import a file of `server/internal/`.
+
+Test each rule of your schema for each role and each action, also the ones that deny. This test of the create rule of `widgets/orders` (see "Schema") is `packages/widgets/server/orders.test.ts`:
+
+```ts
+import { newId } from '@ferrobase/client'
+import {
+    denied,
+    insert,
+    rows,
+    type SignedInClient,
+    startCoreServer,
+    type TestServer,
+    testClients,
+} from '@tinycld/core/server-test-helpers'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+const address = 'widgets/orders'
+
+let server: TestServer
+let clients: ReturnType<typeof testClients>
+let member: SignedInClient
+let guest: SignedInClient
+
+beforeAll(async () => {
+    server = await startCoreServer()
+    clients = testClients(server)
+    member = await clients.signIn('member')
+    guest = await clients.signIn('guest')
+})
+
+afterAll(async () => {
+    clients?.close()
+    await server?.stop()
+})
+
+const order = (author: string) => ({
+    id: newId(),
+    title: 'Chairs',
+    due: '2030-01-31',
+    status: 'open',
+    author,
+})
+
+test('a member creates an order of their own only, and a guest creates none', async () => {
+    const row = await insert(member, address, order(member.id))
+    expect(await rows(member, address)).toContainEqual(expect.objectContaining(row))
+    await expect(insert(member, address, order(guest.id))).rejects.toMatchObject(denied)
+    await expect(insert(guest, address, order(guest.id))).rejects.toMatchObject(denied)
+})
+```
+
+Run it in the root of the app: `FERROBASE_BIN="$PWD/../ferrobase/ferrobase" pnpm exec vitest run packages/widgets/server/orders.test.ts`.
+
+| Helper | Use |
+|---|---|
+| `startCoreServer(env, settings)` | The server of the test, with core and each package of `packages/`. Stop it in `afterAll` |
+| `testClients(server)` | `signIn(role)` gives a new user with an open connection. `close()` closes them all |
+| `insert`, `update`, `remove`, `rows` | The writes and the reads of a user, by the address of a collection. The row of `insert` has its `id` |
+| `denied`, `unseen`, `taken` | The three refusals: a rule, a row that the user cannot read, a unique index or an id |
+| `untilPasses(check)` | Waits for a check that passes only after work of the server, with no limit of its own |
+| `startWithJobs`, `settleJobs` | For a test with jobs: see "Tests with jobs" in "Cron to job" |
+
 ## e2e helper
 
 A spec of a feature is in `packages/<name>/tests/`, and a spec of core in `tests/e2e/`. Import all from one place, also `test` and `expect`. Never import them from `@playwright/test`: only the fixtures know the address of the server.
@@ -5010,7 +5075,7 @@ The import text of a file of core names its side. The rest of the path is the sa
 | `@tinycld/core/server/<path>` | Server code | Server code only |
 | `@tinycld/core/shared/<path>` | Pure code: dates, colors, schemas, emoji | Both |
 
-`@tinycld/core/e2e-helpers`, `@tinycld/core/playwright-config` and `@tinycld/core/vitest-config` have no side: only Node loads them.
+`@tinycld/core/e2e-helpers`, `@tinycld/core/playwright-config`, `@tinycld/core/server-test-helpers` and `@tinycld/core/vitest-config` have no side: only Node loads them. Only a server test imports `server-test-helpers`, because it needs Vitest.
 
 **Rewrite the imports of a feature with the tool,** one time, before you change its code:
 

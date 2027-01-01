@@ -27,6 +27,7 @@ docs/superpowers/
 /import-proof-*.vitest.config.ts
 /import-proof-*.playwright.config.ts
 /tests/e2e/import-proof-*.spec.ts
+/packages/core/server/import-proof-*.test.ts
 
 # Local Claude Code / superpowers state
 .claude/settings.local.json

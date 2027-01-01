@@ -22,7 +22,7 @@ const GENERATED =
 // Ferrobase reads the first line at these paths. Only Node loads the files of the second line.
 const FIXED = [
     /^(manifest\.ts|schema\.ts|seed\.ts|package\.json|(help|migrations|schema|seed-assets)\/.+)$/,
-    /^((e2e-[\w-]+|playwright-config|vitest-config)\.ts|(scripts|exports)\/.+)$/,
+    /^((e2e-[\w-]+|playwright-config|server-test-helpers|vitest-config)\.ts|(scripts|exports)\/.+)$/,
 ]
 const SERVER_ENTRIES = new Set(['server/index.ts', 'server/rpc.ts'])
 const KINDS = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
