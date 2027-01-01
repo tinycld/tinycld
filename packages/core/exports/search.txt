@@ -23,6 +23,7 @@
 @tinycld/core/client/lib/share-addresses
 @tinycld/core/client/lib/share-session @tinycld/core/lib/anon-identity
 @tinycld/core/client/lib/share-token @tinycld/core/lib/share-token
+@tinycld/core/client/lib/share-visitor @tinycld/core/lib/editor/use-share-visitor-role
 @tinycld/core/shared/lib/file-naming @tinycld/core/file-viewer/file-naming
 @tinycld/core/shared/lib/print/render-print-envelope
 @tinycld/core/shared/lib/thumbnail-address
@@ -38,10 +39,12 @@
 @tinycld/core/server/sharing/session
 @tinycld/core/server/sharing/share-contract
 @tinycld/core/server/sharing/shared-file
+@tinycld/core/server/sharing/visitor
 @tinycld/core/client/lib/quota/use-seat-usage
 @tinycld/core/client/lib/quota/use-storage-headroom
 @tinycld/core/shared/lib/quota/upload-refusal
 @tinycld/core/client/lib/use-api-search
+@tinycld/core/shared/lib/share-visitor
 @tinycld/core/shared/lib/search/request-limits
 @tinycld/core/shared/lib/search/search-text
 @tinycld/core/shared/lib/search/types

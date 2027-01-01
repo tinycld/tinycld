@@ -9,7 +9,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../../../..')
 const binary = process.env.FERROBASE_BIN ?? resolve(root, '../ferrobase/ferrobase')
@@ -71,6 +71,41 @@ export function makeFixtureApp(name: string): ScratchApp {
     // Its `tsconfig.json` extends this generated file (`startProjects` of `scripts/type-files.mjs`)
     writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
     return app
+}
+
+// What a package directory holds that is not a part of the package. `tests/` has its fixture packages
+const NOT_COPIED = new Set(['node_modules', '.git', 'tests'])
+
+/**
+ * A copy of the app with only core and the packages of `directories`, each with the name of its directory: a feature and
+ * the fixture packages that its server test needs. The app has an empty page, so `startServer` runs on it.
+ */
+export function makeFeatureApp(...directories: string[]): ScratchApp {
+    const names = directories.map(directory => basename(directory))
+    // The second copy would write over the first
+    const twice = names.find((name, index) => names.indexOf(name) !== index)
+    if (twice) throw new Error(`two directories have the name ${twice}`)
+    const app = copyApp()
+    let isReady = false
+    try {
+        for (const directory of directories) copyPackage(app, directory)
+        addPage(app)
+        isReady = true
+        return app
+    } finally {
+        if (!isReady) app.remove()
+    }
+}
+
+function copyPackage(app: ScratchApp, directory: string) {
+    const copy = join(app.dir, 'packages', basename(directory))
+    const isKept = (path: string) => {
+        const inPackage = relative(directory, path)
+        return !NOT_COPIED.has(inPackage) && !GENERATED.has(inPackage)
+    }
+    cpSync(directory, copy, { recursive: true, filter: isKept })
+    // Its `tsconfig.json` extends this generated file
+    writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
 }
 
 function copyApp(): ScratchApp {

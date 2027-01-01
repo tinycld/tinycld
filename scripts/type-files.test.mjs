@@ -71,6 +71,16 @@ test('a fixture package gets the empty file in its own directory', t => {
     assert.equal(readFileSync(join(fixture, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
 })
 
+test('a fixture package of a feature gets the empty file too', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const fixture = join(app, 'packages/fruit/tests/fixtures/packages/fruitstub')
+    mkdirSync(fixture, { recursive: true })
+    writeFileSync(join(fixture, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    startProjects(app)
+    assert.equal(readFileSync(join(fixture, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
+})
+
 // The fixture step of `check` reads the files of a fixture through its link
 test('a file of a linked package that git keeps must be current', t => {
     const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
@@ -161,6 +171,7 @@ const read = (app, file) => readFileSync(join(app, file), 'utf8')
 
 test('a package with the name of an export gets another binding, and only once', t => {
     const fixture = 'tests/fixtures/packages/reject/server/ferrobase-env.d.ts'
+    const ofFeature = `packages/fruit/${fixture}`
     const byHand = 'declare const orchard: 1\nimport type orchard from "x"\n'
     const app = appWith(t, {
         [envOf('orchard')]: envText('orchard'),
@@ -169,11 +180,13 @@ test('a package with the name of an export gets another binding, and only once',
         [envOf('db')]: envText('db', 'schema_db'),
         [envOf('own')]: byHand,
         [fixture]: envText('reject'),
+        [ofFeature]: envText('reject'),
     })
 
-    assert.deepEqual(renameBindings(app).sort(), [envOf('orchard'), fixture].sort())
+    assert.deepEqual(renameBindings(app).sort(), [envOf('orchard'), fixture, ofFeature].sort())
     assert.equal(read(app, envOf('orchard')), envText('orchard', 'schema_orchard'))
     assert.equal(read(app, fixture), envText('reject', 'schema_reject'))
+    assert.equal(read(app, ofFeature), envText('reject', 'schema_reject'))
     assert.equal(read(app, envOf('fruit')), envText('fruit'))
     assert.equal(read(app, envOf('db')), envText('db', 'schema_db'))
     assert.equal(read(app, envOf('own')), byHand)
