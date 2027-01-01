@@ -1,6 +1,6 @@
 // The action `core:send-email`.
 
-import { mail } from 'ferrobase:server'
+import { mail, publicUrl } from 'ferrobase:server'
 import {
     AnswerToValue,
     hasValue,
@@ -14,6 +14,7 @@ import { skipForDemoUser } from '@tinycld/core/server/internal/automation/demo-o
 import { allEntries, COLLECTION_OF_SIGN_IN } from '@tinycld/core/server/internal/automation/entries'
 import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind'
 import { EMAILS } from '@tinycld/core/server/internal/automation/limits'
+import { loopHeader } from '@tinycld/core/server/internal/automation/loop-header'
 import {
     type CoreSend,
     currentRecord,
@@ -109,7 +110,7 @@ async function send(
     isOfValue: boolean
 ) {
     try {
-        await mail.send(message)
+        await mail.send({ ...message, header: loopHeader(publicUrl()) })
     } catch (error) {
         const kind = kindOfError(error)
         if (kind.code === 'rate_limited') {
