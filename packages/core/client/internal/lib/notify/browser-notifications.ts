@@ -33,12 +33,15 @@ subscribeDb(() => {
     owner = ownerOf(currentDb())
 })
 
-function show({ title, body, path }: LocalNotification): void {
+/** `identifier` is the one that the caller gave to a plan: two tabs with the same plan then show one notification. */
+function show({ title, body, path }: LocalNotification, identifier?: string): void {
     if (currentDb() === null || !isAllowed()) return
     owner = ownerOf(currentDb())
     const shownFor = owner
+    // The server and the user are in the tag: one browser can have two sign-ins
+    const tag = identifier === undefined ? undefined : `${shownFor} ${identifier}`
     try {
-        const shown = new Notification(title, { body })
+        const shown = new Notification(title, { body, tag })
         onScreen.add(shown)
         shown.onclose = () => onScreen.delete(shown)
         shown.onclick = () => {
@@ -58,24 +61,25 @@ export const showInBrowser = (notification: LocalNotification): void => show(not
 
 export function startTimer({
     triggerAt,
-    identifier = newId(),
+    identifier,
     ...notification
 }: PlannedNotification): string | null {
     const db = currentDb()
     if (db === null || !isAllowed()) return null
-    cancelTimer(identifier)
+    const id = identifier ?? newId()
+    cancelTimer(id)
     owner = ownerOf(db)
     const wait = () => {
         const ms = triggerAt.getTime() - Date.now()
         if (ms > 0) {
-            timers.set(identifier, setTimeout(wait, Math.min(ms, MAX_WAIT_MS)))
+            timers.set(id, setTimeout(wait, Math.min(ms, MAX_WAIT_MS)))
             return
         }
-        timers.delete(identifier)
-        show(notification)
+        timers.delete(id)
+        show(notification, identifier)
     }
     wait()
-    return identifier
+    return id
 }
 
 export function cancelTimer(identifier: string): void {
