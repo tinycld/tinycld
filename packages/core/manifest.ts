@@ -24,6 +24,7 @@ export default defineManifest({
     client: {
         slotTypes: {
             ...sidebarSlots,
+            contactSuggestions: 'client/lib/contact-suggestions/types#ContactSuggestionsEntry',
             eventSources: 'client/lib/event-sources/types#EventSources',
             formHosts: 'client/lib/forms/host-ui#FormHostContribution',
             groupDrawer: 'client/lib/groups/group-panel#GroupDrawerPanel',

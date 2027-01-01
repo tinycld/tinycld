@@ -33,6 +33,13 @@ export const setupStepEntries: readonly SetupStepEntry[] = [
         load: () => import('@tinycld/core/client/internal/components/setup/steps/AppsStep'),
     },
     {
+        id: CORE_STEP_IDS.email,
+        package: 'core',
+        label: 'Email',
+        order: 'a2',
+        load: () => import('@tinycld/core/client/internal/components/setup/steps/EmailStep'),
+    },
+    {
         id: CORE_STEP_IDS.team,
         package: 'core',
         label: 'Team',

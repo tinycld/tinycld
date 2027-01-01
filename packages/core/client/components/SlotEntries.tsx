@@ -44,11 +44,13 @@ function componentOf(entry: Entry): AnyComponent {
 interface BoundaryProps {
     entry: SlotEntry<unknown>
     children: ReactNode
+    /** Drawn in place of an entry that failed. Without it, nothing is. */
+    fallback?: ReactNode
 }
 
 /**
- * Draws nothing in the place of an entry that does not load or that throws, and reports it, so that the page of the owner
- * stays. For an owner that places its entries itself, such as tabs. The others use `SlotEntries`.
+ * Draws `fallback`, or nothing, in the place of an entry that does not load or that throws, and reports it, so that the
+ * page of the owner stays. For an owner that places its entries itself, such as tabs. The others use `SlotEntries`.
  */
 export class SlotEntryBoundary extends Component<BoundaryProps, { hasFailed: boolean }> {
     state = { hasFailed: false }
@@ -65,16 +67,29 @@ export class SlotEntryBoundary extends Component<BoundaryProps, { hasFailed: boo
     }
 
     render() {
-        return this.state.hasFailed ? null : this.props.children
+        return this.state.hasFailed ? (this.props.fallback ?? null) : this.props.children
     }
 }
 
-function EntryView({ entry, props }: { entry: Entry; props?: object }) {
-    // Kept for this mount: a failure in another place where the same entry shows must not mount this one again
-    const [Entry] = useState(() => componentOf(entry))
+interface EntryViewProps<Props extends object> {
+    entry: SlotEntry<ComponentType<Props>>
+    props?: Props
+    /** Drawn while the entry loads, and in place of one that failed. */
+    fallback?: ReactNode
+}
+
+/** One entry of a slot of components, for an owner that picks it itself. */
+export function SlotEntryView<Props extends object>({
+    entry,
+    props,
+    fallback = null,
+}: EntryViewProps<Props>) {
+    // Kept for this mount: a failure in another place where the same entry shows must not mount this one again.
+    // The cast drops the type of the props, which the type of this function compared with the entry.
+    const [Entry] = useState(() => componentOf(entry as unknown as Entry))
     return (
-        <SlotEntryBoundary entry={entry}>
-            <Suspense fallback={null}>
+        <SlotEntryBoundary entry={entry} fallback={fallback}>
+            <Suspense fallback={fallback}>
                 <Entry {...props} />
             </Suspense>
         </SlotEntryBoundary>
@@ -94,8 +109,8 @@ export function SlotEntries<Name extends ComponentSlotName>({
     const all = slot<string>(name) as readonly Entry[]
     const entries = useOpenPackages(all, nameOf)
     return entries.map(entry => (
-        <EntryView
-            // With the slot, because `EntryView` keeps the component of its entry when `name` changes. The place in the
+        <SlotEntryView
+            // With the slot, because `SlotEntryView` keeps the component of its entry when `name` changes. The place in the
             // full list does not change when an app is hidden, so the others do not mount again.
             key={`${entry.slot}-${entry.package}-${all.indexOf(entry)}`}
             entry={entry}

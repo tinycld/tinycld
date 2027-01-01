@@ -8,6 +8,9 @@ export default defineManifest({
     peerVersions: { ferrobase: '>=0.0.1 <1', core: '^1.0.0' },
     client: {
         nav: { label: 'Search Alpha', icon: 'box', order: 1001 },
-        slots: { 'core.search': 'client/search' },
+        slots: {
+            'core.contactSuggestions': 'client/contact-suggestions',
+            'core.search': 'client/search',
+        },
     },
 })

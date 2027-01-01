@@ -5,6 +5,8 @@ import {
     FIXED_TEXT,
 } from '@tinycld/core/client/internal/lib/operator/setting-state'
 
+export const NECESSARY_TEXT = 'This value is necessary for another setting.'
+
 /** Refusals that the state of the setting tells: the screen shows the same text, and reads the settings again. */
 const STATE_TEXTS: Readonly<Record<string, string>> = {
     set_by_deployment: DEPLOYMENT_TEXT,
@@ -32,9 +34,8 @@ export function settingErrorText({
     code: string
     message: string
 }): string | undefined {
-    // The server has no field for this reason: it is the last word of its message
-    if (code === 'invalid_value' && message.endsWith(' needs_other_key')) {
-        return 'This value needs another setting first. Set that one, then save again.'
-    }
+    // The server has no field for this reason: it is the last word of its message. The key that
+    // the message names is the one that is absent
+    if (code === 'invalid_value' && message.endsWith(' needs_other_key')) return NECESSARY_TEXT
     return SETTING_TEXTS[code]
 }

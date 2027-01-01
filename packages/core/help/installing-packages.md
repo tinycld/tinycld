@@ -33,6 +33,8 @@ To see the installed packages with their short names, run `ferrobase package lis
 
 On the machine of the server, run `ferrobase package upgrade <name> --data <data directory>`. An owner can also let the server update the packages from npm by itself: see [Automatic updates](help://core:automatic-updates).
 
+The server and the apps that come with it cannot be updated from the app. The operator installs a new version of them on the machine of the server.
+
 ## What the other people see
 
 The app loads again by itself with the new version. The new app is then in the bar at the left, or in the bar at the bottom of a phone. Its settings and its help are there too. For the mobile app, see [When the app has a new version](help://core:app-updates).
@@ -40,6 +42,10 @@ The app loads again by itself with the new version. The new app is then in the b
 An owner, an admin and a member can use a new app at once. A guest cannot. To change this for one person, see [Members and roles](help://core:organizations).
 
 To see the installed packages and their versions, open **Settings**, then **About**.
+
+## To see the apps and their history
+
+An owner opens **Settings → Installed apps**. For each package the page shows its version, where it is from and its permissions. **History** shows each operation on the packages, the newest first: what it did, when, and how it ended. **Show older** gets the next ones. You cannot change anything on this page.
 
 ## An app with terms
 

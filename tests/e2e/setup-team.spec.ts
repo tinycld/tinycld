@@ -80,6 +80,7 @@ for (const { layout, options } of [
             await login(page, { startAt: `${server.url}/`, landed: setupStep(page, WORKSPACE) })
             await skipSetupStep(page, WORKSPACE)
             await continueSetupStep(page, CORE_STEP_IDS.apps)
+            await continueSetupStep(page, CORE_STEP_IDS.email)
             await expectSetupStep(page, TEAM)
             // And not the first field, which would open the keyboard of a phone
             await expect(heading(page)).toBeFocused()
