@@ -1,5 +1,9 @@
 // The counters of the bytes that a package stores. This code runs with the objects of that package, so it does not
 // reach `ferrobase:server`.
+import type { AggregateDb, ReadDb } from 'ferrobase:server'
+
+/** What `bytesByUser` reads with: the transaction of the recount, with full authority. */
+export type BytesDb = ReadDb & AggregateDb
 
 export interface StorageSource {
     /** The name of the package that calls. */
@@ -10,6 +14,15 @@ export interface StorageSource {
     sizeField: string
     /** The relation to the user who owns the bytes. Without it the data is shared: only the organization has a limit for it. */
     ownerField?: string
+    /**
+     * Only for a collection of a peer, and in place of `ownerField`: the bytes of each of `ids`, at most 99 users, when no
+     * one field of a row says whose they are. A user with no bytes can be absent. The total does not use it: it is the sum
+     * of `sizeField` of the collection. It runs in the transaction of the recount, which has 1 s of CPU time and holds the
+     * only writer, so read with a fixed number of calls, each with a limit. A user who is not in `ids`, or a number that
+     * is below 0 or not whole, is an error: the part of the recount fails and the job runs again. A number above
+     * `Number.MAX_SAFE_INTEGER` counts as that number.
+     */
+    bytesByUser?: (db: BytesDb, ids: readonly string[]) => Promise<ReadonlyMap<string, number>>
 }
 
 type Values = Readonly<Record<string, unknown>>
