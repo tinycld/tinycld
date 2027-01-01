@@ -2389,7 +2389,7 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/boards', 'widgets/car
 **The checklist of a lane with shares:**
 
 - `ofShares` names each write that needs a share with a role that writes. No function has an arm that is true for everybody, or for the owner of a row alone when a guest can make such a row.
-- Never name the create of a thing of its own (a top container), a member, a share, a link or a setting.
+- Never name the create of a thing of its own (a top container), a share, a link, a row of another person or a role. A guest can change or delete only its OWN member row or setting of a shared thing (its color, "leave"): the function proves that the row is of the guest, that the thing is shared with the guest, and that the change touches no role.
 - Server tests with a guest with no row, for each collection and operation: no share is refused, a viewer is refused, an editor passes, and a move to a place that is not shared is refused.
 - The same tests for each path with its own code: routes, jobs, DAV, WebDAV, file replacement, snapshots, restores, new documents, and system writes of a Rust peer.
 - A rule that refuses each guest (`notGuest`) must take the share in place of the role.
