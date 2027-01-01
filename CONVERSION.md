@@ -2331,15 +2331,6 @@ A user with a row of the level `none` must read nothing of the package: by sync,
    read: row => and(eq(row.owner, user.id), mayReadPackage('widgets')),
    ```
 
-3. `pnpm run check` fails for a read rule with no term (`scripts/package-level.mjs`). A rule that refuses everybody needs none. Name each other collection in `schema/read-exceptions.json` of the package, with a reason. `"branch"` is for a rule with the term in one branch of an `or`, such as a public link. `"none"` is for a rule with no term. An entry that is not needed fails too.
-
-   ```json
-   {
-       "shares": { "kind": "branch", "reason": "A visitor with the link reads it" },
-       "rates": { "kind": "none", "reason": "Each app reads it" }
-   }
-   ```
-
 What each person gets:
 
 | Person | Writes (`guardPackageWrites`) | Reads (rule with `mayReadPackage`) |
