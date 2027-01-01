@@ -1,4 +1,4 @@
-// The file field of a record of a form host. The page is `/formsstub` of the fixture package: its widgets have the files
+// The file field of a record of a form host. The page is `/a/formsstub` of the fixture package: its widgets have the files
 // of the host, and each test builds a form with a file field of its own.
 import type { Locator, Page } from '@playwright/test'
 import {

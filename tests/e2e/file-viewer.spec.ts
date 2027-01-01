@@ -8,7 +8,7 @@ import { pdfOf } from './pdf-file'
 import { drawPicture, type PictureFile } from './pictures'
 
 /** The package has no entry in the rail, so the sign-in opens its page by the address. */
-const PAGE = '/filestub'
+const PAGE = '/a/filestub'
 /** The bytes of a file, and not the request that signs its address. */
 const FILE = /\/api\/files\/(?!sign\b)\w+(\?|$)/
 

@@ -343,9 +343,18 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 **Where a page goes.** Move `tinycld/<name>/screens/<path>.tsx` to `packages/<name>/routes/<path>.tsx`, with a default export. No route file in the app names it. A settings screen goes in `packages/<name>/settings/`, and `client.settings` of the manifest names it. The app shows it at `/a/settings/<name>/<id>`.
 
-**What a page gets.** The root layout, `app/_layout.tsx`, puts each page below the sign-in gate, `DataProvider` and the frame (rail, tab bar). So a page always has a user, and its hooks can read records. A page at `/p/...` has none of them.
+**What a page gets.** The root navigator (`packages/core/client/internal/components/pages/`) puts each page of `routes` below the sign-in gate, `DataProvider` and the frame (rail, tab bar). So such a page always has a user, and its hooks can read records. A public page, at `/p/...`, has none of them.
 
-**Addresses.** Users keep `/a/<package>` and `/p/<package>`. Until G33 is in the pin, the pages of a package are at `/<package>`. So no code writes the address of a package as text. The build gives it, and `packageHref` reads it. One address changes: `/a/google-takeout-import` becomes `/a/gtakeout`.
+**A public page** opens with no session, such as a share link. A package declares it with two things:
+
+- `client.publicRoutes: 'public-routes'` in its manifest. It has no default. The file `public-routes/share/[token].tsx` is then the page `/p/<package>/share/<token>`.
+- Each file of that folder exports `ErrorBoundary`, as each route does.
+
+Rules for a public page: no hook that reads the records of a user, and no `useServerFetch`. It asks with the token of its link (see "Share links"). Keep it in `public-routes`, and keep code that both kinds of page use in another folder: the build does not refuse an import of a private page. Make its address with `packagePublicHref` of `@tinycld/core/client/lib/org-routes`.
+
+**On native** the pages are screens of a stack, so "back" from a public page returns to the page before. The gate of a package is around each screen.
+
+**Addresses.** Users keep `/a/<package>` and `/p/<package>`. No code writes the address of a package as text. The build gives it, and `packageHref` or `packagePublicHref` reads it. One address changes: `/a/google-takeout-import` becomes `/a/gtakeout`.
 
 | Old | New |
 |---|---|
@@ -473,7 +482,7 @@ export default function WidgetsLayout() {
 - The names of icons in `nav` are in `packages/core/client/internal/components/workspace/package-icon-map.ts`. For a name that is not there, the rail shows a question mark: add the icon to the map.
 - This example compiles. It did not run in a feature yet. The same parts ran in a temporary page of the app, on web, iOS and Android.
 
-**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame comes with the fixture packages (G33).
+**A settings screen of core.** It is not in the manifest. It has three parts. The example is a screen for an owner or an admin, at `/a/settings/widgets`. The frame `CoreSettingsScreen` is internal to core: a feature gives its screens in `client.settings` of its manifest. A public way for a feature to use the parts of the frame is not there yet.
 
 1. The component, below `packages/core/client/internal/components/`. `CoreSettingsScreen` gives the title, the way back, the check of the role, and the scroll view with its column. The children bring no scroll view: with a second one, the padding is there two times. A screen with a long virtual list has `isVirtualList` on the frame, and the list then scrolls itself and has its own padding and column, as `MembersScreen`: in the scroll view of the frame, each row would be in the page. `help` takes the id of a help topic, and shows an icon beside the title that opens it. Leave it out until the topic exists. Hooks of the component that renders `CoreSettingsScreen` run before the check of the role, so put the content in its own component below the frame, with its queries and its `useForm` there.
 
@@ -1599,7 +1608,7 @@ hooks.beforeCommit('widgets/orders', async ({ changes }) => {
 
 - You can call them in a hook, a job, a route and a transaction. In a transaction, nothing goes out before the commit. They need no `tx`. A test calls them for 1,001 users in one hook.
 - They throw at once for a type that you did not give, for a kind of `record` with no record, for an empty title, and for a `path` that is no page of the app. So check a text or a path of a user before you give it.
-- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. The list of notifications opens it where the build has the package, also before G33.
+- The server has no `packageHref`, so write the page of your package as `/a/<package>…` in `path`. That is the address of the page, so the list of notifications opens it.
 - A title longer than 200 characters and a body longer than 1,000 are cut. A `path` is not cut: more than 1,000 characters is an error.
 - `details` with more than 8 KiB of JSON (UTF-8) are an error, and so is a collection or an id of `record` with more than 200 characters. Put ids in `details`, not contents: a client and server code that lists the rows load them whole.
 - A disabled user, a user with no access and a user who switched the type off get nothing, and this is no error.
@@ -3894,11 +3903,13 @@ function Visit({ token }: { token: string }) {
     const visitor = useShareVisitor(() => askVisitor(token), token)
     const target = visitor.kind === 'member' ? (visitor.href as Href | null) : null
     // The first argument is the address of this page
-    useLandingRedirect(`${packageHref('widgets')}/share/${token}`, target)
+    useLandingRedirect(`${packagePublicHref('widgets')}/share/${token}`, target)
     if (visitor.kind === 'loading' || target !== null) return <LoadingState />
     return <SharedPhoto token={token} />
 }
 ```
+
+The page of the link is a public page (`/p/widgets/...`). The `href` of a `member` is a page of the app, from `packageHref`.
 
 - The second argument is the token of the link: each link and each user has its own answer.
 - The hook asks only when a user is signed in. When the question fails, the answer is `visitor`, and the log gets one line: the page of the link shows nothing that the link does not give.
@@ -3914,7 +3925,7 @@ function Visit({ token }: { token: string }) {
 | `mime_type`, `file_url`, `org_name` | `mimeType`, `fileUrl`, `orgName`. `publicShareMetadataSchema` has all fields |
 | `setShareToken` with the token of the link | `useShareSession` sets it, with the token of the session, for as long as the page is mounted, also for a signed-in user. Only a request that no hook makes reads `shareTokenHeaders()` |
 
-- **Until a package can have a public page (G33),** its page is behind the sign-in. `tests/fixtures/packages/sharestub` is the example that runs.
+- **The page is a public route** of the package (see "Route and link"). `tests/fixtures/packages/sharestub` is the example that runs.
 - **The page needs no user, and uses none.** A person who is signed in gets the same page, with the access of the link only.
 - **A type that shows with `useRenderedHtml` needs `renderPreview` here.** That hook needs a signed-in user, so its viewer shows only "Could not show this file." on this page. In `renderPreview`, call `fetchRenderedHtml` with a `serverFetch` that uses `request`, and with your own `source`: the one of the page has no `record`. The path that your `renderedHtml` function gives must then be a public route that checks the session of the link.
 - **The page reads the link again** when the person comes back to it, at the end of the link and a minute before the end of the address of the file. When the server refuses the link, the file goes from the screen and from the memory. When the server does not answer, the file stays, with a line that says so.
@@ -5929,7 +5940,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the builder of the automation rules.** The same is true for one user on two devices. The builder takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). So a save puts back the old value of each field that another person changed since then, with no word. `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
-| "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |
 | `HtmlSurface` on a device, what the two runs of 2026-12-24 did not prove: "The document could not be shown." after the third end of the process, with the present code (step 10), the words that TalkBack says, the end of a document of 4 MB, and the name of the document in VoiceOver on iOS. See "A rendered document on Android" in `docs/v1/native-trial.md` | Lane 1f, in the next native run |
 | Files on the text editor, by hand in real browsers, because the tests make the events themselves. In an editor with `onImageDrop` and in one without: (1) Word on a Mac and on Windows, in Chrome and Safari: paste a text, a text with a picture, and only a picture. The text comes one time. A picture that does not come gives a message. (2) Excel: paste some cells. No image comes. (3) Safari, Firefox and Chrome: drag an image from another page to the editor. It comes one time, or goes to the zone. No message names a file that came (Firefox can give a file item with no file). (4) Each browser: move an image in the text. No upload starts. (5) Safari: copy an image of a page, and paste it. Then copy a text with pictures from a web page, and paste it. The text comes, and a message tells of the pictures that do not come. (6) Each browser: drag a PDF to an editor with no zone. The pointer refuses it, and the browser does not open it. (7) iPad: drag a file to the native editor. The app stays open, and a message names the file if a drop comes | Before the switch |

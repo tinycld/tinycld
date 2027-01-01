@@ -26,7 +26,7 @@ async function openApp(browser: Browser, { email, password }: NewMember, isPhone
     const context = await browser.newContext(isPhone ? { viewport: PHONE } : {})
     const page = await context.newPage()
     await watchForApp(page)
-    await loginAs(page, email, password, { startAt: '/shortcutstub' })
+    await loginAs(page, email, password, { startAt: '/a/shortcutstub' })
     return { page, close: () => context.close() }
 }
 
