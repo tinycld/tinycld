@@ -20,8 +20,10 @@ The place of a file in `packages/<name>/` gives its side:
 | `shared/`, `schema.ts`, `schema/`, `manifest.ts` | Code for both sides |
 | `tests/`, `scripts/` and the config files in the root | Only Node loads them |
 | All other files, also `lib/`, `hooks/`, `components/`, `stores/` and `routes/` | Client code |
+| `ferrobase-rpc.ts`, `ferrobase-slots.ts` (generated; never edit) | Only Node and the type check read them |
 
 - Put pure code that both sides use in `shared/`.
+- A file of `shared/` imports no client code, no server code and no module of Node.
 - Server code, and thus also `seed.ts`, imports no file of `lib/` or of another folder of client code.
 - A unit test is beside its module in `lib/`, `shared/` or `server/`. In other folders, Vitest does not run it, and `pnpm run check` fails.
 - After a change, run `node scripts/core-layout.mjs` in the root of the app. It is fast, and it finds an import that goes to the wrong side.
