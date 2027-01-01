@@ -91,8 +91,8 @@ it('takes the query away when no page is on its way', () => {
 
 it('takes the place of a signed-in page that is on its way, which can hold the words', async () => {
     one.loaded['/a/account/servers'] = null
-    signOutAfter(() => openPage('/a/mail?q=private' as Href))
-    await act(async () => files.get('/a/mail?q=private')?.())
+    signOutAfter(() => openPage('/a/shop?q=private' as Href))
+    await act(async () => files.get('/a/shop?q=private')?.())
     expect(moves()).toEqual(['/a/account/servers'])
     expect(pushes()).toEqual([])
 })
