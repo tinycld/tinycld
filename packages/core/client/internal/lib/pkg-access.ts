@@ -11,8 +11,9 @@ import schema from '@tinycld/core/schema'
 import appUsers from '@tinycld/core/schema/users'
 import {
     type AccessLevel,
-    accessOf,
+    grantOf,
     hasEachPackage,
+    type PackageGrant,
 } from '@tinycld/core/shared/internal/lib/package-access'
 import { useCallback, useMemo } from 'react'
 
@@ -72,13 +73,21 @@ export function useAccessFacts() {
         [chosen.data]
     )
     /** `none` while the level is not known, and with no user. */
-    const levelOf = useCallback(
-        (name: string): AccessLevel =>
-            hasUser && isReady ? accessOf(role, levels.get(name)) : 'none',
+    const grantIn = useCallback(
+        (name: string): PackageGrant =>
+            hasUser && isReady ? grantOf(role, levels.get(name)) : 'none',
         [hasUser, isReady, role, levels]
     )
+    /** As `grantIn`, with `none` for a guest with no row. */
+    const levelOf = useCallback(
+        (name: string): AccessLevel => {
+            const grant = grantIn(name)
+            return grant === 'shared' ? 'none' : grant
+        },
+        [grantIn]
+    )
 
-    return useMemo(() => ({ hasUser, state, levelOf }), [hasUser, state, levelOf])
+    return useMemo(() => ({ hasUser, state, levelOf, grantIn }), [hasUser, state, levelOf, grantIn])
 }
 
 const missingReads: MissingReads = new Set()

@@ -1,9 +1,10 @@
+import { slot } from 'ferrobase:packages'
 import { useAccessFacts } from '@tinycld/core/client/internal/lib/pkg-access'
 import { useIsWaitOver } from '@tinycld/core/client/internal/lib/start-wait'
 import { useTermsFacts } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
 import { useHiddenNames } from '@tinycld/core/client/internal/lib/use-hidden-apps'
 import { type NavPackage, usePackages, useSortedPackages } from '@tinycld/core/client/lib/packages'
-import type { AccessLevel } from '@tinycld/core/shared/internal/lib/package-access'
+import type { PackageGrant } from '@tinycld/core/shared/internal/lib/package-access'
 import { useCallback, useMemo } from 'react'
 
 /**
@@ -17,7 +18,9 @@ interface GateFacts {
     /** False while the names in `hidden` can still come. */
     hiddenReady: boolean
     /** The level of the user in the package. Null while the app does not know it. */
-    access: AccessLevel | null
+    access: PackageGrant | null
+    /** The package has things that a person can share with a guest: it gives to the slot `core.guestShares`. */
+    takesShares: boolean
     pendingTerms: ReadonlySet<string>
     /** False while the app does not know if the terms of the package are accepted. */
     termsReady: boolean
@@ -33,7 +36,9 @@ export function gateOf(name: string, facts: GateFacts): PackageGate {
     if (facts.hidden.has(name)) return 'hidden'
     if (facts.access === null) return 'loading'
     // Before the terms: an acceptance gives this user nothing. After `hidden`: a change of the access shows no hidden app.
-    if (facts.access === 'none') return 'denied'
+    if (facts.access === 'none' || (facts.access === 'shared' && !facts.takesShares)) {
+        return 'denied'
+    }
     if (!facts.declaresTerms) return 'open'
     if (!facts.termsReady) return 'loading'
     return facts.pendingTerms.has(name) ? 'terms' : 'open'
@@ -44,11 +49,16 @@ export function useGateOf(): (name: string) => PackageGate {
     const { hidden, isReady, isError } = useHiddenNames()
     const hiddenReady = useIsWaitOver({ isReady, isError })
     const terms = useTermsFacts()
-    const { hasUser, state: accessState, levelOf } = useAccessFacts()
+    const { hasUser, state: accessState, grantIn } = useAccessFacts()
+    const takingShares = useMemo(
+        () => new Set(slot('core.guestShares').map(entry => entry.package)),
+        []
+    )
     return useCallback(
         (name: string) => {
-            const userLevel = () => (accessState === 'ready' ? levelOf(name) : null)
+            const userLevel = () => (accessState === 'ready' ? grantIn(name) : null)
             return gateOf(name, {
+                takesShares: takingShares.has(name),
                 hidden,
                 hiddenReady,
                 // With no limit of time, as the terms. With no user, such as in the help of the setup, no level counts
@@ -59,7 +69,7 @@ export function useGateOf(): (name: string) => PackageGate {
                 declaresTerms: terms.declared.has(name),
             })
         },
-        [hidden, hiddenReady, terms, hasUser, accessState, levelOf]
+        [hidden, hiddenReady, terms, hasUser, accessState, grantIn, takingShares]
     )
 }
 

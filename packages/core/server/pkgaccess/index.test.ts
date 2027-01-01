@@ -3,6 +3,7 @@ import {
     type PackageAccessDb,
     type PackageAccessHooks,
     packageAccessOf,
+    packageGrantOf,
 } from '@tinycld/core/server/pkgaccess'
 import { expect, test } from 'vitest'
 
@@ -31,6 +32,15 @@ test.each<[string, Account]>([
     expect(await packageAccessOf(dbWith(account), { id: 'u' }, 'widgets')).toBe('none')
 })
 
+test('a guest with no row has `shared`, and a disabled one has `none`', async () => {
+    const noRow = (disabled: boolean): PackageAccessDb => ({
+        get: async () => ({ disabled, role: 'guest' }),
+        find: async () => [],
+    })
+    expect(await packageGrantOf(noRow(false), { id: 'u' }, 'widgets')).toBe('shared')
+    expect(await packageGrantOf(noRow(true), { id: 'u' }, 'widgets')).toBe('none')
+})
+
 function guardedBy(pkg: string, addresses: string[]) {
     const guarded: string[] = []
     const hooks: PackageAccessHooks = {
@@ -51,6 +61,19 @@ test('each write of each address has a guard', () => {
         'update widgets/tools',
         'delete widgets/tools',
     ])
+})
+
+test('a share function of an address that the package does not guard is an error', () => {
+    const hooks: PackageAccessHooks = { guard: () => {} }
+    const ofShares = { 'widgets/tools': { update: () => true } }
+    const guard = () =>
+        guardPackageWrites(
+            { hooks, reject: (_code, message) => new Error(message) },
+            'widgets',
+            ['widgets/parts'],
+            { ofShares }
+        )
+    expect(guard).toThrow('names "widgets/tools" in `ofShares`, and does not guard it')
 })
 
 // The guard would read the level of a package that nobody can set

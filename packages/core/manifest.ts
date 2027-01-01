@@ -29,6 +29,7 @@ export default defineManifest({
             formHosts: 'client/lib/forms/host-ui#FormHostContribution',
             groupDrawer: 'client/lib/groups/group-panel#GroupDrawerPanel',
             groupMemberRemoval: 'client/lib/groups/removal-notice#GroupMemberRemovalNotice',
+            guestShares: 'client/lib/members/guest-shares#GuestShares',
             issueAddress: 'client/lib/help/types#IssueAddress',
             mailSenders: 'client/lib/setup/types#MailSender',
             memberDrawer: 'client/lib/members/member-panel#MemberDrawerPanel',

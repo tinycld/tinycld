@@ -16,3 +16,14 @@ export function accessOf(role: string | undefined, chosen?: AccessLevel): Access
     if (role !== 'member' && role !== 'guest') return 'none'
     return chosen ?? defaultAccessOf(role)
 }
+
+/**
+ * A level, or `shared`: a guest with no row for the package, who can use there what people shared with them. It is a
+ * type of its own, and `accessOf` gives `none` for such a guest: so code that does not ask for the grant stays closed.
+ */
+export type PackageGrant = AccessLevel | 'shared'
+
+export function grantOf(role: string | undefined, chosen?: AccessLevel): PackageGrant {
+    if (role === 'guest' && chosen === undefined) return 'shared'
+    return accessOf(role, chosen)
+}

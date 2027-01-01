@@ -8,6 +8,7 @@ const OPEN = {
     pendingTerms: new Set<string>(),
     termsReady: true,
     declaresTerms: false,
+    takesShares: false,
 }
 const SHOP = new Set(['shop'])
 
@@ -35,6 +36,31 @@ describe('gateOf', () => {
         ['says that an app is hidden before the access', { access: null, hidden: SHOP }, 'hidden'],
         ['closes an app for a user with no access', { access: 'none' as const }, 'denied'],
         ['opens an app for a user who only reads', { access: 'readonly' as const }, 'open'],
+        [
+            'opens an app with shares for a guest with no row',
+            { access: 'shared' as const, takesShares: true },
+            'open',
+        ],
+        [
+            'closes an app with no shares for a guest with no row',
+            { access: 'shared' as const },
+            'denied',
+        ],
+        [
+            'closes an app with shares for a user with no access',
+            { access: 'none' as const, takesShares: true },
+            'denied',
+        ],
+        [
+            'asks a guest with no row to wait for the terms',
+            {
+                access: 'shared' as const,
+                takesShares: true,
+                pendingTerms: SHOP,
+                declaresTerms: true,
+            },
+            'terms',
+        ],
         [
             'does not ask a user with no access to wait for the terms',
             { access: 'none' as const, pendingTerms: SHOP, declaresTerms: true },

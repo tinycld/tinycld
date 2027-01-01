@@ -22,7 +22,7 @@ await build({
 let modules = 0
 
 /** The problems of a package `widgets` with two collections, for the text of its server module. */
-function problemsOf(text, collections = ['parts', 'tools']) {
+function problemsOf(text, collections = ['parts', 'tools'], hasShareSlot = false) {
     modules += 1
     const entry = join(dir, `widgets-${modules}.mjs`)
     writeFileSync(
@@ -31,7 +31,7 @@ function problemsOf(text, collections = ['parts', 'tools']) {
 import { guardPackageWrites, requirePackageWrite } from '${PKGACCESS}'
 ${text}`
     )
-    return guardProblems({ name: 'widgets', collections, entry })
+    return guardProblems({ name: 'widgets', collections, entry, hasShareSlot })
 }
 
 const missing = address =>
@@ -173,4 +173,50 @@ test('a package with a schema and no server code has no guard', async () => {
 test('server code that does not load is an error, and not a pass', async () => {
     await assert.rejects(problemsOf(`throw new Error('broken')`), /broken/)
     await assert.rejects(problemsOf(`import 'ferrobase:other'`), /protocol 'ferrobase:'/)
+})
+
+/** A guard of both collections, with `check` as the share function of the update of a part. */
+const shared =
+    check => `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'], {
+    ofShares: { 'widgets/parts': { update: ${check} } },
+})`
+
+const ofShares = `async (row, { user, db }) =>
+    (await db.find('widgets/shares', { where: { part: { _eq: row.id }, user: { _eq: user.id } } })).length > 0`
+
+test('a share function that asks for a share passes, with the slot in the manifest', async () => {
+    assert.deepEqual(await problemsOf(shared(ofShares), ['parts', 'tools'], true), [])
+})
+
+test('a share function that permits with no share is a problem', async () => {
+    assert.deepEqual(await problemsOf(shared('() => true'), ['parts', 'tools'], true), [
+        'widgets/parts: its share function of update permits a guest with no share',
+    ])
+})
+
+test('a share function that trusts a field of the row is a problem', async () => {
+    const check = shared('(row, { user }) => row.owner === user.id')
+    assert.deepEqual(await problemsOf(check, ['parts', 'tools'], true), [
+        'widgets/parts: its share function of update permits a guest with no share',
+    ])
+})
+
+test('a share function that fails over an empty database is a problem', async () => {
+    const [problem, ...others] = await problemsOf(
+        shared('(row) => row.path.length.deep.more'),
+        ['parts', 'tools'],
+        true
+    )
+    assert.match(problem, /^widgets\/parts: its share function of update fails .*more/)
+    assert.deepEqual(others, [])
+})
+
+test('share functions and the slot `core.guestShares` come together', async () => {
+    assert.deepEqual(await problemsOf(shared(ofShares), ['parts', 'tools'], false), [
+        "widgets: it gives ofShares to guardPackageWrites, and its manifest gives nothing to the slot 'core.guestShares'. The app would stay closed to a guest",
+    ])
+    const plain = `guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/parts', 'widgets/tools'])`
+    assert.deepEqual(await problemsOf(plain, ['parts', 'tools'], true), [
+        "widgets: its manifest gives to the slot 'core.guestShares', and it gives no ofShares to guardPackageWrites. A guest would see an app with nothing to do",
+    ])
 })

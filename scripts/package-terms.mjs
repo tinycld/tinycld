@@ -19,15 +19,23 @@ const PROVIDE = 'provideTerms'
 
 const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
 
-/** The property of the slot in the manifest, or undefined. */
-const slotIn = node => (isSlot(node) ? node : ts.forEachChild(node, slotIn))
+/** The property of the slot `slot` in the manifest, or undefined. */
+function slotIn(node, slot) {
+    if (isSlot(node, slot)) return node
+    return ts.forEachChild(node, child => slotIn(child, slot))
+}
 
-function isSlot(node) {
+function isSlot(node, slot) {
     if (!ts.isPropertyAssignment(node)) return false
     const { name } = node
     const text = ts.isComputedPropertyName(name) ? name.expression : name
-    return ts.isStringLiteralLike(text) && text.text === SLOT
+    return ts.isStringLiteralLike(text) && text.text === slot
 }
+
+const manifestOf = dir => parse('manifest.ts', readFileSync(join(dir, 'manifest.ts'), 'utf8'))
+
+/** If the manifest of the package in `dir` gives something to the slot `slot`. */
+export const hasSlot = (dir, slot) => slotIn(manifestOf(dir), slot) !== undefined
 
 const withoutExtension = path => path.replace(/\.(ts|tsx|js|mjs)$/, '')
 
@@ -105,8 +113,8 @@ function callsOf(dir, module) {
 /** The problems of the package in the directory `dir`, whose last part is its name. */
 export function termsProblems(dir) {
     const pkg = basename(dir)
-    const slot = slotIn(parse('manifest.ts', readFileSync(join(dir, 'manifest.ts'), 'utf8')))
-    const hasSlot = slot !== undefined
+    const slot = slotIn(manifestOf(dir), SLOT)
+    const isGiven = slot !== undefined
     const module = moduleOf(slot)
     const { calls, imports } = callsOf(dir, module)
     const isOfOther = ({ name }) => name !== null && name !== pkg
@@ -122,12 +130,12 @@ export function termsProblems(dir) {
         )
     }
     const own = calls.find(call => !isOfOther(call))
-    if (hasSlot && own === undefined) {
+    if (isGiven && own === undefined) {
         problems.push(
             `${pkg}: the manifest gives terms to the slot '${SLOT}', and no file of the package calls ${PROVIDE}('${pkg}', …). The server would refuse each acceptance`
         )
     }
-    if (!hasSlot && own !== undefined) {
+    if (!isGiven && own !== undefined) {
         problems.push(
             `${pkg}: ${own.file} calls ${PROVIDE}, and the manifest gives nothing to the slot '${SLOT}'. The app would open with no question to the owner`
         )
