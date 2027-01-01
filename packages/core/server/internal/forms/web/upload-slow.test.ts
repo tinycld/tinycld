@@ -217,8 +217,9 @@ describe('a slow upload', () => {
         expect(storedNames()).not.toContain('cut.txt')
     })
 
-    // The server ends the call from outside, so no code of the route runs that could free the places
-    test('is ended by the server, keeps its places right after the cut and frees them 60 s later', async () => {
+    // The server ends the call from outside, while the route gets the cut body. So its `finally` can free none, one or both
+    // of the places. Only the end of the lease is sure
+    test('is ended by the server, and holds no place 60 s later', async () => {
         const visit = await opened()
         const open = started(visit)
         await places(visit, 1)
@@ -226,10 +227,21 @@ describe('a slow upload', () => {
             status: 408,
             body: { error: { code: 'request_timeout' } },
         })
-        expect(await forms.places(visit.form)).toBe(1)
-        expect(await forms.networkPlaces()).toBe(1)
         expect(storedNames()).not.toContain('slow.txt')
         await server.clock.advance(60_000)
+        expect(await forms.places(visit.form)).toBe(0)
+        expect(await forms.networkPlaces()).toBe(0)
+    })
+
+    test('that never frees its places holds them, and they end by themselves 60 s later', async () => {
+        const visit = await opened()
+        await forms.takeAndLeave(visit.form)
+        expect(await forms.places(visit.form)).toBe(1)
+        expect(await forms.networkPlaces()).toBe(1)
+        await server.clock.advance(30_000)
+        expect(await forms.places(visit.form)).toBe(1)
+        expect(await forms.networkPlaces()).toBe(1)
+        await server.clock.advance(30_000)
         expect(await forms.places(visit.form)).toBe(0)
         expect(await forms.networkPlaces()).toBe(0)
     })
