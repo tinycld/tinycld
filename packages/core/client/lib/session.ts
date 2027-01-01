@@ -13,7 +13,6 @@ import { pageOrigin } from '@tinycld/core/client/internal/lib/page-origin'
 import { progressFetch } from '@tinycld/core/client/internal/lib/progress-fetch'
 import { normalizeAddress, requireAddress } from '@tinycld/core/client/internal/lib/server-origin'
 import { tokenStorage } from '@tinycld/core/client/internal/lib/token-storage'
-import { keepUnsavedValues } from '@tinycld/core/client/internal/lib/unsaved-values'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     getResolvedAddress,
@@ -104,7 +103,7 @@ function plainStorage(): TokenStorage {
 }
 
 const sharedPlainStorage = checkedStorage(plainStorage())
-const sharedTokenStorage = keepUnsavedValues(checkedStorage(tokenStorage))
+const sharedTokenStorage = checkedStorage(tokenStorage)
 
 const authOf = (url: string, storage: TokenStorage): Auth =>
     createAuth({ url, storage, plainStorage: sharedPlainStorage, fetch: progressFetch })
@@ -242,7 +241,7 @@ function sessionOf(url: string, auth: Auth, onChange: () => void): Session {
  */
 export function openSession(options: { url: string; storage: TokenStorage }): Session {
     const url = requireAddress(options.url)
-    const storage = keepUnsavedValues(checkedStorage(options.storage))
+    const storage = checkedStorage(options.storage)
     return sessionOf(url, authOf(url, storage), () => {})
 }
 
