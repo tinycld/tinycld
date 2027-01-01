@@ -249,8 +249,9 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
-- **A long list** reads in pages with `useLiveInfiniteQuery`, and stops at 950 rows with a notice (G194). Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`.
-- Sort a long list only by a field with few equal values (a name, a time); never a field that is empty in many rows (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
+- **A long list** reads in pages with `useLiveInfiniteQuery`, to about 90,000 rows. A list stops there with an error, and earlier when the connection has many other subscriptions: a list of R rows takes about R / 1000 + 6 of the 100. Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`. A list that still stops at 950 rows with a notice is from before this pin, and its lane removes the stop.
+- **An ordered list that can be long** orders with `{ nulls: 'last' }`, or filters out the rows with null, when the field can be null (a field with no `required`). With nulls first, which is the default, a page that ends on a null value reads all the rows, and fails above 10,000 (G194).
+- Sort a long list only by a field with few equal values (a name, a time). More than 10,000 rows with one value of the first order field, a null too, fail with `too_many_rows` (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
 - Read the related rows of a page by the ids of that page, in groups of at most 100 in one filter (`contacts`: the labels of a row). A filter with one `eq` for each id has more than 256 nodes for a page, and the server refuses it.
 - In a real run at 950 rows the contacts screen had 22 open subscriptions and aggregates. 13 are of the list: 5 pages of 190 rows, 5 label reads and 3 aggregates. The others are of the rest of the screen and of the shell. A connection holds 100.
 - A search of a long list asks for one row more than it shows, and says that it cut the result. Examples: `packages/core/client/internal/lib/audit/use-audit-log.ts`, and in `contacts` `hooks/use-contacts.ts` and `hooks/use-contact-search.ts`.
@@ -2047,6 +2048,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
 - **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
+- **A person who runs an own server sets the wait for a converter to 10,000 ms** (G222): the flag `--convert-wait-ms 10000`, the environment value `FERROBASE_CONVERT_WAIT_MS=10000`, or `waitMs = 10000` below `[convert]` in `<data>/ferrobase.toml`. The default of 30 s is also the limit of one call. So with each converter busy, a user gets the error 500 in place of "busy", and a job loses an attempt.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
 
@@ -3206,6 +3208,17 @@ All sources of one call have the same `package`. Core cannot check `package`: it
 | The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
 | `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
 | `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
+
+**Ask before a write.** A write over the limit is refused by itself. When a package must know it earlier, for example to answer a file client with the status 507 and a text, it calls `storageRoom` with a `db` of full authority: `ctx.admin.db` in a route or a function, and `ctx.db` in a job or in a registry function (such as `dav.hooks`), which has no `ctx.admin`:
+
+```ts
+import { storageRoom } from '@tinycld/core/server/quota/storage-room'
+
+const room = await storageRoom(ctx.admin.db, { package: 'widgets', user: ctx.user.id, bytes })
+if (!room.hasRoom) return new Response(room.message, { status: 507 })
+```
+
+The answer is `{ hasRoom: true }`, or `{ hasRoom: false, code: 'storage_full', message }` with the text of a refused write. `user` is the owner of the new bytes, or null for shared data. It asks the check of core itself: it counts the bytes in a transaction and undoes it. So it takes the writer for a short time, it cannot run inside a transaction, and it holds no room for the write that follows.
 
 The schema of the first source:
 
@@ -4979,6 +4992,8 @@ export const widgetFiles = collection(
 - A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
 
 ## Available at this pin
+
+**The pin `3569d9f67`: delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage: no such column: git` (the table `_package_lock`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. A live list can now be longer than 1,000 rows (G194). The operator can also install an app from a git repository.
 
 **The pin `a30a320c8` (with `3b8d3f363` and `5ce0e86db` in it): delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`, and there is no upgrade path. Do the steps of the next paragraph.
 

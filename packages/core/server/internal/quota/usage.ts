@@ -69,6 +69,10 @@ export const MAX_BYTES = Number.MAX_SAFE_INTEGER
 export const isSumTooLarge = (error: unknown) =>
     error instanceof Error && 'code' in error && error.code === 'aggregate_overflow'
 
+/** The refusal of the check of the limit. Its message is for the user. */
+export const isStorageFull = (error: unknown): error is Error =>
+    error instanceof Error && 'reason' in error && error.reason === 'storage_full'
+
 /** The name of a counter. With no user it is the total of the package. */
 export const entryOf = (pkg: string, user: string | null) => `${pkg}:${user ?? ''}`
 
