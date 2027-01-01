@@ -1,4 +1,4 @@
-// The record forms of the fixture package `formsstub`, on its page `/formsstub`.
+// The record forms of the fixture package `formsstub`, on its page `/a/formsstub`.
 import { expect, type Locator, type Page } from '@playwright/test'
 
 export const uniqueRecord = (prefix: string) => `${prefix} ${Date.now()}`

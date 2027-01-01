@@ -5,7 +5,7 @@ import { expect, test } from './harness/test'
 import { login } from './helpers'
 
 /** The package has no entry in the rail, so the sign-in opens its page by the address. */
-const PAGE = '/filestub/document'
+const PAGE = '/a/filestub/document'
 const OUTSIDE = 'https://outside.test'
 const PIXEL =
     'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/%3E'

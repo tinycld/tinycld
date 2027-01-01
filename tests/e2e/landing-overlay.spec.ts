@@ -6,7 +6,7 @@ import { serverSwitch } from './server-switch'
 
 const WIDE = { width: 1280, height: 720 }
 // The page of the package that is first in the rail: the fixture `shortcutstub`, and not one of its further pages
-const LANDING_FILE = /\/assets\/route-shortcutstub-(?!guard)[^/]+\.js$/
+const LANDING_FILE = /\/assets\/route-a-shortcutstub-(?!guard)[^/]+\.js$/
 const LANDING_PAGE = /\/shortcutstub$/
 
 /** Holds the file of the landing page. The first `failures` requests for it fail at once. */

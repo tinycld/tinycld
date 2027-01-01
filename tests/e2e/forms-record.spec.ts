@@ -1,5 +1,5 @@
 // An open record form while things change under it: two persons who edit the lines of one order, and another record in the
-// same form. The page is `/formsstub` of the fixture package, which saves with a button.
+// same form. The page is `/a/formsstub` of the fixture package, which saves with a button.
 import type { Locator, Page } from '@playwright/test'
 import {
     addLine,
@@ -34,7 +34,7 @@ async function openForTwo(page: Page, viewport: typeof PHONE | undefined) {
         await cell(page, line, 'qty').fill('1')
     }
     await createOrder(page)
-    const second = await signInAsCollaborator(page, { startAt: '/formsstub' })
+    const second = await signInAsCollaborator(page, { startAt: '/a/formsstub' })
     const other = second.page
     if (viewport) {
         await page.setViewportSize(viewport)

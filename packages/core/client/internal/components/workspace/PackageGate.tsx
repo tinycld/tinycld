@@ -11,10 +11,8 @@ import {
     useAppName,
     useTermsFacts,
 } from '@tinycld/core/client/internal/lib/terms/use-package-terms'
-import { activePackageFromPathname, appHref } from '@tinycld/core/client/lib/org-routes'
-import { urlFromState } from '@tinycld/core/client/lib/url-from-state'
+import { appHref } from '@tinycld/core/client/lib/org-routes'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
-import { Navigator } from 'one'
 import type { ReactNode } from 'react'
 import { View } from 'react-native'
 
@@ -39,15 +37,6 @@ export function PackageGate({ name, children }: PackageGateProps) {
             {gate === 'open' ? children : null}
         </>
     )
-}
-
-/** `PackageGate` for the page of the address. */
-export function PageGate({ children }: { children: ReactNode }) {
-    // The state that `Slot` draws, and not `useUrl`: that one changes after the page, so the page of a closed package
-    // would mount one time
-    const { state } = Navigator.useContext()
-    const name = activePackageFromPathname(urlFromState(state).pathname)
-    return <PackageGate name={name}>{children}</PackageGate>
 }
 
 function ClosedReason({ name, gate }: { name: string | null; gate: PackageGateState }) {

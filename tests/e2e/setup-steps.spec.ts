@@ -176,7 +176,7 @@ test('an app that the owner hides in the setup goes for a member with no new loa
 }) => {
     const server = await startSecondServer()
     await openSetup(page, server)
-    const member = await signInAsCollaborator(page, { startAt: `${server.url}/notestub` })
+    const member = await signInAsCollaborator(page, { startAt: `${server.url}/a/notestub` })
     await expect(member.page.getByTestId('notestub-landing')).toBeVisible()
     await skipSetupStep(page, WORKSPACE)
     const note = page.getByRole('checkbox', { name: 'Note Stub', exact: true })
