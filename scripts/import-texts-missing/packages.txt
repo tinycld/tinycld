@@ -4,7 +4,7 @@
 @tinycld/core/components/workspace/PackageProviderWrapper  `drive`
 @tinycld/core/file-viewer/upload-file  use `@tinycld/core/client/lib/upload-file`
 @tinycld/core/lib/change-signal  the client of Ferrobase does this work
-@tinycld/core/lib/contacts/use-contact-suggestions  `contacts`, after G5, G25 and G35
+@tinycld/core/lib/contacts/use-contact-suggestions  use `@tinycld/core/client/components/ContactSuggestions`
 @tinycld/core/lib/editor/use-share-visitor-role  `drive`: it reads the shares of a document
 @tinycld/core/lib/packages/use-packages  use `@tinycld/core/client/lib/packages`
 @tinycld/core/lib/pocketbase  use the `schema.ts` of the package and `@ferrobase/client/react`
