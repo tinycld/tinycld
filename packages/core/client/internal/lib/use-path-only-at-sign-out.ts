@@ -3,18 +3,29 @@ import {
     forgetRouteParams,
     useAtSignOut,
 } from '@tinycld/core/client/internal/lib/forget-route-params'
+import { addressOnItsWay } from '@tinycld/core/client/internal/lib/page-moves'
 import { openPage } from '@tinycld/core/client/lib/open-page'
+import { isPublicPath } from '@tinycld/core/client/lib/org-routes'
 import type { Href, useNavigationContainerRef } from 'one'
 import { Platform } from 'react-native'
 
 type Container = ReturnType<typeof useNavigationContainerRef>
+
+// A public page that the app opens at the sign-out, as the page of the servers after a disconnect, has no value of the
+// page before. It keeps its own address. A signed-in page does not: the sign-in form takes its place, with its query.
+function isPublicPageOnItsWay(): boolean {
+    const address = addressOnItsWay()
+    return address !== null && isPublicPath(new URL(address, location.origin).pathname)
+}
 
 function forget(container: Container, screen: string): void {
     // `openPage` and not `history.replaceState`: the route must lose the params too, or its screen writes them back
     if (Platform.OS === 'web') {
         // The gate itself puts the page of the setup in the place of this one, with no query. A move to the old path
         // here would take its place.
-        if (screen !== 'setup') openPage(location.pathname as Href, { action: 'replace' })
+        if (screen !== 'setup' && !isPublicPageOnItsWay()) {
+            openPage(location.pathname as Href, { action: 'replace' })
+        }
         return
     }
     forgetRouteParams(container)
