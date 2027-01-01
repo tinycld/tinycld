@@ -1382,6 +1382,37 @@ describe('a push that fails', () => {
         expect(await stateOf(row)).toBe('sent')
     })
 
+    test.each<[string, string, { dataPackage?: string }]>([
+        ['the package of the type', 'widgets', {}],
+        ['the package of the data', 'gadgets', { dataPackage: 'gadgets' }],
+    ])('a push that waits at the change to none for %s does not go out', async (_what, pkg, of) => {
+        const title = `Level none in ${pkg}`
+        const request = { ...ready(title), ...of }
+        await setMode('down')
+        await send([reader.id], request)
+        await idle()
+        const [row] = await titled(title, reader)
+        expect(await stateOf(row)).toBe('refused')
+
+        const level = await post<{ id: string }>('widgets/create', {
+            address: 'core/org_pkg_access',
+            record: { user: reader.id, pkg, access: 'none' },
+        })
+        onTestFinished(
+            () => void post('widgets/delete', { address: 'core/org_pkg_access', id: level.id })
+        )
+        await setMode(null)
+        await jobsDone(NO_DEVICE)
+        expect(pushesOf(row)).toEqual([])
+        expect(await sendsOf(row)).toBe(1)
+        expect(await stateOf(row)).toBeNull()
+
+        // And a new call makes no row
+        await send([reader.id], request)
+        await jobsDone()
+        expect(await titled(title, reader)).toHaveLength(1)
+    })
+
     test.each(['is_read', 'is_dismissed'])('no second try after: %s', async field => {
         const title = `Between two tries: ${field}`
         await setMode('down')

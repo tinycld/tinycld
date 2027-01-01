@@ -226,6 +226,15 @@ describe('a new comment', () => {
         expect(await noticesOf(by.admin)).toEqual([])
     })
 
+    test('gives nothing to a person with the level none for the package', async () => {
+        const refused = await newMember('Nia None')
+        const row = { id: newId(), user: refused.id, pkg: 'widgets', access: 'none' }
+        await insert(by.owner, 'core/org_pkg_access', row)
+        const id = await comment(by.member, `Hi ${token(refused)} ${token(by.owner)}`)
+        expect(await mentionedIn(id)).toEqual(idsOf(by.owner))
+        expect(await noticesOf(refused)).toEqual([])
+    })
+
     test('ignores an id that is no user, also a very long one', async () => {
         const body = `${token({ id: newId() })} [[@nobody]] [[@${'a'.repeat(300)}]] ${token(by.admin)}`
         expect(await mentionedIn(await comment(by.member, body))).toEqual(idsOf(by.admin))

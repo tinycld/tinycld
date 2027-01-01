@@ -255,7 +255,7 @@ export async function accessOf(
 ) {
     const isPersonal = rule.scope === 'personal'
     if (subject.record !== null && isPersonal && !subject.owners.has(rule.owner)) return null
-    const actor = await ruleActor(db, rule)
+    const actor = await ruleActor(db, rule, subject.trigger.ref)
     if ('refused' in actor) return { actor, visible: NOTHING }
     if (subject.isTooLarge) {
         const mayHear = !isPersonal || (await mayHearOf(subject, actor))

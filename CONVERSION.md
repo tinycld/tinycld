@@ -2350,7 +2350,9 @@ What each person gets:
 - A change of the level reaches an open live query: the rows go, and come back.
 - Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`. A `canRead` of a notification kind does not: see "Notifications" below.
 
-**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets no new notification of a type of that package, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them. The rows that the user got before stay, with their texts. The type `automation` of an automation rule is a type of core, so this check does not stop it.
+**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets no new notification of a type of that package, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them. The rows that the user got before stay, with their texts. A request can also name a second package with `dataPackage`, the one whose data its text has: its row `none` refuses too. The notification of an automation rule names the package of the trigger so.
+
+**Automation rules.** The package of a trigger is the one that registered it, also when its collection is of a built-in package. A personal rule of a person with the row `none` there does not start: the run has this reason, and no value of the record. The engine asks again before each action and write, and the delivery and the push ask for the notification. Owner and admin always pass, and a guest with no row passes. An action of a package that notifies is checked for the package of its own notification type only.
 
 **What the term changes.** An `exists` makes the collection "dependent" (`a30a320c8` and `3569d9f67`, each proved by a run; G223 asks for the end of it):
 

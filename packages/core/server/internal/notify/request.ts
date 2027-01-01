@@ -21,6 +21,11 @@ export interface NotificationRequest {
     record?: RecordRef
     /** At most 8 KiB as JSON in UTF-8. Larger ones are refused, because a cut value would be wrong. */
     details?: Record<string, string | number | boolean | null>
+    /**
+     * The package whose data the text has, when it is not the one of the type: a user with the level `none` there gets
+     * nothing. It is not stored in the row.
+     */
+    dataPackage?: string
 }
 
 // A client loads whole rows, and so does server code that lists them: a row that does not fit in the memory of a call
@@ -42,7 +47,7 @@ const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(valu
  * nobody gets. No error has a text of the request, because the log shows it.
  */
 export function checkedRequest(pkg: string, request: NotificationRequest): NotificationRequest {
-    const { type, title, body, path, record, details } = request
+    const { type, title, body, path, record, details, dataPackage } = request
     const wrong = (problem: string) => new Error(`${pkg}: a notification '${type}' ${problem}`)
     const kind = kindOf(pkg, type)
     if (kind === undefined) throw wrong('has a type that the package did not give')
@@ -72,6 +77,7 @@ export function checkedRequest(pkg: string, request: NotificationRequest): Notif
             record: { collection: record.collection, id: record.id },
         }),
         ...(details !== undefined && { details }),
+        ...(dataPackage !== undefined && { dataPackage }),
     }
 }
 

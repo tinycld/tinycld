@@ -1,4 +1,5 @@
 import type { AggregateDb, ReadDb } from 'ferrobase:server'
+import { usersOfLevelNone } from '@tinycld/core/server/internal/level-none'
 import { type Decision, decide } from '@tinycld/core/server/internal/notify/decide'
 import { kindOf } from '@tinycld/core/server/internal/notify/entries'
 import type { NotificationKind, RecordRef } from '@tinycld/core/server/internal/notify/kinds'
@@ -29,27 +30,14 @@ export async function isMuted(db: Reads, userId: string, type: string): Promise<
     return (await mutedOf(db, [userId], type)).has(userId)
 }
 
-/**
- * Those of the users with a row of the level `none` in the package. With no row the kind decides, as the rules of the
- * package decide a read (`mayReadPackage`). So a guest with no row still hears of a record that is shared with them.
- */
-async function refusedOf(db: Reads, userIds: string[], pkg: string): Promise<Set<string>> {
-    // Core is no app: no row names it
-    if (pkg === 'core') return new Set()
-    const groups = await db.aggregate('core/org_pkg_access', {
-        where: { user: { _in: userIds }, pkg: { _eq: pkg }, access: { _eq: 'none' } },
-        groupBy: ['user'],
-        measures: [{ fn: 'count', as: 'rows' }],
-    })
-    return new Set(groups.map(({ group }) => String(group[0])))
-}
-
 export interface Question {
     type: string
     userIds: string[]
     record: RecordRef | null
     /** False: `canRead` is not asked, and counts as yes. Only for a row that says nothing of the record. */
     asksRecord?: boolean
+    /** The package whose data the text has, when it is not the one of the type. Its level `none` refuses too. */
+    dataPackage?: string
 }
 
 /**
@@ -59,7 +47,7 @@ export interface Question {
 export async function decideFor(
     db: ReadDb & Reads,
     pkg: string,
-    { type, userIds, record, asksRecord = true }: Question
+    { type, userIds, record, asksRecord = true, dataPackage }: Question
 ): Promise<Map<string, Decision>> {
     const known = kindOf(pkg, type)
     const kind: NotificationKind | undefined =
@@ -67,7 +55,9 @@ export async function decideFor(
     const readers = await activeUsers(db, { ids: userIds })
     const readerOf = new Map(readers.map(reader => [reader.id, reader]))
     const muted = await mutedOf(db, userIds, type)
-    const refused = await refusedOf(db, userIds, pkg)
+    // With no row the kind decides, so a guest with no row still hears of a record that is shared with them
+    const packages = dataPackage === undefined ? [pkg] : [pkg, dataPackage]
+    const refused = await usersOfLevelNone(db, userIds, packages)
     const decisions = new Map<string, Decision>()
     for (const userId of userIds) {
         const decision = await decide({
