@@ -3331,6 +3331,7 @@ A collection without the prefix `<package>/` is one of a peer, and it gets **no 
 - It gives a `Map` from the id of a user to bytes. A user with no bytes can be absent: the counter of that user goes to 0.
 - The total of the organization stays the sum of `sizeField` of all rows. It does not use the function, so a change of who counts never changes it.
 - A user who is not in `ids`, or a number that is below 0 or not whole (also `NaN` and `Infinity`), is an error: that part of the recount fails, and the job runs again. A number above `Number.MAX_SAFE_INTEGER` counts as that number.
+- Decide who counts from all the data, not only from `ids`: else two parts can both count the same bytes.
 - The function runs while the transaction holds the only writer, for each 99 users. Read with a fixed number of calls, not with one for each row or user, and give each `find` a `limit`.
 - A collection of the package itself cannot have it, because its hooks count from `ownerField`. A source with both is refused too. Each is an error when the server loads the code.
 
