@@ -7,17 +7,21 @@ import { fileURLToPath } from 'node:url'
 
 const GENERATED_PROJECT = 'tsconfig.ferrobase.json'
 
+// A file in packages/ gives no name below it: `existsSync` of such a path is false
+const namesIn = dir => (existsSync(dir) ? readdirSync(dir) : [])
+
 /**
  * Gives each feature the file that its `tsconfig.json` extends and that git ignores. `ferrobase types` writes that file,
  * but in a new clone it stops because the file is not there. So it starts from an empty one.
  */
 export function startProjects(appDir) {
     // Also the fixtures with no link: a test can import their source
-    for (const directory of ['packages', 'tests/fixtures/packages']) {
+    const features = namesIn(join(appDir, 'packages'))
+    const ofFeatures = features.map(name => `packages/${name}/tests/fixtures/packages`)
+    for (const directory of ['packages', 'tests/fixtures/packages', ...ofFeatures]) {
         const packagesDir = join(appDir, directory)
-        if (!existsSync(packagesDir)) continue
         // Not a glob: it does not go through a link, and the e2e run links the fixture packages
-        for (const name of readdirSync(packagesDir)) {
+        for (const name of namesIn(packagesDir)) {
             const config = join(packagesDir, name, 'tsconfig.json')
             if (!existsSync(config)) continue
             const file = join(packagesDir, name, GENERATED_PROJECT)

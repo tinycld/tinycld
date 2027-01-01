@@ -74,6 +74,21 @@ test('a `.gitignore` with no line of a generated file is refused', () => {
     assert.deepEqual(problemsOf({ '.gitignore': rooted }), [])
 })
 
+test('a feature with a fixture package ignores its generated files, and has its tsconfig.json', () => {
+    const fixture = { 'tests/fixtures/packages/fruitstub/manifest.ts': '' }
+    const ofFixtures = recipes.ignored.map(line => `tests/fixtures/packages/*/${line}`)
+    const correct = {
+        ...fixture,
+        'tests/fixtures/tsconfig.json': '{ "extends": "../../../../tsconfig.json" }',
+        '.gitignore': [...recipes.ignored, ...ofFixtures].join('\n'),
+    }
+    assert.deepEqual(problemsOf(correct), [])
+    assert.deepEqual(problemsOf(fixture), [
+        ...ofFixtures.map(line => `.gitignore has no line \`${line}\``),
+        'tests/fixtures/tsconfig.json is not there: write that of CONVERSION.md, "Fixture packages of a feature"',
+    ])
+})
+
 test('a library of the root and a version that is not exact are refused', () => {
     const problems = problemsOf(
         manifest({

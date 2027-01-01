@@ -64,6 +64,16 @@ test('a fixture package gets the empty file in its own directory', t => {
     assert.equal(readFileSync(join(fixture, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
 })
 
+test('a fixture package of a feature gets the empty file too', t => {
+    const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))
+    t.after(() => rmSync(app, { recursive: true, force: true }))
+    const fixture = join(app, 'packages/fruit/tests/fixtures/packages/fruitstub')
+    mkdirSync(fixture, { recursive: true })
+    writeFileSync(join(fixture, 'tsconfig.json'), '{ "extends": "./tsconfig.ferrobase.json" }')
+    startProjects(app)
+    assert.equal(readFileSync(join(fixture, 'tsconfig.ferrobase.json'), 'utf8'), '{}\n')
+})
+
 // The fixture step of `check` reads the files of a fixture through its link
 test('a file of a linked package that git keeps must be current', t => {
     const app = mkdtempSync(join(tmpdir(), 'tinycld-type-files-'))

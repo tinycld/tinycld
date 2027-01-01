@@ -65,11 +65,11 @@ function jsonOf(text) {
     }
 }
 
-function tsconfigProblems(file, text, recipe) {
-    if (text === undefined) return [`${file} is not there: write that of ${RECIPE}`]
+function tsconfigProblems(file, text, recipe, source = RECIPE) {
+    if (text === undefined) return [`${file} is not there: write that of ${source}`]
     if (isDeepStrictEqual(jsonOf(text), recipe)) return []
     // Each other option can make the check of the feature weaker, such as `strict: false` or an own `paths`
-    return [`${file} is not that of ${RECIPE}`]
+    return [`${file} is not that of ${source}`]
 }
 
 const fromRoot = line => line.trim().replace(/^\//, '')
@@ -150,6 +150,26 @@ function oldImportOf(source) {
     return importedFiles.map(({ fileName }) => OLD_MODULE.exec(fileName)?.[1]).find(Boolean)
 }
 
+const FIXTURES = 'tests/fixtures/packages'
+const FIXTURES_RECIPE = 'CONVERSION.md, "Fixture packages of a feature"'
+// The build of Ferrobase reads the `../../tsconfig.json` of a fixture from its real directory
+const FIXTURES_TSCONFIG = { extends: '../../../../tsconfig.json' }
+
+/** What a feature with fixture packages of its own needs too. `ferrobase types` also writes into those packages. */
+function fixtureProblems({ files, read }, ignored) {
+    if (!files.some(file => file.startsWith(`${FIXTURES}/`))) return []
+    const ofFixtures = ignored.map(line => `${FIXTURES}/*/${line}`)
+    return [
+        ...ignoreProblems(read('.gitignore'), ofFixtures),
+        ...tsconfigProblems(
+            'tests/fixtures/tsconfig.json',
+            read('tests/fixtures/tsconfig.json'),
+            FIXTURES_TSCONFIG,
+            FIXTURES_RECIPE
+        ),
+    ]
+}
+
 /** `files` are the paths from the root of the feature. `read` gives the text of one, or undefined. */
 export function featureProblems({ files, read }, { tsconfig, testsTsconfig, ignored, pinned }) {
     const old = files.flatMap(file => {
@@ -164,6 +184,7 @@ export function featureProblems({ files, read }, { tsconfig, testsTsconfig, igno
         ...tsconfigProblems('tsconfig.json', read('tsconfig.json'), tsconfig),
         ...tsconfigProblems('tests/tsconfig.json', read('tests/tsconfig.json'), testsTsconfig),
         ...ignoreProblems(read('.gitignore'), ignored),
+        ...fixtureProblems({ files, read }, ignored),
         ...dependencyProblems(read('package.json'), pinned),
         ...old,
     ]

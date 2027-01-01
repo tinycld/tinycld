@@ -118,17 +118,21 @@ function featureTypes() {
     return typesOf(features)
 }
 
-// The fixture packages are features for this step: it links them, so their types are those that a feature gets
+// The fixture packages are features for this step: it links them, so their types are those that a feature gets. With
+// `--package`, only those of that feature
 async function fixtureTypes() {
-    if (only !== undefined) return skipped('--package names one feature')
+    const features = only === undefined ? undefined : [only]
+    if (features && fixtureNames(APP_DIR, features).length === 0) {
+        return skipped(`packages/${only} has no fixture package`)
+    }
     const links = () =>
         typesWithLinks({
             types,
             migrate: () => ferrobase('migrate', 'check'),
-            compile: () => typesOf(fixtureNames(APP_DIR)),
+            compile: () => typesOf(fixtureNames(APP_DIR, features)),
         })
     // `runSteps` holds the lock
-    return withFixtures(APP_DIR, links, { isLocked: true })
+    return withFixtures(APP_DIR, links, { isLocked: true, features })
 }
 
 function typesOf(names) {

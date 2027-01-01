@@ -57,6 +57,12 @@
             "!tests/fixtures/packages/*/tsconfig.ferrobase.json",
             "!tests/fixtures/packages/*/server/ferrobase-*",
             "!tests/fixtures/packages/*/server/tsconfig.json",
+            "!packages/*/tests/fixtures/packages/*/ferrobase-rpc.ts",
+            "!packages/*/tests/fixtures/packages/*/ferrobase-slots.ts",
+            "!packages/*/tests/fixtures/packages/*/ferrobase-optional.d.ts",
+            "!packages/*/tests/fixtures/packages/*/tsconfig.ferrobase.json",
+            "!packages/*/tests/fixtures/packages/*/server/ferrobase-*",
+            "!packages/*/tests/fixtures/packages/*/server/tsconfig.json",
             "!packages/core/server/internal/automation/core-shape.ts",
             "!packages/core/server/internal/reports/corpus",
             "!node_modules",
@@ -440,6 +446,7 @@
             "includes": [
                 "packages/*/server/**",
                 "tests/fixtures/packages/*/server/**",
+                "packages/*/tests/fixtures/packages/*/server/**",
                 "!**/*.test.ts",
                 "!packages/core/server/internal/reports/engine/server-read.ts"
             ],
@@ -449,6 +456,7 @@
             "includes": [
                 "packages/*/server/**",
                 "tests/fixtures/packages/*/server/**",
+                "packages/*/tests/fixtures/packages/*/server/**",
                 "!**/*.test.ts"
             ],
             "plugins": ["./biome-plugins/ferrobase/find-bounds.grit"]
