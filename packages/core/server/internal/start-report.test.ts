@@ -15,7 +15,12 @@ const OUTPUT = [
     '2027-01-01T10:00:00.100000Z  INFO ferrobase::server: the link is /a/setup#token=aaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     '2027-01-01T10:00:00.200000Z  WARN widgets: Dear person@example.test, the secret words of a mail',
     'a line of a mail text',
-    'error: cannot bind the listener for person@example.test',
+    'error: Dear Anna, the words of a mail to bob@corp',
+    "thread 'main' panicked at src/start.rs:12:5:",
+    'Dear Anna, the words of a mail to bob@corp',
+    'error: Dear Anna, the words of a mail',
+    '2027-01-01T10:00:00.300000Z ERROR ferrobase::mail: Dear Anna, a mail to bob@corp code=mail_refused',
+    "thread 'Dear Anna' panicked at Dear Anna, the words of a mail",
 ]
 
 /** A binary that writes the lines of `OUTPUT`, and then does `end`. */
@@ -42,19 +47,21 @@ const failureOf = (binary: string, limitMs: number) =>
 function expectCleanReport(report: string) {
     expect(report).toContain('build took 12 ms')
     expect(report).toMatch(/spawn at \+\d+ ms/)
-    expect(report).toMatch(/\+\d+ ms {2}WARN ferrobase_auth::mail: mail is captured, not sent/)
-    expect(report).toContain('WARN widgets: (message left out)')
-    expect(report).toContain('error: cannot bind the listener for (address)')
-    for (const secret of ['aaaaaaaaaa', 'stdout-secret', 'person@', 'secret words', 'mail text']) {
-        expect(report).not.toContain(secret)
-    }
+    expect(report).toMatch(/\+\d+ ms {2}WARN ferrobase_auth::mail\n/)
+    expect(report).toContain('WARN widgets\n')
+    expect(report).toContain('ERROR ferrobase::mail code=mail_refused')
+    expect(report).toContain('error: (text left out)')
+    expect(report).toContain('panic at src/start.rs:12:5')
+    const secrets = ['aaaaaaaaaa', 'stdout-secret', 'person@', 'bob@', 'Dear', 'words', 'mail text']
+    for (const secret of secrets) expect(report).not.toContain(secret)
 }
 
 test('a server that does not get ready gives its output and its steps, and stops', async () => {
     const pidFile = join(directory, 'pid')
     const binary = fakeServer(
         'hangs',
-        `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))\nsetInterval(() => {}, 1000)`
+        // A server that does not end at SIGTERM
+        `process.on('SIGTERM', () => {})\nrequire('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))\nsetInterval(() => {}, 1000)`
     )
     const report = await failureOf(binary, 3000)
     expect(report).toContain('the test server was not ready after 3000 ms')
