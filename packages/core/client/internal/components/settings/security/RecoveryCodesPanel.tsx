@@ -1,6 +1,5 @@
 import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
@@ -19,7 +18,6 @@ type Props = {
  */
 export function RecoveryCodesPanel({ codes, doneLabel, onDone, isOnOwnPage = false }: Props) {
     const copy = useMutation({ mutationFn: () => copyText(codes.join('\n')) })
-    const touchTarget = useTouchTarget()
 
     return (
         <View className="gap-3" testID="recovery-codes">
@@ -39,12 +37,11 @@ export function RecoveryCodesPanel({ codes, doneLabel, onDone, isOnOwnPage = fal
                 <Button
                     testID="recovery-codes-copy"
                     variant="outline"
-                    className={touchTarget}
                     onPress={() => copy.mutate()}
                 >
                     <ButtonText>{copy.isSuccess ? 'Copied' : 'Copy codes'}</ButtonText>
                 </Button>
-                <Button testID="recovery-codes-done" className={touchTarget} onPress={onDone}>
+                <Button testID="recovery-codes-done" onPress={onDone}>
                     <ButtonText>{doneLabel}</ButtonText>
                 </Button>
             </View>

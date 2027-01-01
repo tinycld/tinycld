@@ -5,7 +5,6 @@ import {
 import { RemoveMemberDialog } from '@tinycld/core/client/internal/components/settings/members/RemoveMemberDialog'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import type { Member } from '@tinycld/core/client/internal/lib/members/use-members'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { type Ref, useRef } from 'react'
@@ -21,7 +20,6 @@ interface RemoveSectionProps {
 export function RemoveSection({ member, canRemove, onRemoved }: RemoveSectionProps) {
     const { dialog, open, close } = useDialogs<'remove', never>('remove')
     const button = useRef<ViewInstance>(null)
-    const touchTarget = useTouchTarget()
     // Another manager made the question useless. Without this, it comes back when the action does.
     if (dialog.isOpen && !canRemove) close()
     if (!canRemove) return null
@@ -42,7 +40,6 @@ export function RemoveSection({ member, canRemove, onRemoved }: RemoveSectionPro
                     testID="member-remove"
                     variant="outline"
                     size="sm"
-                    className={touchTarget}
                     onPress={() => open('remove')}
                 >
                     <ButtonText className="text-danger">Remove from the organization</ButtonText>

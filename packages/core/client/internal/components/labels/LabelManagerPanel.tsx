@@ -19,7 +19,6 @@ import {
     type OpenedDialog,
     useDialogs,
 } from '@tinycld/core/client/internal/components/settings/use-dialogs'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useLabelMutations } from '@tinycld/core/client/lib/labels/use-label-mutations'
 import {
     type Label,
@@ -189,14 +188,13 @@ function useOpener({ list, dialog, open, rows, elseButton }: OpenerOptions) {
 }
 
 function NewLabelButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     return (
         <View className="pb-3">
             <Button
                 // The type of the library says that the ref gets the props, and it gets the view
                 ref={ref as unknown as Ref<never>}
                 size="sm"
-                className={`self-start ${touchTarget}`}
+                className="self-start"
                 onPress={onPress}
             >
                 <ButtonIcon as={Plus} />

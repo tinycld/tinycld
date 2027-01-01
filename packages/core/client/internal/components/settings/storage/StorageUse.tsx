@@ -10,7 +10,6 @@ import {
     type UserUse,
     useUserPages,
 } from '@tinycld/core/client/internal/components/settings/storage/use-user-pages'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { isOverLimit, storageText } from '@tinycld/core/shared/internal/lib/quota/storage-use'
@@ -121,7 +120,6 @@ function stageOf({ users, isLoading, hasMore, problem }: UserPages) {
 }
 
 function EndContent({ stage, list }: { stage: ReturnType<typeof stageOf>; list: UserPages }) {
-    const touchTarget = useTouchTarget()
     const color = useThemeColor('primary')
     switch (stage) {
         case 'complete':
@@ -139,12 +137,7 @@ function EndContent({ stage, list }: { stage: ReturnType<typeof stageOf>; list: 
         case 'more':
             return (
                 <View className="min-h-14 items-center justify-center">
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        className={touchTarget}
-                        onPress={list.loadMore}
-                    >
+                    <Button variant="outline" size="sm" onPress={list.loadMore}>
                         <ButtonText>Show more</ButtonText>
                     </Button>
                 </View>

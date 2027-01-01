@@ -1,4 +1,3 @@
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
 
@@ -8,7 +7,6 @@ interface ChangedElsewhereProps {
 }
 
 export function ChangedElsewhere({ isVisible, onReload }: ChangedElsewhereProps) {
-    const target = useFingerTarget()
     if (!isVisible) return null
     return (
         <View
@@ -18,13 +16,7 @@ export function ChangedElsewhere({ isVisible, onReload }: ChangedElsewhereProps)
             <Text className="text-foreground text-sm flex-1">
                 This form was changed elsewhere. Reload to see it.
             </Text>
-            <Button
-                variant="outline"
-                size="sm"
-                className={target}
-                onPress={onReload}
-                testID="form-reload"
-            >
+            <Button variant="outline" size="sm" onPress={onReload} testID="form-reload">
                 <ButtonText>Reload</ButtonText>
             </Button>
         </View>

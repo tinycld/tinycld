@@ -8,7 +8,6 @@ import {
 import { isHandled } from '@tinycld/core/client/internal/lib/handled-errors'
 import { ariaKeyShortcuts, formatHint } from '@tinycld/core/client/internal/lib/shortcuts/hint'
 import { useCoarsePointer } from '@tinycld/core/client/internal/lib/use-coarse-pointer'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { log } from '@tinycld/core/client/lib/logger'
 import type { WrittenComment } from '@tinycld/core/client/lib/use-comment-mutations'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
@@ -145,16 +144,9 @@ interface CancelButtonProps {
 }
 
 function CancelButton({ isVisible, isDisabled, onPress }: CancelButtonProps) {
-    const className = useTouchTarget()
     if (!isVisible) return null
     return (
-        <Button
-            size="sm"
-            variant="ghost"
-            isDisabled={isDisabled}
-            onPress={onPress}
-            className={className}
-        >
+        <Button size="sm" variant="ghost" isDisabled={isDisabled} onPress={onPress}>
             <ButtonText>Cancel</ButtonText>
         </Button>
     )
@@ -167,13 +159,11 @@ interface SendButtonProps {
 }
 
 function SendButton({ label, isPending, onPress }: SendButtonProps) {
-    const className = useTouchTarget()
     return (
         <ServerActionButton
             size="sm"
             isDisabled={isPending}
             onPress={onPress}
-            className={className}
             aria-keyshortcuts={ariaKeyShortcuts(SEND_KEYS)}
         >
             <ButtonText>{label}</ButtonText>

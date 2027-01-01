@@ -2,7 +2,6 @@ import { Avatar } from '@tinycld/core/client/components/Avatar'
 import { SearchField } from '@tinycld/core/client/internal/components/settings/list-parts'
 import { afterKeyboard } from '@tinycld/core/client/internal/lib/after-keyboard'
 import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
@@ -159,13 +158,12 @@ function ListNote({ count }: { count: number }) {
 }
 
 function PersonsFailure({ onRetry }: { onRetry: () => void }) {
-    const touchTarget = useTouchTarget()
     return (
         <View className="flex-row items-center gap-3">
             <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-foreground">
                 The persons did not load.
             </Text>
-            <Button size="sm" variant="outline" className={touchTarget} onPress={onRetry}>
+            <Button size="sm" variant="outline" onPress={onRetry}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </View>
@@ -227,7 +225,6 @@ interface ChosenPersonProps extends PersonLineProps {
 }
 
 function ChosenPerson({ boxProps, nameRef, person, onChange, isDisabled }: ChosenPersonProps) {
-    const touchTarget = useTouchTarget()
     return (
         <View
             {...boxProps}
@@ -239,7 +236,6 @@ function ChosenPerson({ boxProps, nameRef, person, onChange, isDisabled }: Chose
             <Button
                 size="sm"
                 variant="outline"
-                className={touchTarget}
                 accessibilityLabel="Choose another person"
                 isDisabled={isDisabled}
                 onPress={onChange}

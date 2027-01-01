@@ -206,7 +206,6 @@ export function Canvas({ editor, context, drag }: CanvasProps) {
     const adding = useAddField(editor)
     const ui = useHostUi(editor.host ?? undefined)
     const addNewPage = () => editor.apply(def => addPage(def, 'New page'))
-    const finger = useFingerTarget()
     if (!editor.host || !definition) return null
     const design = designOptionsFor({
         editor,
@@ -231,7 +230,7 @@ export function Canvas({ editor, context, drag }: CanvasProps) {
                 variant="ghost"
                 size="sm"
                 onPress={addNewPage}
-                className={`self-start mt-2 ${finger}`}
+                className="self-start mt-2"
                 testID="form-add-page"
             >
                 <ButtonText>Add page</ButtonText>

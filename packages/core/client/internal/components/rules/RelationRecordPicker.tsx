@@ -147,16 +147,10 @@ function NoneItem({ isVisible, isSelected, onSelect }: NoneItemProps) {
 
 /** It keeps the menu open, for the rows that then come. */
 function TryAgain({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
         <Menu.Custom className="px-3 pb-2">
-            <Button
-                variant="outline"
-                size="sm"
-                className={`self-start ${touchTarget}`}
-                onPress={onPress}
-            >
+            <Button variant="outline" size="sm" className="self-start" onPress={onPress}>
                 <ButtonText>Try again</ButtonText>
             </Button>
         </Menu.Custom>

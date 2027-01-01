@@ -12,7 +12,6 @@ import { ColorChoice } from '@tinycld/core/client/internal/components/settings/p
 import { useAvatarEditor } from '@tinycld/core/client/internal/components/settings/profile/use-avatar-editor'
 import type { Profile } from '@tinycld/core/client/internal/components/settings/profile/use-profile'
 import { SettingsGroup } from '@tinycld/core/client/internal/components/settings/SettingsGroup'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { EmojiPicker } from '@tinycld/core/client/ui/emoji-picker'
 import { Text, View } from 'react-native'
@@ -59,7 +58,6 @@ interface AvatarButtonsProps {
 }
 
 function AvatarButtons({ editor, uploadButton }: AvatarButtonsProps) {
-    const className = useTouchTarget()
     const remove = () => {
         // The button goes away with the picture
         focusUpload(uploadButton)
@@ -71,19 +69,13 @@ function AvatarButtons({ editor, uploadButton }: AvatarButtonsProps) {
                 buttonRef={uploadButton}
                 label="Upload photo"
                 isDisabled={editor.isReading}
-                className={className}
                 onPress={editor.pick}
             />
             <EmojiPicker
                 title="Choose an emoji"
                 onPick={editor.pickEmoji}
                 trigger={
-                    <ServerActionButton
-                        testID="avatar-choose-emoji"
-                        variant="outline"
-                        size="sm"
-                        className={className}
-                    >
+                    <ServerActionButton testID="avatar-choose-emoji" variant="outline" size="sm">
                         <ButtonText>Choose emoji</ButtonText>
                     </ServerActionButton>
                 }
@@ -92,10 +84,9 @@ function AvatarButtons({ editor, uploadButton }: AvatarButtonsProps) {
                 isVisible={editor.canReposition}
                 // The dialog of the new photo would take the place of this one
                 isDisabled={editor.isReading}
-                className={className}
                 onPress={editor.reposition}
             />
-            <RemoveButton isVisible={editor.canRemove} className={className} onPress={remove} />
+            <RemoveButton isVisible={editor.canRemove} onPress={remove} />
         </View>
     )
 }

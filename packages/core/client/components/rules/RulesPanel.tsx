@@ -22,7 +22,6 @@ import { useLastRuns } from '@tinycld/core/client/internal/lib/automation/use-la
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { useGateOf } from '@tinycld/core/client/internal/lib/closed-packages'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useShortcutScope } from '@tinycld/core/client/lib/shortcuts/scopes'
@@ -108,7 +107,6 @@ export function RulesPanel({ scope, pkgFilter, canEdit }: RulesPanelProps) {
     const rules = useRules(scope, pkgFilter)
     const { dialog, open, close } = useDialogs<DialogKind, Rule>('create')
     const scopeOwner = useShortcutScope('list')
-    const touchTarget = useTouchTarget()
     const newButton = useRef<ViewInstance>(null)
     const menuButton = useRef<ViewInstance>(null)
     return (
@@ -117,7 +115,6 @@ export function RulesPanel({ scope, pkgFilter, canEdit }: RulesPanelProps) {
                 ref={newButton}
                 isVisible={canEdit}
                 scopeOwner={scopeOwner}
-                className={touchTarget}
                 onPress={() => open('create')}
             />
             <RuleList
@@ -149,11 +146,10 @@ interface NewRuleButtonProps {
     ref: Ref<ViewInstance>
     isVisible: boolean
     scopeOwner: ReturnType<typeof useShortcutScope>
-    className: string
     onPress: () => void
 }
 
-function NewRuleButton({ isVisible, className, ...props }: NewRuleButtonProps) {
+function NewRuleButton({ isVisible, ...props }: NewRuleButtonProps) {
     if (!isVisible) return null
     return (
         <ShortcutButton
@@ -162,7 +158,7 @@ function NewRuleButton({ isVisible, className, ...props }: NewRuleButtonProps) {
             shortcut={NEW_SHORTCUT}
             serverAction
             size="sm"
-            className={`self-start ${className}`}
+            className="self-start"
             testID="rule-new"
             {...props}
         />

@@ -1,5 +1,4 @@
 import { useSignOutEverywhere } from '@tinycld/core/client/internal/components/settings/security/sign-out-everywhere'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { useState } from 'react'
@@ -11,7 +10,6 @@ const MESSAGE =
 /** It shows also when this device is the only one in the list: another session can start before the press. */
 export function SignOutEverywhere() {
     const signOutEverywhere = useSignOutEverywhere()
-    const touchTarget = useTouchTarget()
     const [isOpen, setIsOpen] = useState(false)
     if (signOutEverywhere === null) return null
     const signOut = () => {
@@ -24,7 +22,6 @@ export function SignOutEverywhere() {
                 testID="sign-out-everywhere"
                 variant="outline"
                 size="sm"
-                className={touchTarget}
                 onPress={() => setIsOpen(true)}
             >
                 <ButtonText className="text-danger">Sign out everywhere</ButtonText>

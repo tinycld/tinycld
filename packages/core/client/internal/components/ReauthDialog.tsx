@@ -5,7 +5,6 @@ import {
 } from '@tinycld/core/client/internal/components/workspace/sign-in/CodeInputs'
 import type { ProofHost } from '@tinycld/core/client/internal/lib/proof-host'
 import { type SecondFactor, useProofForm } from '@tinycld/core/client/internal/lib/use-proof-form'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
 import { TextInput } from '@tinycld/core/client/ui/form'
@@ -118,7 +117,6 @@ interface FactorSwitchProps {
 }
 
 function FactorSwitch({ factor, onSwitch, isDisabled }: FactorSwitchProps) {
-    const touchTarget = useTouchTarget()
     if (factor === 'none') return null
     const label = factor === 'totp' ? 'Use a recovery code' : 'Use the authenticator app'
     return (
@@ -127,7 +125,7 @@ function FactorSwitch({ factor, onSwitch, isDisabled }: FactorSwitchProps) {
                 testID="mfa-switch"
                 variant="link"
                 size="sm"
-                className={`px-0 ${touchTarget}`}
+                className="px-0"
                 onPress={onSwitch}
                 isDisabled={isDisabled}
             >

@@ -1,6 +1,5 @@
 import { copyText } from '@tinycld/core/client/internal/lib/copy-text'
 import type { MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Check, Copy } from 'lucide-react-native'
@@ -18,7 +17,6 @@ interface MemberLinkBoxProps {
 
 /** The link of an invite or of a password reset, to copy. Give it the `expiresAt` of the link as its `key`. */
 export function MemberLinkBox({ link, text, until, testID }: MemberLinkBoxProps) {
-    const touchTarget = useTouchTarget()
     // The mutation has no link in it: its data and its variables stay in a cache
     const copy = useMutation({ mutationFn: () => copyText(link?.url ?? '') })
     if (link === null) return null
@@ -36,7 +34,7 @@ export function MemberLinkBox({ link, text, until, testID }: MemberLinkBoxProps)
                 </Text>
             </View>
             <View className="flex-row flex-wrap items-center gap-3">
-                <Button size="sm" className={touchTarget} onPress={() => copy.mutate()}>
+                <Button size="sm" onPress={() => copy.mutate()}>
                     <ButtonIcon as={copied ? Check : Copy} />
                     <ButtonText>{copied ? 'Copied' : 'Copy link'}</ButtonText>
                 </Button>

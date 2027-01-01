@@ -1,6 +1,5 @@
 import { MatchPillPair } from '@tinycld/core/client/internal/components/rules/MatchPillPair'
 import { RuleCard } from '@tinycld/core/client/internal/components/rules/RuleCard'
-import { useFingerTarget } from '@tinycld/core/client/internal/lib/use-finger-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import {
     type FieldErrors,
@@ -38,15 +37,8 @@ function AddButton({
     onPress: () => void
     testID: string
 }) {
-    const finger = useFingerTarget()
     return (
-        <Button
-            variant="ghost"
-            size="sm"
-            onPress={onPress}
-            className={`self-start ${finger}`}
-            testID={testID}
-        >
+        <Button variant="ghost" size="sm" onPress={onPress} className="self-start" testID={testID}>
             <ButtonText>{label}</ButtonText>
         </Button>
     )

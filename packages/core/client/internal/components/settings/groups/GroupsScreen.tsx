@@ -4,7 +4,6 @@ import { GroupFormDialog } from '@tinycld/core/client/internal/components/settin
 import { GroupList } from '@tinycld/core/client/internal/components/settings/groups/GroupList'
 import { useGroups } from '@tinycld/core/client/internal/components/settings/groups/use-groups'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { Button, ButtonIcon, ButtonText } from '@tinycld/core/client/ui/button'
 import { Plus } from 'lucide-react-native'
@@ -24,7 +23,6 @@ function GroupManager() {
     // Two, so that the new group does not change the `key` of the form: the form must close, and not go away with its focus
     const form = useDialogs('create')
     const drawer = useDialogs<'group', string>('group')
-    const touchTarget = useTouchTarget()
     const newButton = useRef<ViewInstance>(null)
     const openedRow = useRef<ViewInstance>(null)
 
@@ -47,7 +45,7 @@ function GroupManager() {
                 // The type of the library says that the ref gets the props, and it gets the view
                 ref={newButton as unknown as Ref<never>}
                 size="sm"
-                className={`self-start ${touchTarget}`}
+                className="self-start"
                 onPress={() => form.open('create')}
             >
                 <ButtonIcon as={Plus} />

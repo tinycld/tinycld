@@ -1,4 +1,3 @@
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { SelectInput, TextInput, useWatch } from '@tinycld/core/client/ui/form'
 import { type PickItem, PickMenu } from '@tinycld/core/client/ui/pick-menu'
@@ -382,13 +381,11 @@ interface TextActionProps {
 }
 
 function TextAction({ isVisible, text, label, onPress, testID }: TextActionProps) {
-    const target = useTouchTarget()
     if (!isVisible) return null
     return (
         <Button
             variant="outline"
             size="sm"
-            className={target}
             onPress={onPress}
             accessibilityLabel={label}
             testID={testID}

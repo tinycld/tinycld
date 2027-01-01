@@ -6,7 +6,6 @@ import {
 } from '@tinycld/core/client/internal/components/members/use-invite-link'
 import { useDialogs } from '@tinycld/core/client/internal/components/settings/use-dialogs'
 import type { MemberLink } from '@tinycld/core/client/internal/lib/members/member-steps'
-import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import type { InvitedPerson } from '@tinycld/core/client/lib/members/use-invite-member'
 import { Button, ButtonIcon, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
@@ -161,20 +160,18 @@ interface LinkActionsProps {
 }
 
 function LinkActions({ isWithdrawn, onMake, onMail, onWithdraw }: LinkActionsProps) {
-    const touchTarget = useTouchTarget()
     return (
         <View className="flex-row flex-wrap items-center gap-2">
             <ServerActionButton
                 variant="outline"
                 size="sm"
-                className={touchTarget}
                 onPress={onMake}
                 accessibilityHint="An older link then stops"
             >
                 <ButtonIcon as={RefreshCw} />
                 <ButtonText>Make a new link</ButtonText>
             </ServerActionButton>
-            <Button variant="outline" size="sm" className={touchTarget} onPress={onMail}>
+            <Button variant="outline" size="sm" onPress={onMail}>
                 <ButtonIcon as={Mail} />
                 <ButtonText>Email a new link</ButtonText>
             </Button>
@@ -184,10 +181,9 @@ function LinkActions({ isWithdrawn, onMake, onMail, onWithdraw }: LinkActionsPro
 }
 
 function WithdrawButton({ isVisible, onPress }: { isVisible: boolean; onPress: () => void }) {
-    const touchTarget = useTouchTarget()
     if (!isVisible) return null
     return (
-        <Button variant="ghost" size="sm" className={touchTarget} onPress={onPress}>
+        <Button variant="ghost" size="sm" onPress={onPress}>
             <ButtonText className="text-danger">Withdraw invite</ButtonText>
         </Button>
     )
