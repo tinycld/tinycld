@@ -45,6 +45,9 @@ let forgotten: string | null = null
 /**
  * For a sign-out. Android gives the start link again to a new activity, and its query can hold what the user typed: from
  * now on, that link comes without its query and its `#` part.
+ *
+ * A limit: the mark is in memory only. When Android ends the process and then gives the start link again, the query
+ * comes back, to a start with no session. The app does not store the address to close this: it holds what a user typed.
  */
 export function forgetStartLink(): void {
     forgotten = lastStart

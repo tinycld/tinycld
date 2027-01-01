@@ -68,7 +68,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 function Gate({ children }: { children: ReactNode }) {
     const screen = useGateScreen()
     const container = useNavigationContainerRef()
-    usePathOnlyAtSignOut(container, screen === null, screen === 'signIn')
+    usePathOnlyAtSignOut(container, screen)
     if (screen === null) return <KeepPlaces container={container}>{children}</KeepPlaces>
     const Screen = SCREENS[screen]
     return <Screen />

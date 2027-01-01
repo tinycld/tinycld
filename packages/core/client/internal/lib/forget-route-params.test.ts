@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The real navigators: a navigator that the sign-in form takes off the screen loses its state, and the order of that
-// and of our code is the subject. A phone is not: see the device steps of this change.
+// and of our code is the subject. The navigators of One on a phone are not: only a run on a device shows them.
 import {
     BaseNavigationContainer,
     createNavigationContainerRef,
@@ -31,7 +31,8 @@ const { Navigator, Screen } = createNavigatorFactory(TestStack as never)() as ne
 }
 
 const container = createNavigationContainerRef()
-const useAccount = create<{ isSignedIn: boolean }>(() => ({ isSignedIn: true }))
+/** The screen that the gate shows in place of the app, or null. */
+const useAccount = create<{ screen: string | null }>(() => ({ screen: null }))
 const Page = () => null
 
 const screens = (...list: [string, () => ReactNode][]) =>
@@ -45,15 +46,15 @@ const Things = () => screens(['index', Page], ['[id]', Page])
 
 /** What `AuthGate` does around a screen of the root stack. */
 function Gate({ children }: { children: ReactNode }) {
-    const isSignedIn = useAccount(state => state.isSignedIn)
-    useAtSignOut(isSignedIn, !isSignedIn, () => forgetRouteParams(container))
-    return isSignedIn ? createElement(KeepPlaces, { container, children }) : null
+    const screen = useAccount(state => state.screen)
+    useAtSignOut(screen, () => forgetRouteParams(container))
+    return screen === null ? createElement(KeepPlaces, { container, children }) : null
 }
 const SignedIn = () => createElement(Gate, { children: screens(['things', Things]) })
 const Other = () => createElement(Gate, { children: createElement(Page) })
 
 function startApp() {
-    useAccount.setState({ isSignedIn: true })
+    useAccount.setState({ screen: null })
     render(
         createElement(BaseNavigationContainer, {
             ref: container,
@@ -70,9 +71,10 @@ const openThing = (id: string) =>
         screen: 'things',
         params: { screen: '[id]', params: { id, q: 'private words' } },
     })
-const setSignedIn = async (isSignedIn: boolean) => {
-    await act(async () => useAccount.setState({ isSignedIn }))
+const show = async (screen: string | null) => {
+    await act(async () => useAccount.setState({ screen }))
 }
+const setSignedIn = (isSignedIn: boolean) => show(isSignedIn ? null : 'signIn')
 const everything = () => JSON.stringify(container.getRootState())
 
 afterEach(cleanup)
@@ -104,8 +106,30 @@ test('a screen under the present one keeps no query param', async () => {
     expect(current()?.params).toEqual({ id: '7' })
 })
 
+// The next person to sign in can be another one: "Back to sign in" and a link of another account lead there
+test.each([
+    'setup',
+    'code',
+    'enroll',
+    'noServer',
+])('the screen "%s" in place of the app takes the query params away too', async screen => {
+    startApp()
+    await openThing('7')
+    await show(screen)
+    expect(everything()).not.toContain('private')
+})
+
+// A new connection and a server that does not answer: the same person comes back
+test.each(['starting', 'unreachable'])('the screen "%s" keeps the query params', async screen => {
+    startApp()
+    await openThing('7')
+    await show(screen)
+    await show(null)
+    expect(everything()).toContain('private')
+})
+
 test('a start with no session keeps the params of a link', async () => {
-    useAccount.setState({ isSignedIn: false })
+    useAccount.setState({ screen: 'signIn' })
     render(
         createElement(BaseNavigationContainer, {
             ref: container,

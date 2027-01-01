@@ -49,15 +49,26 @@ export function forgetRouteParams(container: RouteContainer): void {
     if (root !== undefined) container.resetRoot(withoutQuery(root, kept) as never)
 }
 
-/** Calls `forget` one time when a signed-in page gives way to the sign-in form, and not at a start with no session. */
-export function useAtSignOut(isSignedIn: boolean, isSignInForm: boolean, forget: () => void): void {
+// The screens of the gate after which another person can be the one who signs in. Also `code` and `enroll`, which the
+// same person can see for a new second factor: the gate cannot tell, and that person loses only the query. Not
+// `starting` and `unreachable`, which wait for the same session.
+const LEAVES: ReadonlySet<string> = new Set(['signIn', 'setup', 'code', 'enroll', 'noServer'])
+
+/**
+ * Calls `forget` one time when a signed-in page gives way to one of the `LEAVES`, and not at a start with no session.
+ * `screen` is what the gate shows in place of the app, or null while the app is open.
+ */
+export function useAtSignOut(screen: string | null, forget: (screen: string) => void): void {
     const wasSignedIn = useRef(false)
     const latest = useRef(forget)
     latest.current = forget
     useEffect(() => {
-        if (isSignedIn) wasSignedIn.current = true
-        if (!wasSignedIn.current || !isSignInForm) return
+        if (screen === null) {
+            wasSignedIn.current = true
+            return
+        }
+        if (!wasSignedIn.current || !LEAVES.has(screen)) return
         wasSignedIn.current = false
-        latest.current()
-    }, [isSignedIn, isSignInForm])
+        latest.current(screen)
+    }, [screen])
 }

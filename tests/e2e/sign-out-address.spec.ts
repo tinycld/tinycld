@@ -48,8 +48,13 @@ test('the sign-out button leaves only the path', async ({ page, newMember }) => 
     const { email, password } = await newMember()
     await loginAs(page, email, password, { startAt: ADDRESS })
     await expect(letter(page)).toBeVisible()
+    const entries = await page.evaluate(() => history.length)
 
     await signOut(page)
+    // the address is the subject: wait for the replace before the count
+    await expect(page).toHaveURL(pathOnly)
+    // The entry with the query is gone from the history: the path is in its place, not after it
+    expect(await page.evaluate(() => history.length)).toBe(entries)
     await expectPathOnly(page)
 })
 
