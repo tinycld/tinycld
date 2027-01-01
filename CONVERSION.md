@@ -250,7 +250,7 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
 - **A long list** reads in pages with `useLiveInfiniteQuery`, and stops at 950 rows with a notice (G194). Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`.
-- Sort a long list only by a field with nearly unique values (G195). Over a join, only a `left` join ordered by a field of the first collection pages (G196).
+- Sort a long list only by a field with nearly unique values (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196). The screen of `contacts` holds 20 live subscriptions at 950 rows. A connection holds at most 100.
 - A search of a long list asks for one row more than it shows, and says that it cut the result. Examples: `packages/core/client/internal/lib/audit/use-audit-log.ts`, and in `contacts` `hooks/use-contacts.ts` and `hooks/use-contact-search.ts`.
 - To show only a number of rows, do not load them. `ferrobaseAggregate` of `@ferrobase/client` gives a live count for each value of a field (`packages/core/client/internal/lib/groups/use-member-count.ts`). Limits: 16 aggregates for each connection, so share one for all rows of a list, and 1,000 groups in one answer. When it fails later, it keeps its old numbers: read `health.hasErrors`.
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
@@ -3290,24 +3290,12 @@ export const searchTextOf = (typed: string) => (typed.match(TERM) ?? []).slice(0
 `dav` of Ferrobase serves a collection of address books and a collection of cards. Give `dav` in `peerVersions`. In `schema.ts`:
 
 ```ts
-// `dav` signs in with a session of the kind `server`
+// schema.ts, the collection of the cards. `dav` signs in with a session of the kind `server`
 const ofServer = () => eq(session.kind, 'server')
+indexes: [{ fields: ['book', 'dav_name'], unique: true }, { fields: ['book', 'uid'] }], // uid: not unique
+fieldRules: { vcf: { read: ofServer, write: ofServer }, vcf_mark: { read: ofServer, write: ofServer }, dav_name: { write: ofServer } },
 
-// in the collection of the cards
-indexes: [
-    { fields: ['book', 'dav_name'], unique: true },
-    { fields: ['book', 'uid'] }, // not unique
-],
-fieldRules: {
-    vcf: { read: ofServer, write: ofServer },
-    vcf_mark: { read: ofServer, write: ofServer },
-    dav_name: { write: ofServer },
-},
-```
-
-In the server entry:
-
-```ts
+// the server entry
 registries.provide('dav.addressbooks', {
     name: 'widgets',
     versions: ['4.0', '3.0'],
