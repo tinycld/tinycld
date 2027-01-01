@@ -5348,7 +5348,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 - Do not add `StatusBar.currentHeight` to a measured position. The Android app is edge-to-edge.
 - The root layout has the one `ToastRenderer`. A second one shows each message two times.
 - `FAB` and the actions of `SwipeableRow` have the role `button`. Change a test that finds them in another way.
-- The text and the icon of a swipe action use `primary-foreground`. Check the contrast with your `backgroundColor`, in light and in dark.
+- A swipe action has a `tone` (`primary`, `danger`, `success`, `warning`, `info`) in place of `backgroundColor`. The component picks the fill and the text color.
 - Shadows use the tokens of the theme. Remove a shadow with a color of its own.
 - `action.href` of `EmptyState` has the type `Href` of `one`.
 - On a phone in the browser, the names of the persons who reacted are in a popover, not in a tooltip.
