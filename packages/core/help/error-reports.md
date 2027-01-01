@@ -7,6 +7,8 @@ order: 53
 
 The app can send its errors to a [Sentry](https://sentry.io) project of yours. Only an owner can set this up. With no DSN, the app sends no error reports.
 
+Before a report goes out, the app removes passwords, tokens and email addresses that it finds. In the address of a page, it keeps the names after `?` and removes their values, such as the words of a search.
+
 ## To turn error reports on
 
 1. In Sentry, open your project and copy its **DSN**.

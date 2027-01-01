@@ -1,5 +1,6 @@
 import type { AggregateDb } from 'ferrobase:server'
 import type { RecountDb } from '@tinycld/core/server/internal/quota/recount'
+import type { Counter, CounterWrite } from '@tinycld/core/server/internal/quota/usage'
 import {
     registerStorageSources,
     type StorageServer,
@@ -44,6 +45,10 @@ test.each([
 
 const ofPeer = { ...files, collection: 'other/files' }
 
+const idOf = (index: number) => `01KD${String(index).padStart(22, '0')}`
+const idsFrom = (start: number, count: number) =>
+    Array.from({ length: count }, (_, index) => idOf(start + index))
+
 // A hook runs in the write of the peer, and its failure would fail that write
 test('a collection of a peer gets no hook', () => {
     const { beforeCommit } = register([ofPeer, files])
@@ -59,9 +64,97 @@ test.each([
     expect(schedule.mock.calls).toEqual([['storage-recount', spec, 'storage-recount']])
 })
 
-const idOf = (index: number) => `01KD${String(index).padStart(22, '0')}`
-const idsFrom = (start: number, count: number) =>
-    Array.from({ length: count }, (_, index) => idOf(start + index))
+const byUser = (gives: Record<string, number>): StorageSource => ({
+    ...ofPeer,
+    bytesByUser: () => Promise.resolve(new Map(Object.entries(gives))),
+})
+
+test.each([
+    ['of a collection of the package', { ...files, bytesByUser: byUser({}).bytesByUser }, /peer/],
+    ['with an owner field too', { ...byUser({}), ownerField: 'owner' }, /ownerField/],
+])('a source with bytesByUser %s is an error at the load', (_case, source, message) => {
+    expect(() => register([source])).toThrow(message)
+})
+
+/** Runs the recount for these users. The peer holds `total` bytes, and `stored` are the counters before the run. */
+async function recountWith(
+    sources: [StorageSource, ...StorageSource[]],
+    { users, total = 0, stored = [] }: { users: string[]; total?: number; stored?: Counter[] }
+) {
+    const { define, error } = register(sources)
+    const writes: CounterWrite[] = []
+    const tx: RecountDb = {
+        find: (_collection, { where }) =>
+            Promise.resolve(stored.filter(({ entry }) => where.entry._in.includes(entry))),
+        aggregate: (_collection, { groupBy }) =>
+            Promise.resolve(groupBy === undefined ? [{ group: [], values: { bytes: total } }] : []),
+        batch: operations => {
+            writes.push(...operations)
+            return Promise.resolve()
+        },
+    }
+    const transaction = <T>(run: (db: RecountDb) => Promise<T>) => run(tx)
+    const db = { aggregate: aggregateOf(users), transaction }
+    const run = define.mock.calls[0]?.[1]({ db, job: { attempt: 1 } })
+    await run
+    return { writes, error }
+}
+
+const written = (writes: readonly CounterWrite[]) =>
+    Object.fromEntries(
+        writes.map(write =>
+            'create' in write
+                ? [write.record.entry, write.record.bytes]
+                : [write.id, write.set.bytes]
+        )
+    )
+
+const [first, second, third] = idsFrom(1, 3) as [string, string, string]
+
+test('bytesByUser gives the counter of each user, and the total is still the sum of the rows', async () => {
+    const asked: string[][] = []
+    const source: StorageSource = {
+        ...ofPeer,
+        bytesByUser: (_db, ids) => {
+            asked.push([...ids])
+            return Promise.resolve(new Map([[first, 5]]))
+        },
+    }
+    const { writes } = await recountWith([source], { users: [first, second], total: 100 })
+    expect(asked).toEqual([[first, second]])
+    expect(written(writes)).toEqual({ [`widgets:${first}`]: 5, 'widgets:': 100 })
+})
+
+test('a user whom bytesByUser no longer gives goes back to 0', async () => {
+    const stored = [{ id: 'counter', entry: `widgets:${second}`, bytes: 9 }]
+    const { writes } = await recountWith([byUser({ [first]: 1 })], {
+        users: [first, second],
+        stored,
+    })
+    expect(written(writes)).toEqual({ [`widgets:${first}`]: 1, counter: 0 })
+})
+
+test('the bytes of bytesByUser and of another source of one user are one counter', async () => {
+    const other = { ...byUser({ [first]: 2 }), collection: 'other/boxes' }
+    const { writes } = await recountWith([byUser({ [first]: 1 }), other], { users: [first] })
+    expect(written(writes)).toEqual({ [`widgets:${first}`]: 3 })
+})
+
+test('a counter of bytesByUser stops at the largest number', async () => {
+    const { writes } = await recountWith([byUser({ [first]: 1e300 })], { users: [first] })
+    expect(written(writes)).toEqual({ [`widgets:${first}`]: Number.MAX_SAFE_INTEGER })
+})
+
+test.each([
+    ['a user who was not asked for', { [third]: 1 }],
+    ['a number below 0', { [first]: -1 }],
+    ['a number that is not whole', { [first]: 1.5 }],
+    ['no number', { [first]: Number.NaN }],
+    ['a number that is not finite', { [first]: Number.POSITIVE_INFINITY }],
+])('bytesByUser that gives %s fails the part, and the job', async (_case, gives) => {
+    const run = recountWith([byUser(gives)], { users: [first, second] })
+    await expect(run).rejects.toThrow('bytesByUser of other/files')
+})
 
 /** `db.aggregate` of the job for the ids of at most 1,000 users: `idPagesOf` asks only for them. */
 const aggregateOf =

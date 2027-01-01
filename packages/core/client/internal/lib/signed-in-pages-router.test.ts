@@ -1,5 +1,8 @@
 import { CommonActions, StackRouter } from '@react-navigation/routers'
-import { signedInPagesRouter } from '@tinycld/core/client/internal/lib/signed-in-pages-router'
+import {
+    signedInPagesRouter,
+    withoutQuery,
+} from '@tinycld/core/client/internal/lib/signed-in-pages-router'
 import { describe, expect, test } from 'vitest'
 
 const original = StackRouter({})
@@ -22,6 +25,60 @@ function namesAfter(start: string, ...names: string[]) {
     }
     return state.routes.map(route => route.name)
 }
+
+describe('withoutQuery', () => {
+    const every = { q: 'private', from: 'private', '#': 'private' }
+
+    test('keeps only path params on every route, also in params that name a nested screen', () => {
+        const state = {
+            routes: [
+                {
+                    key: 'app',
+                    name: 'a/(app)',
+                    path: '/a/things/7?q=private',
+                    params: {
+                        ...every,
+                        id: '7',
+                        screen: 'things/[id]',
+                        params: { ...every, id: '7' },
+                    },
+                },
+                { key: 'link', name: 'p/notes/[token]', params: { ...every, token: 't' } },
+                { key: 'files', name: 'a/files/[...rest]', params: { rest: ['a', 'b'], ...every } },
+            ],
+        }
+        expect(withoutQuery(state)).toEqual({
+            routes: [
+                {
+                    key: 'app',
+                    name: 'a/(app)',
+                    params: { id: '7', screen: 'things/[id]', params: { id: '7' } },
+                },
+                { key: 'link', name: 'p/notes/[token]', params: { token: 't' } },
+                { key: 'files', name: 'a/files/[...rest]', params: { rest: ['a', 'b'] } },
+            ],
+        })
+    })
+
+    test('puts back the kept state of a navigator that left the screen', () => {
+        const nested = { routes: [{ name: '[id]', params: { id: '7', ...every } }] }
+        const state = {
+            preloadedRoutes: [{ name: 'a/(app)', params: every }],
+            routes: [{ key: 'app', name: 'a/(app)', params: { ...every, screen: 'old' } }],
+        }
+        expect(withoutQuery(state, new Map([['app', nested]]))).toEqual({
+            preloadedRoutes: [],
+            routes: [
+                {
+                    key: 'app',
+                    name: 'a/(app)',
+                    params: {},
+                    state: { routes: [{ name: '[id]', params: { id: '7' } }] },
+                },
+            ],
+        })
+    })
+})
 
 describe('signedInPagesRouter', () => {
     test('a link from a public page does not add a second screen of the signed-in pages', () => {

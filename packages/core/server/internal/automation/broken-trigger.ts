@@ -43,7 +43,7 @@ import {
     type RuleCounts,
     type RuleHead,
 } from '@tinycld/core/server/internal/automation/rule-reads'
-import { JOB_TIME } from '@tinycld/core/server/internal/automation/runs'
+import { JOB_TIME, MAX_RUNS } from '@tinycld/core/server/internal/automation/runs'
 import { withinTime } from '@tinycld/core/server/internal/time-limit'
 
 export const BROKEN_TRIGGER_JOB = 'automation-broken-trigger'
@@ -71,6 +71,8 @@ export interface BrokenTriggerPayload
     firedAt: number
     /** Not in the first job. */
     place?: BrokenPlace
+    /** The most rows of one transaction, when a larger one failed in an earlier job. */
+    room?: number
 }
 
 /** At most one time each day for a trigger. */
@@ -114,30 +116,63 @@ interface Progress {
     /** The rules whose row could not be written. */
     failed: string[]
     failure?: { error: unknown }
+    /** The most rows of one transaction. */
+    room: number
+    /** This attempt made `room` smaller than it was. */
+    isSmaller: boolean
 }
 
-/** Gives false when the owner of the rule may not hear of the event. */
-async function writeRow(
-    rule: RuleHead,
+const markOf = ({ id }: RuleHead) => `automation.broken-trigger-row:${id}`
+
+/** A key has at most 64 characters, so it cannot name each rule. */
+function writeKeyOf(rules: readonly RuleHead[]) {
+    const [first] = rules
+    const count = rules.length === 1 ? '' : `${rules.length}-`
+    return `broken-trigger-of-${count}${first?.id}`
+}
+
+/**
+ * Writes the rows of some rules of one group in one transaction: the rules of one person, or one rule of the
+ * organization. So one read of the access answers for all of them. Gives how many of them have their row, which is less
+ * than all when their owner may not hear of the event.
+ */
+async function writeRowsOfPart(
+    rules: readonly RuleHead[],
     change: EventChange,
     owners: ReadonlySet<string>,
     { trigger, firedAt, db, server: { kv } }: Walk
-): Promise<boolean> {
-    // With the row in one transaction, so a rule has one row, also when two jobs come to it
-    const mark = `automation.broken-trigger-row:${rule.id}`
-    if ((await kv.get(mark)) !== null) return true
+): Promise<number> {
+    const open: RuleHead[] = []
+    for (const rule of rules) {
+        if ((await kv.get(markOf(rule))) === null) open.push(rule)
+    }
+    const [first] = open
+    if (first === undefined) return rules.length
     // Also a run with an error tells the owner about the record
     const subject = failedSubject(trigger, change, owners)
-    if ((await accessOf(rule, subject, db)) === null) return false
+    if ((await accessOf(first, subject, db)) === null) return rules.length - open.length
     await db.transaction(
         async tx => {
-            if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) return
-            const of = { ruleId: rule.id, triggerRef: trigger.ref }
-            await createFailedRun(tx, of, change, firedAt, NOT_KNOWN)
+            for (const rule of open) {
+                // With the row in one transaction, so a rule has one row, also when two jobs come to it
+                const mark = markOf(rule)
+                if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) continue
+                const of = { ruleId: rule.id, triggerRef: trigger.ref }
+                await createFailedRun(tx, of, change, firedAt, NOT_KNOWN)
+            }
         },
-        { key: `broken-trigger-of-${rule.id}` }
+        { key: writeKeyOf(open) }
     )
-    return true
+    return rules.length
+}
+
+/** Moves the place of `progress` after a part, of which `written` rules have their row. */
+function goPast(progress: Progress, ofGroup: Place, rules: readonly RuleHead[], written: number) {
+    const last = rules.at(-1)
+    if (last === undefined) return
+    const { place } = progress
+    const counted = ofGroup.scope === 'personal' ? written : 0
+    progress.place = { ...place, after: placeInGroup(ofGroup, last), done: place.done + counted }
 }
 
 /** Goes over the rules, and gives false when no time is left. */
@@ -150,25 +185,41 @@ async function writeRows(
     isLate: () => boolean
 ): Promise<boolean> {
     for (const { place: ofGroup, rules } of groups) {
-        for (const rule of rules) {
-            // Not before the first one, so each job does a part
+        let start = 0
+        while (start < rules.length) {
+            // Not before the first one, so each job does a part. A smaller size for the next job is a part too
             const isStarted = progress.isUseful || progress.failed.length > 0
-            if (isStarted && isLate()) return false
-            let isWritten = false
+            if ((isStarted || progress.isSmaller) && isLate()) return false
+            const part = rules.slice(start, start + progress.room)
             try {
-                isWritten = await writeRow(rule, change, owners, walk)
+                const written = await writeRowsOfPart(part, change, owners, walk)
                 progress.isUseful = true
+                goPast(progress, ofGroup, part, written)
             } catch (error) {
+                // Smaller: one rule that cannot be written, or too many for the time, holds back no other one
+                if (part.length > 1) {
+                    progress.room = Math.floor(part.length / 2)
+                    progress.isSmaller = true
+                    // The rows can all get there in smaller parts, so only this line says that a size does not work
+                    walk.server.log.warn(
+                        'automation.dispatch',
+                        'the errors of a part go in smaller parts',
+                        {
+                            trigger: walk.trigger.ref,
+                            rules: part.length,
+                            ...kindOfError(error),
+                        }
+                    )
+                    continue
+                }
                 progress.failure ??= { error }
-                progress.failed.push(rule.id)
+                progress.failed.push(...part.map(({ id }) => id))
+                goPast(progress, ofGroup, part, 0)
+                // One rule alone failed, so the rule was the cause, and not the size
+                progress.room = MAX_RUNS
+                progress.isSmaller = false
             }
-            const { place } = progress
-            const isCounted = isWritten && rule.scope === 'personal'
-            progress.place = {
-                ...place,
-                after: placeInGroup(ofGroup, rule),
-                done: place.done + (isCounted ? 1 : 0),
-            }
+            start += part.length
         }
     }
     return true
@@ -302,7 +353,13 @@ async function writePart(
     const { log, jobs } = server
     const { triggerRef, firedAt } = payload
     const start = payload.place ?? { isOrgDone: false, change: 0, done: 0 }
-    const progress: Progress = { place: start, isUseful: false, failed: [] }
+    const progress: Progress = {
+        place: start,
+        isUseful: false,
+        failed: [],
+        room: payload.room ?? MAX_RUNS,
+        isSmaller: false,
+    }
     let isEnd = false
     try {
         // No full rule: the row in the history needs none, and a large one would end this job for all the others
@@ -318,7 +375,9 @@ async function writePart(
     const { failure, failed, place, isUseful } = progress
     if (failure !== undefined && !isLast) throw failure.error
 
-    const isStopped = !isEnd && !isUseful
+    // With no row, only a smaller size is progress: it cannot get smaller without end. A rule that failed alone says that
+    // the size was not the cause, and a next job would fail too
+    const isStopped = !isEnd && !isUseful && (failed.length > 0 || !progress.isSmaller)
     if (failure !== undefined) {
         // No attempt comes after this one, so this line is all that says it
         log.error('automation.dispatch', 'the error of some rules is not in their history', {
@@ -330,7 +389,9 @@ async function writePart(
         })
     }
     if (!isEnd && !isStopped) {
-        const next: BrokenTriggerPayload = { ...payload, place }
+        const { room: _before, ...same } = payload
+        const { room } = progress
+        const next: BrokenTriggerPayload = { ...same, place, ...(room < MAX_RUNS && { room }) }
         await db.transaction(async () => void (await jobs.enqueue(BROKEN_TRIGGER_JOB, next)), {
             key: NEXT_KEY,
         })
