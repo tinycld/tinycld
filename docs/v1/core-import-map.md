@@ -229,7 +229,7 @@ These paths of `packages/core/` are missing. "Package lanes" means that no file 
 |---|---|---|
 | `lib/pocketbase`, `types/pbSchema`, `types/pbZodSchema` | `data` | Package lanes: the `schema.ts` of the package and `@ferrobase/client/react`. See "Schema" and "pbtsdb query to the Ferrobase adapter" in `CONVERSION.md` |
 | `lib/change-signal`, `lib/read-collection-cached`, `lib/realtime-enabled`, `lib/recover-live-queries`, `lib/server-rows` | `data` | Package lanes. The client of Ferrobase does this work |
-| `lib/contacts/use-contact-suggestions` | `lib` | `contacts`, after G5, G25 and G35 |
+| `lib/contacts/use-contact-suggestions` | `lib` | Package lanes: the component `ContactSuggestions` of `client/components/ContactSuggestions` takes its place. The package with the address book gives the entry. See "Address lookup and contact suggestions" in `CONVERSION.md` |
 | `lib/proxy-image-urls` | `lib` | `mail` |
 | `lib/setup/wizard-logic` | `shell` | `books`: the type `WizardSummary` is in `client/lib/setup/types`. See "Setup step" in `CONVERSION.md` |
 | `lib/packages/derive-components` | `shell` | `mail`: its setup step uses it. `slot` of `ferrobase:packages` takes its place: see "Client slot" in `CONVERSION.md` |

@@ -45,3 +45,7 @@
 @tinycld/core/shared/lib/search/request-limits
 @tinycld/core/shared/lib/search/search-text
 @tinycld/core/shared/lib/search/types
+@tinycld/core/server/addressbook
+@tinycld/core/server/addressbook/registry
+@tinycld/core/client/components/ContactSuggestions
+@tinycld/core/client/lib/contact-suggestions/types

@@ -488,7 +488,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.contactSuggestions` (see "Address lookup and contact suggestions"), `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -3221,6 +3221,71 @@ export const useSearchActions = () => ({ onSelect })
 - A user types the `name` of the package and a colon to search only that package.
 - The search leaves out a hidden app, and one whose terms are not accepted: no name and no call.
 - `tests/fixtures/packages/searchalphastub` and `searchbetastub` are two full examples.
+
+## Address lookup and contact suggestions
+
+A package with an address book gives two things: an answer to "is this address known?" for the server code of other packages, and the suggestions of a recipient field for their screens. No package imports another for this.
+
+| Old | New |
+|---|---|
+| A read of the address book of another package in Go | `isKnownAddress(userId, email)` of `@tinycld/core/server/addressbook` |
+| `useContactSuggestions` of `@tinycld/core/lib/contacts/use-contact-suggestions` | `ContactSuggestions` of `@tinycld/core/client/components/ContactSuggestions` |
+
+**Give the lookup.** In `packages/widgets/server/index.ts`:
+
+```ts
+import { db } from 'ferrobase:server'
+import { provideAddressLookup } from '@tinycld/core/server/addressbook/registry'
+
+provideAddressLookup('widgets', async (userId, email) => {
+    const found = await db.find('widgets/people', {
+        where: { owner: { _eq: userId }, email: { _eq: email } },
+        limit: 1,
+        fields: ['id'],
+    })
+    return found.length > 0
+})
+```
+
+- `email` is in lower case, with no white space at its ends. So the field holds lower case addresses, or the lookup ignores the case.
+- `db` has full authority, so the lookup reads only what `userId` owns or may read.
+- One package gives one lookup. A second call stops the load, and so does a call after the first `isKnownAddress`.
+
+**Ask.** `const known = await isKnownAddress(userId, email)`.
+
+- `true`: an address book of a package has it. `false`: each one answered, and none has it.
+- `null`: no package keeps an address book, the address is empty, or a lookup failed and no other one has it. It is not "no". A failure puts a line `addressbook.lookup` in the log, which names the package and the kind of the error, and no address.
+- **Call it only in a job or an `after` hook.** A lookup reads with the `db` of its own package. In a guard, a `before` or `beforeCommit` hook, a route or a function, that `db` is not there: `isKnownAddress` throws `unavailable_here`, also when no package gave a lookup. From a route or a function, start a job.
+
+**Give the suggestions.** An entry of the slot `core.contactSuggestions` is a component that reads the address book and calls `children` with what fits `text`:
+
+```ts
+// manifest.ts
+client: { slots: { 'core.contactSuggestions': 'components/Suggestions' } },
+```
+
+```tsx
+// components/Suggestions.tsx
+import type { ContactSuggestionsProps } from '@tinycld/core/client/lib/contact-suggestions/types'
+
+export default function Suggestions({ text, children }: ContactSuggestionsProps) {
+    const found = useWidgetPeople(text)
+    return children(found)
+}
+```
+
+**Show them.**
+
+```tsx
+<ContactSuggestions text={text}>
+    {found => <RecipientList found={found} onPick={onPick} />}
+</ContactSuggestions>
+```
+
+- Put only the list in `children`, not the input: the list mounts again when the entry is loaded.
+- `children` gets `[]` while the entry loads, when it fails, and when no package gives one.
+- The component draws the first entry of the slot. An entry of a hidden app, or of one whose terms are not accepted, does not count.
+- `tests/fixtures/packages/searchalphastub` is an example.
 
 ## Share links
 
