@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { stopIfSignalled, throughSignals } from './clone-lock.mjs'
 import { holdFixtures } from './fixture-links.mjs'
 import { outDirsOf } from './out-dirs.mjs'
-import { startProjects } from './type-files.mjs'
+import { renameBindings, startProjects } from './type-files.mjs'
 
 const REMOTE_BASE = 'git@github.com:tinycld/'
 const BRANCH = 'v1'
@@ -255,6 +255,7 @@ function assemble(run, appDir) {
     run('pnpm', ['install'], { cwd: appDir })
     startProjects(appDir)
     ferrobase(run, appDir, ['types', '--app', '.'])
+    renameBindings(appDir)
     ferrobase(run, appDir, ['package', 'check', '--app', '.'])
 }
 

@@ -40,7 +40,7 @@ import { checkLockfile } from './lockfile.mjs'
 import { coreOutcome, sourcesOf } from './one-core.mjs'
 import { outDirsOf } from './out-dirs.mjs'
 import { strayTests } from './stray-tests.mjs'
-import { startProjects, writtenAgain } from './type-files.mjs'
+import { renameBindings, startProjects, writtenAgain } from './type-files.mjs'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const FERROBASE_DIR = resolve(APP_DIR, '../ferrobase')
@@ -105,6 +105,7 @@ function types() {
     })
     const outcome = outcomeOf(result)
     if (outcome.status === 'failed') return outcome
+    renameBindings(APP_DIR)
     const files = writtenAgain(APP_DIR, result.stdout)
     if (files.length === 0) return outcome
     const rule = 'These files were not current. They are written again: commit them.'
