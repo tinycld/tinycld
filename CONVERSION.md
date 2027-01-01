@@ -412,7 +412,7 @@ export default function WidgetsLayout() {
 
 - **Each file in `routes/` has the line with `ErrorBoundary`,** also a page. When a page throws, the user then sees the error in the place of the page, with a button for another try, and the log gets it. Without the line, One shows a view of its own and nothing reports the error. `scripts/route-files.test.mjs` finds a file with no line. The root layout has `RootErrorBoundary` in place of the line.
 - **An `import()` in an event handler has no recovery.** One loads the page again when the file of a route is gone after a release, and an error boundary sees only an error of a render. So a handler catches the error of its own `import()` and shows it. The old `lib/use-chunk-load-recovery` is gone.
-- On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it.
+- On a phone, the sidebar is a drawer. Open it with `setDrawerOpen(true)` of `useWorkspaceStore`. A press on a `SidebarItem` closes it. `SidebarItem` takes the touch size itself: do not set a height by hand.
 - Until G56, the id of a settings screen gives its audience, for a screen of a package and of core. So a screen does not check the role itself:
 
 | Id | Who sees the link and the screen |

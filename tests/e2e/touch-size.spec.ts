@@ -9,10 +9,12 @@ import {
     layoutSizeOf,
     login,
     loginAs,
+    navigateToPackage,
     newInvitedUser,
     openAccountSecurity,
     openMembers,
     openSettingsItem,
+    openUserMenu,
     PHONE,
     TEST_COLLABORATOR_EMAIL,
     TEST_COLLABORATOR_NAME,
@@ -135,6 +137,33 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
         test('no button is 44 px high', ({ page }) => visitButtons(page, isSmall))
     })
 }
+
+async function openStubSidebar(page: Page) {
+    await login(page)
+    await navigateToPackage(page, 'automationstub')
+    return button(page, 'Gizmo labels')
+}
+
+test.describe('the frame with a finger', () => {
+    test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true })
+    test('an item of a sidebar and the menu of the user take a finger', async ({ page }) => {
+        await expectTouchSize(await openStubSidebar(page))
+        await expectTouchSize(button(page, 'User menu'))
+    })
+})
+
+test.describe('the menu of a phone with a finger', () => {
+    test.use({ viewport: PHONE, hasTouch: true })
+    test('its close button takes a finger', async ({ page }) => {
+        await login(page)
+        await openUserMenu(page)
+        await expectTouchSize(button(page, 'Close menu'))
+    })
+})
+
+test('an item of a sidebar with a mouse stays small', async ({ page }) => {
+    await isSmall(await openStubSidebar(page))
+})
 
 // The track of a switch stays 28 px high. A finger can also press 4 px above it and 12 px below it. More above it would lie
 // over a switch of the row before.

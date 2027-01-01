@@ -6,6 +6,7 @@ import { CurrentUserAvatar } from '@tinycld/core/client/internal/components/work
 import { canSwitchInPlace, switchUrlFor } from '@tinycld/core/client/internal/lib/server-handoff'
 import { useSavedServers } from '@tinycld/core/client/internal/lib/use-saved-servers'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
+import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { openPage } from '@tinycld/core/client/lib/open-page'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
@@ -20,6 +21,7 @@ export function UserMenu() {
     const user = useShownUser()
     // Above the menu: a chosen row closes the menu, and the question about the removal comes after that
     const removal = useServerRemoval()
+    const touchTarget = useTouchTarget()
 
     return (
         <>
@@ -28,7 +30,7 @@ export function UserMenu() {
                     <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="User menu"
-                        className="rounded-full"
+                        className={`items-center justify-center rounded-full ${touchTarget}`}
                     >
                         <CurrentUserAvatar size={32} />
                     </Pressable>
