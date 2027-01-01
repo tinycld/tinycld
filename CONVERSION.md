@@ -3970,7 +3970,7 @@ test('each button of the orders is 44 px high', async ({ page, server }) => {
 })
 ```
 
-A small button gets the size from `useTouchTarget` (see "A small button is 44 px for a finger").
+The buttons of `Dialog.Footer` have the size already. Core has no public hook for another small button yet: when your check fails on one, ask a lane of core.
 
 **The config of a feature.** The specs and unit tests of a feature run with the configs of the app root, so a feature needs none. A tool that wants a config in the directory of the feature gets this file:
 

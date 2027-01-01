@@ -165,6 +165,11 @@ test('an e2e spec has no longer limit, no retry and no serial run', () => {
             'await expect(a).toBeVisible({ timeout: 6E4 })',
             'await expect(a).toBeVisible({ timeout: 0 })',
             'await expect(a).toBeVisible({ timeout: 0.0 })',
+            'await expect(a).toBeVisible({ timeout: (60000) })',
+            'await expect(a).toBeVisible({ timeout: 60 * 1000 * 2 })',
+            'await expect(a).toBeVisible({ timeout: slow ? 60000 : 5000 })',
+            'await expect(a).toBeVisible({ timeout: Math.max(10000, n) })',
+            "await expect(a).toBeVisible({ timeout: '60000' })",
         ],
         [
             'await expect(a).toBeVisible({ timeout: 5_000 })',

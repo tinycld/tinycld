@@ -16,10 +16,12 @@ or {
     JsCallExpression(callee = $callee, arguments = JsCallArguments(args = $args)) where {
         // `t` and `context` hold the subtests of Node
         $callee <: r"(?s)(?:(?:t|context)\.test|(?:test|it|describe|suite|base)(?:\.\w+)*(?:\(.*\))?)",
+        // Their object has fixtures, and a fixture can have the name `todo`
+        $callee <: not r"(?s).*\.(?:extend|use)",
         $args <: some JsObjectExpression(members = $members) where {
             $members <: some or {
                 JsPropertyObjectMember(name = $name) where { $name <: r"['\x22]?(?:skip|todo)['\x22]?" },
-                JsShorthandPropertyObjectMember() as $short where { $short <: r"skip|todo" }
+                JsShorthandPropertyObjectMember() as $short where { $short <: r"(?:skip|todo)" }
             }
         }
     }

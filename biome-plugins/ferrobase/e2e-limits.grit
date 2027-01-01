@@ -39,9 +39,10 @@ or {
     },
     JsPropertyObjectMember(name = $name, value = $value) as $property where {
         $name <: r"['\x22]?timeout['\x22]?",
-        // A product or a power of ten hides the number. The pattern reads the text of the number, not its value: zero,
-        // which is "no limit", and each exponent form are named here
-        $value <: r"(?:5_?00[1-9]|5_?0[1-9]\d|5_?[1-9]\d\d|[6-9]_?\d{3}|[1-9](?:_?\d){4,}|[\d_]+\s*\*\s*[\d_]+|[\d._]+[eE][+-]?\d+|0+(?:\.0*)?|0[xXoObB]0+)",
+        // The pattern reads the text of the value, not its number. A large number or a product is refused wherever it is
+        // in the value: in brackets, in a condition, or in a call. Zero, which is "no limit", and an exponent form must be
+        // the whole value
+        $value <: r"(?s)(?:.*(?:5_?00[1-9]|5_?0[1-9]\d|5_?[1-9]\d\d|[6-9]_?\d{3}|[1-9](?:_?\d){4,}|[\d_]+\s*\*\s*[\d_]+).*|[\d._]+[eE][+-]?\d+|0+(?:\.0*)?|0[xXoObB]0+)",
         register_diagnostic(
             span = $property,
             message = "A time limit is 5,000 ms at most: correct what makes the step slow.",

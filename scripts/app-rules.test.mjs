@@ -148,6 +148,10 @@ test('a skip is only for an optional peer that is not there', () => {
             'await list.todo()',
             'await read(client, { todo: 10 }, deps)',
             'const first = cut.skip(2)',
+            'it(name, { skipCache }, run)',
+            'it(name, { retodo }, run)',
+            'test.use({ todo })',
+            'base.extend({ todo: makeTodo })',
         ]
     )
 })

@@ -66,8 +66,9 @@ or {
         JsxExpressionAttributeValue(expression = $expression) where {
             $expression <: JsConditionalExpression(consequent = $yes, alternate = $no) where {
                 or {
-                    and { $yes <: block(), $no <: r"\(?\s*(?:null|undefined|false)\s*\)?" },
-                    and { $no <: block(), $yes <: r"\(?\s*(?:null|undefined|false)\s*\)?" }
+                    // Also with a type assertion after the empty value
+                    and { $yes <: block(), $no <: r"\(?\s*(?:null|undefined|false)(?:!|\s+(?:as|satisfies)\s+\w+)?\s*\)?" },
+                    and { $no <: block(), $yes <: r"\(?\s*(?:null|undefined|false)(?:!|\s+(?:as|satisfies)\s+\w+)?\s*\)?" }
                 }
             }
         }
