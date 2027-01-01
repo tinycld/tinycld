@@ -2114,3 +2114,7 @@ Limits that stay:
 - The keyboard writes no capital at the start of these early keys, because it does not see the text of the page.
 - A name near the right side of the text is cut there.
 - On iOS, the software keyboard opens only with the focus of the page, and "hello quick fox" in the first edit was complete, 1 of 1. A hardware keyboard did not run.
+
+## Open observations
+
+- **Android showed "Sign in" after a force-stop**, one time, on 2026-12-31, on an emulator with a debug binary. `ferrobase dev` built the app again at that time, after changes of source files. The session was kept after 9 later restarts. The cause is not known.
