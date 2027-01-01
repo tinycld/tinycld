@@ -33,6 +33,10 @@ person leaves all groups, and does not come back to them with a new role.
 The share links of a guest do not work. When you make the person a member again,
 they work again.
 
+A change to guest does not give what the person owns to another person. For that,
+remove the member and choose who gets the work (see **Remove a member**), or make
+the person a member again.
+
 A person who manages the server cannot be a guest. To make this person a guest,
 remove that right first. You cannot do this in the app: the right to manage the
 server is changed only on the server.
