@@ -3193,6 +3193,17 @@ All sources of one call have the same `package`. Core cannot check `package`: it
 | `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
 | `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
 
+**Ask before a write.** A write over the limit is refused by itself. When a package must know it earlier, for example to answer a file client with the status 507 and a text, it calls `storageRoom` with the full authority of its route, function or job:
+
+```ts
+import { storageRoom } from '@tinycld/core/server/quota/storage-room'
+
+const room = await storageRoom(ctx.admin.db, { package: 'widgets', user: ctx.user.id, bytes })
+if (!room.hasRoom) return new Response(room.message, { status: 507 })
+```
+
+The answer is `{ hasRoom: true }`, or `{ hasRoom: false, code: 'storage_full', message }` with the text of a refused write. `user` is the owner of the new bytes, or null for shared data. It asks the check of core itself: it counts the bytes in a transaction and undoes it. So it takes the writer for a short time, it cannot run inside a transaction, and it holds no room for the write that follows.
+
 The schema of the first source:
 
 ```ts
