@@ -5,6 +5,7 @@ import { FerrobaseError, newId } from '@ferrobase/client'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import {
     useAreAppsKnown,
+    useHasPackageSettings,
     useOpenPackages,
     usePackageGate,
 } from '@tinycld/core/client/internal/lib/closed-packages'
@@ -133,6 +134,7 @@ const useCart = () => ({
     grant: usePkgGrant('cart'),
     gate: usePackageGate('cart'),
     open: useOpenPackages(['shop', 'cart'], nameOf),
+    hasSettings: useHasPackageSettings()('cart'),
 })
 
 // `cart` gives to the slot `core.guestShares`
@@ -140,7 +142,13 @@ it('opens a package with shares for a guest with no row, and closes it for the r
     const { id, db } = await signIn('guest')
     const { until } = renderLiveHook(useCart, { db })
     await until(value =>
-        expect(value).toEqual({ access: 'none', grant: 'shared', gate: 'open', open: ['cart'] })
+        expect(value).toEqual({
+            access: 'none',
+            grant: 'shared',
+            gate: 'open',
+            open: ['cart'],
+            hasSettings: false,
+        })
     )
     await insert(manager, 'core/org_pkg_access', {
         id: newId(),
@@ -149,7 +157,14 @@ it('opens a package with shares for a guest with no row, and closes it for the r
         access: 'none',
     })
     await until(value =>
-        expect(value).toEqual({ access: 'none', grant: 'none', gate: 'denied', open: [] })
+        // The gate already closes the screens of the package
+        expect(value).toEqual({
+            access: 'none',
+            grant: 'none',
+            gate: 'denied',
+            open: [],
+            hasSettings: true,
+        })
     )
 })
 

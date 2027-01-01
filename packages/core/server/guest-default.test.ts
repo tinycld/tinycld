@@ -62,6 +62,9 @@ rpc.define('widgets.levels', async ({ id }, ctx) => ({
     access: await packageAccessOf(ctx.admin.db, { id }, 'widgets'),
     grant: await packageGrantOf(ctx.admin.db, { id }, 'widgets'),
 }))
+rpc.define('widgets.makeLoose', async ({ id }, ctx) => {
+    await ctx.db.create('widgets/cards', { id, board: undefined, title: 'Loose' })
+})
 // Full authority: no guard runs, so the code asks first
 rpc.define('widgets.makeCard', async ({ id, board, named }, ctx) => {
     const share = named ? () => isEditor(board, { user: ctx.user, db: ctx.db }) : undefined
@@ -171,6 +174,12 @@ describe('a guest with no row', () => {
         await expect(insert(guest, 'widgets/cards', card)).rejects.toThrow()
         const found = await rows(owner, 'widgets/cards')
         expect(found.map(row => row.id)).not.toContain(card.id)
+    })
+
+    // Server code can send a field with no value
+    test('creates no row whose parent field is `undefined`', async () => {
+        const call = guest.connection.call('widgets.makeLoose', { id: newId() })
+        await expect(call).rejects.toThrow()
     })
 
     test('makes no share', async () => {

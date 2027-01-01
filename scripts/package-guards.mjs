@@ -140,20 +140,34 @@ const emptyDb = {
 }
 
 /** Each field is the id of the guest, so that a function that trusts a field of the row says so. */
-const probeRow = () => new Proxy({ id: GUEST }, { get: () => GUEST, has: () => true })
+const probeRow = () => {
+    const field = { value: GUEST, configurable: true, enumerable: true, writable: true }
+    const traps = { get: () => GUEST, has: () => true, getOwnPropertyDescriptor: () => field }
+    return new Proxy({ id: GUEST }, traps)
+}
 
-/** What is wrong with a share function of this guard, if something is: with no data, nothing is shared. */
-async function shareFault({ run, operation }) {
-    const row = probeRow()
+/** The answer of the guard for the guest and one row: `undefined` when it lets the write pass. */
+async function refusalOf({ run, operation }, row) {
     const values = { create: row, update: {}, delete: null }[operation]
     const old = operation === 'create' ? null : row
     try {
         await run({ user: { id: GUEST }, db: emptyDb, values, old })
-        return `its share function of ${operation} permits a guest with no share`
     } catch (error) {
-        if (error?.code === 'package_no_access') return
-        return `its share function of ${operation} fails over an empty database: ${error?.message}`
+        return error
     }
+}
+
+/** What is wrong with a share function of this guard, if something is: with no data, nothing is shared. */
+async function shareFault(guard) {
+    const { operation } = guard
+    const permits = `its share function of ${operation} permits a guest with no share`
+    const error = await refusalOf(guard, probeRow())
+    if (error === undefined) return permits
+    if (error.code !== 'package_no_access') {
+        return `its share function of ${operation} fails over an empty database: ${error.message}`
+    }
+    // A row with almost no field, for a function that asks if a field is there. A failure here also refuses
+    if ((await refusalOf(guard, { id: GUEST })) === undefined) return permits
 }
 
 async function shareProblems(name, hasShareSlot) {

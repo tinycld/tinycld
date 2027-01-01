@@ -73,6 +73,13 @@ export function useGateOf(): (name: string) => PackageGate {
     )
 }
 
+/** False for a package that is open only for what people shared: a guest with no row has no settings in it. */
+export function useHasPackageSettings(): (name: string) => boolean {
+    const { grantIn } = useAccessFacts()
+    // Core has no row, and its account screens are for each user
+    return useCallback((name: string) => name === 'core' || grantIn(name) !== 'shared', [grantIn])
+}
+
 /** The gate of one package, live. It is `open` for null, a page of the app itself. */
 export function usePackageGate(name: string | null): PackageGate {
     const gate = useGateOf()
