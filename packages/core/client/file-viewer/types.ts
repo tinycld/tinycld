@@ -1,6 +1,6 @@
 import type { EditorMount } from '@tinycld/core/client/lib/editor/editor-mount'
 import type { LucideIcon } from 'lucide-react-native'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 
 /** What the viewer must know of a file. Each package makes it from its own record. */
 export interface FilePreviewSource {
@@ -78,8 +78,31 @@ export interface PreviewActionContext {
     close: () => void
 }
 
+export interface PreviewActionDialogProps {
+    /** The file of the preview, with its type in lower case and with no parameters. */
+    file: FilePreviewSource
+    /** Closes the dialog. The preview stays. */
+    onClose: () => void
+}
+
+/** A press does something at once, or opens a dialog. Never both. */
+type PreviewActionPress =
+    | {
+          onPress: (source: FilePreviewSource, context: PreviewActionContext) => void
+          dialog?: never
+      }
+    | {
+          /**
+           * A component, which draws a `Dialog` of core with `isOpen`. The preview mounts it at a press and removes it on
+           * `onClose`, on another file, and when the action or the preview goes away. It stays the one of the press, so it
+           * gets its data with hooks and not from the function around it.
+           */
+          dialog: (props: PreviewActionDialogProps) => ReactNode
+          onPress?: never
+      }
+
 /** A button that a package adds to the toolbar of the preview. */
-export interface PreviewAction {
+export type PreviewAction = PreviewActionPress & {
     /** The React key. */
     id: string
     icon: LucideIcon
@@ -89,7 +112,6 @@ export interface PreviewAction {
     isPending?: boolean
     /** The files that have the button. With none, each file has it. The type is in lower case, with no parameters. */
     isApplicable?: (source: FilePreviewSource) => boolean
-    onPress: (source: FilePreviewSource, context: PreviewActionContext) => void
 }
 
 /** A module that loads when a file needs it, with a component as its default export: `() => import('./CsvPreview')`. */

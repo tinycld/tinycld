@@ -151,6 +151,31 @@ test('the actions of the page get the file, and can close the viewer', async ({ 
     await expect(viewer(page)).toBeHidden()
 })
 
+test('the dialog of an action of a package is above the viewer, and closes alone', async ({
+    page,
+}) => {
+    await openFiles(page, [textFile('ask-notes.txt', 'text/plain', 'A line')])
+    const opener = button(page, 'Ask about the file')
+    const dialog = page.getByRole('dialog', { name: 'Ask about the file' })
+    await opener.click()
+    await expect(dialog.getByText('The file ask-notes.txt')).toBeInViewport()
+    // A press reaches it, so nothing covers it
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(opener).toBeFocused()
+
+    await opener.click()
+    await expect
+        .poll(() => dialog.evaluate(node => node.contains(document.activeElement)))
+        .toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(viewer(page).getByText('A line')).toBeVisible()
+    await expect(opener).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(viewer(page)).toBeHidden()
+})
+
 test('the download gives the name and the bytes', async ({ page }) => {
     const file = textFile('notes.bin', 'application/octet-stream', 'some bytes')
     await openFiles(page, [file])

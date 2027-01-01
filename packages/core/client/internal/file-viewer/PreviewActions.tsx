@@ -3,12 +3,14 @@ import {
     useBreakpoint,
 } from '@tinycld/core/client/components/workspace/use-breakpoint'
 import type { FilePreviewSource, PreviewAction } from '@tinycld/core/client/file-viewer/types'
+import { ActionDialog } from '@tinycld/core/client/internal/file-viewer/ActionDialog'
 import { PartBoundary } from '@tinycld/core/client/internal/file-viewer/PartBoundary'
 import {
     type GivenAction,
     usePreviewsStore,
 } from '@tinycld/core/client/internal/file-viewer/previews-store'
 import { ToolbarButton } from '@tinycld/core/client/internal/file-viewer/ToolbarButton'
+import { useActionDialog } from '@tinycld/core/client/internal/file-viewer/use-action-dialog'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { moveFocusIn } from '@tinycld/core/client/ui/overlay/focus'
 import { plainMimeType } from '@tinycld/core/shared/internal/lib/mime-type'
@@ -34,12 +36,20 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
     const own = ownActions
         .filter(action => isFor(action, file))
         .map(action => ({ key: `own ${action.id}`, action }))
-    const all = [...own, ...givenActions].map(({ key, action }) => ({
+    const actions = [...own, ...givenActions]
+    const dialog = useActionDialog(
+        file.fileId,
+        actions.map(({ key }) => key)
+    )
+    const all = actions.map(({ key, action }) => ({
         key,
         icon: action.icon,
         label: action.label,
         isDisabled: action.isPending,
-        run: () => action.onPress(file, { close: onClose }),
+        run: () => {
+            if (action.dialog === undefined) action.onPress(file, { close: onClose })
+            else dialog.open(key, action.dialog)
+        },
     }))
     const shown = all.length > places ? all.slice(0, places - 1) : all
     const hasMenu = all.length > shown.length
@@ -63,6 +73,7 @@ export function PreviewActions({ source, onClose, ownActions = [] }: PreviewActi
             {/* Before the menu: React then calls `onLeave` while the row and the menu are still on the page */}
             {marks}
             <MoreActions isVisible={hasMenu}>{rows}</MoreActions>
+            <ActionDialog opened={dialog.opened} file={file} onClose={dialog.close} />
         </>
     )
 }

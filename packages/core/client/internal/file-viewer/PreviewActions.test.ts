@@ -14,7 +14,9 @@ import { h } from '../../../../../tests/element'
 
 const source = { fileId: 'f1', displayName: 'a.csv', mimeType: 'text/csv', size: 1 }
 
-const actionOf = (id: string, more: Partial<PreviewAction> = {}): PreviewAction => ({
+type Button = Extract<PreviewAction, { onPress: object }>
+
+const actionOf = (id: string, more: Partial<Button> = {}): PreviewAction => ({
     id,
     icon: Box,
     label: id,
