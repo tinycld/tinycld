@@ -61,11 +61,7 @@ function Lines({ title, lines }: { title: string; lines: string[] }) {
     return (
         <View className="gap-1">
             <Text className="text-sm font-semibold text-foreground">{title}</Text>
-            {lines.map(line => (
-                <Text key={line} className="text-sm text-foreground">
-                    {line}
-                </Text>
-            ))}
+            <Notes notes={lines} />
         </View>
     )
 }
