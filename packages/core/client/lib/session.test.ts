@@ -68,6 +68,7 @@ const device = vi.hoisted(() => {
         running: [] as (() => void)[],
         lastToken: null as string | null,
         refusesRemovals: false,
+        tokens: () => [...values.values()],
         store: {
             get: (key: string): Promise<string | null> => {
                 const found = values.get(key) ?? null
@@ -466,7 +467,10 @@ test('a token that the key store did not take goes with the next renewal', async
     expect(store.values()).toEqual([given.at(-1)])
 })
 
-// The next `Auth` reads the store, and must not send the token of the session that was signed out
+// The store still has the token of the session that was signed out, and no later request must send it. Ferrobase keeps
+// the last value in the memory of one `Auth` (G153), so a second `Auth` on this store would read the old token, as after
+// each other write that failed or still runs. That is not covered: only a change in another tab makes a second one.
+// Native has no tabs, and the key store of the web is in memory and refuses nothing.
 test('a removal that the key store refused leaves no token to read', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => logged.mockRestore())
@@ -481,19 +485,17 @@ test('a removal that the key store refused leaves no token to read', async () =>
     const requests = vi.spyOn(globalThis, 'fetch')
     onTestFinished(() => requests.mockRestore())
     const before = currentSession()?.auth
-    // A sign-in in another tab takes the mark of the sign-out away, and the app makes a new `Auth` that reads the store
-    const otherTab = createAuth({ url: first.url, storage: memoryStorage(), plainStorage })
-    await otherTab.signIn('collaborator@tinycld.org', PASSWORD)
-    tellOfOtherTab(first.url)
-    await untilPasses(() => {
-        expect(currentSession()?.auth).not.toBe(before)
-        expect(currentSession()?.auth.state).not.toBe('unknown')
-    })
-    const sent = requests.mock.calls.map(([, init]) => String(init?.body))
-    expect(sent.filter(body => body.includes(String(token)))).toEqual([])
+    setActiveServer(second.url)
+    setActiveServer(first.url)
+    expect(currentSession()?.auth).toBe(before)
+    // The removal of a server from the list signs out again. That asks for a renewal with the token that the client reads.
+    expect(device.tokens()).toContain(token)
+    await (await signOutHere()).isEnded
+    const sent = requests.mock.calls.map(([input, init]) => `${input} ${init?.body}`)
+    expect(sent).toEqual([`${first.url}/api/auth/refresh {}`])
     device.refusesRemovals = false
-    await (await otherTab.signOut()).storage
     await forgetServer(first.url)
+    await forgetServer(second.url)
 })
 
 test('a write of a renewed token that lands late leaves no token after a sign-out', async () => {

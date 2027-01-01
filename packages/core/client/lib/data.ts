@@ -66,30 +66,6 @@ const builtins: Readonly<Record<string, CollectionHandle>> = {
 // A mutation knows only its collection. This tells `writeBatch` where the collection belongs.
 const origins = new WeakMap<object, Origin>()
 
-/** The server refused the token of the socket, or ended its session. */
-const SESSION_CLOSE_CODES: ReadonlySet<number> = new Set([4002, 4003])
-
-/**
- * Interim of G163, remove at the pin: the client library signs the user out at a late close of a socket, also when that
- * socket had an earlier session. This listener runs before the one of the library, and takes the code from such a close.
- * The connection then ends, or connects again, as after a lost network.
- */
-function socketOf(auth: Session['auth']) {
-    return (url: string): WebSocket => {
-        const socket = new WebSocket(url)
-        const sessionId = auth.session?.id
-        // An impersonation has a session of its own, and `auth.session` stays the one of the superuser
-        const { impersonating } = auth
-        const isPresent = () =>
-            auth.session?.id === sessionId && auth.impersonating === impersonating
-        socket.addEventListener('close', event => {
-            if (!SESSION_CLOSE_CODES.has(event.code) || isPresent()) return
-            Object.defineProperty(event, 'code', { value: undefined })
-        })
-        return socket
-    }
-}
-
 let opened = 0
 
 /**
@@ -101,7 +77,6 @@ export function openDb({ url, auth }: Pick<Session, 'url' | 'auth'>, userId: str
         ...clientBuild(),
         url: `${url.replace(/^http/, 'ws')}/ws`,
         auth,
-        webSocketFactory: socketOf(auth),
         // Only the code: the message can name what the user has in a record
         onProtocolError: ({ code }) =>
             log.warn('core.data.connection', 'the connection reported an error', { code }),
