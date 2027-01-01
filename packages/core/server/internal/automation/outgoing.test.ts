@@ -397,9 +397,12 @@ function dataDirectory() {
 /** A test server sends no mail and loses its data at its end, so these tests use the server of a real installation. */
 async function serve(
     env: Record<string, string>,
-    { data = dataDirectory() }: { data?: string } = {}
+    {
+        data = dataDirectory(),
+        publicUrl = 'http://127.0.0.1',
+    }: { data?: string; publicUrl?: string } = {}
 ) {
-    const at = ['--data', data, '--port', '0', '--public-url', 'http://127.0.0.1']
+    const at = ['--data', data, '--port', '0', '--public-url', publicUrl]
     // Nothing moves the clock of this server, and a job that fails its first try on a busy machine would wait for 10 s
     const retry = ['--job-retry-base-ms', '500']
     const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...retry]
@@ -493,6 +496,20 @@ describe('on a server that reaches the test servers', () => {
             expect(lastMail()?.data).toContain('Hello <b>ada</b>')
             // An answering machine does not answer such a mail, so its answer cannot start the rule again
             expect(lastMail()?.data).toMatch(/^Auto-Submitted: auto-generated$/m)
+        })
+
+        test('has the mark of a rule, with the host of this server', async () => {
+            expect(await run(member, emailTo('ada@x.test'))).toMatchObject({ status: 'ok' })
+            expect(lastMail()?.data).toMatch(/^X-TinyCld-Loop: 127\.0\.0\.1$/m)
+        })
+
+        test('the mark has the port of the public address', async () => {
+            const other = await serve(mailTo(smtp), { publicUrl: 'http://127.0.0.1:8443' })
+            const person = await other.signIn()
+            expect(await run(person, emailTo('port@x.test'))).toMatchObject({ status: 'ok' })
+            expect(lastMail()?.to).toEqual(['port@x.test'])
+            expect(lastMail()?.data).toMatch(/^X-TinyCld-Loop: 127\.0\.0\.1:8443$/m)
+            await other.stop()
         })
 
         test('a value cannot add a header or a recipient', async () => {
