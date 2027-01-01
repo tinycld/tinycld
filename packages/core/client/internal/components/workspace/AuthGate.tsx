@@ -9,6 +9,7 @@ import {
     StartingScreen,
     UnreachableScreen,
 } from '@tinycld/core/client/internal/components/workspace/sign-in/StartScreens'
+import { KeepPlaces } from '@tinycld/core/client/internal/lib/forget-route-params'
 import { useNeedsSetup } from '@tinycld/core/client/internal/lib/setup/use-needs-setup'
 import {
     endEnrolment,
@@ -18,7 +19,7 @@ import { usePathOnlyAtSignOut } from '@tinycld/core/client/internal/lib/use-path
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { useAuth, usePendingStep } from '@tinycld/core/client/lib/auth'
 import { appHref, CONNECT_HREF } from '@tinycld/core/client/lib/org-routes'
-import { Redirect } from 'one'
+import { Redirect, useNavigationContainerRef } from 'one'
 import type { ComponentType, ReactNode } from 'react'
 
 const SCREENS = {
@@ -66,8 +67,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 function Gate({ children }: { children: ReactNode }) {
     const screen = useGateScreen()
-    usePathOnlyAtSignOut(screen === null, screen === 'signIn')
-    if (screen === null) return children
+    const container = useNavigationContainerRef()
+    usePathOnlyAtSignOut(container, screen === null, screen === 'signIn')
+    if (screen === null) return <KeepPlaces container={container}>{children}</KeepPlaces>
     const Screen = SCREENS[screen]
     return <Screen />
 }

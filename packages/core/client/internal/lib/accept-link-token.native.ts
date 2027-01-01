@@ -38,6 +38,21 @@ function takeStartLink(link: TokenLink, isNewActivity: boolean): void {
     if (!isOld) take(link, { isLate: true }, 'start')
 }
 
+/** The last link that started an activity, and the one that was it at a sign-out. */
+let lastStart: string | null = null
+let forgotten: string | null = null
+
+/**
+ * For a sign-out. Android gives the start link again to a new activity, and its query can hold what the user typed: from
+ * now on, that link comes without its query and its `#` part.
+ */
+export function forgetStartLink(): void {
+    forgotten = lastStart
+}
+
+const forOne = (url: string): string =>
+    url === forgotten ? (url.split(/[?#]/, 1)[0] ?? '') : withoutToken(url)
+
 /** Reads the link that started the activity. A link that came during the read is newer, and stays. */
 async function readStartLink(
     read: typeof Linking.getInitialURL,
@@ -48,7 +63,8 @@ async function readStartLink(
     if (!url) return null
     const link = linkInUrl(url)?.link
     if (link && isLastLink(before)) takeStartLink(link, isNewActivity())
-    return withoutToken(url)
+    lastStart = url
+    return forOne(url)
 }
 
 function takeEventLink(url: string): void {
