@@ -31,7 +31,7 @@ fix:
 ```
 
 - **lane:** the owner of the gap (see "Owners"): `base`, `1a` to `1g`, the slug of a feature, `base-controller`, `ferrobase-mail`, `none`, or `unset`.
-- **switch:** is it a condition of the switch? `yes`, `no`, or `unset` while nobody decided it.
+- **switch:** is it a condition of the switch? `yes`, `no`, or `unset` while nobody decided it. `switch: yes` is a decision of the owner; only the base controller writes it.
 - **state:** `open` (Ferrobase does not have all of it), `fixed` (merged in Ferrobase, and not in the pin or not proved here), or `closed` (in the pin, or not needed).
 - **fix:** the commit of Ferrobase that `fixed` or `closed` means, or empty.
 
