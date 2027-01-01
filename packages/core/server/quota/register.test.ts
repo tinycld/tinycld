@@ -31,7 +31,7 @@ function register(sources: [StorageSource, ...StorageSource[]]) {
         },
         sources
     )
-    return { define, warn, error }
+    return { beforeCommit, define, schedule, warn, error }
 }
 
 // The counters and the recount are those of one package
@@ -42,8 +42,21 @@ test.each([
     expect(() => register([files, source])).toThrow(/storage/)
 })
 
-test('a source can name a collection of a peer', () => {
-    expect(() => register([{ ...files, collection: 'other/files' }])).not.toThrow()
+const ofPeer = { ...files, collection: 'other/files' }
+
+// A hook runs in the write of the peer, and its failure would fail that write
+test('a collection of a peer gets no hook', () => {
+    const { beforeCommit } = register([ofPeer, files])
+    expect(beforeCommit.mock.calls.map(([address]) => address)).toEqual(['widgets/files'])
+})
+
+// With no hook, only the recount counts the peer. Each hour also gives a new installation its first number soon
+test.each([
+    ['only own sources', [files], '10 4 * * *'],
+    ['a source of a peer', [files, ofPeer], '10 * * * *'],
+] as const)('the recount of %s has the schedule', (_case, sources, spec) => {
+    const { schedule } = register([...sources] as [StorageSource, ...StorageSource[]])
+    expect(schedule.mock.calls).toEqual([['storage-recount', spec, 'storage-recount']])
 })
 
 const idOf = (index: number) => `01KD${String(index).padStart(22, '0')}`

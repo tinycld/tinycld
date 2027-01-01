@@ -12,7 +12,7 @@ import {
     testClients,
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
+import { linesOf, logOf, startWithLog } from '@tinycld/core/server/internal/server-log'
 import {
     addUserFunctions,
     settleJobs,
@@ -22,6 +22,7 @@ import {
 import { STORAGE_LIMIT } from '@tinycld/core/shared/internal/lib/quota/storage-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
+const FILES = 'widgets/files'
 const BOXES = 'mailproto/mailboxes'
 const THREADS = 'mailproto/threads'
 const ORG_LIMIT = 1_000_000
@@ -36,6 +37,18 @@ export default defineManifest({
 })
 `
 
+const SCHEMA = `
+import { and, collection, defineSchema, int, relation } from '@ferrobase/client/schema'
+const everyone = { read: () => and(), create: () => and(), update: () => and(), delete: () => and() }
+export default defineSchema({
+    files: collection({
+        fields: { size: int({ required: true }), owner: relation('users', { onDelete: 'cascade' }) },
+        indexes: [{ fields: ['owner', 'size'] }],
+        rules: everyone,
+    }),
+})
+`
+
 // A write of server code with full authority stands for a write of the peer: both run the hooks and no rule
 const SERVER = `
 import { cron, hooks, jobs, log, reject, rpc } from 'ferrobase:server'
@@ -45,6 +58,7 @@ registerStorageSources({ cron, hooks, jobs, log, reject }, [
     { package: 'widgets', collection: 'mailproto/mailboxes', sizeField: 'used_bytes', ownerField: 'owner' },
     // No owner: the bytes are only in the total
     { package: 'widgets', collection: 'mailproto/threads', sizeField: 'message_count' },
+    { package: 'widgets', collection: 'widgets/files', sizeField: 'size', ownerField: 'owner' },
 ])
 rpc.define('widgets.write', async ({ ops }, ctx) => {
     await ctx.admin.db.batch(ops)
@@ -80,9 +94,11 @@ beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'tinycld-peer-quota-'))
     app = makeScratchApp({
         'manifest.ts': manifest(", mailproto: '>=0.0.1 <1'"),
+        'schema.ts': SCHEMA,
         'server/index.ts': SERVER,
     })
     addPage(app)
+    app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     vi.stubEnv('TMPDIR', directory)
     vi.stubEnv('FERROBASE_PKG_CORE_ORG_STORAGE_LIMIT_BYTES', String(ORG_LIMIT))
     try {
@@ -111,7 +127,7 @@ beforeEach(() => {
     withDatabase(database =>
         database.exec(`
             BEGIN IMMEDIATE;
-            DELETE FROM mailproto_threads; DELETE FROM mailproto_mailboxes;
+            DELETE FROM mailproto_threads; DELETE FROM mailproto_mailboxes; DELETE FROM widgets_files;
             DELETE FROM core_storage_usage; DELETE FROM core_settings;
             COMMIT;
         `)
@@ -130,62 +146,120 @@ async function counters() {
     return Object.fromEntries(all.map(row => [String(row.entry), row.bytes]))
 }
 
+const file = (size: number, user: string) => ({
+    create: FILES,
+    record: { id: newId(), size, owner: user },
+})
+
+async function recount() {
+    await owner.connection.call('widgets.recount', {})
+    await settleJobs(server)
+}
+
+const limitOfEachUser = (value: number) =>
+    insert(owner, 'core/settings', { id: newId(), ...STORAGE_LIMIT, value })
+
+const ofMember = (total: number, ofUser: number) => ({
+    'widgets:': total,
+    [`widgets:${member.id}`]: ofUser,
+})
+
 describe('the storage of a peer', () => {
-    test('counts for the package that names it, and for the owner', async () => {
+    test('counts only at the recount', async () => {
         await write(box(5, member.id), box(100, null))
-        expect(await counters()).toEqual({ 'widgets:': 105, [`widgets:${member.id}`]: 5 })
+        expect(await counters()).toEqual({})
+        await recount()
+        expect(await counters()).toEqual(ofMember(105, 5))
     })
 
-    test('follows an update and a delete', async () => {
+    test('follows an update and a delete at the next recount', async () => {
         const made = box(5, member.id)
         await write(made)
+        await recount()
         const { id } = made.record
         await write({ update: BOXES, id, set: { used_bytes: 9 } })
-        expect(await counters()).toEqual({ 'widgets:': 9, [`widgets:${member.id}`]: 9 })
+        await recount()
+        expect(await counters()).toEqual(ofMember(9, 9))
         await write({ delete: BOXES, id })
-        expect(await counters()).toEqual({ 'widgets:': 0, [`widgets:${member.id}`]: 0 })
+        await recount()
+        expect(await counters()).toEqual(ofMember(0, 0))
     })
 
     test('a source with no owner field counts only in the total', async () => {
         const made = box(0, member.id)
         const thread = { id: newId(), mailbox: made.record.id, message_count: 7 }
         await write(made, { create: THREADS, record: thread })
+        await recount()
         expect(await counters()).toEqual({ 'widgets:': 7 })
     })
 
-    test('a write past a limit is refused at the size field', async () => {
-        await insert(owner, 'core/settings', { id: newId(), ...STORAGE_LIMIT, value: 10 })
-        await expect(write(box(11, member.id))).rejects.toMatchObject({
-            reason: 'storage_full',
-            field: 'used_bytes',
-        })
-        await expect(write(box(ORG_LIMIT + 1, null))).rejects.toMatchObject({
-            reason: 'storage_full',
-        })
-        expect(await counters()).toEqual({})
-    })
-
-    test('the recount sums the rows of the peer', async () => {
-        await write(box(5, member.id), box(100, null))
-        withDatabase(database => database.exec('UPDATE core_storage_usage SET bytes = 1'))
-        await owner.connection.call('widgets.recount', {})
-        await settleJobs(server)
-        expect(await counters()).toEqual({ 'widgets:': 105, [`widgets:${member.id}`]: 5 })
+    // A mail server that cannot write refuses an incoming mail
+    test('a write of the peer past a limit is not refused', async () => {
+        await limitOfEachUser(10)
+        await write(box(11, member.id), box(ORG_LIMIT + 1, null))
+        await recount()
+        expect(await counters()).toEqual(ofMember(ORG_LIMIT + 12, 11))
+        await write(box(1, member.id))
     })
 })
 
-// Ferrobase keeps this border, so core does not
-test('a collection of a package that is not a peer stops the start', async () => {
-    const other = makeScratchApp({ 'manifest.ts': manifest(''), 'server/index.ts': SERVER })
+describe('an own source and a peer source', () => {
+    test('are one counter, which the hook and the recount keep right', async () => {
+        const own = file(3, member.id)
+        await write(own, box(5, member.id))
+        expect(await counters()).toEqual(ofMember(3, 3))
+        await recount()
+        expect(await counters()).toEqual(ofMember(8, 8))
+        await write(file(2, member.id))
+        expect(await counters()).toEqual(ofMember(10, 10))
+        await write({ delete: FILES, id: own.record.id })
+        expect(await counters()).toEqual(ofMember(7, 7))
+        await recount()
+        expect(await counters()).toEqual(ofMember(7, 7))
+    })
+
+    test('the bytes of the peer stop an own write', async () => {
+        await limitOfEachUser(10)
+        await write(box(9, member.id))
+        await recount()
+        await expect(write(file(2, member.id))).rejects.toMatchObject({
+            reason: 'storage_full',
+            field: 'size',
+        })
+        expect(await counters()).toEqual(ofMember(9, 9))
+    })
+})
+
+// Ferrobase keeps this border, so core does not. With no hook, the start does not tell: the recount does
+test('a collection of a package that is not a peer fails the recount', async () => {
+    const other = makeScratchApp({
+        'manifest.ts': manifest(''),
+        'schema.ts': SCHEMA,
+        'server/index.ts': SERVER,
+    })
     try {
         addPage(other)
+        other.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
         const file = join(other.dir, 'package.json')
         const json = JSON.parse(readFileSync(file, 'utf8'))
         json.ferrobase.packages = ['mailproto']
         writeFileSync(file, JSON.stringify(json))
-        await expect(start(other)).rejects.toThrow(
-            'names mailproto/mailboxes, a collection of a package that is not a peer of widgets'
-        )
+        const alone = await start(other)
+        const callers = testClients(alone)
+        try {
+            const caller = await callers.signIn('owner')
+            await caller.connection.call('widgets.recount', {})
+            await vi.waitFor(
+                () =>
+                    expect(
+                        linesOf(directory, 'a recount of the storage', 'collection_not_a_peer')
+                    ).not.toEqual([]),
+                { timeout: 5000 }
+            )
+        } finally {
+            callers.close()
+            await alone.stop()
+        }
     } finally {
         other.remove()
     }
