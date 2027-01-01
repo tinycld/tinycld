@@ -132,6 +132,7 @@ function AcceptForm({ token, linkNumber, invite }: AcceptFormProps) {
             <SubmitButton
                 testID="password-submit"
                 label="Set password and sign in"
+                isSignIn
                 isBusy={isBusy}
                 onPress={submit}
             />

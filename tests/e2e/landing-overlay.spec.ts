@@ -248,14 +248,23 @@ test('the start page opens the app by itself when the server went away before th
     )
     await loginAs(page, email, password, { startAt: '/' })
     await isGone
+    // The page waits for an answer from here on, so its time runs
+    await expect(page.getByRole('progressbar')).toBeVisible()
     // With no answer and no error, the page says it after 5 seconds by design
     await page.clock.fastForward(5_000)
     await expect(page.getByTestId('landing-failure')).toContainText('This page did not load.')
-    await expect(page.getByTestId('connection-indicator')).toBeVisible()
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(page.getByTestId('connection-indicator')).toBeVisible({ timeout: 500 })
+    }).toPass()
     await expect(landing(page)).toHaveCount(0)
 
     await down.stop()
-    await expect(landing(page)).toBeVisible()
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(landing(page)).toBeVisible({ timeout: 500 })
+    }).toPass()
     // the address is the subject: the app opens the page of the first package by itself
     await expect(page).toHaveURL(LANDING_PAGE)
 })
@@ -263,6 +272,8 @@ test('the start page opens the app by itself when the server went away before th
 test('the app stays and says that it has no connection while the server does not answer, and then opens', async ({
     page,
 }) => {
+    // The app waits longer between its tries at each failure, and the test does not
+    await page.clock.install()
     const down = await serverSwitch(page)
     const gone = await loseLanding(page)
     await login(page, { startAt: '/' })
@@ -277,6 +288,10 @@ test('the app stays and says that it has no connection while the server does not
 
     gone.restore()
     await down.stop()
-    await expect(landing(page)).toBeVisible()
+    // Each step puts the clock past the next try of the app, at most 30 s
+    await expect(async () => {
+        await page.clock.fastForward(30_000)
+        await expect(landing(page)).toBeVisible({ timeout: 500 })
+    }).toPass()
     expect(gone.documents()).toBe(0)
 })

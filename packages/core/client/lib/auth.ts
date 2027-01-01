@@ -301,6 +301,15 @@ const readPendingStep = () => currentSession()?.auth.pending?.purpose ?? null
 export const usePendingStep = () =>
     useSyncExternalStore(subscribeAuth, readPendingStep, readPendingStep)
 
+const readSignInWaiting = () => currentSession()?.auth.signInWaiting ?? false
+
+/**
+ * True on the web while a sign-in waits for an earlier request of the sign-in: a renewal or a sign-out of this browser
+ * that hangs. It stays false when the sign-in can go at once. The button that signs in says it.
+ */
+export const useSignInWaiting = () =>
+    useSyncExternalStore(subscribeAuth, readSignInWaiting, readSignInWaiting)
+
 /**
  * The user of the current server. It throws `AuthRequiredError` when nobody is signed in, so a caller that reads
  * `user.id` never has an empty id in a query. A caller that also works with no user gives `throwIfAnon: false`.

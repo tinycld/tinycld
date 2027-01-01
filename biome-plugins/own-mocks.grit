@@ -31,7 +31,6 @@ or { `vi.mock($module)`, `vi.mock($module, $_)`, `vi.doMock($module)`, `vi.doMoc
         r".*/client/internal/lib/editor/warm/user-change\.test\.ts",
         r".*/client/internal/lib/ended-session-notice\.test\.ts",
         r".*/client/internal/lib/notify/dispatcher\.test\.ts",
-        r".*/client/internal/lib/second-refresh\.test\.ts",
         r".*/client/internal/lib/setup/use-setup-steps\.test\.ts",
         r".*/client/internal/lib/tell-at-sign-in\.native\.test\.ts",
         r".*/client/internal/lib/terms/use-package-terms\.test\.ts",

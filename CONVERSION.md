@@ -854,7 +854,7 @@ export function useCreateOrder(close: () => void) {
 - Only `onError` in the options of `useMutation` replaces the message. With `mutate(values, { onError })`, or a `catch` of `mutateAsync`, the user sees two messages.
 - Throw a `UserError` (`@tinycld/core/client/lib/user-error`) when your own code has a text for the user. The text of a plain `Error` goes only to the log.
 - After a change of the user, `onSuccess` does not run. Your own `onError` and `onSettled` still run, with the code `other_user`. When they do more than `handleMutationErrorsWithForm`, return first when `isSessionEnd(error)` is true (`@tinycld/core/client/lib/errors`).
-- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
+- An `AbortError` counts as a cancel and shows nothing. A direct call of `auth.*` of Ferrobase also ends with an `AbortError` at its limit of 30 s, so the user sees nothing. A renewal of the token before it can take 50 s more. For a change of the own account, call it through `useAccountStep()` of `@tinycld/core/client/lib/auth`, which gives that error a text. It also binds the call to the user of the screen. `signInStep` has only the calls that need no signed-in user.
 - A mutation that waits (`scope`, `retry`) never starts after a change of the user. Work that you queue in another way does not have this: keep the `Db` of `useDb()` from the moment of the action, and stop when `db.isClosed` is true, or listen to `db.closed`.
 
 ## Form over a stored row
@@ -4602,6 +4602,10 @@ export const widgetFiles = collection(
 - A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
 
 ## Available at this pin
+
+**The pin `a30a320c8` (with `3b8d3f363` and `5ce0e86db` in it): delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`, and there is no upgrade path. Do the steps of the next paragraph.
+
+At this pin, a refresh of a session keeps the session after a lost answer (G114), the client keeps the last value of a token (G153), and a late close of an old socket ends no newer session (G163). On web, a sign-in does not wait for a refresh or a sign-out that hangs: it takes their place after at most 2 s, and `auth.signInWaiting` is true while it waits (G175). `auth.renewNow()` ends the wait after a failed refresh (G176), a sign-out after `refresh_superseded` ends the session in most cases (G177), and `connection.reconnectNow()` ends the wait of a reconnect (G178). Each implementation and each fake of `Connection` has `reconnectNow()`. The interim of G114 is gone. The interims of the two others are still in core: lane 1g removes them. An app screen can write settings, secrets and `requireMfa` with `@ferrobase/client/operator` (G16), and `serve` can upgrade operator packages on a schedule (G15). On web, `signOutAll()` stops the sign-out that hangs in each tab before it sends its own request, and `serverEnded` is true only when the server confirmed it (G186).
 
 **The pin `fb8af7eb`: delete the data directory of each clone.** The server does not start on a data directory of an older pin (code `storage`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. Delete `../<clone>-build` too: `ferrobase build` refuses the format of an older pin. Then run `../ferrobase/ferrobase types --app .`.
 

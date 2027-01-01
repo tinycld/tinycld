@@ -2,6 +2,7 @@
 // catch that. So these tests look at the rules of ANOTHER person.
 
 import { readFileSync, writeFileSync } from 'node:fs'
+import { loadavg } from 'node:os'
 import { join } from 'node:path'
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
@@ -40,7 +41,16 @@ import {
     RULE_LIMITS,
     sizeOfRule,
 } from '@tinycld/core/shared/internal/lib/automation/rule-size'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    onTestFinished,
+    test,
+} from 'vitest'
 
 // No client reads the runs of another person, and no package can import the engine. So the server code of core in the copy
 // of the app does these, and registers a fictional package.
@@ -323,6 +333,25 @@ const addLabel = (name = 'x') =>
         scope: 'shared',
     })
 const startSchedules = () => probe({ op: 'enqueue', key: 'automation-schedules', value: {} })
+
+/** A third of the time limit of a test. */
+const SLOW_MS = 10_000
+
+/**
+ * The time at the end of each step of a test, printed only when the test fails or is slow. "for a schedule" with a long
+ * text passed its limit one time, in a full run on a busy machine, and nothing told which step had taken the time.
+ */
+function stepLog() {
+    const from = Date.now()
+    const steps: string[] = []
+    const mark = (step: string) => steps.push(`${Date.now() - from} ms: ${step}`)
+    onTestFinished(({ task }) => {
+        if (task.result?.state !== 'fail' && Date.now() - from < SLOW_MS) return
+        const load = loadavg().map(Math.round).join(' ')
+        process.stderr.write(`steps of "${task.name}", load ${load}:\n${steps.join('\n')}\n`)
+    })
+    return mark
+}
 
 let member: SignedInClient
 let other: SignedInClient
@@ -737,15 +766,22 @@ describe('rules with a long text do not stop the rule of another person', () => 
     })
 
     test('for a schedule', async () => {
+        const mark = stepLog()
         const mine = await make(other, DAILY)
         const large = await makeThree(DAILY)
+        mark('the rules are made')
         for (let time = 1; time <= 2; time++) {
             await probe({ op: 'due', ids: [...large, mine] })
+            mark(`time ${time}: the rules are due`)
             await startSchedules()
-            await settleJobs(server)
+            mark(`time ${time}: the job of the schedules is in the queue`)
+            await settleJobs(server, { onStep: mark })
+            mark(`time ${time}: the jobs settled`)
             expect(await runsOf(mine)).toHaveLength(time)
         }
+        mark('the runs are as expected')
         await expectOff(large)
+        mark('each large rule is off')
     })
 
     // It reads no full rule, so each one has the error of the event

@@ -60,7 +60,13 @@ function TotpForm({ isVisible }: { isVisible: boolean }) {
                 onValueChange={submitWhenComplete}
                 onSubmit={submit}
             />
-            <SubmitButton testID="mfa-submit" label="Verify" isBusy={isBusy} onPress={submit} />
+            <SubmitButton
+                testID="mfa-submit"
+                label="Verify"
+                isSignIn
+                isBusy={isBusy}
+                onPress={submit}
+            />
         </>
     )
 }
@@ -80,6 +86,7 @@ function RecoveryForm({ isVisible }: { isVisible: boolean }) {
             <SubmitButton
                 testID="mfa-recovery-submit"
                 label="Verify"
+                isSignIn
                 isBusy={isBusy}
                 onPress={submit}
             />

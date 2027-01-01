@@ -1,8 +1,19 @@
+import { locks } from 'node:worker_threads'
 import { vi } from 'vitest'
 
 // The build sets it, and the UI libraries read it when they load. As in a development build, the log writes each line to
 // the console, where a test reads it. Not a stub, because `vi.unstubAllGlobals` of a test would remove it.
 Object.assign(globalThis, { __DEV__: true })
+
+// happy-dom gives `null` for `navigator.locks`, which no browser does: a browser has a lock manager, or nothing (a page
+// that is not secure, such as plain http on another host). The auth client takes `null` for a lock manager and fails at a
+// sign-in. So a test document has the lock manager of Node, as a page on https has one
+if (typeof document !== 'undefined') {
+    Object.defineProperty(Object.getPrototypeOf(navigator), 'locks', {
+        value: locks,
+        configurable: true,
+    })
+}
 
 // A document of a test has no size, and the app would show the parts for a phone
 if (typeof document !== 'undefined') {
