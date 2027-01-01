@@ -48,7 +48,7 @@ test('each file that it names exists', () => {
     const inDirectory = [...text.matchAll(/`((?:docs|scripts|tests)\/[\w./-]+)`/g)]
     const inRoot = [...text.matchAll(/`([\w-]+\.(?:md|json|yaml|ts|css))`/g)]
     // These names are files of a package, or local state that git ignores
-    const elsewhere = ['schema.ts', 'manifest.ts', 'seed.ts', 'ferrobase-rpc.ts', 'pnpm-lock.yaml']
+    const elsewhere = ['schema.ts', 'manifest.ts', 'seed.ts', 'ferrobase-rpc.ts', 'ferrobase-slots.ts', 'pnpm-lock.yaml']
     const paths = [...inDirectory, ...inRoot].map(m => m[1]).filter(p => !elsewhere.includes(p))
     for (const path of [
         'docs/v1/workspace.md',
