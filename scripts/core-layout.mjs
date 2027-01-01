@@ -70,7 +70,8 @@ const NODE_ONLY =
     /^packages\/core\/server\/(internal\/(automation\/test-rule-rows|call-memory|reports\/export\/testing\/unzip|reports\/testing\/(build-server|ledger-server|pdf-pages|route-world)|schema-client|scratch-app|server-build|server-log|test-files|test-server|test-storage-rows|test-web-forms)|lib\/load-env)\.ts$/
 const THROUGH_NODE_MODULES = /(^|\/)node_modules\/(.+\/)?@tinycld\//
 // `prove-imports.mjs` makes these files, and removes them
-const IMPORT_PROOF = /^(app\/import-proof\.tsx|tests\/e2e\/import-proof-\d+\.spec\.ts)$/
+const IMPORT_PROOF =
+    /^(app\/import-proof\.tsx|tests\/e2e\/import-proof-\d+\.spec\.ts|packages\/core\/server\/import-proof-\d+\.test\.ts)$/
 
 /** `client`, `server`, `shared`, or `node` for a file that no build of the app holds. A new kind of file is `client`. */
 export function sideOf(path) {

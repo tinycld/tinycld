@@ -496,6 +496,10 @@ test('only the temporary files of prove-imports.mjs have no check', t => {
     const temporary = {
         'app/import-proof.tsx': source,
         'tests/e2e/import-proof-12.spec.ts': importing('@tinycld/core/client/internal/gone'),
+        // A test of core can use the internal files of core, and not those of another package
+        'packages/core/server/import-proof-3.test.ts': importing(
+            '@tinycld/fruit/client/internal/gone'
+        ),
     }
     assert.deepEqual(problemsInApp(t, temporary), [])
     for (const file of [
