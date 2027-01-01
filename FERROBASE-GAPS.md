@@ -33,13 +33,13 @@ Decided by the owner (2026-12-21). The owner of a gap is the lane that adds it t
 | Lane 1d automation | G84, G100, G101, G107, G115, G132, G134 |
 | Lane 1e notify and editor | G8, G22, G104, G109, G110, G111, G114, G124, G128, G129, G130, G141 |
 | Lane 1f search, quota and sharing | G59, G60, G61, G62, G63, G94, G95, G97, G108, G117, G119 |
-| Lane 1g settings and help | G15, G16, G30, G34, G70, G85, G96, G133, G163, G176, G177 |
+| Lane 1g settings and help | G15, G16, G30, G34, G70, G85, G96, G133, G163, G176, G177, G188, G189, G190 |
 | `drive` lane | G20 |
 | `text` lane | G12, G21 |
 | `mail` lane | G31 (its form waits for the design of the outside process; the lane leaves room and builds the mail part) |
 | The Ferrobase mail lane (not a TinyCld lane) | G2 |
 | None: a script replaces it | G29 |
-| None: not needed | G4, G24, G49, G102, G103 |
+| None: not needed | G4, G24, G49, G102, G103, G191 |
 
 G5 and G25 have one brief, so they have one owner. The retrofit of G20 in `uploadFile` of core is work of the `drive` lane.
 
@@ -224,6 +224,10 @@ G5 and G25 have one brief, so they have one owner. The retrofit of G20 in `uploa
 | G181 | A stream route gives each address and each route a share of the places. Today the places are for the whole server, so one address or one route can use all of them: about 6 full forms fill them. Not measured again | yes | Lane 1b (the uploads of a web form) | None | proposed |
 | G179 | An update of a `json` field by top-level key (set and remove). Today a write sends the whole column, so two people who change different keys overwrite each other: see "Edit form of a form host" in `CONVERSION.md` | yes | Lane 1b (the custom fields of a host record) | None | proposed |
 | G186 | On web, "sign out everywhere" reaches the server also when the sign-out of another tab hangs, and it never reports a success that the server did not confirm. At `3b8d3f363`, a press behind a held sign-out sent nothing, the held sign-out then ended the session, and the other devices stayed signed in. No interim | yes | Base | None | merged at `a30a320c8` (Ferrobase #174): `signOutAll()` stops the plain sign-outs of each tab, and `serverEnded` is true only when the request for each device succeeds. What stays is in rows 24 and 26 of "Known limits" in `docs/v1/README.md` |
+| G188 | The client list of packages gives the description of each package. At `a30a320c8`, `ClientPackageEntry` (`client/src/packages.d.ts`) has the name and the version, but no description. So the Apps step of the setup and Installed apps show none. Decided by the owner (2026-12-31): needed before the switch. No interim | yes | Lane 1g (the Apps step and Installed apps) | None | open, sent to Ferrobase |
+| G189 | An app screen reads the time of the next check of the scheduled upgrade. At `a30a320c8`, no function of `@ferrobase/client/operator` gives it. Decided by the owner (2026-12-31): later, not needed for the switch. No interim | yes | Lane 1g (Automatic updates) | None | open, sent to Ferrobase |
+| G190 | An app screen shows that the scheduled upgrade does not continue, lists the sets of versions that it skips because they failed or were refused before, and clears one. At `a30a320c8`, the result of a run names only its own skipped set (`set_failed_before`). No function of `@ferrobase/client/operator` gives the list or clears a set. Decided by the owner (2026-12-31): later, not needed for the switch. No interim | yes | Lane 1g (Automatic updates) | None | open, sent to Ferrobase |
+| G191 | A fact, not a need: the auth client keeps the last value of a token for one `Auth` object. A second `Auth` on the same key store reads the old token after a write or a removal that failed or still runs. No screen of core reaches it: see G153, which also says when to look at it again | yes | None | None | not needed |
 
 ## Open work for what the pin has
 

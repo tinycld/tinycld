@@ -73,21 +73,21 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 | Part | Waits for |
 |---|---|
 | Task 21: the commands of core for the command line, the downloads in About, the help of the command line | G34. The pin has only `ferrobase remote`, with no commands of packages |
-| Task 23: install, upgrade and remove of packages, "backup now" and restart in the app | Operator routes of Ferrobase (G16) |
+| Task 23: install, upgrade and remove of packages, a package source by hand, "backup now" and restart in the app | Operator routes of Ferrobase (G16) |
 
 A restore stays a command on the server, and the app has no way back to an earlier build (owner decisions).
 
-These functions of the old app have no new form, and **the owner has not decided yet** if they come back:
+These functions of the old app have no new form. **The owner decided on them on 2026-12-31:**
 
-| Old function | What it needs |
+| Old function | Decision |
 |---|---|
-| The description of each app, in the Apps step of the setup and in Installed apps | `ClientPackageEntry` of Ferrobase has no description |
-| One order of the apps for all people. Now each person sets only their own | A setting of the organization |
-| The owner edits the name, the icon and the description of an app | A collection of core |
-| The owner registers a package source by hand, and removes its row | Goes with Task 23 |
-| Automatic updates: the time of the next check | Ferrobase does not give it |
-| Automatic updates: the notice that they are paused, the list of blocked versions, and "Clear" | Ferrobase skips a set of versions that failed before, but it gives no list of them and no way to clear one |
-| A button that copies a backup command. Now **Show the commands** opens the help, which has no such button | A button on the code of `MarkdownRenderer` |
+| The description of each app, in the Apps step of the setup and in Installed apps | Before the switch. Waits for G188 |
+| One order of the apps for all people | Dropped. Each person sets their own order |
+| The owner edits the name, the icon and the description of an app | Dropped |
+| The owner registers a package source by hand, and removes its row | Before the switch, with the install screen (Task 23) |
+| Automatic updates: the time of the next check | Later. Waits for G189 |
+| Automatic updates: the notice that they are paused, the list of blocked versions, and "Clear" | Later. Waits for G190 |
+| A button that copies a backup command. Now **Show the commands** opens the help, which has no such button | Later, as one button on each code block of the help (`MarkdownRenderer`) |
 
 The Email step of the setup named the apps that send mail with the same settings. The `mail` lane decides if that text comes back, because its app is the one that sends.
 
