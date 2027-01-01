@@ -1047,3 +1047,78 @@ test('an image that never answers does not stop the print', async ({ page }) => 
     expect(await prints.jsonValue()).toEqual(['Before the image After the image'])
     await expect(print).toHaveCount(0)
 })
+
+const SQUARE = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
+/** An image that the script of the frame loads, and not the browser. */
+const queued = (src: string) => `<img data-surface-src="${src}" style="display: block">`
+const widthsOf = (page: Page) =>
+    documentOf(page)
+        .locator('img')
+        .evaluateAll(images => images.map(image => (image as HTMLImageElement).naturalWidth))
+
+test('the frame loads the pictures of its own attribute a few at a time, in order', async ({
+    page,
+}) => {
+    await openPage(page)
+    const asked: string[] = []
+    const waiting: (() => Promise<void>)[] = []
+    await page.context().route('**/queued-*.svg', route => {
+        asked.push(new URL(route.request().url()).pathname)
+        waiting.push(() => route.fulfill({ contentType: 'image/svg+xml', body: SQUARE }))
+    })
+    await page.getByLabel('Images at once').fill('3')
+    const names = Array.from({ length: 8 }, (_, at) => `/queued-${at}.svg`)
+    await show(page, names.map(queued).join(''))
+    for (let answered = 0; answered < names.length; answered += 1) {
+        // Never more than 3 at one time
+        await expect.poll(() => asked.length).toBe(Math.min(names.length, answered + 3))
+        await waiting[answered]?.()
+    }
+    expect(asked).toEqual(names)
+    await expect.poll(() => widthsOf(page)).toEqual(names.map(() => 10))
+    // The document follows the pictures
+    await expect(frameOf(page)).toHaveCSS('height', '80px')
+})
+
+test('the frame asks again for a picture that fails, and ends', async ({ page }) => {
+    await openPage(page)
+    const count = { late: 0, dead: 0 }
+    await page.context().route('**/late.svg', route => {
+        count.late += 1
+        return count.late < 3
+            ? route.fulfill({ status: 429 })
+            : route.fulfill({ contentType: 'image/svg+xml', body: SQUARE })
+    })
+    await page.context().route('**/dead.svg', route => {
+        count.dead += 1
+        return route.fulfill({ status: 502 })
+    })
+    await page.getByLabel('Images at once').fill('1')
+    await show(page, `${queued('/dead.svg')}${queued('/late.svg')}`)
+    // A picture that does not come gets an empty text, so no mark of a broken image stays
+    await expect(documentOf(page).locator('img').first()).toHaveAttribute('alt', '')
+    await expect.poll(() => widthsOf(page)).toEqual([0, 10])
+    expect(count).toEqual({ late: 3, dead: 5 })
+})
+
+test('with no number for its pictures, the frame does not read the attribute', async ({ page }) => {
+    await openPage(page)
+    let asked = 0
+    await page.context().route('**/queued.svg', route => {
+        asked += 1
+        return route.fulfill({ contentType: 'image/svg+xml', body: SQUARE })
+    })
+    await show(page, `${queued('/queued.svg')}<p>Text</p>`)
+    await expect(documentOf(page).getByText('Text')).toBeVisible()
+    await expect(documentOf(page).locator('img')).not.toHaveAttribute('src')
+    expect(asked).toBe(0)
+})
+
+test('the attribute of a sender loads nothing from another server', async ({ page }) => {
+    const asked = await openPage(page)
+    await page.getByLabel('Images at once').fill('4')
+    await show(page, queued(`${OUTSIDE}/pixel.png`))
+    await expect(page.getByText('Some images are not shown.')).toBeVisible()
+    await expect(documentOf(page).locator('img')).toHaveAttribute('alt', '')
+    expect(asked).toEqual([])
+})

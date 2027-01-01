@@ -12,6 +12,7 @@ export { AppErrorBoundary as ErrorBoundary } from '@tinycld/core/client/componen
 export default function RenderedHtmlPage() {
     const [html, setHtml] = useState('')
     const [css, setCss] = useState('')
+    const [imagesAtOnce, setImagesAtOnce] = useState('')
     const print = useMutation({
         mutationFn: () => printHtml(renderPrintEnvelope(html, css, 'Report <1>')),
     })
@@ -23,11 +24,21 @@ export default function RenderedHtmlPage() {
                 value={html}
                 onChange={event => setHtml(event.target.value)}
             />
+            <input
+                aria-label="Images at once"
+                value={imagesAtOnce}
+                onChange={event => setImagesAtOnce(event.target.value)}
+            />
             <Button onPress={() => print.mutate()}>
                 <ButtonText>Print</ButtonText>
             </Button>
             <Text testID="print-status">{print.status}</Text>
-            <HtmlSurface html={html} css={css} ariaLabel="Document" />
+            <HtmlSurface
+                html={html}
+                css={css}
+                ariaLabel="Document"
+                imagesAtOnce={Number(imagesAtOnce) || undefined}
+            />
         </ScrollView>
     )
 }

@@ -66,3 +66,19 @@ it('permits images of the server, and no connection and no form', () => {
 it('keeps CSS with the end of a style element in its place', () => {
     expect(pageOf('', 'a{}</style><b>')).toContain('a{}<\\/style><b>')
 })
+
+it('tells its script how many pictures load at one time, and changes nothing else', () => {
+    const plain = surfaceDocument({ html: '', css: '', origin })
+    const queued = surfaceDocument({ html: '', css: '', origin, imagesAtOnce: 4 })
+    const without = (document: { page: string; key: string }) =>
+        document.page.replaceAll(document.key, 'nonce')
+    expect(without(plain)).not.toContain('data-images-at-once')
+    expect(without(queued)).toBe(
+        without(plain).replace('<script ', '<script data-images-at-once="4" ')
+    )
+})
+
+it('gives at least one picture at a time', () => {
+    const { page } = surfaceDocument({ html: '', css: '', origin, imagesAtOnce: 0.5 })
+    expect(page).toContain('data-images-at-once="1"')
+})

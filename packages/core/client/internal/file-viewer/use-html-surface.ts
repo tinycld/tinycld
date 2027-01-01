@@ -11,6 +11,11 @@ export interface HtmlSurfaceProps {
     css: string
     /** The name of the document for a screen reader. */
     ariaLabel?: string
+    /**
+     * For a document with many pictures from one route: the frame loads the pictures that have their address in
+     * `data-surface-src`, at most this number at one time. With no number, that attribute does nothing.
+     */
+    imagesAtOnce?: number
 }
 
 /** Until the document tells its height. */
@@ -20,11 +25,11 @@ const START_SIZE = { height: 120, isCut: true }
 const LINK_PAUSE_MS = 1000
 
 /** What the surface does on web and on native. The two files differ only in the frame. */
-export function useHtmlSurface({ html, css }: HtmlSurfaceProps, lang?: string) {
+export function useHtmlSurface({ html, css, imagesAtOnce }: HtmlSurfaceProps, lang?: string) {
     const origin = useServerAddress() ?? ''
     const { page, key } = useMemo(
-        () => surfaceDocument({ html, css, origin, lang }),
-        [html, css, origin, lang]
+        () => surfaceDocument({ html, css, origin, lang, imagesAtOnce }),
+        [html, css, origin, lang, imagesAtOnce]
     )
     const [size, setSize] = useState({ page, ...START_SIZE })
     // Not the size of the last document: one that follows the height of the frame would start from it
