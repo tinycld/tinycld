@@ -179,6 +179,9 @@ export interface TriggerParts {
      * as one with `runId`, and write data that a second call does not change. After the last attempt, the notice is lost.
      * A run that the server refused, or that it ended after 30 days with no end, makes no notice. So a missing notice
      * does not say that there was no run.
+     *
+     * A run that ends because the owner of the rule lost the right to it does make a notice, also with the record. So
+     * give the owner no value of the record from here.
      */
     onRun?(outcome: RunOutcome, ctx: ReadContext): void | Promise<void>
 }
