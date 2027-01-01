@@ -9,6 +9,7 @@ export default defineManifest({
     // An icon that no feature has: a spec then knows that the rail got it from this manifest
     client: {
         nav: { label: 'Shortcut Stub', icon: 'lightbulb', order: 999 },
+        publicRoutes: 'public-routes',
         slots: {
             'core.eventSources': 'client/event-sources',
             'core.mailSenders': 'client/mail-sender',

@@ -358,7 +358,7 @@ test('two persons change a person at once, and the note names the other one', as
     const row = await addCrew(page)
     await createWidget(page)
 
-    const second = await signInAsCollaborator(page, { startAt: '/formsstub' })
+    const second = await signInAsCollaborator(page, { startAt: '/a/formsstub' })
     const other = second.page
     await openWidget(page, name)
     await openWidget(other, name)

@@ -1,4 +1,4 @@
-// Settings → Forms with the hosts of a package: `formsstub` has the hosts Widget and Order, and its page is `/formsstub`.
+// Settings → Forms with the hosts of a package: `formsstub` has the hosts Widget and Order, and its page is `/a/formsstub`.
 import type { Page } from '@playwright/test'
 import { changeAnswers } from './changed-answers'
 import { createOrder, openOrder, startOrder, uniqueRecord } from './forms-helpers'

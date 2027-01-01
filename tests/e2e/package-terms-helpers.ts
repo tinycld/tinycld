@@ -8,7 +8,7 @@ export const TERMS_STUB = {
     label: 'Terms Stub',
     version: '1',
     sentence: 'You agree to feed the stub once a day.',
-    path: '/termsstub',
+    path: '/a/termsstub',
     settingsPath: '/a/settings/termsstub/general',
     settingsLink: 'settings-org-termsstub-general',
     helpTopic: 'Terms stub topic',

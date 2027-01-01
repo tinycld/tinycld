@@ -1,6 +1,6 @@
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
-import { packageHref } from '@tinycld/core/client/lib/org-routes'
+import { packagePublicHref } from '@tinycld/core/client/lib/org-routes'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Text, View } from 'react-native'
 
@@ -42,7 +42,7 @@ export default function Landing() {
                 }}
             />
             <Text testID="sharestub-link" className="text-foreground">
-                {share.data ? `${packageHref('sharestub')}/share/${share.data.token}` : ''}
+                {share.data ? `${packagePublicHref('sharestub')}/share/${share.data.token}` : ''}
             </Text>
             <ChangeButton label="Close the link" onPress={() => change.mutate('close')} />
             <ChangeButton label="End the link" onPress={() => change.mutate('end')} />
