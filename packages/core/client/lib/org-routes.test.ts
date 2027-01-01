@@ -6,20 +6,31 @@ import {
     isPublicPath,
     isSetupStepPath,
     packageHref,
+    packageOfAppRoute,
+    packagePublicHref,
     packageReturnHref,
+    pathOfRoute,
     useOrgHref,
 } from '@tinycld/core/client/lib/org-routes'
 import { describe, expect, it, vi } from 'vitest'
 
-// The two forms of a mount: the one that the build gives today, and the one below the prefix of the app
+// A mount outside the prefix of the app too: the helpers read what the build gives, and assume no form
 vi.mock('ferrobase:packages', () => ({
     packages: [
-        { name: 'gizmos', mount: '/gizmos' },
-        { name: 'cogs', mount: '/a/cogs' },
-        { name: 'cogs-extra', mount: '/a/cogs/extra' },
-        { name: 'pageless', mount: null },
+        { name: 'gizmos', mount: '/gizmos', publicMount: '/p/gizmos' },
+        { name: 'cogs', mount: '/a/cogs', publicMount: null },
+        { name: 'cogs-extra', mount: '/a/cogs/extra', publicMount: null },
+        { name: 'pageless', mount: null, publicMount: null },
     ],
 }))
+
+describe('packagePublicHref', () => {
+    it('gives the public mount, and refuses a package with no public page', () => {
+        expect(packagePublicHref('gizmos')).toBe('/p/gizmos')
+        expect(() => packagePublicHref('cogs')).toThrow('"cogs"')
+        expect(() => packagePublicHref('sprockets')).toThrow('"sprockets"')
+    })
+})
 
 describe('appHref', () => {
     it('prefixes a path', () => {
@@ -132,6 +143,36 @@ describe('isPublicPath', () => {
         for (const path of ['/', '/a', '/a/settings', '/a/setup/next', '/a/connected', '/people']) {
             expect(isPublicPath(path)).toBe(false)
         }
+    })
+})
+
+describe('pathOfRoute', () => {
+    it.each([
+        ['a/(app)', '/a'],
+        ['a/connect', '/a/connect'],
+        ['a/setup/index', '/a/setup'],
+        ['a/setup/[step]', '/a/setup/[step]'],
+        ['p/gizmos/share/[token]', '/p/gizmos/share/[token]'],
+        ['index', '/'],
+        ['+not-found', '/+not-found'],
+    ])('gives the path of the route %s', (name, path) => {
+        expect(pathOfRoute(name)).toBe(path)
+    })
+
+    it('tells the public routes from the private ones', () => {
+        expect(isPublicPath(pathOfRoute('p/gizmos/open'))).toBe(true)
+        expect(isPublicPath(pathOfRoute('a/setup/index'))).toBe(true)
+        expect(isPublicPath(pathOfRoute('a/setup/[step]'))).toBe(false)
+        expect(isPublicPath(pathOfRoute('a/(app)'))).toBe(false)
+    })
+})
+
+describe('packageOfAppRoute', () => {
+    it('finds the package of a route below a/(app), and none for a page of the app', () => {
+        expect(packageOfAppRoute('cogs/[id]')).toBe('cogs')
+        expect(packageOfAppRoute('cogs')).toBe('cogs')
+        expect(packageOfAppRoute('settings')).toBeNull()
+        expect(packageOfAppRoute('index')).toBeNull()
     })
 })
 

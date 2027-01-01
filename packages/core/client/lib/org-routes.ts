@@ -29,6 +29,21 @@ const PUBLIC_PAGES: readonly string[] = [
 export const isPublicPath = (pathname: string): boolean =>
     pathname.startsWith('/p/') || PUBLIC_PAGES.includes(pathname)
 
+/**
+ * The path of a route of a navigator, by its name: a group and a last `index` are no part of it. A dynamic part stays
+ * as its name (`[id]`).
+ */
+export function pathOfRoute(name: string): string {
+    const parts = name.split('/').filter(part => part !== '' && !part.startsWith('('))
+    if (parts.at(-1) === 'index') parts.pop()
+    return `/${parts.join('/')}`
+}
+
+/** The name of the package of a route of the navigator of `a/(app)`, or null for a page of the app. */
+export function packageOfAppRoute(name: string): string | null {
+    return activePackageFromPathname(pathOfRoute(`a/(app)/${name}`))
+}
+
 /** True for a step of the setup. It needs a user, but it has no rail. The page of the setup token is `/a/setup` itself. */
 export const isSetupStepPath = (pathname: string): boolean =>
     pathname.startsWith(`${APP_PREFIX}/setup/`)
@@ -40,6 +55,13 @@ export const isSetupStepPath = (pathname: string): boolean =>
 export function packageHref(name: string): string {
     const mount = packages.find(entry => entry.name === name)?.mount
     if (!mount) throw new Error(`the package "${name}" is not installed or has no page`)
+    return mount
+}
+
+/** Where the public pages of an installed package are: they open with no session. Make a share link with this. */
+export function packagePublicHref(name: string): string {
+    const mount = packages.find(entry => entry.name === name)?.publicMount
+    if (!mount) throw new Error(`the package "${name}" is not installed or has no public page`)
     return mount
 }
 

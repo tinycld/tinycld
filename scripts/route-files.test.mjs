@@ -9,6 +9,7 @@ const BOUNDARY =
     /^export \{ AppErrorBoundary as ErrorBoundary \} from '@tinycld\/core\/client\/components\/AppErrorBoundary'$/m
 
 const ROOT_LAYOUT = 'app/_layout.tsx'
+const PAGES = 'packages/core/client/internal/components/pages'
 const read = file => readFileSync(resolve(APP_DIR, file), 'utf8')
 
 test('each route file exports the error boundary of the app', () => {
@@ -16,7 +17,9 @@ test('each route file exports the error boundary of the app', () => {
     const routes = [
         'app/**/*.tsx',
         'packages/*/routes/**/*.tsx',
+        'packages/*/public-routes/**/*.tsx',
         'tests/fixtures/packages/*/routes/**/*.tsx',
+        'tests/fixtures/packages/*/public-routes/**/*.tsx',
     ]
     const files = globSync(routes, { cwd: APP_DIR })
         // `prove-imports` makes this one, and removes it
@@ -27,15 +30,15 @@ test('each route file exports the error boundary of the app', () => {
 })
 
 test('the root layout has the boundary as a component, because One uses no export of it', () => {
-    const source = read(ROOT_LAYOUT)
     // Inside the navigator: outside it, an error would unmount the navigator, which then loses the address
-    assert.match(source, /<Navigator>\s*<FrameErrorBoundary>\s*<Page \/>/)
-    assert.doesNotMatch(source, /as ErrorBoundary/)
+    assert.match(read(`${PAGES}/RootPages.tsx`), /<Navigator>\s*<FrameErrorBoundary>\s*<Page \/>/)
+    assert.match(read(`${PAGES}/RootPages.native.tsx`), /<FrameErrorBoundary>\{page\}</)
+    assert.doesNotMatch(read(ROOT_LAYOUT), /as ErrorBoundary/)
 })
 
 test('the root layout has the navigator in the part that hides behind an overlay', () => {
     // `front-layer.test.ts` tests the part itself, in an app without the root layout
-    assert.match(read(ROOT_LAYOUT), /<FrameLayer>\s*<Navigator>.*<\/Navigator>\s*<\/FrameLayer>/s)
+    assert.match(read(ROOT_LAYOUT), /<FrameLayer>\s*<RootPages \/>\s*<\/FrameLayer>/)
 })
 
 test('the late link of the root layout is in no boundary', () => {
@@ -44,6 +47,6 @@ test('the late link of the root layout is in no boundary', () => {
     const [before] = source.split('<LateLink />')
     const count = pattern => before.match(pattern)?.length ?? 0
     // An error would unmount it, and the app takes that as the end of the root
-    assert.ok(count(/<\w*ErrorBoundary\b/g) > 0)
+    assert.ok(source.includes('<RootErrorBoundary'))
     assert.equal(count(/<\w*ErrorBoundary\b/g), count(/<\/\w*ErrorBoundary>/g))
 })

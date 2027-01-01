@@ -60,7 +60,7 @@ for (const [name, file] of [
         // the address is the subject: the older press must not set its own, also by a replace, which adds no move
         await expect(page).toHaveURL(/\/shortcutstub$/)
         // One move, so the title and the open layers change one time
-        expect(await moves()).toEqual(['/shortcutstub'])
+        expect(await moves()).toEqual(['/a/shortcutstub'])
     })
 }
 
@@ -163,7 +163,7 @@ test('a file that is gone opens no document after a newer press', async ({ page 
     await navigateToPackage(page, 'shortcutstub')
     await held.release()
     await expect(packageScreen(page, 'shortcutstub')).toBeVisible()
-    expect(await moves()).toEqual(['/shortcutstub'])
+    expect(await moves()).toEqual(['/a/shortcutstub'])
 })
 
 test('the guard of a draft asks after the file came', async ({ page }) => {

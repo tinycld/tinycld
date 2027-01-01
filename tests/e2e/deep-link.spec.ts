@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test'
 import { expect, test } from './harness/test'
 import { appShell, login, PHONE } from './helpers'
 
@@ -50,5 +51,44 @@ for (const viewport of [{ width: 1280, height: 720 }, PHONE]) {
             await expect(page.getByText('This link is no longer valid')).toBeVisible()
             await expect(page.getByTestId('identifier')).toHaveCount(0)
         })
+
+        test('the page of a package is below /a, inside the frame', async ({ page }) => {
+            await login(page)
+            await page.goto('/a/shortcutstub')
+            await expect(page.getByTestId('shortcutstub-landing')).toBeVisible()
+            await expect(appShell(page)).toBeVisible()
+        })
+
+        test('the page of a package asks a visitor with no session to sign in', async ({
+            page,
+        }) => {
+            await page.goto('/a/shortcutstub')
+            await expect(page.getByTestId('identifier')).toBeVisible()
+            await expect(page.getByTestId('shortcutstub-landing')).toHaveCount(0)
+        })
+
+        for (const who of ['nobody', 'a signed-in user']) {
+            test(`a public page of a package opens for ${who} with no frame and no user`, async ({
+                page,
+            }) => {
+                if (who !== 'nobody') await login(page)
+                // A tab of its own, with the session of the browser: the app in the first tab still sends requests
+                const tab = await page.context().newPage()
+                const asked: Request[] = []
+                tab.on('request', request => asked.push(request))
+                await tab.goto('/p/shortcutstub/open')
+                await expect(tab.getByTestId('shortcutstub-open')).toBeVisible()
+                await expect(appShell(tab)).toHaveCount(0)
+                await expect(tab.getByTestId('identifier')).toHaveCount(0)
+                expect(new URL(tab.url()).pathname).toBe('/p/shortcutstub/open')
+                const asUser = asked.filter(request => request.headers().authorization)
+                expect(asUser.map(request => request.url())).toEqual([])
+                // The tab has the session that the case is about
+                if (who !== 'nobody') {
+                    await tab.goto('/a/shortcutstub')
+                    await expect(appShell(tab)).toBeVisible()
+                }
+            })
+        }
     })
 }

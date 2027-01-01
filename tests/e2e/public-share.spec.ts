@@ -1,9 +1,8 @@
-// The public page of a share link, with the fixture package `sharestub`. Until a package can have a public page (G33), its
-// page is behind the sign-in: the visitor here is another member, who cannot read the document. The page asks with no
-// sign-in, so all that it shows comes from the link. The server has its tests in `packages/core/server/sharing/`.
+// The public page of a share link, with the fixture package `sharestub`. The visitor has no session, so all that the page
+// shows comes from the link. The server has its tests in `packages/core/server/sharing/`.
 import type { Download, Page, Request } from '@playwright/test'
 import { expect, test } from './harness/test'
-import { layoutSizeOf, login, navigateToPackage, PHONE, signInAsCollaborator } from './helpers'
+import { layoutSizeOf, login, navigateToPackage, PHONE } from './helpers'
 import { drawPicture } from './pictures'
 
 const STUB = 'sharestub'
@@ -18,8 +17,16 @@ interface SharedFile {
 async function shareFile(owner: Page, file: SharedFile): Promise<string> {
     await owner.getByLabel('File to share').setInputFiles(file)
     const link = owner.getByTestId('sharestub-link')
-    await expect(link).toHaveText(/^\/sharestub\/share\/[A-Za-z0-9]{64}$/)
+    await expect(link).toHaveText(/^\/p\/sharestub\/share\/[A-Za-z0-9]{64}$/)
     return (await link.textContent()) ?? ''
+}
+
+/** A browser of its own that nobody signed in with. */
+async function openAsNobody(page: Page) {
+    const browser = page.context().browser()
+    if (browser === null) throw new Error('the page has no browser that can open a second context')
+    const context = await browser.newContext()
+    return { page: await context.newPage(), close: () => context.close() }
 }
 
 /** The page of the owner, and the one of a visitor who opens the link of the file. */
@@ -27,7 +34,7 @@ async function openShare(page: Page, file: SharedFile, viewport?: typeof PHONE) 
     await login(page)
     await navigateToPackage(page, STUB)
     const path = await shareFile(page, file)
-    const { page: visitor, close } = await signInAsCollaborator(page)
+    const { page: visitor, close } = await openAsNobody(page)
     if (viewport) await visitor.setViewportSize(viewport)
     const requests: Request[] = []
     visitor.on('request', request => requests.push(request))
@@ -152,9 +159,8 @@ for (const [change, title] of [
 
 // full load: a typed address of a public page
 test('a token that nobody made has the page of a link that is gone', async ({ page }) => {
-    await login(page)
     for (const token of ['x'.repeat(64), 'short']) {
-        await page.goto(`/sharestub/share/${token}`)
+        await page.goto(`/p/sharestub/share/${token}`)
         await expect(heading(page, 'Link not found')).toBeVisible()
     }
 })
