@@ -10,6 +10,8 @@ describe('loopHeader', () => {
         ['https://xn--bcher-kva.example.test/', 'xn--bcher-kva.example.test'],
         // A server that runs has a public URL, so no test server can show this one
         [null, 'unknown'],
+        // `mail.send` refuses a longer value, and with it the mail
+        [`http://${'a'.repeat(260)}.test/`, 'unknown'],
     ])('of %s', (url, value) => {
         expect(loopHeader(url)).toEqual({ name: 'X-TinyCld-Loop', value })
     })
