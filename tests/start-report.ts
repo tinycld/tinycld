@@ -1,6 +1,6 @@
-// A start of a test server that fails, or that is not ready at its limit, says what the server wrote and when. The
-// harness of Ferrobase (`@ferrobase/client/testing`) has no limit for a start, and keeps the output only to itself: it
-// shows it when the process ends, and not when a limit of the caller ends the wait first.
+// A start of a test server that is not ready at its limit says what the server wrote and when. The harness of Ferrobase
+// (`@ferrobase/client/testing`) has no limit for a start, and keeps the output only to itself: it shows it when the
+// process ends, and not when a limit of the caller ends the wait first. A start that fails keeps the error of the harness.
 //
 // A report goes to a log. So it has no stdout (the ready line has tokens) and no free text of a line, which can have the
 // text of a user: of a log line only its level, module and code, and of a fault line only its kind and place.
@@ -35,12 +35,11 @@ function reportLine(line: string): string {
     return kind ? `${kind}: (text left out)` : '(line left out)'
 }
 
-/** The process that `start` spawns before its first wait, with what it writes to stderr and how it ends. */
+/** The process that `start` spawns before its first wait, with what it writes to stderr. */
 function watch(start: () => void, since: () => number) {
     const seen = {
         lines: [] as string[],
         spawnedAt: undefined as number | undefined,
-        ended: '',
         child: undefined as ChildProcess | undefined,
     }
     const { lines } = seen
@@ -68,9 +67,8 @@ function watch(start: () => void, since: () => number) {
         rest = parts.pop() ?? ''
         parts.filter(Boolean).forEach(add)
     })
-    child.once('close', (code, signal) => {
+    child.once('close', () => {
         if (rest) add(rest)
-        seen.ended = `(code ${code}, signal ${signal})`
     })
     return seen
 }
@@ -101,10 +99,10 @@ export function startWithReport<Server extends { stop(): Promise<unknown> }>(
         started = start()
     }, since)
 
-    const report = (what: string) =>
+    const report = () =>
         new Error(
             [
-                what,
+                `the test server was not ready after ${limitMs} ms`,
                 ...Object.entries(steps).map(([step, ms]) => `${step} took ${ms} ms`),
                 seen.spawnedAt === undefined ? 'spawn: not seen' : `spawn at +${seen.spawnedAt} ms`,
                 'ready line: none',
@@ -118,7 +116,7 @@ export function startWithReport<Server extends { stop(): Promise<unknown> }>(
         const limit = setTimeout(() => {
             isOver = true
             if (seen.child) end(seen.child)
-            reject(report(`the test server was not ready after ${limitMs} ms`))
+            reject(report())
         }, limitMs)
         started?.then(
             server => {
@@ -127,14 +125,10 @@ export function startWithReport<Server extends { stop(): Promise<unknown> }>(
                 if (isOver) return void server.stop()
                 resolve(server)
             },
+            // As it is: a test reads the reason of a failed start from it
             (error: Error) => {
                 clearTimeout(limit)
-                // The message of the harness has the raw output after its first `: `
-                const [first = ''] = error.message.split(': ')
-                const ended = seen.ended
-                    ? `the test server ended before it was ready ${seen.ended}`
-                    : `the test server did not start: ${clean(first)}`
-                reject(report(ended))
+                reject(error)
             }
         )
     })

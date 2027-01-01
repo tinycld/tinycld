@@ -71,8 +71,18 @@ test('a server that does not get ready gives its output and its steps, and stops
     await untilPasses(() => expect(() => process.kill(pid, 0)).toThrow())
 })
 
-test('a server that ends before it is ready says how it ended', async () => {
-    const report = await failureOf(fakeServer('ends', 'process.exitCode = 3'), 20_000)
-    expect(report).toContain('the test server ended before it was ready (code 3, signal null)')
-    expectCleanReport(report)
+// A test reads the reason of a failed start from this error, such as a setting that the server refuses
+test('a server that ends before it is ready keeps the error of `startServer`', async () => {
+    const binary = fakeServer('ends', 'process.exitCode = 3')
+    const start = () => startServer({ app: directory, binary })
+    const errorOf = (started: Promise<unknown>) =>
+        started.then(
+            () => new Error('started'),
+            (error: Error) => error
+        )
+    const plain = await errorOf(start())
+    const error = await errorOf(startWithReport(start, { limitMs: 20_000 }))
+    expect(plain.message).toContain('before it was ready (code 3')
+    expect(error.message).toBe(plain.message)
+    expect(error.constructor).toBe(plain.constructor)
 })
