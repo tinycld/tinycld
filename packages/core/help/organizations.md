@@ -48,7 +48,8 @@ new link** and send it. The new link gives the new role.
 Choose the person in the list, then go to **Access to apps**. For each app, choose
 one of these:
 
-- **Default**: the role decides. A member has full access, and a guest has none.
+- **Default**: the role decides. A member has full access. A guest changes no
+  data of the app, but can still read records that are shared with them.
 - **Full**: the person uses the app and changes its data.
 - **Read-only**: the person sees the data and does not change it.
 - **None**: the person has no access.
