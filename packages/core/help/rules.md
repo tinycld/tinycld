@@ -88,7 +88,7 @@ Only an owner or an admin sees the runs of a rule of the organization.
 
 Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
 
-The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use more than the history shows.
+The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use more than the history shows. While you have no access to an app, the history of your personal rules does not show the runs of that app, also the older ones.
 
 When a text of an item is very long, an action reads it from the item when it runs. If the item was changed or deleted before that, or you may not see it now, the action uses only the start of the text, with **…** at the end.
 

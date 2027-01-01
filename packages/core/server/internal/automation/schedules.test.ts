@@ -261,6 +261,7 @@ describe('the job with a fake database', () => {
     function fake(rules: ReturnType<typeof due>[]) {
         const tx = {
             get: async (_: string, id: string) => rules.find(rule => rule.id === id),
+            find: async () => [],
             update: vi.fn(),
             create: async () => {
                 throw new Error('no run')

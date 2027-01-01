@@ -68,6 +68,7 @@ import {
 import {
     JOB_TIME,
     MAX_RUNS,
+    packageOfTrigger,
     type Rule,
     STEP_JOB,
     type StepPayload,
@@ -436,6 +437,7 @@ async function dispatchChange(
         for (const { rule, run } of runs) {
             const row = await tx.create('core/rule_runs', {
                 rule: rule.id,
+                trigger_pkg: packageOfTrigger(trigger.ref),
                 fired_at: Date.now(),
                 results: [],
                 collection,

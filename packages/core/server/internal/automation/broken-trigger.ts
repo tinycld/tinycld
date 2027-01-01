@@ -132,7 +132,8 @@ async function writeRow(
     await db.transaction(
         async tx => {
             if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) return
-            await createFailedRun(tx, rule.id, change, firedAt, NOT_KNOWN)
+            const of = { ruleId: rule.id, triggerRef: trigger.ref }
+            await createFailedRun(tx, of, change, firedAt, NOT_KNOWN)
         },
         { key: `broken-trigger-of-${rule.id}` }
     )

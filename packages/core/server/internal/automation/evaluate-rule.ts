@@ -418,5 +418,7 @@ export const evaluatedValues = ({ matched, error, summary, plan }: Evaluated) =>
     error,
     trigger_summary: summary,
     run_plan: plan,
+    // `summary` and `plan` are the only places of an evaluation with values of a record: an error is a fixed text
+    is_blank: plan === null && Object.keys(summary).length === 0,
     finished_at: plan === null ? Date.now() : null,
 })

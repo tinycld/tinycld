@@ -16,7 +16,7 @@ import {
     nameOfRule,
     type RuleHead,
 } from '@tinycld/core/server/internal/automation/rule-reads'
-import type { Rule } from '@tinycld/core/server/internal/automation/runs'
+import { packageOfRule, type Rule } from '@tinycld/core/server/internal/automation/runs'
 
 export const TOO_LARGE_JOB = 'automation-too-large'
 export const TOO_LARGE_ATTEMPTS = 5
@@ -126,6 +126,7 @@ export async function turnOff(
             }
             const run = await tx.create('core/rule_runs', {
                 rule: ruleId,
+                trigger_pkg: await packageOfRule(tx, ruleId),
                 fired_at: Date.now(),
                 results: [],
                 // Not the record of the event: nothing says here if the owner may hear of it

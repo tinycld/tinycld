@@ -20,6 +20,8 @@ import type { EngineServer } from '@tinycld/core/server/internal/automation/on-c
 import { ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import { headOf } from '@tinycld/core/server/internal/automation/rule-reads'
 import {
+    packageOfRule,
+    packageOfTrigger,
     RULE_OFF,
     type Rule,
     type Run,
@@ -68,6 +70,7 @@ export async function requestRun(
 ): Promise<string> {
     const { id } = await tx.create('core/rule_runs', {
         rule: ruleId,
+        trigger_pkg: await packageOfRule(tx, ruleId),
         fired_at: Date.now(),
         results: [],
         collection: record?.collection ?? null,
@@ -232,7 +235,10 @@ export async function startRequested(
             // The rule can go away with its runs at each moment
             const now = await tx.get('core/rule_runs', runId)
             if (!now || now.finished_at !== null || now.run_plan !== null) return
-            await tx.update('core/rule_runs', runId, evaluatedValues(evaluated))
+            // The rule can have another trigger since the call, and the values are of this one
+            const trigger_pkg = packageOfTrigger(rule.trigger_ref)
+            const values = { ...evaluatedValues(evaluated), trigger_pkg }
+            await tx.update('core/rule_runs', runId, values)
             await countFailedEvaluation(tx, rule.id, evaluated, server)
             const step: StepPayload = { runIds: [runId], action: 0 }
             if (evaluated.plan !== null) await server.jobs.enqueue(STEP_JOB, step)
