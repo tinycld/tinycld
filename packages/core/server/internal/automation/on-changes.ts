@@ -111,6 +111,8 @@ export interface DispatchPayload {
 export interface Mark {
     ruleId: string
     depth: number
+    /** The user that the write acted as. The audit log names this user. */
+    owner?: string
 }
 
 export function eventsOf({ changes, facts }: Pick<DispatchPayload, 'changes' | 'facts'>) {
@@ -293,14 +295,18 @@ async function storedMarks(
  * The marks of the changes, by the id of the record. A mark counts only for the change that has its version: an earlier
  * write ends below it, and a later one starts from it.
  */
-async function marksOf(collection: string, changes: readonly Change[], kv: EngineServer['kv']) {
+export async function marksOf(
+    collection: string,
+    changes: readonly Omit<Change, 'operation'>[],
+    kv: EngineServer['kv']
+) {
     const stored = await storedMarks(collection, changes, kv)
     const marks = new Map<string, Mark>()
     if (stored.size === 0) return marks
-    for (const { operation, id, old, record } of changes) {
+    for (const { id, old, record } of changes) {
         // An action writes as a user, who can neither make nor delete a user. The marks of `users` stay for days, so
         // the open range of a create or a delete would find one of another write.
-        if (collection === COLLECTION_OF_SIGN_IN && operation !== 'update') continue
+        if (collection === COLLECTION_OF_SIGN_IN && (old === null || record === null)) continue
         const from = versionOf(old, 0)
         // A deleted record has no version
         const to = versionOf(record, Number.POSITIVE_INFINITY)
