@@ -488,7 +488,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.packageKey` (see "The key of a package"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -575,6 +575,32 @@ const address = (await addresses[0]?.load())?.default // IssueAddress | undefine
 | `slot_entry_missing` | The path of the entry has no file |
 | `slot_type_missing` | The path of the type has no file |
 | `does not satisfy the expected type` of `tsc`, in `ferrobase-slots.ts` | The default export has the wrong type |
+
+## The key of a package
+
+The keys `t` then a letter open a package. The old app had the letter in `nav.shortcut`. A manifest of Ferrobase has no such field, so a package gives it in the slot `core.packageKey`. For a package `widgets` with the keys `t w`:
+
+```ts
+// manifest.ts
+peerVersions: { ferrobase: '>=0.0.1 <1', core: '>=1.0.0 <2' },
+client: {
+    nav: { label: 'Widgets', icon: 'box', order: 50 },
+    slots: { 'core.packageKey': 'client/package-key' },
+},
+```
+
+```ts
+// client/package-key.ts
+import type { PackageKey } from '@tinycld/core/client/lib/shortcuts/package-key'
+
+export default { letter: 'w' } satisfies PackageKey
+```
+
+- The letter is the one of the old `nav.shortcut`. It is one small letter, `a` to `z`.
+- The help list shows it as "Go to Widgets", with the label of the `nav`, in the group "Navigation". It opens the start page of the package.
+- A package needs a `nav` and a page. A user who cannot open the package has no key.
+- When two packages give one letter, the first one in the order of the `nav` has it. The log has one line, `core.package-key`. A wrong letter or an entry that does not load gives one line, `core.slot`.
+- A package does not use `t` as the first key of an own shortcut.
 
 ## Setup step
 
@@ -5500,7 +5526,6 @@ Work that is decided but not done. The PR that closes an item removes it here.
 | The dark layer behind a sheet does not cover the status bar. In light, a white strip stays at the top. Seen on iOS with the terms, More, "Frame your logo" and "Remove server?". `WorkspaceLayout.tsx` has the top inset outside of the host of the sheets. Lane 1a left it as it is for now, because the tab bar does not get dark either: see "Faults" in `docs/v1/native-trial.md` | Open: the lane of the shell |
 | Must the automatic work of a package stop while its terms are not accepted: its rules, its data to an AI provider, its webhook sources? Today it runs. The owner decision of 2026-11-23 does not name this work | The owner answers |
 | **Two admins can lose a change in the builder of the automation rules.** The same is true for one user on two devices. The builder takes the rule as it was at the opening (`use-rule-session.ts`, `use-rule-draft.ts`), and a save writes the whole draft over the stored rule (`use-rule-mutations.ts`). So a save puts back the old value of each field that another person changed since then, with no word. `useLiveForm` is for a flat form, and the builder is not one. The list of labels of the classifier (`use-taxonomy-form.ts`) is not one either, and has its own rule | Lane 1d |
-| The keys `t <letter>` that open a package. The old manifest gave the letter in `nav.shortcut`, and a manifest of Ferrobase has no such field. So v1 has no key to open a package, and the case is not in `tests/e2e/keyboard-shortcuts.spec.ts`. A client slot of data of core can give the letter | Open: the owner decides |
 | `NumberInput` does not read a number in the grouping of India: "12,34,567.5" shows an error (ruling 29). "1,234,567.5" works there | When a user needs it |
 | "Back" from the page of the servers on native. Today the "Back" control and the system back of Android go to the landing page, not to the page before. The back swipe of iOS on `/a/connect` does nothing. Web returns to the page before | The PR that raises the pin to a commit with G33. See "Next pin raise" in `FERROBASE-GAPS.md` |
 | `MarkdownRenderer` on Android, and on both platforms what changed after its native run. The rows to check are in "Markdown" in `docs/v1/native-trial.md` | The next native run on Android |

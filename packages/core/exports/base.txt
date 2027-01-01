@@ -80,6 +80,7 @@
 @tinycld/core/client/lib/shortcuts/help-list
 @tinycld/core/client/lib/shortcuts/keys
 @tinycld/core/client/lib/shortcuts/matcher
+@tinycld/core/client/lib/shortcuts/package-key
 @tinycld/core/client/lib/shortcuts/registry
 @tinycld/core/client/lib/shortcuts/scopes
 @tinycld/core/client/lib/shortcuts/types

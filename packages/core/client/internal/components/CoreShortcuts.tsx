@@ -1,3 +1,4 @@
+import { usePackageKeyShortcuts } from '@tinycld/core/client/internal/lib/shortcuts/use-package-key-shortcuts'
 import {
     type Shortcut,
     useRegisterShortcuts,
@@ -19,5 +20,11 @@ const SHORTCUTS: Shortcut[] = [
 /** The shortcuts of the app itself. The root layout mounts them one time. */
 export function CoreShortcuts() {
     useRegisterShortcuts(SHORTCUTS)
+    return null
+}
+
+/** The keys that open a package. The frame of a signed-in user mounts them: they follow what that user can open. */
+export function PackageShortcuts() {
+    usePackageKeyShortcuts()
     return null
 }
