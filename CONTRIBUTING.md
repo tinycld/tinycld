@@ -53,7 +53,7 @@ Plugins also hold rules of the app. The message of each says what to use.
 
 **File names:** components `CustomerList.tsx`, hook files `use-thing.ts`, other modules in kebab-case. The rule `useFilenamingConvention` of Biome refuses a name that is neither kebab-case nor PascalCase. It does not see a hook file with a PascalCase name.
 
-`scripts/gap-numbers.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a comment with "interim" and no gap number, and a gap number with no row in `FERROBASE-GAPS.md`.
+`scripts/gap-numbers.mjs` (a step of `pnpm run check`, also with `--package`) refuses, in core and in each feature: a comment with "interim" and no gap number, and a gap number with no file in `docs/v1/gaps/`, and a gap file with a wrong front matter. "Gap files" in `FERROBASE-GAPS.md` has the format.
 
 `scripts/spec-rules.mjs` (a step of `pnpm run check`, also with `--package`) refuses in a spec and its helpers what needs a reason in a comment, which a plugin cannot read. Write the comment above the statement, or above a statement that holds it:
 

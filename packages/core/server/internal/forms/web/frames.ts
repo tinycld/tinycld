@@ -1,4 +1,4 @@
-// Which sites may show the public page of a form in a frame (docs/v1/gaps/g11.md). The path of this pattern shows only
+// Which sites may show the public page of a form in a frame (docs/v1/briefs/g11.md). The path of this pattern shows only
 // the form, with no link into the app and no use of a session, so that a frame gives a site nothing but the form.
 import { isAllowedFrameOrigin, pages, type ReadDb } from 'ferrobase:server'
 import { TOKEN_SHAPE } from '@tinycld/core/server/internal/forms/web/publications'

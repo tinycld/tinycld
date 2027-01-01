@@ -1,4 +1,4 @@
-// The public page of a published form. It can be in a frame of another site (docs/v1/gaps/g11.md): it has no link into
+// The public page of a published form. It can be in a frame of another site (docs/v1/briefs/g11.md): it has no link into
 // the app and no sign-in, it uses no session, and it reads only the public routes of its form.
 import { ContentHeading } from '@tinycld/core/client/components/ContentHeading'
 import { DocumentTitle } from '@tinycld/core/client/components/DocumentTitle'
