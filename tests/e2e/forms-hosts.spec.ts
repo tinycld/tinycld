@@ -211,7 +211,7 @@ test('a record type whose file does not come says so, and loads at the next try'
     await expect(page.getByTestId('form-not-found')).toHaveCount(0)
 
     isBlocked = false
-    await page.getByText('Try again', { exact: true }).click()
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
     await expect(page.getByTestId('form-editor')).toBeVisible()
 })
 

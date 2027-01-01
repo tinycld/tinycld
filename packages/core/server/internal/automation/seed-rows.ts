@@ -49,6 +49,7 @@ export async function seedAutomation(ctx: SeedContext) {
         await ctx.put('core/rule_runs', {
             id: ctx.id(`automation-run-${key}`),
             rule: id,
+            trigger_pkg: 'core',
             fired_at: ctx.clock.at('-1d'),
             matched: true,
             trigger_summary: {},
