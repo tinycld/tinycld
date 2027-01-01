@@ -109,6 +109,7 @@
 @tinycld/core/client/lib/use-scroll-shadow
 @tinycld/core/client/lib/use-touch-target
 @tinycld/core/client/lib/use-url
+@tinycld/core/client/lib/use-next-page-wait
 @tinycld/core/client/lib/use-url-state-sync
 @tinycld/core/client/lib/use-user-preference
 @tinycld/core/client/lib/use-users

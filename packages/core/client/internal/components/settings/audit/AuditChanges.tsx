@@ -26,6 +26,7 @@ import {
 import { AUDIT_PAGE_SIZE } from '@tinycld/core/client/lib/audit-log-page'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { useDebouncedValue } from '@tinycld/core/client/lib/use-debounced-value'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { type ComponentRef, type ReactElement, useRef, useState } from 'react'
 import { View } from 'react-native'
@@ -196,6 +197,7 @@ interface ListEndProps {
 }
 
 function ListEnd({ log, onShowBefore }: ListEndProps) {
+    const waitText = useNextPageWait(log.isLoadingMore)
     const oldest = log.entries.at(-1)
     if (oldest === undefined) return null
     if (log.isNextFailed) {
@@ -222,6 +224,7 @@ function ListEnd({ log, onShowBefore }: ListEndProps) {
             </ListColumn>
         )
     }
+    if (waitText !== null) return <ListMessage text={waitText} />
     return (
         <MoreButton
             isVisible={log.hasMore}
