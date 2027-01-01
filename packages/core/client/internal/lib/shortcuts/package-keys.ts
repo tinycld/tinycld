@@ -1,8 +1,9 @@
 import type { SlotEntry } from 'ferrobase:packages'
-import { loadSlotData } from '@tinycld/core/client/internal/lib/slot-loads'
+import { LoadLimitError, loadInTime } from '@tinycld/core/client/internal/lib/slot-loads'
 import { log } from '@tinycld/core/client/lib/logger'
 import type { PackageKey } from '@tinycld/core/client/lib/shortcuts/package-key'
 import { z } from '@tinycld/core/shared/internal/lib/zod-config'
+import { isChunkLoadError } from 'one'
 
 export interface PackageShortcut {
     package: string
@@ -10,33 +11,65 @@ export interface PackageShortcut {
     letter: string
 }
 
+export interface LoadedPackageKeys {
+    keys: PackageShortcut[]
+    /** The file of at least one entry did not come, which a later call can get. */
+    isLost: boolean
+}
+
 // The type check of a package can be skipped
 const keySchema = z.object({ letter: z.string().regex(/^[a-z]$/) })
-const checkedKey = (_pkg: string, value: unknown) => keySchema.parse(value)
 
 /**
- * The key of each app that gives one, in the order of `apps`: of two apps with one letter, the first one has it. An entry
- * that does not load or is wrong, and a letter that another app has, each give one log line. It never rejects.
+ * A function that gives the key of each app that has one, in the order of `apps`: of two apps with one letter, the first
+ * one has it. It never rejects. A later call loads only the files that did not come, and repeats no log line.
  */
-export async function loadPackageKeys(
+export function packageKeyLoader(
     entries: readonly SlotEntry<PackageKey>[],
     apps: readonly { package: string; label: string }[]
-): Promise<PackageShortcut[]> {
-    const loaded = await Promise.all(
-        entries.map(async entry => [entry.package, await loadSlotData(entry, checkedKey)] as const)
-    )
-    const letters = new Map(loaded.map(([name, key]) => [name, key?.letter]))
-    const holders = new Map<string, PackageShortcut>()
-    for (const { package: name, label } of apps) {
-        const letter = letters.get(name)
-        if (letter === undefined) continue
-        const holder = holders.get(letter)
-        if (holder) {
-            const detail = { package: name, letter, holder: holder.package }
-            log.warn('core.package-key', 'another package has this letter', detail)
-            continue
-        }
-        holders.set(letter, { package: name, label, letter })
+): () => Promise<LoadedPackageKeys> {
+    // A wrong entry is here too, with no letter: another try gives the same
+    const settled = new Map<string, string | undefined>()
+    const logged = new Set<string>()
+
+    const warnOnce = (line: string, ...args: Parameters<typeof log.warn>) => {
+        if (logged.has(line)) return
+        logged.add(line)
+        log.warn(...args)
     }
-    return [...holders.values()]
+    const loadEntry = async (entry: SlotEntry<PackageKey>) => {
+        const extra = { slot: entry.slot, package: entry.package }
+        try {
+            const module = await loadInTime(() => entry.load())
+            settled.set(entry.package, keySchema.parse(module.default).letter)
+        } catch (error) {
+            // The network is away, or the server has a new version: no defect
+            if (error instanceof LoadLimitError || isChunkLoadError(error as Error)) {
+                warnOnce(`lost ${entry.package}`, 'core.slot', String(error), extra)
+                return
+            }
+            settled.set(entry.package, undefined)
+            log.error('core.slot', error, extra)
+        }
+    }
+    const keysOf = () => {
+        const holders = new Map<string, PackageShortcut>()
+        for (const { package: name, label } of apps) {
+            const letter = settled.get(name)
+            if (letter === undefined) continue
+            const holder = holders.get(letter)
+            if (holder) {
+                const detail = { package: name, letter, holder: holder.package }
+                const line = `letter ${name} ${holder.package}`
+                warnOnce(line, 'core.package-key', 'another package has this letter', detail)
+                continue
+            }
+            holders.set(letter, { package: name, label, letter })
+        }
+        return [...holders.values()]
+    }
+    return async () => {
+        await Promise.all(entries.filter(entry => !settled.has(entry.package)).map(loadEntry))
+        return { keys: keysOf(), isLost: entries.some(entry => !settled.has(entry.package)) }
+    }
 }

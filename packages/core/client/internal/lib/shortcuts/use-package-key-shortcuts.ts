@@ -7,10 +7,12 @@ import { packageHref } from '@tinycld/core/client/lib/org-routes'
 import { type Shortcut, useRegisterShortcuts } from '@tinycld/core/client/lib/shortcuts'
 import { isPageCovered } from '@tinycld/core/client/ui/overlay/front-layer'
 import { useMemo } from 'react'
-import { loadPackageKeys, type PackageShortcut } from './package-keys'
+import { type PackageShortcut, packageKeyLoader } from './package-keys'
 
 // In the order of the manifests, not of the user: a key then means the same for each person
 const apps = navigation(packages).filter(entry => entry.href !== null)
+
+const loadKeys = packageKeyLoader(slot('core.packageKey'), apps)
 
 const NO_KEYS: PackageShortcut[] = []
 const packageOf = (key: PackageShortcut) => key.package
@@ -28,13 +30,15 @@ const shortcutOf = ({ package: name, label, letter }: PackageShortcut): Shortcut
 
 /** The keys `t` then a letter, for each app that shows for this user and gives a letter. Only below `DataProvider`. */
 export function usePackageKeyShortcuts(): void {
-    const { data = NO_KEYS } = useQuery({
+    const { data } = useQuery({
         queryKey: ['core', 'package-keys'],
-        queryFn: () => loadPackageKeys(slot('core.packageKey'), apps),
-        // Stale at once, as the other readers of a slot: a later mount or focus of the window loads a failed entry again
+        queryFn: loadKeys,
+        // The files of a build do not change. One that did not come loads again on a mount and on focus of the window
+        staleTime: query => (query.state.data?.isLost ? 0 : Number.POSITIVE_INFINITY),
+        gcTime: Number.POSITIVE_INFINITY,
         networkMode: 'always',
     })
-    const open = useOpenPackages(data, packageOf)
+    const open = useOpenPackages(data?.keys ?? NO_KEYS, packageOf)
     const shortcuts = useMemo(() => open.map(shortcutOf), [open])
     useRegisterShortcuts(shortcuts)
 }

@@ -92,6 +92,7 @@ test('a user with no access to the package has no key', async ({ page, browser, 
     await choose('none')
     // This is the proof: the list reads the registry of the matcher, so no line means no key. A press of the keys adds
     // nothing, because a check for "the page did not change" can pass before the app changes the page
+    await expect(helpDialog(person)).toBeVisible()
     await expect(keyLine(person)).toHaveCount(0)
 
     await choose('default')
