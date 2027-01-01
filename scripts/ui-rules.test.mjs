@@ -123,6 +123,11 @@ test('a part that a condition shows gets isVisible', () => {
             'const w = <Panel footer={open ? <Footer /> : null as never} />',
             'const x = <Panel footer={open ? <Footer /> : null!} />',
             'const y = <Panel footer={open ? <Footer /> : null satisfies ReactNode} />',
+            'const z = <Panel footer={open ? <Footer /> : null as React.ReactNode} />',
+            'const za = <Panel footer={open ? <Footer /> : null as ReactElement<P> | undefined} />',
+            'const zb = <Panel footer={open ? <Footer /> : null as unknown as ReactNode} />',
+            'const zc = <Panel footer={open ? <Footer /> : (null)!} />',
+            'const zd = <Panel footer={open ? (null) as never : <Footer />} />',
         ],
         [
             'const n = <View>{custom ?? <Fallback />}</View>',
