@@ -192,6 +192,16 @@ test('a recount that fails logs the part and the cause, and fails the job', asyn
     ])
 })
 
+// The counter is behind each write of the peer, and a warning goes to the error reports
+test('a recount with a source of a peer gives no warning for a difference', async () => {
+    const { define, warn } = register([files, ofPeer])
+    const corrections = [{ entry: 'widgets:', stored: 1, counted: 10 }]
+    const transaction = <T>() => Promise.resolve(corrections as T)
+    const db = { aggregate: aggregateOf(idsFrom(1, 1)), transaction }
+    await define.mock.calls[0]?.[1]({ db, job: { attempt: 1 } })
+    expect(warn.mock.calls).toEqual([])
+})
+
 test('a recount gives a warning with the difference for each part that it corrected', async () => {
     const { define, warn } = register([files])
     const ofOwner = [{ entry: 'widgets:A', stored: null, counted: 8 }]

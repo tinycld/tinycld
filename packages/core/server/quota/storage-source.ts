@@ -98,7 +98,8 @@ export function registerStorageSources(
         })
     }
     const report = (corrections: Correction[]) => {
-        if (corrections.length === 0) return
+        // With a peer source a difference is normal, because no hook counts the peer
+        if (hasPeerSource || corrections.length === 0) return
         own.log.warn('quota.recount', 'the recount corrected counters of the storage', {
             package: pkg,
             count: corrections.length,
