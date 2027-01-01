@@ -332,22 +332,22 @@ export function groupRuleProblems(files) {
 }
 
 const COPY_MARK = '// copy-of:'
-const COPY_OF = /^\/\/ copy-of: (@tinycld\/[^/\s]+)\/(\S+)$/
+// An npm name, with a scope or without one, then the path in that package
+const COPY_OF = /^\/\/ copy-of: (@[^/\s]+\/[^/\s]+|[^@./\s][^/\s]*)\/(\S+)$/
 
 /**
  * A schema of a feature can import no file of another package (G211), so it has a copy of the rules module of its peer.
- * The first line of the copy and of the source names the source: `// copy-of: @tinycld/<package>/<path>`. An old copy
- * can give a right that the source took away. With no source package here, there is nothing to compare.
+ * The first line of the copy and of the source names the source: `// copy-of: <npm name>/<path>`. An old copy can give
+ * a right that the source took away. With no package of that name here, there is nothing to compare.
  */
-export function copyProblems(files, packageNames, hasPackage) {
+export function copyProblems(files, packageNames) {
     return [...files].flatMap(([file, text]) => {
         if (!text.startsWith(COPY_MARK)) return []
         const [line] = text.split('\n', 1)
         const [, name, path] = COPY_OF.exec(line) ?? []
-        if (!name)
-            return [`${file}: the first line is not "${COPY_MARK} @tinycld/<package>/<path>"`]
-        const directory = packageNames.get(name) ?? name.slice('@tinycld/'.length)
-        if (!hasPackage(directory)) return []
+        if (!name) return [`${file}: the first line is not "${COPY_MARK} <npm name>/<path>"`]
+        const directory = packageNames.get(name)
+        if (directory === undefined) return []
         const source = `packages/${directory}/${path}`
         const original = files.get(source)
         if (original === undefined) return [`${file} is a copy of ${source}, which is not there`]
@@ -383,7 +383,7 @@ export function layoutProblems(appDir) {
     return [
         ...borderProblems(graph),
         ...groupRuleProblems(files),
-        ...copyProblems(files, names, name => existsSync(join(appDir, 'packages', name))),
+        ...copyProblems(files, names),
         ...exportProblems(paths.sort(), lists),
         ...missingProblems(mapped, contents(glob(MISSING_TEXTS))),
         ...rowProblems(read(LAYOUT), path => existsSync(join(appDir, path))),

@@ -532,16 +532,40 @@ test('the source package of a copy has its npm name, also when its directory has
     ])
 })
 
+test('the source of a copy can have an npm name of each scope, or of none', t => {
+    for (const name of ['@acme/basket', 'acme-basket']) {
+        const line = `// copy-of: ${name}/schema/rules.ts\n`
+        const files = {
+            'packages/basket/package.json': `{ "name": "${name}" }`,
+            [SOURCE]: line,
+            [COPY]: line,
+        }
+        assert.deepEqual(problemsInApp(t, files), [])
+        assert.deepEqual(problemsInApp(t, { ...files, [COPY]: `${line}\n` }), [
+            `${COPY} is not the same as ${SOURCE}: copy the source again`,
+        ])
+    }
+})
+
+test('the directory of a package does not give it an npm name', t => {
+    const files = {
+        'packages/basket/package.json': '{ "name": "@acme/basket" }',
+        [SOURCE]: RULES,
+        [COPY]: `${RULES}\n`,
+    }
+    assert.deepEqual(problemsInApp(t, files), [])
+})
+
 test('only the first line declares a copy, and a wrong declaration is a problem', t => {
     const later = `export const a = 1\n${DECLARED}\n`
     assert.deepEqual(problemsInApp(t, { ...basket, [SOURCE]: RULES, [COPY]: later }), [])
     for (const line of [
-        '// copy-of: packages/basket/schema/rules.ts',
+        '// copy-of: ./schema/rules.ts',
         '// copy-of: @tinycld/basket',
         `${DECLARED} (old)`,
     ]) {
         assert.deepEqual(problemsInApp(t, { [COPY]: `${line}\n` }), [
-            `${COPY}: the first line is not "// copy-of: @tinycld/<package>/<path>"`,
+            `${COPY}: the first line is not "// copy-of: <npm name>/<path>"`,
         ])
     }
 })

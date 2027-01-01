@@ -5308,8 +5308,8 @@ const orders = collection({
 })
 ```
 
-- `pnpm run check` compares each copy with its source (`scripts/core-layout.mjs`). An old copy can give a right that the source took away. The path in the first line is from the root of the source package, with the file extension.
-- With no source package in `packages/`, nothing is compared. So name the repo of the peer in `PEERS` of the CI of your feature: its job `check` then compares the copy.
+- `pnpm run check` compares each copy with its source (`scripts/core-layout.mjs`). An old copy can give a right that the source took away. The first line is the npm name of the source package (`name` of its `package.json`, with any scope or none), then the path from its root, with the file extension.
+- With no package of that name in `packages/`, nothing is compared, and there is no error: a clone can lack the peer. **So a wrong npm name also gives no error.** Copy the first line from the source. Name the repo of the peer in `PEERS` of the CI of your feature: its job `check` then compares the copy. To see that the check reads your copy, change one character of it and run `node scripts/core-layout.mjs`.
 - After a change of the source, copy it again in each package that has a copy.
 - Test the rules of the copy in your own package, as each other rule.
 

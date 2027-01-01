@@ -64,7 +64,7 @@ When a feature used the file before, remove the line of its old text from `scrip
 | A public server module does not reach `ferrobase:server` | `packages/core/server/` |
 | A file of core is in one of the three folders or at a path of the root above. A public file is in one list, and each line names a public file | `packages/core/` |
 | An old import text has a new text or is missing, not both, and is missing in one list only. A list of missing texts names its lane | `packages/core/exports/`, `scripts/import-texts-missing/` |
-| A file with the first line `// copy-of: @tinycld/<package>/<path>` is the same as that file, when the package is present ("Rules on the collections of a peer" in `CONVERSION.md`) | `app/`, `lib/`, `packages/`, `tests/` |
+| A file with the first line `// copy-of: <npm name>/<path>` is the same as that file, when the package is present ("Rules on the collections of a peer" in `CONVERSION.md`) | `app/`, `lib/`, `packages/`, `tests/` |
 | Each new path of the table below names a file | This file |
 
 - **Exceptions:** a unit test, a spec, an e2e helper and a config run in Node and are in no build, so they can import both sides. Only the first rule holds for a test of a feature. The generated `ferrobase-rpc.ts` imports the types of server functions for the client, and the generated `ferrobase-slots.ts` imports the types and the entries of the client slots.
