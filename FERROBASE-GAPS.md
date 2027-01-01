@@ -36,7 +36,7 @@ Decided by the owner (2026-12-21). The owner of a gap is the lane that adds it t
 | Lane 1g settings and help | G15, G16, G30, G34, G70, G85, G96, G133, G163, G176, G177, G188, G189, G190 |
 | `drive` lane | G20, G211 |
 | `text` lane | G12, G21 |
-| `mail` lane | G31 (its form waits for the design of the outside process; the lane leaves room and builds the mail part) |
+| `mail` lane | G31 (its form waits for the design of the outside process; the lane leaves room and builds the mail part), G212 |
 | `contacts` lane | G192, G193, G194, G195, G196, G197, G198, G199, G200 |
 | The Ferrobase mail lane (not a TinyCld lane) | G2 |
 | None: a script replaces it | G29 |
