@@ -4,7 +4,7 @@
 export interface StorageSource {
     /** The name of the package that calls. */
     package: string
-    /** The address of a collection of the package. */
+    /** The address of a collection of the package or of a required peer. The bytes count for `package`. */
     collection: string
     /** An `int` field with the bytes of the record. */
     sizeField: string

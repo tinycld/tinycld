@@ -3168,11 +3168,27 @@ registerStorageSources({ cron, hooks, jobs, log, reject }, [
 ])
 ```
 
+**A peer holds the bytes.** `collection` can be of a required peer, and then `package` is still the caller:
+
+```ts
+// `sprockets` is a required peer. A change of `used` there counts for `widgets`
+{ package: 'widgets', collection: 'sprockets/boxes', sizeField: 'used', ownerField: 'owner' },
+```
+
+A collection without the prefix `<package>/` is one of a peer, and it gets **no hook**. A hook runs in the writes of the peer: when it refused or failed, so did the write, and a mail server then refused an incoming mail. So:
+
+- A write of the peer is never refused by this limit.
+- Its bytes count only at the recount, which runs each hour (at minute 10) for a call with a source of a peer. Until then a counter can be too low or too high by the writes of the peer. A new installation also has its first number then.
+- The bytes count against the limits, so they can stop the writes of the packages with own sources.
+- After a delete in the peer, an own write can still get `storage_full` for up to 1 hour, although there is space. The space comes back at the next recount.
+
+All sources of one call have the same `package`. Core cannot check `package`: it must be the name of the calling package. A wrong name makes the recount of one package overwrite the counters of another. Ferrobase refuses a collection of a package that is no peer only when the recount reads it: the server starts, and the job fails with `collection_not_a_peer`. Only one package of the app may count a collection, its owner included: core does not check this, and with two, each byte counts two times. For the index of such a collection, see below.
+
 | Old | New |
 |---|---|
 | `quota.RegisterSources` | `registerStorageSources`, one call for each package with all its sources |
 | `Slug`, `Collection`, `SizeField`, `OwnerField` | `package`, `collection` (an address), `sizeField`, `ownerField` |
-| A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change |
+| A sum of all rows at each write | A counter for each package and for each of its users, in `core/storage_usage`. A `beforeCommit` hook of the package writes it in the transaction of the change of an own collection. The recount counts a collection of a peer |
 | The status 413 | The error `rejected` with the reason `storage_full` and the field `sizeField` |
 | `GET /api/storage-headroom` | `useStorageHeadroom()` of `@tinycld/core/client/lib/quota/use-storage-headroom`. Call `refresh()` after a write of files |
 | `uploadRefusal` of a package | `uploadRefusal(size, { availableBytes, maxFileBytes })` of `@tinycld/core/shared/lib/quota/upload-refusal` |
@@ -3197,6 +3213,7 @@ files: collection({
 ```
 
 - **The schema.** `sizeField` is an `int`. `ownerField` is a relation to `users`. The index `['owner', 'size']` is a must, and a source with no owner must have the index `['bytes']` (its `sizeField`). With an index of the owner only, the recount failed at 500,000 rows.
+- **A collection of a peer has the indexes of the peer.** A package cannot add one. A small collection needs none: the recount then reads each row. Measured on an idle development machine, with no index on the size field: rows of four short fields passed at 6,000,000 and failed at 8,000,000 (`hook_timeout`), and rows with 4,000 bytes of text passed at 1,000,000, which is the most that was measured. A busy machine fails earlier. For a collection that can have hundreds of thousands of rows, ask the peer for the index.
 - **The rules must control the owner.** Core counts the owner that the row names. A row with no owner counts only for the organization, and a row with the owner B counts for B. So a user who can choose the owner passes the own limit, or fills that of another user. The create rule makes the sender the owner. The update rule reads the old and the new row, so it also refuses another owner and null. When other users can also change the row (a shared file), a rule cannot do this alone: refuse a change of the owner in a `guard`, or in a `before` hook that tests `user !== null` and compares `record.owner` with `old.owner`.
 - **What the user sees.** The write fails, and the form shows the text at `sizeField`: "User storage limit exceeded: 4.0 GB used of 5.0 GB limit, 1.0 GB available but 2.0 GB requested". The text starts with "Organization" when that limit is passed, and that check is the first.
 - **What is refused.** Only a write that makes a counter larger, also one of a job. A delete and an update to a smaller size always pass, so a user over a new, lower limit can make space. A change of the owner counts for the new owner. The changes of one collection in one transaction count together. Those of two collections do not: when one transaction deletes from one and adds to the other, the limit can refuse it.
@@ -3204,7 +3221,7 @@ files: collection({
 - **A counter stops at `Number.MAX_SAFE_INTEGER`** and logs the warning `quota.count`. With no limit, one user can reach it, and the writes of the others continue. With a limit, a full counter counts as over the limit.
 - **A full counter is not exact.** When the very large file is deleted, the counter is too low until the next recount, and a limit that is set in this time passes too much. To repair it at once, enqueue the recount: `jobs.enqueue('storage-recount', {})`.
 - **Many new owners in one transaction take time.** The hooks of one transaction have 100 ms for each collection. A write of files for 120 owners with no counter took 22 ms. Divide an import for many hundreds of new owners into more transactions.
-- **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC, corrects the counters, and logs a warning (`quota.recount`) with the difference. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
+- **Raw SQL runs no hook,** and the counter does not change. The same is true for the rows that go with a user whom a seed removes. The job `storage-recount` of the package runs each day at 04:10 UTC (each hour with a source of a peer, and then it sums all sources of the package), and corrects the counters. With only own sources it logs a warning (`quota.recount`) with the difference. With a source of a peer it logs no difference, because one is normal there. After an import with raw SQL, enqueue it: `jobs.enqueue('storage-recount', {})`.
 - **The recount holds the only writer** while it sums, and a transaction ends after 1 s of CPU time or 3 s of clock. So it has one transaction for at most 99 users, and a last one for the total. It reads the ids of the users before that, with `idPagesOf`, and never their rows: a user can write a very large text in the own row. When one fails, the parts before it stay corrected, and the job runs again from there. A list of ids comes in parts, and a transaction ends with its part, so 5,000 users had 58 to 139 transactions. That is the most that was measured: the full job took 0.2 to 1 s, and one time 4.3 s on a busy machine. A run ends after 10 s. Times with the index on a development machine under heavy load, with 10 and with 1,000 owners:
 
 | Rows | The total | The slowest part of 99 users | The full job |

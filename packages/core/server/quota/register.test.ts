@@ -31,14 +31,32 @@ function register(sources: [StorageSource, ...StorageSource[]]) {
         },
         sources
     )
-    return { define, warn, error }
+    return { beforeCommit, define, schedule, warn, error }
 }
 
+// The counters and the recount are those of one package
 test.each([
-    ['of another package', { ...files, collection: 'other/files' }],
+    ['of another package', { ...files, package: 'other', collection: 'other/files' }],
     ['with another name of the package', { ...files, package: 'widget' }],
-])('a collection %s is an error at the load', (_case, source) => {
+])('a source %s is an error at the load', (_case, source) => {
     expect(() => register([files, source])).toThrow(/storage/)
+})
+
+const ofPeer = { ...files, collection: 'other/files' }
+
+// A hook runs in the write of the peer, and its failure would fail that write
+test('a collection of a peer gets no hook', () => {
+    const { beforeCommit } = register([ofPeer, files])
+    expect(beforeCommit.mock.calls.map(([address]) => address)).toEqual(['widgets/files'])
+})
+
+// With no hook, only the recount counts the peer. Each hour also gives a new installation its first number soon
+test.each([
+    ['only own sources', [files], '10 4 * * *'],
+    ['a source of a peer', [files, ofPeer], '10 * * * *'],
+] as const)('the recount of %s has the schedule', (_case, sources, spec) => {
+    const { schedule } = register([...sources] as [StorageSource, ...StorageSource[]])
+    expect(schedule.mock.calls).toEqual([['storage-recount', spec, 'storage-recount']])
 })
 
 const idOf = (index: number) => `01KD${String(index).padStart(22, '0')}`
@@ -172,6 +190,16 @@ test('a recount that fails logs the part and the cause, and fails the job', asyn
             },
         ],
     ])
+})
+
+// The counter is behind each write of the peer, and a warning goes to the error reports
+test('a recount with a source of a peer gives no warning for a difference', async () => {
+    const { define, warn } = register([files, ofPeer])
+    const corrections = [{ entry: 'widgets:', stored: 1, counted: 10 }]
+    const transaction = <T>() => Promise.resolve(corrections as T)
+    const db = { aggregate: aggregateOf(idsFrom(1, 1)), transaction }
+    await define.mock.calls[0]?.[1]({ db, job: { attempt: 1 } })
+    expect(warn.mock.calls).toEqual([])
 })
 
 test('a recount gives a warning with the difference for each part that it corrected', async () => {
