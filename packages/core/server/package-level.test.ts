@@ -16,6 +16,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import type { TestServer } from '@tinycld/core/server/internal/test-server'
+import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 const MANIFEST = `
@@ -60,8 +61,21 @@ export default defineSchema({
 `
 
 const SERVER = `
-import { hooks, registries, reject, routes } from 'ferrobase:server'
+import { hooks, jobs, log, newId, push, registries, reject, routes } from 'ferrobase:server'
+import { bindNotifications } from '@tinycld/core/server/notify'
+import { provideNotificationKinds } from '@tinycld/core/server/notify/registry'
 import { guardPackageWrites } from '@tinycld/core/server/pkgaccess'
+
+provideNotificationKinds('widgets', [
+    { package: 'widgets', type: 'widgets_ready', access: 'self', isMutable: true },
+])
+const notifications = bindNotifications({ jobs, log, newId, push }, 'widgets')
+
+routes.post('/notify', async request => {
+    const { users, title } = await request.json()
+    await notifications.notifyUsers(users, { type: 'widgets_ready', title })
+    return Response.json({})
+})
 
 routes.get('/names', async (_request, { db }) =>
     Response.json((await db.find('widgets/items', { fields: ['name'], limit: 100 })).map(item => item.name))
@@ -265,15 +279,91 @@ test('an open live query loses its rows when the level becomes none', async () =
     end()
 })
 
-// The term reads the rows of the name that it gets, and asks no list of the installed packages
-test('a rule that names a package that is not installed refuses only a row of none', async () => {
-    const user = await clients.signIn('member')
+// `gadgets` is not installed: the term reads the rows of the name that it gets, and asks no list of the packages
+test('the level none of one package leaves the other readable', async () => {
+    const { user, item } = await userWith('member')
     await insert(user, 'widgets/strays', { id: newId(), owner: user.id })
-    expect(await rows(user, 'widgets/strays')).toHaveLength(1)
-
     const level = { id: newId(), user: user.id, pkg: 'gadgets', access: 'none' }
+
     await insert(owner, 'core/org_pkg_access', level)
     expect(await rows(user, 'widgets/strays')).toHaveLength(0)
+    expect(await namesOf(user)).toContain(item.name)
+
+    await remove(owner, 'core/org_pkg_access', level.id)
+    await setAccess(user, 'none')
+    expect(await namesOf(user)).toEqual([])
+    expect(await rows(user, 'widgets/strays')).toHaveLength(1)
+})
+
+test('the level none refuses the bytes of a file', async () => {
+    const { user } = await userWith('member')
+    const uploaded = await user.fetch('/api/files', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'x-file-name': 'plan.txt' },
+        body: 'the plan',
+    })
+    const { id: file } = await uploaded.json()
+    const name = `plan-${user.id}.txt`
+    await insert(user, 'widgets/items', { ...itemOf(user, name), is_folder: false, file })
+    const dav = await davOf(user)
+    const signed = async () => {
+        const answer = await user.fetch('/api/files/sign', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ids: [file] }),
+        })
+        return (await answer.json()).urls as Record<string, string>
+    }
+    expect((await user.fetch(`/api/files/${file}`)).status).toBe(200)
+    expect((await dav('GET', name)).text).toBe('the plan')
+    const before = (await signed())[file]
+    expect(before).toBeTruthy()
+
+    await setAccess(user, 'none')
+
+    expect((await user.fetch(`/api/files/${file}`)).status).toBe(404)
+    expect(await signed()).toEqual({})
+    expect((await dav('GET', name)).status).toBe(404)
+    // A URL from before stays valid until its end (CONVERSION.md, "The reads")
+    const url = new URL(before ?? '')
+    expect((await server.fetch(`${url.pathname}${url.search}`)).status).toBe(200)
+})
+
+// A guest with no row hears of it, as a guest with no row reads what is shared with them
+test('a user with the level none gets no notification of the package', async () => {
+    const people = [
+        await userWith('member', 'none'),
+        await userWith('guest', 'none'),
+        await userWith('member', 'readonly'),
+        await userWith('guest'),
+        await userWith('admin', 'none'),
+    ].map(({ user }) => user)
+
+    const title = 'Ready'
+    const sent = await owner.fetch('/api/widgets/notify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ users: people.map(({ id }) => id), title }),
+    })
+    expect(sent.status).toBe(200)
+    await server.jobs.idle()
+
+    const titles = await Promise.all(
+        people.map(async user => (await rows(user, 'core/notifications')).map(row => row.title))
+    )
+    expect(titles).toEqual([[], [], [title], [title], [title]])
+})
+
+// The server code of a package calls this at its load, so an error here stops the server
+test.each([
+    'core/users',
+    'core/org_pkg_access',
+    'users',
+    'widgets/items',
+])('the guard refuses %s in ofPeers', address => {
+    const server = { hooks: { guard() {} }, reject: (_: string, text: string) => new Error(text) }
+    const guard = () => guardPackageWrites(server, 'widgets', [], { ofPeers: [address] })
+    expect(guard).toThrow('cannot guard')
 })
 
 test.each(['owner', 'admin'] as const)('the row of none does not lock out an %s', async role => {

@@ -29,6 +29,21 @@ export async function isMuted(db: Reads, userId: string, type: string): Promise<
     return (await mutedOf(db, [userId], type)).has(userId)
 }
 
+/**
+ * Those of the users with a row of the level `none` in the package. With no row the kind decides, as the rules of the
+ * package decide a read (`mayReadPackage`). So a guest with no row still hears of a record that is shared with them.
+ */
+async function refusedOf(db: Reads, userIds: string[], pkg: string): Promise<Set<string>> {
+    // Core is no app: no row names it
+    if (pkg === 'core') return new Set()
+    const groups = await db.aggregate('core/org_pkg_access', {
+        where: { user: { _in: userIds }, pkg: { _eq: pkg }, access: { _eq: 'none' } },
+        groupBy: ['user'],
+        measures: [{ fn: 'count', as: 'rows' }],
+    })
+    return new Set(groups.map(({ group }) => String(group[0])))
+}
+
 export interface Question {
     type: string
     userIds: string[]
@@ -52,6 +67,7 @@ export async function decideFor(
     const readers = await activeUsers(db, { ids: userIds })
     const readerOf = new Map(readers.map(reader => [reader.id, reader]))
     const muted = await mutedOf(db, userIds, type)
+    const refused = await refusedOf(db, userIds, pkg)
     const decisions = new Map<string, Decision>()
     for (const userId of userIds) {
         const decision = await decide({
@@ -60,6 +76,7 @@ export async function decideFor(
             isOff: muted.has(userId),
             record,
             db,
+            isRefused: refused.has(userId),
         })
         decisions.set(userId, decision)
     }

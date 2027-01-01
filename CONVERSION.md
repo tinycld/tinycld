@@ -2348,8 +2348,20 @@ What each person gets:
 - **A signed file URL stays valid.** Ferrobase reads no rule for it. A user who got a URL before the change can fetch that file until the URL ends (60 minutes by default).
 - **It counts 1 against the 8 `exists` of a rule.** In a rule that has no room, Ferrobase refuses the build.
 - A change of the level reaches an open live query: the rows go, and come back.
-- **Cost.** On a busy development machine, the first window of a live query over 10,000 rows took 1.8 ms without the term and 2.1 ms with it for 50 rows, and 2.6 ms and 3.1 ms for 1,000 rows. A guest was as fast as a member.
-- Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`.
+- Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`. A `canRead` of a notification kind does not: see "Notifications" below.
+
+**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets none, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them.
+
+**What the term changes.** An `exists` makes the collection "dependent" (`a30a320c8` and `3569d9f67`, each proved by a run; G223 asks for the end of it):
+
+- `db.find` with `expand`, through `ctx.db` or `db.as(user)`, gives no key for a path into it.
+- After a dropped socket, a live query gets all its rows again, not the changes. On a busy development machine, with 1 new row: a list of 9,500 rows sent 1.4 MB in 13 ms, not 198 B in under 1 ms. A window of 1,000 of 50,000 rows sent 146 KB in 18 ms, not 200 B in 6.5 ms. A window of 50 sent 7.5 KB in 16 ms.
+- No prefetch: related rows come one round trip later.
+- A key subscription (the related rows of a list) stops at 10,000 rows with `too_many_rows`.
+- A write of **any** row of `core/org_pkg_access` queries again each open subscription of such a collection, of each user. With 200 open windows of 50 rows on 20 connections, the last connection had its answer after 28 ms, not 1 ms.
+- The first load of a window costs little: 2.1 ms, not 1.8 ms, for 50 of 10,000 rows. A live change of a row costs the same as before.
+
+Nearly each collection of a feature package has an `exists` already, so nothing changes for it. With no `exists` before the term: calendar `event_reminders`, contacts `books` and drive `item_state`. **A lane that adds the term to a collection with no `exists` checks for an expand path into it and for a key subscription above 10,000 rows.**
 
 **Collections of a peer that the package writes for its users**, such as those of a Rust package:
 
@@ -2357,7 +2369,7 @@ What each person gets:
 guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders'], { ofPeers: ['sprockets/boxes'] })
 ```
 
-- The level is that of the package that calls. The peer is in `peerVersions`.
+- The level is that of the package that calls. The peer is in `peerVersions`, and is required. `ofPeers` takes no collection of core, of the users or of the package itself.
 - The guard runs for each write in that collection with the authority of a user, also one of another package. If two packages guard one collection, the user needs `full` in both.
 - It does not run for a write with full authority. A Rust package writes much in that way for an action of a user: `mailproto` does so when it delivers, sends and deletes a message (G220). So a guard of its collections stops the writes of a client, and not each action of the user.
 - `pnpm run check` does not know which peer collections a package writes. Name each one yourself.
