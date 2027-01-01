@@ -250,7 +250,7 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
 - **A long list** reads in pages with `useLiveInfiniteQuery`, and stops at 950 rows with a notice (G194). Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`.
-- Sort a long list only by a field with nearly unique values (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196). The screen of `contacts` holds 20 live subscriptions at 950 rows. A connection holds at most 100.
+- Sort a long list only by a field with few equal values (a name, a time); never a field that is empty in many rows (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196). The screen of `contacts` holds 20 live subscriptions at 950 rows: 5 pages of 190 rows each. The lane counted them, and Ferrobase did not prove it. A connection holds at most 100.
 - A search of a long list asks for one row more than it shows, and says that it cut the result. Examples: `packages/core/client/internal/lib/audit/use-audit-log.ts`, and in `contacts` `hooks/use-contacts.ts` and `hooks/use-contact-search.ts`.
 - To show only a number of rows, do not load them. `ferrobaseAggregate` of `@ferrobase/client` gives a live count for each value of a field (`packages/core/client/internal/lib/groups/use-member-count.ts`). Limits: 16 aggregates for each connection, so share one for all rows of a list, and 1,000 groups in one answer. When it fails later, it keeps its old numbers: read `health.hasErrors`.
 - Do not filter on a `json` field. Put the value that you filter by in a field of its own.
@@ -3283,11 +3283,11 @@ export const searchTextOf = (typed: string) => (typed.match(TERM) ?? []).slice(0
 - One letter finds nothing on the server. Send a text of 2 characters or more.
 - Give `prefix: true`, so the last term also finds the start of a word.
 - For rows that are all on the device, match the same terms on the device: `lib/match-search.ts` of `contacts`.
-- This is not `searchText` of "Search", which is for the `request` of the server.
+- `searchTextOf` is the name in `contacts`, the example in the tree. It is not `searchText` of "Search", which is for the `request` of the server.
 
 ## A collection that DAV serves
 
-`dav` of Ferrobase serves a collection of address books and a collection of cards. Give `dav` in `peerVersions`. In `schema.ts`:
+`dav` of Ferrobase serves a collection of address books and a collection of cards. The manifest has `dav: '>=0.0.1 <1'` in `peerVersions`. In `schema.ts`:
 
 ```ts
 // schema.ts, the collection of the cards. `dav` signs in with a session of the kind `server`
@@ -3312,7 +3312,7 @@ registries.provide('dav.addressbooks', {
 - No client reads `vcf`: the web app does not use it, and a stored card can be many MB.
 - A deleted row keeps its UID, and a phone can send the same card again. So the index of `(book, uid)` is not unique. A `before` hook on create and update refuses a second live row of a UID in a book, also at a restore.
 - On GET, `dav` merges the values of the row into the stored card, so a web edit reaches the phone and the photo stays. The merge changes only the first line of a property (G192).
-- Each refusal of your hooks gives the phone 403 `need-privileges` (G193).
+- A refusal of your hooks gives the phone 403 `need-privileges`. Only `dav_group_member_invalid` and `dav_vcard_invalid`, the codes of the card guard of `dav`, do not (G193).
 
 ## Address lookup and contact suggestions
 
