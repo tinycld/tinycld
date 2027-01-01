@@ -31,6 +31,7 @@
 @tinycld/core/server/quota/storage-room
 @tinycld/core/server/quota/storage-source
 @tinycld/core/server/search/define-search
+@tinycld/core/server/sharing/count-download
 @tinycld/core/server/sharing/downloads
 @tinycld/core/server/sharing/file-ticket
 @tinycld/core/server/sharing/link

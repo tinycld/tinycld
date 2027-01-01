@@ -37,8 +37,9 @@ export interface DownloadLimits {
 }
 
 /**
- * The counters after one more download, or null when the link has none left. Read the counters and write the new ones in
- * one transaction, before the first byte goes out. It throws on a wrong number or day, which is an error of the caller.
+ * The counters after one more download, or null when the link has none left. It is the arithmetic only: a package counts
+ * with `countShareDownload` of `count-download`, which applies the limits of the operator in one transaction. It throws on
+ * a wrong number or day, which is an error of the caller.
  */
 export function countDownload(
     counters: DownloadCounters,
@@ -74,7 +75,7 @@ function checkNumbers({ count, dayCount, day }: DownloadCounters, limits: Downlo
     }
 }
 
-/** The answer when `countDownload` gives null. It does not say which limit was passed. */
+/** The answer when `countShareDownload` gives false. It does not say which limit was passed. */
 export function downloadLimitReached(): Response {
     const message = 'This link has reached its download limit.'
     return Response.json({ error: { code: 'download_limit', message } }, { status: 429 })
