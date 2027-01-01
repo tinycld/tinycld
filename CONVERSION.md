@@ -249,8 +249,9 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 
 - The hooks that read records work only below `DataProvider`. Do not call them in a component above the sign-in. Make one component for a signed-in user, and one with the default values.
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
-- **A long list** reads in pages with `useLiveInfiniteQuery`, and stops at 950 rows with a notice (G194). Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`.
-- Sort a long list only by a field with few equal values (a name, a time); never a field that is empty in many rows (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
+- **A long list** reads in pages with `useLiveInfiniteQuery`, to about 90,000 rows. A list stops there with an error, and earlier when the connection has many other subscriptions: a list of R rows takes about R / 1000 + 6 of the 100. Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`. A list that still stops at 950 rows with a notice is from before this pin, and its lane removes the stop.
+- **An ordered list that can be long** orders with `{ nulls: 'last' }`, or filters out the rows with null, when the field can be null (a field with no `required`). With nulls first, which is the default, a page that ends on a null value reads all the rows, and fails above 10,000 (G194).
+- Sort a long list only by a field with few equal values (a name, a time). More than 10,000 rows with one value of the first order field, a null too, fail with `too_many_rows` (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
 - Read the related rows of a page by the ids of that page, in groups of at most 100 in one filter (`contacts`: the labels of a row). A filter with one `eq` for each id has more than 256 nodes for a page, and the server refuses it.
 - In a real run at 950 rows the contacts screen had 22 open subscriptions and aggregates. 13 are of the list: 5 pages of 190 rows, 5 label reads and 3 aggregates. The others are of the rest of the screen and of the shell. A connection holds 100.
 - A search of a long list asks for one row more than it shows, and says that it cut the result. Examples: `packages/core/client/internal/lib/audit/use-audit-log.ts`, and in `contacts` `hooks/use-contacts.ts` and `hooks/use-contact-search.ts`.
@@ -4881,6 +4882,8 @@ export const widgetFiles = collection(
 - A column of `copyColumns` gets the value of the record when the row is made. A column whose value is an array or an object is not copied.
 
 ## Available at this pin
+
+**The pin `3569d9f67`: delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage: no such column: git` (the table `_package_lock`), and there is no upgrade path. Stop the servers of the clone, delete `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`), and make it again with `pnpm run dev --port 0 --seed`. A live list can now be longer than 1,000 rows (G194). The operator can also install an app from a git repository.
 
 **The pin `a30a320c8` (with `3b8d3f363` and `5ce0e86db` in it): delete the data directory of each clone.** A server on a data directory of an older pin stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`, and there is no upgrade path. Do the steps of the next paragraph.
 

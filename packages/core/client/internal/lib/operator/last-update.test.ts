@@ -66,6 +66,7 @@ test.each([
 
 test.each([
     ['npm_unreachable', 'The package registry did not answer. The next time tries again.'],
+    ['git_fetch_failed', 'The source of an app did not answer. The next time tries again.'],
     ['window_closed', 'The server was busy for all of the time. The next time tries again.'],
     ['set_changed', 'An app changed during the update. The next time tries again.'],
     ['not_enough_memory', 'The server did not have enough memory. The next time tries again.'],
@@ -103,6 +104,12 @@ test.each([
     ['grant_missing', 'The new version asks for a new permission.'],
     ['peer_conflict', 'It does not fit the other apps.'],
     ['npm_no_version', 'The package registry has no version that fits.'],
+    ['git_no_version', 'The source of the app has no version that fits.'],
+    [
+        'git_moving_ref',
+        'Its source has no version numbers that the server can follow. Somebody must update it by hand.',
+    ],
+    ['git_ref_unparsable', 'The server cannot read where it came from. Install the app again.'],
     ['a_code_of_a_later_server', 'The new version cannot be installed.'],
 ])('an app that was left out with the reason %s', (reason, text) => {
     const leftOut = [{ name: 'shop', from: '2.0.0', reason }]

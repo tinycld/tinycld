@@ -191,10 +191,10 @@ xcrun simctl spawn <udid> defaults write org.tinycld.app RCT_jsLocation localhos
 `ferrobase-version.json`:
 
 ```json
-{ "commit": "a30a320c8f76a16ad12802213cc75abeccf52599" }
+{ "commit": "3569d9f67eeb87d15991ce4266a80689ffbdaf39" }
 ```
 
-**At this pin, a data directory of an older pin does not start.** The start stops with `storage error: the table _sessions has an older shape (no high_generation); start with a new data directory`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
+**At this pin, a data directory of an older pin does not start.** The start stops with `storage: no such column: git`. There is no upgrade path. After the merge or the pull that brings this pin, stop the servers of the clone and delete its data directory, `../<clone>-data` (`../tinycld-data` for a clone with the name `tinycld`). Then make it again with `pnpm run dev --port 0 --seed`. The test servers need no step: each one makes its own directory.
 
 **Do the same after the merge that adds `real_created` to `classifications`.** That field is in the migration `0006_automation.sql`, which was changed in place because no version has it yet. With a database that already has the old form of this migration, the start stops with the code `changed_checksum`.
 
