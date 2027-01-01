@@ -1,6 +1,7 @@
 import {
     formatBytes,
     formatDate,
+    formatFullDate,
     formatRelativeDate,
     formatTime,
     formatTimeAgo,
@@ -18,6 +19,14 @@ describe('formatDate', () => {
         expect(formatTime(null)).toBe('')
         expect(formatRelativeDate(null)).toBe('')
         expect(formatTimeAgo(null)).toBe('')
+    })
+})
+
+describe('formatFullDate', () => {
+    it('gives the weekday and the full day', () => {
+        // The language of the machine, so the parts are checked and not their order
+        const text = formatFullDate(new Date(2027, 0, 1))
+        for (const part of ['Friday', 'January', '2027']) expect(text).toContain(part)
     })
 })
 

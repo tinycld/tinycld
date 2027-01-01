@@ -17,7 +17,7 @@ export function formatBytes(bytes: number): string {
     return `${value.toFixed(1)} ${BYTE_UNITS[exponent]}`
 }
 
-// The four functions below take the value of a date field: milliseconds, or null when it is empty. For a day with no
+// Each function below that has `at` takes the value of a date field: milliseconds, or null when it is empty. For a day with no
 // time (`YYYY-MM-DD`), use `fromDateString` of lib/dates.
 
 /** The day in the language of the device. */
@@ -25,6 +25,16 @@ export function formatDate(at: number | null): string {
     if (at === null) return ''
     return new Date(at).toLocaleDateString(undefined, {
         month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+    })
+}
+
+/** A calendar day with its weekday and no short words, for a screen reader. */
+export function formatFullDate(date: Date): string {
+    return date.toLocaleDateString(undefined, {
+        weekday: 'long',
+        month: 'long',
         day: 'numeric',
         year: 'numeric',
     })
