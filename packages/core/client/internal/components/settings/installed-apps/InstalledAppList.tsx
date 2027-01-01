@@ -32,6 +32,11 @@ function Apps() {
 
 function AppRow({ found }: { found: OperatorPackage }) {
     const { name, version, origin, state, grants } = found
+    const permissions = permissionTexts(grants).map(line => (
+        <Text key={line} className="text-sm text-muted-foreground">
+            {line}
+        </Text>
+    ))
     return (
         <View testID="installed-app" className="gap-1 p-4">
             <View className="flex-row flex-wrap justify-between gap-2">
@@ -40,11 +45,7 @@ function AppRow({ found }: { found: OperatorPackage }) {
             </View>
             <Text className="text-sm text-muted-foreground">{ORIGINS[origin]}</Text>
             <Inactive isVisible={state === 'inactive'} />
-            {permissionTexts(grants).map(line => (
-                <Text key={line} className="text-sm text-muted-foreground">
-                    {line}
-                </Text>
-            ))}
+            {permissions}
         </View>
     )
 }

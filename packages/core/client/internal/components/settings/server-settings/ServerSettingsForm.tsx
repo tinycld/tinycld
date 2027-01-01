@@ -32,28 +32,28 @@ export function ServerSettingsForm(props: ServerSettingsFormProps) {
     }))
     const present = rows.map(({ entry }) => entry).filter(entry => entry !== undefined)
     const isNoteAtTop = isAllFixed(present)
+    const inputs = rows.map(({ field, entry }) => (
+        <FieldRow
+            key={field.key}
+            field={field}
+            entry={entry}
+            control={form.control}
+            secretControl={form.secretControl}
+            testID={`${name}-${field.name}`}
+            isNoteAtTop={isNoteAtTop}
+            onSubmit={form.save}
+            onSettled={props.onSettled}
+        />
+    ))
+    const notes = form.notes.map(note => <Refusal key={note} message={note} />)
     return (
         <View>
             <Note isVisible={isNoteAtTop} text={FIXED_TEXT} />
-            {rows.map(({ field, entry }) => (
-                <FieldRow
-                    key={field.key}
-                    field={field}
-                    entry={entry}
-                    control={form.control}
-                    secretControl={form.secretControl}
-                    testID={`${name}-${field.name}`}
-                    isNoteAtTop={isNoteAtTop}
-                    onSubmit={form.save}
-                    onSettled={props.onSettled}
-                />
-            ))}
+            {inputs}
             <Note isVisible={present.some(entry => entry.pending)} text={pendingText} />
             <Refusal message={form.refusal} />
             <Refusal message={form.report} />
-            {form.notes.map(note => (
-                <Refusal key={note} message={note} />
-            ))}
+            {notes}
             <UnusedValues entries={present} />
             {actions?.(form) ?? (
                 <SaveButton

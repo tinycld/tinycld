@@ -60,18 +60,18 @@ function useBackupSets() {
 
 export function BackupSets() {
     const { sets, isWhole, isPending, refusals, isFailure, retry } = useBackupSets()
+    const notes = refusals.map(text => (
+        <Text key={text} className="p-4 text-sm text-foreground">
+            {text}
+        </Text>
+    ))
+    const rows = sets.map(set => <SetRow key={`${set.kind}-${set.id}`} set={set} />)
     return (
         <SettingsGroup title="Sets">
-            {refusals.map(text => (
-                <Text key={text} className="p-4 text-sm text-foreground">
-                    {text}
-                </Text>
-            ))}
+            {notes}
             <Waiting isVisible={isPending || isFailure} isError={isFailure} onRetry={retry} />
             <NoSet isVisible={isWhole && sets.length === 0} />
-            {sets.map(set => (
-                <SetRow key={`${set.kind}-${set.id}`} set={set} />
-            ))}
+            {rows}
         </SettingsGroup>
     )
 }

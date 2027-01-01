@@ -34,6 +34,9 @@ export function PackageHistory() {
 
 function History() {
     const { operations, isError, retry, hasMore, isReading, readMore } = usePackageHistory()
+    const rows = operations?.map(operation => (
+        <Operation key={operation.id} operation={operation} />
+    ))
     return (
         <>
             <Waiting
@@ -42,9 +45,7 @@ function History() {
                 onRetry={retry}
             />
             <NoOperation isVisible={operations?.length === 0} />
-            {operations?.map(operation => (
-                <Operation key={operation.id} operation={operation} />
-            ))}
+            {rows}
             <More isVisible={hasMore && !isError} isReading={isReading} onPress={readMore} />
         </>
     )
@@ -79,6 +80,11 @@ function NoOperation({ isVisible }: { isVisible: boolean }) {
 
 function Operation({ operation }: { operation: ReturnType<typeof operationText> }) {
     const { title, state, at, actor, changes, problem } = operation
+    const lines = changes.map(line => (
+        <Text key={line} className="text-sm text-foreground">
+            {line}
+        </Text>
+    ))
     return (
         <View testID="package-operation" className="gap-1 p-4">
             <View className="flex-row flex-wrap justify-between gap-2">
@@ -87,11 +93,7 @@ function Operation({ operation }: { operation: ReturnType<typeof operationText> 
             </View>
             <Text className="text-sm text-muted-foreground">{timeText(at)}</Text>
             <Line text={actor} />
-            {changes.map(line => (
-                <Text key={line} className="text-sm text-foreground">
-                    {line}
-                </Text>
-            ))}
+            {lines}
             <Line text={problem} />
         </View>
     )
