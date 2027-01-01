@@ -1,4 +1,5 @@
 import type { AggregateDb, ReadDb } from 'ferrobase:server'
+import { usersOfLevelNone } from '@tinycld/core/server/internal/level-none'
 import { type Decision, decide } from '@tinycld/core/server/internal/notify/decide'
 import { kindOf } from '@tinycld/core/server/internal/notify/entries'
 import type { NotificationKind, RecordRef } from '@tinycld/core/server/internal/notify/kinds'
@@ -35,6 +36,8 @@ export interface Question {
     record: RecordRef | null
     /** False: `canRead` is not asked, and counts as yes. Only for a row that says nothing of the record. */
     asksRecord?: boolean
+    /** The package whose data the text has, when it is not the one of the type. Its level `none` refuses too. */
+    dataPackage?: string
 }
 
 /**
@@ -44,7 +47,7 @@ export interface Question {
 export async function decideFor(
     db: ReadDb & Reads,
     pkg: string,
-    { type, userIds, record, asksRecord = true }: Question
+    { type, userIds, record, asksRecord = true, dataPackage }: Question
 ): Promise<Map<string, Decision>> {
     const known = kindOf(pkg, type)
     const kind: NotificationKind | undefined =
@@ -52,6 +55,9 @@ export async function decideFor(
     const readers = await activeUsers(db, { ids: userIds })
     const readerOf = new Map(readers.map(reader => [reader.id, reader]))
     const muted = await mutedOf(db, userIds, type)
+    // With no row the kind decides, so a guest with no row still hears of a record that is shared with them
+    const packages = dataPackage === undefined ? [pkg] : [pkg, dataPackage]
+    const refused = await usersOfLevelNone(db, userIds, packages)
     const decisions = new Map<string, Decision>()
     for (const userId of userIds) {
         const decision = await decide({
@@ -60,6 +66,7 @@ export async function decideFor(
             isOff: muted.has(userId),
             record,
             db,
+            isRefused: refused.has(userId),
         })
         decisions.set(userId, decision)
     }

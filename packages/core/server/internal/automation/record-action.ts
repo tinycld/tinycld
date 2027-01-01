@@ -133,7 +133,15 @@ export async function runRecordAction(
     const { db } = found.entry.parts.server
     const mark = { ruleId: rule.id, depth }
     signal.throwIfAborted()
-    const write = { db, owner, scope: rule.scope, mark, key: 'record-write-of-step', server }
+    const write = {
+        db,
+        owner,
+        scope: rule.scope,
+        triggerRef: step.trigger.ref,
+        mark,
+        key: 'record-write-of-step',
+        server,
+    }
     // Around the transaction: a hook of the package can refuse the write at the commit
     try {
         await markedTransaction(write, async (marked, tx) => {

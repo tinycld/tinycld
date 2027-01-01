@@ -86,6 +86,7 @@ async function writeRows(
     { isLost = false } = {}
 ): Promise<string[]> {
     const { type, title, body = null, path = null, record = null, details = null } = request
+    const { dataPackage } = request
     const ids = people.map(({ id }) => id)
     // Only the ids: a large row of one user must not stop the others
     const known = new Set(await idsOf(notificationsOf(tx, { id: { _in: ids } })))
@@ -96,7 +97,8 @@ async function writeRows(
     if (fresh.length === 0) return []
 
     const userIds = fresh.map(({ userId }) => userId)
-    const decisions = await decideFor(tx, owner, { type, userIds, record, asksRecord: !isLost })
+    const question = { type, userIds, record, asksRecord: !isLost, dataPackage }
+    const decisions = await decideFor(tx, owner, question)
     for (const [user, decision] of decisions) {
         const extra = { type, user, record: record?.id ?? null }
         if (decision === 'hidden') {
@@ -167,7 +169,12 @@ export async function deliver(
             if (payload.isOwnRequest) return
             const until = Date.now() + PUSH_WAIT_MS
             for (const group of groupsOf(ids, MAX_PUSHES)) {
-                const push: PushPayload = { ids: group, until }
+                const { dataPackage } = payload.request
+                const push: PushPayload = {
+                    ids: group,
+                    until,
+                    ...(dataPackage !== undefined && { dataPackage }),
+                }
                 await jobs.enqueue(pushJob(pkg), push)
             }
         },

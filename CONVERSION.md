@@ -2295,7 +2295,7 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
   export const unguardedCollections = { 'widgets/sync_logs': 'The rules refuse each user. Only a job writes it.' }
   ```
 
-- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. The rules of the schema decide the reads.
+- `guardPackageWrites` refuses a create, an update and a delete with `package_read_only` or `package_no_access`. It stops no read: see "The reads" below.
 - It is a `guard`. So it runs for a write of a client, through `ctx.db` and through `db.as(user)`. It does not run for a write with full authority, nor for a row that goes with its parent.
 - The address of each collection starts with the name of the package. If not, the server does not start.
 - Protocol servers, routes, functions and jobs that write for a user with full authority call `requirePackageWrite` first. It throws the same refusal as the guard:
@@ -2317,6 +2317,67 @@ guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders', 'widgets/ord
 | `pkgaccess.LevelFor` | `packageAccessOf` |
 | `pkgaccess.WriteError` | `requirePackageWrite` |
 | `pkgaccess.CanWrite` | `packageAccessOf`, and compare with `full` |
+
+### The reads
+
+A user with a row of the level `none` must read nothing of the package: by sync, by DAV, and through `ctx.db` and `db.as(user)`. All of these use the read rules. So each read rule of the package has the term `mayReadPackage`. Test: `packages/core/server/package-level.test.ts`.
+
+1. Copy `packages/core/schema/package-level.ts` to `schema/package-level.ts` of the package, byte for byte. A schema can import no file of another package (G211). `pnpm run check` fails for a copy that is not the same.
+2. Add the term to each read rule, with `and`. The argument is the name in the manifest:
+
+   ```ts
+   import { mayReadPackage } from './schema/package-level'
+
+   read: row => and(eq(row.owner, user.id), mayReadPackage('widgets')),
+   ```
+
+What each person gets:
+
+| Person | Writes (`guardPackageWrites`) | Reads (rule with `mayReadPackage`) |
+|---|---|---|
+| Owner or admin, with or with no row | yes | as the rule says |
+| Member with no row | yes | as the rule says |
+| Guest with no row | no | as the rule says: a record shared with them stays readable |
+| Guest with the row `full` | yes | as the rule says |
+| Member or guest with the row `readonly` | no | as the rule says |
+| Member or guest with the row `none` | no | nothing |
+
+- So a guest with no row differs: they cannot write, but they read what a rule gives them, as before this term. The screen "Access to apps" shows this as **Default**. A row **None** hides the records from them.
+- The term only takes away. It is true for a user who is not signed in, so it is no rule by itself. Use it with `and`.
+- It reads the rows of the name that you give, and asks no list of the installed packages. A wrong name refuses nobody, so take care that it is the name in the manifest.
+- A read of your collections by another package (a peer, through `db.as(user)`) runs your rules: a user with the level `none` in your package sees nothing there too, also with `full` in that package.
+- The term looks only at the row `none`. It does not see that a user is disabled or deleted. A client of such a user has no session, but server code that reads with `db.as` for a stored id must ask `packageAccessOf` first.
+- **A signed file URL stays valid.** Ferrobase reads no rule for it. A user who got a URL before the change can fetch that file until the URL ends (60 minutes by default).
+- **It counts 1 against the 8 `exists` of a rule.** In a rule that has no room, Ferrobase refuses the build.
+- A change of the level reaches an open live query: the rows go, and come back.
+- Code with full authority (`ctx.admin.db`, `db` of a hook or a job) runs no rule. Before it gives data to a user, it asks `packageAccessOf`. A `canRead` of a notification kind does not: see "Notifications" below.
+
+**Notifications.** Core asks the level once for each delivery and each push, for the package of the type. A user with the row `none` gets no new notification of a type of that package, also of a kind `self`. No package checks this itself. An owner and an admin get them. A guest with no row gets them, as they read what is shared with them. The rows that the user got before stay, with their texts. A request can also name a second package with `dataPackage`, the one whose data its text has: its row `none` refuses too. The notification of an automation rule names the package of the trigger so.
+
+**Automation rules.** The package of a trigger is the one that registered it, also when its collection is of a built-in package. A personal rule of a person with the row `none` there does not start: the run has this reason, and no value of the record. The engine asks again before each action and write, and the delivery and the push ask for the notification. Owner and admin always pass, and a guest with no row passes. An action of a package that notifies is checked for the package of its own notification type only.
+
+**What the term changes.** An `exists` makes the collection "dependent" (`a30a320c8` and `3569d9f67`, each proved by a run; G223 asks for the end of it):
+
+- `db.find` with `expand`, through `ctx.db` or `db.as(user)`, gives no key for a path into it.
+- After a dropped socket, a live query gets all its rows again, not the changes. On a busy development machine, with 1 new row: a list of 9,500 rows sent 1.4 MB in 13 ms, not 198 B in under 1 ms. A window of 1,000 of 50,000 rows sent 146 KB in 18 ms, not 200 B in 6.5 ms. A window of 50 sent 7.5 KB in 16 ms.
+- No prefetch: related rows come one round trip later.
+- A key subscription (the related rows of a list) stops at 10,000 rows with `too_many_rows`.
+- A write of **any** row of `core/org_pkg_access` queries again each open subscription of such a collection, of each user. With 200 open windows of 50 rows on 20 connections, the last connection had its answer after 28 ms, not 1 ms.
+- The first load of a window costs little: 2.1 ms, not 1.8 ms, for 50 of 10,000 rows. A live change of a row costs the same as before.
+
+Nearly each collection of a feature package has an `exists` already, so nothing changes for it. With no `exists` before the term: calendar `event_reminders`, contacts `books` and drive `item_state`. **A lane that adds the term to a collection with no `exists` checks for an expand path into it and for a key subscription above 10,000 rows.**
+
+**Collections of a peer that the package writes for its users**, such as those of a Rust package:
+
+```ts
+guardPackageWrites({ hooks, reject }, 'widgets', ['widgets/orders'], { ofPeers: ['sprockets/boxes'] })
+```
+
+- The level is that of the package that calls. The peer is in `peerVersions`, and is required. `ofPeers` takes no collection of core, of the users or of the package itself.
+- The guard runs for each write in that collection with the authority of a user, also one of another package. If two packages guard one collection, the user needs `full` in both.
+- It does not run for a write with full authority. A Rust package writes much in that way for an action of a user: `mailproto` does so when it delivers, sends and deletes a message (G220). So a guard of its collections stops the writes of a client, and not each action of the user.
+- `pnpm run check` does not know which peer collections a package writes. Name each one yourself.
+- The term cannot go into the read rules of a peer. With the level `none`, a user still reads the rows of `mailproto` that its own rules give them, by sync, HTTP and later IMAP (G220).
 
 **In client code,** read the level of the signed-in user to hide what they cannot use. It is live: a change by an admin shows with no reload.
 
