@@ -157,7 +157,8 @@ async function writeRowsOfPart(
                 // With the row in one transaction, so a rule has one row, also when two jobs come to it
                 const mark = markOf(rule)
                 if (!(await kv.set(mark, true, { ifAbsent: true, ttl: HOUR }))) continue
-                await createFailedRun(tx, rule.id, change, firedAt, NOT_KNOWN)
+                const of = { ruleId: rule.id, triggerRef: trigger.ref }
+                await createFailedRun(tx, of, change, firedAt, NOT_KNOWN)
             }
         },
         { key: writeKeyOf(open) }
