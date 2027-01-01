@@ -1101,6 +1101,24 @@ test('the frame asks again for a picture that fails, and ends', async ({ page })
     expect(count).toEqual({ late: 3, dead: 5 })
 })
 
+test('the app learns when a frame loads the same document again, and not for a new one', async ({
+    page,
+}) => {
+    await openPage(page)
+    const count = page.getByTestId('loads-again')
+    await show(page, '<p>First</p>')
+    await expect(documentOf(page).getByText('First')).toBeVisible()
+    await show(page, '<p>Second</p>')
+    await expect(documentOf(page).getByText('Second')).toBeVisible()
+    await expect(count).toHaveText('0')
+    // As a browser does with a frame that it loads again
+    await frameOf(page).evaluate((frame: HTMLIFrameElement) => {
+        const text = frame.srcdoc
+        frame.srcdoc = text
+    })
+    await expect(count).toHaveText('1')
+})
+
 test('with no number for its pictures, the frame does not read the attribute', async ({ page }) => {
     await openPage(page)
     let asked = 0

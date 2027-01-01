@@ -13,6 +13,7 @@ export default function RenderedHtmlPage() {
     const [html, setHtml] = useState('')
     const [css, setCss] = useState('')
     const [imagesAtOnce, setImagesAtOnce] = useState('')
+    const [loadsAgain, setLoadsAgain] = useState(0)
     const print = useMutation({
         mutationFn: () => printHtml(renderPrintEnvelope(html, css, 'Report <1>')),
     })
@@ -38,7 +39,9 @@ export default function RenderedHtmlPage() {
                 css={css}
                 ariaLabel="Document"
                 imagesAtOnce={Number(imagesAtOnce) || undefined}
+                onLoadAgain={() => setLoadsAgain(count => count + 1)}
             />
+            <Text testID="loads-again">{loadsAgain}</Text>
         </ScrollView>
     )
 }

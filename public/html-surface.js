@@ -238,6 +238,7 @@
     }
 
     function watch() {
+        tell({ type: 'loaded' })
         openNoLinkHere()
         // The events are also for a change that the observer cannot see: one of a part with an absolute place
         new ResizeObserver(onResize).observe(root)
