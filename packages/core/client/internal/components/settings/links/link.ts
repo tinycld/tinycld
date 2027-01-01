@@ -1,4 +1,5 @@
 // The type of a row. It is not in `core-settings-links.ts`, which imports the lists: that would be a cycle.
+import type { OperatorGroupName } from '@ferrobase/client/operator'
 import type { LucideIcon } from 'lucide-react-native'
 
 /** A screen of core on the settings page. */
@@ -14,6 +15,9 @@ export interface CoreSettingsLink {
     isVisible?: () => boolean
     /** False hides an `account-…` screen from a guest, and while the role is not known. The screen still refuses one. */
     isForGuests?: boolean
-    /** True shows a `system-…` screen only to an owner who also manages the server (G16). The screen still refuses others. */
-    isForSuperusers?: boolean
+    /**
+     * A screen of an operator function: the row is there only for a user who holds each of these groups. The screen still
+     * refuses others, and so does the server.
+     */
+    operatorGroups?: readonly OperatorGroupName[]
 }

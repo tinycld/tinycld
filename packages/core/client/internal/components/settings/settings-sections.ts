@@ -1,4 +1,5 @@
 import type { CoreSettingsLink } from '@tinycld/core/client/internal/components/settings/links/link'
+import { holdsGroup } from '@tinycld/core/client/internal/lib/operator/setting-state'
 import {
     audienceOf,
     mayOpen,
@@ -38,14 +39,14 @@ export function settingsSections(
     role: string | null,
     links: readonly CoreSettingsLink[],
     packages: readonly PackageWithSettings[],
-    isSuperuser = false
+    operatorGroups: readonly string[] = []
 ): SettingsSection[] {
     const isMember = role !== null && role !== 'guest'
     const visible = links.filter(
         link =>
             mayOpen(audienceOf(link.id), role) &&
             (link.isForGuests !== false || isMember) &&
-            (link.isForSuperusers !== true || isSuperuser) &&
+            (link.operatorGroups?.every(group => holdsGroup(operatorGroups, group)) ?? true) &&
             (link.isVisible?.() ?? true)
     )
     const coreSection = (title: CoreSettingsLink['group']): SettingsSection => ({

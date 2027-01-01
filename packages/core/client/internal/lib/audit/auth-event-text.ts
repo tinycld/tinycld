@@ -64,8 +64,8 @@ const NAMES: Record<AuthEventName, string> = {
     'operator.settings.api_token_step_up': 'Rule for server changes with API tokens changed',
     'operator.secrets.set': 'Server secret set',
     'operator.secrets.removed': 'Server secret removed',
-    'operator.mfa.set': 'Server change of the rule for the second factor',
-    'operator.packages.auto_upgrade': 'Automatic upgrade of packages',
+    'operator.mfa.set': 'Two-step verification requirement changed',
+    'operator.packages.auto_upgrade': 'Automatic update of apps',
     'session.package_start': 'Signed in through an app',
     'user.created': 'Account made',
     'user.demo_set': 'Demo account turned on',
@@ -83,19 +83,48 @@ const CODES = new Set<string>(['role', 'method', 'protocol', 'reason'])
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
+/** The settings of the server that a screen of the app writes. Another one shows with its key. */
+const SETTING_NAMES: Partial<Record<string, string>> = {
+    'upgrades.auto': 'Automatic updates',
+    'upgrades.window': 'Time of the automatic updates',
+    'upgrades.timeZone': 'Time zone of the automatic updates',
+}
+
+const REFUSED = new Set(['forbidden', 'reauth_required'])
+
+/** The value of a setting as text, or null when the event has none. */
+function valueText(value: unknown): string | null {
+    if (typeof value === 'boolean') return value ? 'On' : 'Off'
+    if (typeof value === 'number') return String(value)
+    return isText(value) ? value : null
+}
+
+/** "old → new" for a change. An event of a setting also has `value`, and can have it with no old one. */
+function changeFacts(detail: Record<string, unknown>): string[] {
+    const old = valueText(detail.old)
+    const value = valueText(detail.value)
+    const now = value ?? valueText(detail.new)
+    if (old !== null && now !== null) return [`${old} → ${now}`]
+    return value === null ? [] : [value]
+}
+
+function settingFacts({ key }: Record<string, unknown>): string[] {
+    return isText(key) ? [`Setting: ${SETTING_NAMES[key] ?? key}`] : []
+}
+
 /**
  * The facts of an event that help a person to read it. It is a list of what may show, because the detail can hold more, for
  * example for a person who manages the server.
  */
 export function eventFacts({ detail }: Pick<EventRow, 'detail'>): string | null {
     if (!isRecord(detail)) return null
-    const { old, new: now } = detail
-    const change = isText(old) && isText(now) ? [`${old} → ${now}`] : []
     const facts = FACTS.flatMap(key => {
         const value = detail[key]
         if (!isText(value)) return []
         return [`${wordsOf(key)}: ${CODES.has(key) ? value.replaceAll('_', ' ') : value}`]
     })
     const count = typeof detail.count === 'number' ? [`Count: ${detail.count}`] : []
-    return [...change, ...facts, ...count].join(' · ') || null
+    const refused = REFUSED.has(String(detail.outcome)) ? ['Refused'] : []
+    const all = [...settingFacts(detail), ...changeFacts(detail), ...facts, ...count, ...refused]
+    return all.join(' · ') || null
 }

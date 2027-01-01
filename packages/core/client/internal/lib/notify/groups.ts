@@ -28,6 +28,12 @@ export const CORE_NOTIFICATIONS: NotificationGroup = {
             isForAdministrators: true,
         },
         {
+            type: 'core.upgrade_result',
+            label: 'Automatic updates that fail',
+            description: 'When an automatic update of apps fails, or takes a change back.',
+            isForAdministrators: true,
+        },
+        {
             type: 'core.web_form.delivery_failed',
             label: 'Form destinations that fail',
             description: 'When a form cannot give a submission to one of its destinations.',

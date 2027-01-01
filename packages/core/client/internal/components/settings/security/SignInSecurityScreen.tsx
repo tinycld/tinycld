@@ -1,8 +1,8 @@
 import { CoreSettingsScreen } from '@tinycld/core/client/internal/components/settings/CoreSettingsScreen'
-import { ListMessage } from '@tinycld/core/client/internal/components/settings/list-parts'
+import { OperatorGate } from '@tinycld/core/client/internal/components/settings/OperatorGate'
 import { RequireMfaSection } from '@tinycld/core/client/internal/components/settings/security/RequireMfaSection'
-import { useRefreshSecurityOnFocus } from '@tinycld/core/client/internal/components/settings/security/use-security-state'
-import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
+import { useRefreshOperator } from '@tinycld/core/client/internal/lib/operator/use-operator'
+import { useFocusEffect } from 'one'
 
 /** What the server asks of each person who signs in. */
 export function SignInSecurityScreen() {
@@ -12,21 +12,18 @@ export function SignInSecurityScreen() {
             title="Sign-in security"
             help="core:security-mfa"
         >
-            <SuperuserSections />
+            <OperatorGate groups={['mfa']}>
+                <SignInSections />
+            </OperatorGate>
         </CoreSettingsScreen>
     )
 }
 
-/** An owner can be no superuser, and the frame looks only at the role (G16). */
-function SuperuserSections() {
-    const { isSuperuser } = useCurrentRole()
-    if (!isSuperuser) {
-        return <ListMessage text="Only a person who manages the server can change this." />
-    }
-    return <SignInSections />
-}
-
 function SignInSections() {
-    useRefreshSecurityOnFocus()
+    const refresh = useRefreshOperator()
+    // On native the screen stays below the next one, and another device can change the value meanwhile
+    useFocusEffect(() => {
+        void refresh()
+    }, [refresh])
     return <RequireMfaSection />
 }

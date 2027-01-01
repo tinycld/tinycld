@@ -13,6 +13,7 @@ import './internal/setup'
 import './internal/shell/preference-count'
 import './internal/shell/public-config'
 import './internal/terms'
+import './internal/upgrades'
 import './internal/webhooks'
 import './rpc'
 

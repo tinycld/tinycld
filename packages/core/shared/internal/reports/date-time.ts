@@ -56,7 +56,7 @@ export function readerHour12(): boolean {
     return readDeviceClock().hour12
 }
 
-function isKnownZone(timeZone: string): boolean {
+export function isKnownZone(timeZone: string): boolean {
     try {
         new Intl.DateTimeFormat('en-US', { timeZone })
         return true

@@ -29,6 +29,10 @@ ferrobase package install <package> --data <data directory>
 
 To see the installed packages with their short names, run `ferrobase package list --data <data directory>`.
 
+## To update a package
+
+On the machine of the server, run `ferrobase package upgrade <name> --data <data directory>`. An owner can also let the server update the packages from npm by itself: see [Automatic updates](help://core:automatic-updates).
+
 ## What the other people see
 
 The app loads again by itself with the new version. The new app is then in the bar at the left, or in the bar at the bottom of a phone. Its settings and its help are there too. For the mobile app, see [When the app has a new version](help://core:app-updates).

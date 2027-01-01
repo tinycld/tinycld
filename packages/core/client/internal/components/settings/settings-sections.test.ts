@@ -95,18 +95,23 @@ describe('settingsSections', () => {
         expect(rules?.isForGuests).toBe(false)
     })
 
-    test('only an owner who is a superuser sees a row for superusers', () => {
-        const all = [...links, { ...link('system-robots', 'System'), isForSuperusers: true }]
-        const idsOf = (role: string | null, isSuperuser?: boolean) =>
-            settingsSections(role, all, [], isSuperuser)
+    test('a row of an operator function needs each of its groups', () => {
+        const operatorGroups = ['packages', 'settings:upgrades'] as const
+        const all = [...links, { ...link('system-robots', 'System'), operatorGroups }]
+        const idsOf = (role: string | null, groups?: string[]) =>
+            settingsSections(role, all, [], groups)
                 .flatMap(({ rows }) => rows)
                 .map(({ path }) => path)
-        expect(idsOf('owner', true)).toContain('system-robots')
-        for (const ids of [idsOf('owner'), idsOf('owner', false), idsOf('admin', true)]) {
-            expect(ids).not.toContain('system-robots')
+        expect(idsOf('owner', ['packages', 'settings:*'])).toContain('system-robots')
+        expect(idsOf('owner', ['packages', 'settings:upgrades'])).toContain('system-robots')
+        // Before the groups are known, and with one of them only
+        for (const groups of [undefined, [], ['packages'], ['settings:*']]) {
+            expect(idsOf('owner', groups)).not.toContain('system-robots')
         }
+        // The id of the row is of the system, which is for the owner
+        expect(idsOf('admin', ['packages', 'settings:*'])).not.toContain('system-robots')
         expect(orgSettingsLinks.find(({ path }) => path === 'sign-in-security')).toMatchObject({
-            isForSuperusers: true,
+            operatorGroups: ['mfa'],
         })
     })
 

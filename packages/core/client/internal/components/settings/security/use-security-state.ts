@@ -1,6 +1,8 @@
 // What the server says about the sign-in of the own account. None of it is a live row, so each change reads it again.
 import { FerrobaseError } from '@ferrobase/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { readRequireMfa } from '@tinycld/core/client/internal/lib/operator/require-mfa'
+import { useOperatorRead } from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { useAccountStep } from '@tinycld/core/client/lib/auth'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
 import { isRecord, isSessionEnd } from '@tinycld/core/client/lib/errors'
@@ -114,12 +116,5 @@ export function useSessions() {
 
 export type SignedInDevice = NonNullable<ReturnType<typeof useSessions>['data']>[number]
 
-/** Only for a superuser. The server refuses each other person. */
-export function useSignInSettings() {
-    const accountStep = useAccountStep()
-    return useQuery({
-        queryKey: [SECURITY_KEY, 'sign-in-settings'],
-        queryFn: () => accountStep(auth => auth.admin.settings()),
-        retry,
-    })
-}
+/** Only for the operator group `mfa`. The server refuses each other person. */
+export const useRequireMfa = () => useOperatorRead('mfa', readRequireMfa)
