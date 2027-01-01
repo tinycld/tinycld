@@ -207,6 +207,8 @@ test('a share function that permits a row with no field is a problem', async () 
     assert.deepEqual(await problemsOf(none, ['parts', 'tools'], true), permits)
     const trusted = shared("(row, { user }) => !('part' in row) && row.owner === user.id")
     assert.deepEqual(await problemsOf(trusted, ['parts', 'tools'], true), permits)
+    const own = shared("(row, { user }) => Object.hasOwn(row, 'owner') && row.owner === user.id")
+    assert.deepEqual(await problemsOf(own, ['parts', 'tools'], true), permits)
 })
 
 test('a share function that fails over an empty database is a problem', async () => {

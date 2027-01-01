@@ -140,7 +140,12 @@ const emptyDb = {
 }
 
 /** Each field is the id of the guest, so that a function that trusts a field of the row says so. */
-const probeRow = isThere => new Proxy({ id: GUEST }, { get: () => GUEST, has: () => isThere })
+const probeRow = isThere => {
+    const field = { value: GUEST, configurable: true, enumerable: true, writable: true }
+    const getOwnPropertyDescriptor = () => (isThere ? field : undefined)
+    const traps = { get: () => GUEST, has: () => isThere, getOwnPropertyDescriptor }
+    return new Proxy({ id: GUEST }, traps)
+}
 
 /** The answer of the guard for the guest and one row: `undefined` when it lets the write pass. */
 async function refusalOf({ run, operation }, row) {
