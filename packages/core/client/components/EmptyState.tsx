@@ -37,7 +37,7 @@ function EmptyStateAction({ action }: Pick<EmptyStateProps, 'action'>) {
     }
 
     return (
-        <Pressable onPress={action.onPress}>
+        <Pressable accessibilityRole="button" onPress={action.onPress}>
             <Text className="text-lg font-semibold text-link">{action.label}</Text>
         </Pressable>
     )
