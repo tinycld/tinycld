@@ -4,7 +4,7 @@ import { type SwipeAction, SwipeableRow } from '@tinycld/core/client/components/
 import { Trash2 } from 'lucide-react-native'
 import type { ReactElement, ReactNode } from 'react'
 import { useEffect } from 'react'
-import { AccessibilityInfo, Platform, Text } from 'react-native'
+import { Platform, Text } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../tests/element'
 import { setOS } from '../../../../tests/native-os'
@@ -34,8 +34,6 @@ const webOS = Platform.OS
 beforeEach(() => {
     setOS('ios')
     swipe.mounts = 0
-    // React Native Web answers true, also with no screen reader
-    vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false)
 })
 
 afterEach(() => {
@@ -57,20 +55,11 @@ function row(rowId: string, action: SwipeAction) {
 
 const props = () => swipe.props as Swipeable
 const startSwipe = () => act(() => props().onSwipeableOpenStartDrag?.())
-const button = () => screen.queryByRole('button', { name: 'Star' })
-
-test('a row draws its buttons only from its first swipe', () => {
-    render(row('a', actionOf(vi.fn())))
-    expect(button()).toBeNull()
-    startSwipe()
-    expect(button()).not.toBeNull()
-})
 
 test('a swiped row that gets another record is a new, closed row', () => {
     const { rerender } = render(row('a', actionOf(vi.fn())))
     startSwipe()
     rerender(row('b', actionOf(vi.fn())))
-    expect(button()).toBeNull()
     expect(swipe.mounts).toBe(2)
 })
 
@@ -81,7 +70,6 @@ test('a drag that started on the record before does not open the row', () => {
     fireEvent.touchStart(finger.target, { changedTouches: [finger], touches: [finger] })
     rerender(row('b', actionOf(vi.fn())))
     startSwipe()
-    expect(button()).toBeNull()
     expect(swipe.mounts).toBe(2)
 })
 
@@ -109,10 +97,4 @@ test('a press on a button of the record of the row acts', () => {
     startSwipe()
     act(() => props().renderRightActions().props.onActionPress(actionOf(onPress)))
     expect(onPress).toHaveBeenCalledOnce()
-})
-
-test('with a screen reader the buttons are there with no swipe', async () => {
-    vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true)
-    render(row('a', actionOf(vi.fn())))
-    await vi.waitFor(() => expect(button()).not.toBeNull())
 })

@@ -10,9 +10,8 @@ import {
     useMemo,
     useRef,
     useState,
-    useSyncExternalStore,
 } from 'react'
-import { AccessibilityInfo, Platform, Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import ReanimatedSwipeable, {
     type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable'
@@ -68,30 +67,11 @@ const TONES = {
     info: { fill: 'bg-info', text: 'text-info-foreground', icon: 'info-foreground' },
 } as const
 
-/** The width of one `ActionButton`, which its class gives too. */
-const ACTION_WIDTH = 72
-
-let isScreenReaderOn = false
-
-function subscribeToScreenReader(onChange: () => void) {
-    const set = (isOn: boolean) => {
-        isScreenReaderOn = isOn
-        onChange()
-    }
-    AccessibilityInfo.isScreenReaderEnabled().then(set)
-    const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', set)
-    return () => subscription.remove()
-}
-
-const useScreenReader = () => useSyncExternalStore(subscribeToScreenReader, () => isScreenReaderOn)
-
 /**
  * A list that recycles its rows gives a row to another record. An open swipe and a press must not reach that record.
  *
  * So a row that was swiped mounts its swipe again for another record: it is closed from its first frame, and no gesture
  * or animation of the record before goes on. A row that was never swiped keeps its swipe.
- *
- * `isSwiped` is also why the buttons are drawn: they cost much memory on Android, and few rows are ever swiped.
  */
 function useRecordOfSwipe(rowId: string) {
     const [swipedId, setSwipedId] = useState<string | null>(null)
@@ -115,7 +95,7 @@ function useRecordOfSwipe(rowId: string) {
     const startSwipe = useCallback(() => setSwipedId(touchedId.current ?? rowId), [rowId])
     const isShown = useCallback((id: string) => id === shownId.current, [])
 
-    return { generation, isSwiped: swipedId === rowId, touch, startSwipe, isShown }
+    return { generation, touch, startSwipe, isShown }
 }
 
 function ActionButton({ action, onPress }: { action: SwipeAction; onPress: () => void }) {
@@ -135,15 +115,11 @@ function ActionButton({ action, onPress }: { action: SwipeAction; onPress: () =>
 
 function RightActions({
     actions,
-    isDrawn,
     onActionPress,
 }: {
     actions: SwipeAction[]
-    isDrawn: boolean
     onActionPress: (action: SwipeAction) => void
 }) {
-    // The swipe measures this width when it starts, so a row with no buttons has their width
-    if (!isDrawn) return <View style={{ width: actions.length * ACTION_WIDTH }} />
     const buttons = actions.map(action => (
         <ActionButton key={action.label} action={action} onPress={() => onActionPress(action)} />
     ))
@@ -163,9 +139,7 @@ function NativeSwipeableRow({
 }) {
     const swipeableRef = useRef<SwipeableMethods | null>(null)
     const ctx = useContext(SwipeableRowContext)
-    const { generation, isSwiped, touch, startSwipe, isShown } = useRecordOfSwipe(rowId)
-    // A screen reader finds the buttons behind the row with no swipe, so with one they are always there
-    const isDrawn = useScreenReader() || isSwiped
+    const { generation, touch, startSwipe, isShown } = useRecordOfSwipe(rowId)
 
     useEffect(() => {
         ctx?.register(swipeableRef)
@@ -183,8 +157,8 @@ function NativeSwipeableRow({
             swipeableRef.current?.close()
             action.onPress()
         }
-        return <RightActions actions={actions} isDrawn={isDrawn} onActionPress={press} />
-    }, [rowId, actions, isDrawn, isShown])
+        return <RightActions actions={actions} onActionPress={press} />
+    }, [rowId, actions, isShown])
 
     return (
         <ReanimatedSwipeable
@@ -202,7 +176,7 @@ function NativeSwipeableRow({
                 opaque accessibility element, hiding the individual row controls
                 from VoiceOver/XCUITest. `accessible={false}` on this wrapper
                 tells iOS to descend into the children instead.
-                The actions are drawn behind the row, so the row
+                The actions are drawn behind the row at all times, so the row
                 must be opaque: a row without its own background showed them. */}
             <View accessible={false} className="bg-background" onTouchStart={touch}>
                 {children}
