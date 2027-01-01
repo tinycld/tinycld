@@ -81,19 +81,31 @@ const NOT_COPIED = new Set(['node_modules', '.git', 'tests'])
  * the fixture packages that its server test needs. The app has an empty page, so `startServer` runs on it.
  */
 export function makeFeatureApp(...directories: string[]): ScratchApp {
+    const names = directories.map(directory => basename(directory))
+    // The second copy would write over the first
+    const twice = names.find((name, index) => names.indexOf(name) !== index)
+    if (twice) throw new Error(`two directories have the name ${twice}`)
     const app = copyApp()
-    for (const directory of directories) {
-        const copy = join(app.dir, 'packages', basename(directory))
-        const isKept = (path: string) => {
-            const inPackage = relative(directory, path)
-            return !NOT_COPIED.has(inPackage) && !GENERATED.has(inPackage)
-        }
-        cpSync(directory, copy, { recursive: true, filter: isKept })
-        // Its `tsconfig.json` extends this generated file
-        writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
+    let isReady = false
+    try {
+        for (const directory of directories) copyPackage(app, directory)
+        addPage(app)
+        isReady = true
+        return app
+    } finally {
+        if (!isReady) app.remove()
     }
-    addPage(app)
-    return app
+}
+
+function copyPackage(app: ScratchApp, directory: string) {
+    const copy = join(app.dir, 'packages', basename(directory))
+    const isKept = (path: string) => {
+        const inPackage = relative(directory, path)
+        return !NOT_COPIED.has(inPackage) && !GENERATED.has(inPackage)
+    }
+    cpSync(directory, copy, { recursive: true, filter: isKept })
+    // Its `tsconfig.json` extends this generated file
+    writeFileSync(join(copy, 'tsconfig.ferrobase.json'), '{}')
 }
 
 function copyApp(): ScratchApp {

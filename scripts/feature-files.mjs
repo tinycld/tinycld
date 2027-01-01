@@ -155,9 +155,22 @@ const FIXTURES_RECIPE = 'CONVERSION.md, "Fixture packages of a feature"'
 // The build of Ferrobase reads the `../../tsconfig.json` of a fixture from its real directory
 const FIXTURES_TSCONFIG = { extends: '../../../../tsconfig.json' }
 
+const hasFixtures = files => files.some(file => file.startsWith(`${FIXTURES}/`))
+
+/**
+ * With fixtures, the project of the tests leaves them out: they have projects of their own, and in a new clone the files
+ * that their types need are not there. `fixtures/packages` is from `tests/`.
+ */
+function testsTsconfigProblems({ files, read }, recipe) {
+    const text = read('tests/tsconfig.json')
+    if (!hasFixtures(files)) return tsconfigProblems('tests/tsconfig.json', text, recipe)
+    const withoutFixtures = { ...recipe, exclude: [...recipe.exclude, 'fixtures/packages'] }
+    return tsconfigProblems('tests/tsconfig.json', text, withoutFixtures, FIXTURES_RECIPE)
+}
+
 /** What a feature with fixture packages of its own needs too. `ferrobase types` also writes into those packages. */
 function fixtureProblems({ files, read }, ignored) {
-    if (!files.some(file => file.startsWith(`${FIXTURES}/`))) return []
+    if (!hasFixtures(files)) return []
     const ofFixtures = ignored.map(line => `${FIXTURES}/*/${line}`)
     return [
         ...ignoreProblems(read('.gitignore'), ofFixtures),
@@ -182,7 +195,7 @@ export function featureProblems({ files, read }, { tsconfig, testsTsconfig, igno
     })
     return [
         ...tsconfigProblems('tsconfig.json', read('tsconfig.json'), tsconfig),
-        ...tsconfigProblems('tests/tsconfig.json', read('tests/tsconfig.json'), testsTsconfig),
+        ...testsTsconfigProblems({ files, read }, testsTsconfig),
         ...ignoreProblems(read('.gitignore'), ignored),
         ...fixtureProblems({ files, read }, ignored),
         ...dependencyProblems(read('package.json'), pinned),

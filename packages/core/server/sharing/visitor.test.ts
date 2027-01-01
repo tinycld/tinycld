@@ -17,9 +17,9 @@ test('a person with no own right is a visitor, with each role', () => {
     }
 })
 
-test('a disabled user is no member', () => {
-    for (const role of ['member', 'guest']) {
-        expect(shareVisitorKind({ role, disabled: true }, 'editor'), role).toBe('visitor')
+test('an empty role of the package is no right', () => {
+    for (const role of ['owner', 'admin', 'member', 'guest']) {
+        expect(shareVisitorKind({ role }, ''), role).toBe('visitor')
     }
 })
 

@@ -10,11 +10,8 @@ const MEMBERS = new Set(['owner', 'admin', 'member'])
  * link: the package reads it. A person with no own right is a `visitor`, also a member: the app would show nothing of the
  * target.
  */
-export function shareVisitorKind(
-    user: { role: string; disabled?: boolean },
-    role: string | null
-): ShareVisitorKind {
-    if (role === null || user.disabled) return 'visitor'
+export function shareVisitorKind(user: { role: string }, role: string | null): ShareVisitorKind {
+    if (!role) return 'visitor'
     if (user.role === 'guest') return 'guest'
     return MEMBERS.has(user.role) ? 'member' : 'visitor'
 }
