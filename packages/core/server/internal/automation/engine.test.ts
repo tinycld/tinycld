@@ -986,6 +986,9 @@ describe('a level of none for the package of the trigger', () => {
             { matched: false, results: [], trigger_summary: {}, run_plan: null, error: NO_APP },
         ])
         expect(JSON.stringify(runs)).not.toContain(SECRET)
+        // Neither does it say which record of the app it was
+        expect(JSON.stringify(runs)).not.toContain(part.id)
+        expect(await storedRunsOf(id)).toMatchObject([{ collection: null, record_id: null }])
         expect((await ruleOf(member, id))?.failed_runs).toBe(0)
     })
 

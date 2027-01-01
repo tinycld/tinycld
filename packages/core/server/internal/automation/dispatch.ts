@@ -440,8 +440,9 @@ async function dispatchChange(
                 trigger_pkg: packageOfTrigger(trigger.ref),
                 fired_at: Date.now(),
                 results: [],
-                collection,
-                record_id: id,
+                // With the level `none`, the owner must not learn which records of the app change
+                collection: run.isShutOut ? null : collection,
+                record_id: run.isShutOut ? null : id,
                 ...evaluatedValues(run),
             })
             if (run.plan !== null) runIds.push(row.id)

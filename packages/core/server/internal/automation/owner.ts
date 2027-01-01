@@ -16,7 +16,7 @@ const PERSONS = [...MANAGERS, 'member'] as const satisfies readonly Role[]
 
 const NOT_ADMIN = 'The author of this rule is not an admin any more. An admin must save it again.'
 const NOT_ACTIVE = 'The author of this rule cannot use rules any more.'
-const NO_APP = 'The author of this rule has no access to the app of this rule now.'
+export const NO_APP = 'The author of this rule has no access to the app of this rule now.'
 const OTHER_OWNER =
     'This rule has another owner now, so this run stopped. The next runs use the rights of the new owner.'
 

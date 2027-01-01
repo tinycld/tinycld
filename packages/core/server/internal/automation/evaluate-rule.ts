@@ -19,7 +19,7 @@ import { kindOfError } from '@tinycld/core/server/internal/automation/error-kind
 import { countEnd } from '@tinycld/core/server/internal/automation/failed-runs'
 import { sizeOfRow } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
-import { type Actor, ruleActor } from '@tinycld/core/server/internal/automation/owner'
+import { type Actor, NO_APP, ruleActor } from '@tinycld/core/server/internal/automation/owner'
 import type {
     DynamicField,
     FieldsContext,
@@ -86,6 +86,8 @@ export interface Evaluated {
     plan: RunPlan | null
     /** The conditions took too long, or the actions are too large. A failure of the rule: `countFailedEvaluation`. */
     isFailure?: true
+    /** The owner has the level `none` in the app of the rule: the run must not say which record it was. */
+    isShutOut?: true
 }
 
 const NO_CONDITIONS = { match: 'all', groups: [] }
@@ -300,7 +302,10 @@ export async function evaluate(
         return failed(error)
     }
 
-    if ('refused' in actor) return ended({ error: actor.refused })
+    if ('refused' in actor) {
+        const { refused } = actor
+        return ended({ error: refused, ...(refused === NO_APP && { isShutOut: true }) })
+    }
     // Also when the conditions do not need the long text: nobody can see from outside which rule would still run
     if (subject.isTooLarge) return ended({ error: TOO_LARGE_ITEM })
 
