@@ -37,6 +37,7 @@ test('the side of a file', () => {
         node: [
             'packages/core/client/lib/a.test.ts',
             'packages/core/e2e-helpers.ts',
+            'packages/core/server-test-helpers.ts',
             'packages/core/server/ferrobase-fields.ts',
             'packages/fruit/ferrobase-rpc.ts',
             'packages/fruit/ferrobase-slots.ts',
@@ -373,6 +374,7 @@ test('a file of core is in a list, in internal/, or at a path that needs no list
         'manifest.ts',
         'migrations/0001_init.sql',
         'e2e-helpers.ts',
+        'server-test-helpers.ts',
         'exports/base.txt',
         'server/index.ts',
         'server/ferrobase-env.d.ts',
@@ -494,6 +496,10 @@ test('only the temporary files of prove-imports.mjs have no check', t => {
     const temporary = {
         'app/import-proof.tsx': source,
         'tests/e2e/import-proof-12.spec.ts': importing('@tinycld/core/client/internal/gone'),
+        // A test of core can use the internal files of core, and not those of another package
+        'packages/core/server/import-proof-3.test.ts': importing(
+            '@tinycld/fruit/client/internal/gone'
+        ),
     }
     assert.deepEqual(problemsInApp(t, temporary), [])
     for (const file of [
