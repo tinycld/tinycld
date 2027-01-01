@@ -39,6 +39,10 @@ function openDocument(address: string, action: MoveAction): void {
 export const isPageOnItsWay = (): boolean =>
     newest?.isWaiting === true || newest?.isOpening === true || isDocumentOnItsWay()
 
+/** The address of the page that is on its way. Null when none is. */
+export const addressOnItsWay = (): string | null =>
+    isPageOnItsWay() ? (newest?.address ?? null) : null
+
 /** The `end` of the move that waits for the files of its page. Null when none does. */
 export const pageOnItsWay = (): Promise<boolean> | null => (newest?.isWaiting ? newest.end : null)
 
