@@ -179,7 +179,7 @@ async function moveEach(open: string[], heir: string, { db, deadline }: Work) {
  * - With no new owner, see `planMoves`. It refuses the delete when a report needs an heir and there is none. The drafts
  *   with no share are deleted: see `drafts.ts`.
  * - The direct share that ownership now covers goes, and each direct share of the leaver. Shares of groups stay.
- * - A guest gets the reports as a member does (owner decision, 2026-12-24).
+ * - `to` is never a guest: core's `hooks.offboard` refuses one before this call.
  *
  * When the time of all parts of core ends, `deadline` refuses the delete.
  */
