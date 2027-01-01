@@ -51,6 +51,13 @@ describe('core.automationCatalog', () => {
                 fields: [],
             },
             {
+                ref: 'core:mentioned-in-comment',
+                pkg: 'core',
+                label: "I'm mentioned in a comment",
+                collection: 'core/comment_mentions',
+                fields: [text('target_collection', 'Comment type'), text('target_id', 'Record')],
+            },
+            {
                 ref: 'core:schedule',
                 pkg: 'core',
                 label: 'On a schedule',

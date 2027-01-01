@@ -76,7 +76,8 @@ export const notify = {
         },
         rules: { read: isOwn, update: isOwn, delete: isOwn },
     }),
-    // Only server code reads and writes a mention: a client must not learn who else a comment names
+    // Only server code writes a mention. A user reads only the rows that name that user: a client must not learn who else a
+    // comment names. A personal rule of the trigger "I'm mentioned in a comment" reads the row so. A row has no text
     comment_mentions: collection({
         fields: {
             comment_collection: text({ required: true }),
@@ -92,5 +93,6 @@ export const notify = {
             { fields: ['target_collection', 'target_id', 'comment_collection', 'id'] },
             { fields: ['comment_collection', 'id'] },
         ],
+        rules: { read: row => eq(row.mentioned_user, user.id) },
     }),
 }
