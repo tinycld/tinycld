@@ -248,13 +248,14 @@ test('the start page opens the app by itself when the server went away before th
     )
     await loginAs(page, email, password, { startAt: '/' })
     await isGone
-    // With no answer and no error, the page says it after 5 seconds by design. Each step puts the clock past that,
-    // and past the next try of the app, at most 30 s
+    // The page waits for an answer from here on, so its time runs
+    await expect(page.getByRole('progressbar')).toBeVisible()
+    // With no answer and no error, the page says it after 5 seconds by design
+    await page.clock.fastForward(5_000)
+    await expect(page.getByTestId('landing-failure')).toContainText('This page did not load.')
+    // Each step puts the clock past the next try of the app, at most 30 s
     await expect(async () => {
         await page.clock.fastForward(30_000)
-        await expect(page.getByTestId('landing-failure')).toContainText('This page did not load.', {
-            timeout: 500,
-        })
         await expect(page.getByTestId('connection-indicator')).toBeVisible({ timeout: 500 })
     }).toPass()
     await expect(landing(page)).toHaveCount(0)

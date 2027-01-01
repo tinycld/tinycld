@@ -74,7 +74,7 @@ test('the browser draws no part of a page in advance', async ({ playwright }) =>
         const drawn = await partsDrawn(ours)
         expect(drawn).toBeGreaterThanOrEqual(PANELS)
         expect(await partsDrawn(plain)).toBeGreaterThanOrEqual(drawn + PANELS)
-    }).toPass()
+    }).toPass({ timeout: 5_000 })
     await ours.close()
     await plain.close()
 })
