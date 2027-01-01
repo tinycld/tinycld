@@ -411,7 +411,13 @@ test('the log pages past 1,000 entries to its first one', async ({ page, server 
         await expect(rowWith(page, 'Mass before')).toBeVisible({ timeout: 250 })
         // Each page is one try, and the default waits a second between two
     }).toPass({ intervals: [50] })
-    await expect(page.getByTestId('audit-load-more')).toBeHidden()
+    // The log keeps the labels of the tests before this one, so it goes on past the entry. Its end has no way on
+    await expect(async () => {
+        await page.mouse.wheel(0, 20_000)
+        const more = page.getByTestId('audit-load-more')
+        if (await more.isVisible()) await more.click({ timeout: 1_000 })
+        await expect(more).toBeHidden({ timeout: 250 })
+    }).toPass({ intervals: [50] })
     await expect(page.getByTestId('audit-show-older')).toBeHidden()
     await expect(page.getByTestId('audit-more-failure')).toBeHidden()
 })
