@@ -68,6 +68,7 @@ import {
 import {
     JOB_TIME,
     MAX_RUNS,
+    packageOfTrigger,
     type Rule,
     STEP_JOB,
     type StepPayload,
@@ -436,10 +437,12 @@ async function dispatchChange(
         for (const { rule, run } of runs) {
             const row = await tx.create('core/rule_runs', {
                 rule: rule.id,
+                trigger_pkg: packageOfTrigger(trigger.ref),
                 fired_at: Date.now(),
                 results: [],
-                collection,
-                record_id: id,
+                // With the level `none`, the owner must not learn which records of the app change
+                collection: run.isShutOut ? null : collection,
+                record_id: run.isShutOut ? null : id,
                 ...evaluatedValues(run),
             })
             if (run.plan !== null) runIds.push(row.id)

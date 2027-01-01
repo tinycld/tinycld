@@ -13,7 +13,7 @@ import {
 } from '@tinycld/core/server/internal/automation/evaluate-rule'
 import type { EngineServer, EventChange } from '@tinycld/core/server/internal/automation/on-changes'
 import { headOf } from '@tinycld/core/server/internal/automation/rule-reads'
-import { TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
+import { packageOfTrigger, TOO_SLOW } from '@tinycld/core/server/internal/automation/runs'
 
 export const FAILED_EVENT_JOB = 'automation-failed-event'
 export const FAILED_EVENT_ATTEMPTS = 5
@@ -58,13 +58,14 @@ export const failedSubject = (
 /** Writes a run that ended with this error and did not start. */
 export const createFailedRun = (
     tx: Tx,
-    ruleId: string,
+    { ruleId, triggerRef }: { ruleId: string; triggerRef: string },
     { id, collection }: FailedChange,
     firedAt: number,
     error: string
 ) =>
     tx.create('core/rule_runs', {
         rule: ruleId,
+        trigger_pkg: packageOfTrigger(triggerRef),
         fired_at: firedAt,
         results: [],
         collection,
@@ -88,7 +89,7 @@ export async function writeFailedEvent(
     }
     const subject = failedSubject(trigger, change, new Set(owner === null ? [] : [owner]))
     const write = async (tx: Tx) => {
-        await createFailedRun(tx, ruleId, change, firedAt, ERRORS[error])
+        await createFailedRun(tx, { ruleId, triggerRef }, change, firedAt, ERRORS[error])
         if (error !== 'rule') return
         await countFailedEvaluation(tx, ruleId, ended({ isFailure: true }), server)
     }

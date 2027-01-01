@@ -986,7 +986,28 @@ describe('a level of none for the package of the trigger', () => {
             { matched: false, results: [], trigger_summary: {}, run_plan: null, error: NO_APP },
         ])
         expect(JSON.stringify(runs)).not.toContain(SECRET)
+        // Neither does it say which record of the app it was
+        expect(JSON.stringify(runs)).not.toContain(part.id)
+        expect(await storedRunsOf(id)).toMatchObject([{ collection: null, record_id: null }])
         expect((await ruleOf(member, id))?.failed_runs).toBe(0)
+    })
+
+    test('hides the runs from before it, and readonly and full do not', async () => {
+        const member = await clients.signIn('member')
+        const id = await makeRule(member, { trigger_ref: 'widgets:part-gone', actions: [notify] })
+        const part = await addPart(member)
+        await remove(member, 'widgets/parts', part.id)
+        const before = await runsOf(member, id)
+        expect(JSON.stringify(before)).toContain(SECRET)
+
+        const level = { id: newId(), user: member.id, pkg: 'widgets' }
+        await insert(boss, 'core/org_pkg_access', { ...level, access: 'readonly' })
+        expect(await runsOf(member, id)).toEqual(before)
+        await update(boss, 'core/org_pkg_access', level.id, { access: 'none' })
+        expect(await runsOf(member, id)).toEqual([])
+        expect(await storedRunsOf(id)).toHaveLength(1)
+        await remove(boss, 'core/org_pkg_access', level.id)
+        expect(await runsOf(member, id)).toEqual(before)
     })
 
     // The package of a trigger is the one that registered it, not the one of its collection
