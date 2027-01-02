@@ -13,18 +13,19 @@ import type { NotificationTypes as T9 } from './client/lib/notify/notification-t
 import type { PackageNotifyEvents as T10 } from './client/lib/notify/registry.ts'
 import type { PackageKey as T11 } from './client/lib/shortcuts/package-key.ts'
 import type { PreviewContribution as T12 } from './client/file-viewer/types.ts'
-import type { ReportHostContribution as T13 } from './client/reports/lib/report-hosts.ts'
-import type { ReportPanelContribution as T14 } from './client/reports/lib/report-panels.ts'
-import type { SearchContribution as T15 } from './shared/lib/search/types.ts'
-import type { SetupStep as T16 } from './client/lib/setup/types.ts'
-import type { SetupTeamPart as T17 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T18 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { RecordPickers as T13 } from './client/lib/automation/record-pickers.ts'
+import type { ReportHostContribution as T14 } from './client/reports/lib/report-hosts.ts'
+import type { ReportPanelContribution as T15 } from './client/reports/lib/report-panels.ts'
+import type { SearchContribution as T16 } from './shared/lib/search/types.ts'
+import type { SetupStep as T17 } from './client/lib/setup/types.ts'
+import type { SetupTeamPart as T18 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T19 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T20 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T21 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T22 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T23 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T24 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T24 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T25 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.contactSuggestions': T0
@@ -40,17 +41,18 @@ declare module 'ferrobase:packages' {
         'core.notifyEvents': T10
         'core.packageKey': T11
         'core.previews': T12
-        'core.reportHost': T13
-        'core.reportPanels': T14
-        'core.search': T15
-        'core.setupSteps': T16
-        'core.setupTeam': T17
-        'core.sidebarAfterCalendars': T18
-        'core.sidebarAfterLabels': T19
-        'core.sidebarAfterNavigation': T20
-        'core.sidebarAfterNew': T21
-        'core.sidebarAfterReports': T22
-        'core.sidebarAfterTree': T23
-        'core.terms': T24
+        'core.recordPickers': T13
+        'core.reportHost': T14
+        'core.reportPanels': T15
+        'core.search': T16
+        'core.setupSteps': T17
+        'core.setupTeam': T18
+        'core.sidebarAfterCalendars': T19
+        'core.sidebarAfterLabels': T20
+        'core.sidebarAfterNavigation': T21
+        'core.sidebarAfterNew': T22
+        'core.sidebarAfterReports': T23
+        'core.sidebarAfterTree': T24
+        'core.terms': T25
     }
 }

@@ -1,12 +1,12 @@
-import { useCollectionByName } from '@ferrobase/client/react'
-import type { Collection } from '@tanstack/db'
-import { useLiveQuery } from '@tanstack/react-db'
-import { memberName } from '@tinycld/core/client/internal/lib/members/use-members'
-import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
-import { logFailure } from '@tinycld/core/client/lib/errors'
+// The choices of a picker of records. Pure functions.
 
-type Row = { id: string } & Record<string, unknown>
-type Match = Record<string, string | number | boolean>
+import { memberName } from '@tinycld/core/client/internal/lib/members/use-members'
+import type {
+    PickerRecord,
+    RecordPicker,
+    RecordPickers,
+} from '@tinycld/core/client/lib/automation/record-pickers'
+import { isRecord } from '@tinycld/core/client/lib/errors'
 
 export interface RecordChoice {
     id: string
@@ -15,78 +15,92 @@ export interface RecordChoice {
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 
-/**
- * How the picker names a record, by the address of its collection. Core cannot name a collection of a package, so a param
- * that points to one shows an input for the id.
- */
-const NAMES: Readonly<Record<string, (row: Row) => string>> = {
-    'core/labels': ({ name }) => textOf(name),
-    users: ({ name, email }) => memberName({ name: textOf(name), email: textOf(email) }),
+/** The collections that core names itself. A package gives its own ones to the slot `core.recordPickers`. */
+export const CORE_PICKERS: RecordPickers = {
+    'core/labels': { orderBy: 'name', name: ({ name }) => textOf(name) },
+    users: {
+        orderBy: 'name',
+        name: ({ name, email }) => memberName({ name: textOf(name), email: textOf(email) }),
+        offers: ({ deleted }) => deleted !== true,
+    },
 }
 
-export const hasRecordPicker = (target: string | undefined): target is string =>
-    target !== undefined && Object.hasOwn(NAMES, target)
+/** What the check of a picker reads of the schemas of the packages. */
+export type SearchSchemas = Readonly<
+    Record<
+        string,
+        {
+            readonly collections: Readonly<
+                Record<
+                    string,
+                    { readonly compiled: { search?: { readonly fields: readonly string[] } } }
+                >
+            >
+        }
+    >
+>
+
+const isText = (value: unknown) => typeof value === 'string'
+
+const isAbsentOr = (value: unknown, is: (given: unknown) => boolean) =>
+    value === undefined || is(value)
+
+const isFunction = (value: unknown) => typeof value === 'function'
+
+function isPicker(value: unknown): value is RecordPicker {
+    if (!isRecord(value)) return false
+    const { orderBy, name, offers, search, within, detail } = value
+    return (
+        typeof orderBy === 'string' &&
+        isFunction(name) &&
+        isAbsentOr(offers, isFunction) &&
+        isAbsentOr(detail, isFunction) &&
+        isAbsentOr(within, isText) &&
+        isAbsentOr(search, isText)
+    )
+}
+
+/** A search of a field that no index has would throw when the menu opens, so the definition is refused here. */
+function isInIndex(schemas: SearchSchemas, address: string, field: string) {
+    const [pkg = '', name = ''] = address.split('/')
+    return schemas[pkg]?.collections[name]?.compiled.search?.fields.includes(field) ?? false
+}
+
+/** The default export of an entry of the slot, or an error that says what is wrong. */
+export function checkedPickers(pkg: string, value: unknown, schemas: SearchSchemas): RecordPickers {
+    if (!isRecord(value)) throw new Error(`${pkg}: the record pickers are no object`)
+    for (const [address, picker] of Object.entries(value)) {
+        if (!address.startsWith(`${pkg}/`)) {
+            throw new Error(`${pkg}: '${address}' is no collection of this package`)
+        }
+        if (!isPicker(picker)) throw new Error(`${pkg}: the picker of '${address}' is not correct`)
+        if (picker.search !== undefined && !isInIndex(schemas, address, picker.search)) {
+            throw new Error(
+                `${pkg}: '${picker.search}' is in no search index of the collection '${address}'`
+            )
+        }
+    }
+    return value as RecordPickers
+}
 
 const COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
 /** The most choices that the menu shows at one time. */
 export const MAX_CHOICES = 50
 
-/** The choices whose name has each word of `term`, by name. `match` are fields that a row must have. */
+/** The shortest text that the search of the server takes: one letter starts no word there. */
+export const MIN_SEARCHED = 2
+
+/** The choices whose name has each word of `term`, by name. */
 export function choicesOf(
-    target: string,
-    rows: readonly Row[],
-    { term = '', match = {} }: { term?: string; match?: Match }
-): RecordChoice[] {
-    const nameOf = NAMES[target] ?? (({ id }: Row) => id)
+    { name, offers = () => true }: RecordPicker,
+    rows: readonly PickerRecord[],
+    term: string
+): (RecordChoice & { record: PickerRecord })[] {
     const words = term.toLowerCase().split(/\s+/).filter(Boolean)
-    const wanted = Object.entries(match)
     return rows
-        .filter(row => wanted.every(([key, value]) => row[key] === value))
-        .filter(row => row.deleted !== true)
-        .map(row => ({ id: row.id, name: nameOf(row) }))
-        .filter(({ name }) => words.every(word => name.toLowerCase().includes(word)))
+        .filter(row => offers(row))
+        .map(record => ({ id: record.id, name: name(record), record }))
+        .filter(choice => words.every(word => choice.name.toLowerCase().includes(word)))
         .sort((a, b) => COLLATOR.compare(a.name, b.name))
-}
-
-// The answer of the server has at most 1,000 rows in an order
-const MAX_ROWS = 1000
-
-/**
- * The records of a collection that the user can choose. The words are looked up in the rows of the client, because the
- * filter of a live query has no search in a text.
- */
-export function useRecordRows(target: string) {
-    // TypeScript cannot see the fields of a collection whose name is data
-    const collection = useCollectionByName(target) as unknown as Collection<Row, string> | undefined
-    const {
-        data,
-        isReady,
-        isLoadingError,
-        isCrashed,
-        collection: query,
-    } = useLiveQuery({
-        queryKey: ['record-choices', target],
-        query: q =>
-            collection
-                ? q
-                      .from({ row: collection })
-                      .orderBy(({ row }) => row.name as string)
-                      .limit(MAX_ROWS)
-                : null,
-    })
-    const rows = (data ?? []) as Row[]
-    return {
-        rows,
-        /** The name search finds nothing past these rows. */
-        isCut: rows.length === MAX_ROWS,
-        isReady,
-        isError: isLoadingError || isCrashed,
-        retry: () => {
-            if (collection === undefined) return
-            reloadQuery(collection, query).catch(error =>
-                logFailure('automation.record-choices', error)
-            )
-        },
-    }
 }
