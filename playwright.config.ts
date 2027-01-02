@@ -7,6 +7,11 @@ const ALONE = 'tests/e2e/core-alone/**/*.spec.ts'
 // so both start at the app: a glob would also hide the specs of a lane below a directory of such a name.
 const IGNORED = [new RegExp(`^${APP_DIR}/legacy/`), new RegExp(`^${APP_DIR}/(?:.*/)?\\.[^/]+/`)]
 
+// The seed of a test server counts its days in UTC (`seed.utcOffsetMinutes`, 0). In another zone, the browser's today is
+// not the seed's today for some hours of each day, and a spec then looks for its rows on the wrong day. The browsers, the
+// test servers and the Node code of the specs get this process's zone, as in CI. A spec about a zone sets `timezoneId`.
+process.env.TZ = 'UTC'
+
 // No `webServer`: each worker starts its own Ferrobase test server (tests/e2e/harness/test.ts).
 export default defineConfig({
     // Full paths here and in `globalSetup`: the config of a feature imports this one, from another directory
