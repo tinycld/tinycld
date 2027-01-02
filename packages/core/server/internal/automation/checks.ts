@@ -163,11 +163,35 @@ export function partsProblems(
     return problems
 }
 
+// A date is a number of milliseconds. A relation is the id of a record
+const VALUE_TYPE = {
+    text: 'string',
+    number: 'number',
+    boolean: 'boolean',
+    date: 'number',
+    select: 'string',
+    relation: 'string',
+} as const
+
+/** The values of a `relationMatch` that no record of the target can have. The picker and the save would take none. */
+function matchValueProblems(schema: SchemaShape, address: string, match: RelationMatch) {
+    return Object.entries(match).flatMap(([key, value]) => {
+        const shape = fieldOf(schema, address, key)
+        if (shape === undefined) return [`'${address}' has no field '${key}'`]
+        if (!isReadable(shape)) return [`'${key}' is a ${shape.type} field, which no match can use`]
+        if (typeof value !== VALUE_TYPE[shape.type]) return [`'${key}' is a ${shape.type}`]
+        if (shape.type === 'select' && !shape.options.includes(String(value))) {
+            return [`'${key}' has no option '${value}'`]
+        }
+        return []
+    })
+}
+
 function matchProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
     return exposedFields(schema, trigger).flatMap(({ key, shape, relationMatch }) => {
         if (relationMatch === undefined) return []
         if (shape.type !== 'relation') return [`'${key}' has relationMatch and is no relation`]
-        return nameProblems(schema, shape.target, Object.keys(relationMatch))
+        return matchValueProblems(schema, shape.target, relationMatch)
     })
 }
 
@@ -204,12 +228,15 @@ function pickerProblems(schema: SchemaShape, param: TypedParamDef): string[] {
     const missing = collectionProblems(schema, relationTarget)
     if (missing.length > 0) return missing
     const { nameField, ownerField, values = {} } = relationCreate ?? {}
-    const keys = [nameField, ownerField, ...Object.keys({ ...relationMatch, ...values })]
-    return nameProblems(
-        schema,
-        relationTarget,
-        keys.filter(key => key !== undefined)
-    )
+    const keys = [nameField, ownerField, ...Object.keys(values)]
+    return [
+        ...matchValueProblems(schema, relationTarget, relationMatch),
+        ...nameProblems(
+            schema,
+            relationTarget,
+            keys.filter(key => key !== undefined)
+        ),
+    ]
 }
 
 /**
