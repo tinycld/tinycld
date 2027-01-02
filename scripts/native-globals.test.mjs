@@ -150,6 +150,9 @@ export default title
         [`${BOX}/editor-page/page-code.ts`]: dom,
         [`${BOX}/android-only.android.ts`]: dom,
         [`${BOX}/android-only.ts`]: 'export const title = () => ""\n',
+        // A fixture package of the tests keeps its generated file after a run of `check`
+        'tests/fixtures/packages/stub/ferrobase-slots.ts': "import './step'\n",
+        'tests/fixtures/packages/stub/step.ts': dom,
         'packages/box/server/index.ts': dom,
         [`${BOX}/split.test.ts`]: "import './test-kit'\n",
         [`${BOX}/test-kit.ts`]: dom,

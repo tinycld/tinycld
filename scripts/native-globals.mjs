@@ -112,7 +112,8 @@ export function nativeFiles(appDir) {
     const read = file => readFileSync(join(appDir, file), 'utf8')
     // `sideOf` gives `node` for a generated file, but the entries of the slots are there
     const isApp = file =>
-        ['client', 'shared'].includes(sideOf(file)) || /(^|\/)ferrobase-slots\.ts$/.test(file)
+        ['client', 'shared'].includes(sideOf(file)) ||
+        /^(packages\/[^/]+\/)?ferrobase-slots\.ts$/.test(file)
     // Also the tests: a file that only tests import is not a file that no file imports
     const sources = glob(`{*,{app,lib,packages,tests}/**/*}.{${KINDS}}`).filter(
         file => !file.endsWith('.d.ts')
