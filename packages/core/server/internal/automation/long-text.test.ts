@@ -4,7 +4,7 @@
 import { newId, type Row } from '@ferrobase/client'
 import { startServer } from '@ferrobase/client/testing'
 import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
-import { PLANS_COST } from '@tinycld/core/server/internal/automation/limits'
+import { PLANS_COST, RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
 import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
@@ -171,15 +171,43 @@ let app: ScratchApp
 let server: TestServer
 let clients: ReturnType<typeof testClients>
 
+/** A record whose text starts with this takes time to lower-case, on the clock of the conditions. */
+const TIMED = 'Step '
+/** Under the time of one rule, and over the time of a person when three rules each make the text. */
+const FOLD_TIME = 300
+
+/**
+ * The tests here ask what fits in the memory. A busy machine must not end their conditions, so the clock of the
+ * conditions of the copy does not move with the time. It moves only when a text of `TIMED` is lower-cased: that is most
+ * of the work of a condition on a long text, so a test can count it.
+ */
+function countConditionTime(app: ScratchApp) {
+    changeCore(app, '../../shared/internal/lib/automation/evaluate.ts', [
+        [
+            'const PIECE = 16 * 1024\n',
+            'export const folds = { made: 0 }\nconst PIECE = 16 * 1024\n',
+        ],
+        [
+            'const lower = fold(value)\n',
+            `const lower = fold(value)\n        if (textOf(value).startsWith('${TIMED}')) folds.made += 1\n`,
+        ],
+    ])
+    const clock = `const now = () => folds.made * ${FOLD_TIME}\n`
+    changeCore(app, 'automation/condition-time.ts', [
+        ['import { TooSlowError }', 'import { folds, TooSlowError }'],
+        ['export type ConditionTime', `${clock}export type ConditionTime`],
+        ['const start = Date.now()\n', 'const start = now()\n'],
+        ['spent.ms + Date.now() - start >= limit', 'spent.ms + now() - start >= limit'],
+        ['spent.ms += Date.now() - start\n', 'spent.ms += now() - start\n'],
+    ])
+}
+
 beforeAll(async () => {
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_CALL_MEMORY_MB', String(CALL_MEMORY))
     vi.stubEnv('FERROBASE_SERVER_CODE_SHARED_IDLE_RUNTIMES', '0')
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
-    // A slow server has a quarter of the speed, so the rules of a person must fit in a quarter of their time here
-    changeCore(app, 'automation/condition-time.ts', [
-        ['export const OWNER_TIME = 1_000\n', 'export const OWNER_TIME = 250\n'],
-    ])
+    countConditionTime(app)
     // The probe is the code of a package with full authority in a call
     app.run(['migrate', 'generate', '--package', 'widgets', '--name', 'init'])
     server = await startWithJobs(() =>
@@ -479,7 +507,7 @@ test.each([
     const conditions = endsWith('body', 'the end')
     const values = { trigger_ref: 'widgets:note-listed', conditions, actions }
     const id = await addRule(member, values)
-    const ids = [id, ...copyRule(server, id, Array(25).fill(member.id))]
+    const ids = [id, ...copyRule(server, id, Array(RULES_OF_PERSON.count - 1).fill(member.id))]
     const size = sizeOfRule({ name: 'rule', conditions, actions })
     expect(ids.length * size).toBeGreaterThan(PLANS_COST)
     await addNote(member, given)
@@ -621,6 +649,22 @@ test('each of 100 rules starts for a text of 2 MiB', async () => {
     const runs = (await rows(member, 'core/rule_runs')) as Run[]
     expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())
     for (const run of runs) expect(run).toMatchObject({ error: null, results: [{ status: 'ok' }] })
+})
+
+// With a lower-case text for each rule, the rules of the person would use their time, and the last ones would not run
+test('the rules of a person lower-case a long text one time, and all run in their time', async () => {
+    const member = await clients.signIn('member')
+    const values = {
+        trigger_ref: 'widgets:note-listed',
+        conditions: endsWith('body', 'the end'),
+        actions: [change('nothing')],
+    }
+    const id = await addRule(member, values)
+    const ids = [id, ...copyRule(server, id, Array(7).fill(member.id))]
+    await addNote(member, { char: TIMED, count: 60_000 })
+    const runs = (await rows(member, 'core/rule_runs')) as Run[]
+    expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())
+    for (const run of runs) expect(run).toMatchObject({ matched: true, error: null })
 })
 
 const START = { length: KEPT_BYTES + 1, start: 'xxx', end: 'xxxxxxxx…' }
