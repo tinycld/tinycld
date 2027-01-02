@@ -4976,7 +4976,7 @@ import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
 | Image | Yes | Yes |
 | SVG | As an image | As a text |
 | Text, HTML, CSV, JSON, XML | The first 100,000 bytes, as a text. HTML never runs | The same |
-| PDF | Yes | The card with the download (G38) |
+| PDF | Yes | Yes, from an address or a `file:` path. A `Blob` shows why there are no pages, with the download |
 | Video, audio | Yes | The card with the download |
 | Other | The card with the download | The same |
 
@@ -4988,6 +4988,8 @@ import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
 - A file that does not load gets one more address. Then the viewer says it, with "Try again" and the download, and it loads nothing until the user presses "Try again". Only a video or an audio that played for a minute, or to its end, can get more addresses. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.
 - With no network, the viewer says that it could not show the file, and "Try again" works when the network is back. A browser knows its network, so there the sentence comes at once, and the file comes back by itself while it still waits for an address. After two failed loads with no network, it waits for "Try again".
 - A PDF with a password asks for it in the viewer. After "Cancel", the viewer says that the PDF needs a password, with "Try again" and the download. `PdfCanvasViewer` alone shows only the sentence, or calls `onPasswordCancel`.
+- On a phone, the app first copies the PDF to its cache, and deletes the copy when the viewer closes, at a sign-out, at a change of the user or the server, and at the next start. Two fingers zoom. A link to `http`, `https` or `mailto` asks first and names the whole host, or the mail address. Of a mail link, only the address and the subject stay. For each other link, also a web or mail address with an unusual form (such as a name before the host, or a host that is not in ASCII), the viewer says that the link cannot open from here. `PdfCanvasViewer` there shows no pages for a `Blob`, a `data:` or a `blob:` address: give it the address of the server or a `file:` path. A damaged file, a file too large for the device and a `Blob` have no "Try again".
+- **Interim until G63: on Android, the PDF of a share link over 8 MB does not show.** The viewer says that the file is too large for the device, with the download.
 - With `files.s3.redirect`, the browser loads each file from the address of the bucket. The page policy refuses that until the operator adds the bucket to `http.csp`: `img-src`, `media-src` and `connect-src`. This does not help the images in a document that the server makes (below).
 
 **A thumbnail.** `<Thumbnail source={source} size={40} />` of `@tinycld/core/client/file-viewer/Thumbnail` is a square with the small picture, or with the icon of the type. It asks one time for a new address when the picture does not load. A screen reader skips it, so show the name of the file beside it. A `source` with a `url` always has the icon.

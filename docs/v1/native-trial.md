@@ -53,8 +53,18 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
 | `@sentry/react-native` 8.34.0 | works | works since `27adc964` (G39) | the same | works since `27adc964` (G39), in development and in a plain bundle: see "Error reports" | the same |
-| `react-native-blob-util` 0.25.1 | works | **fails:** ``fs.js:59:22: Expected `,` or `)` but found `:` `` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
-| `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | **fails:** by `react-native-blob-util` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
+| `react-native-blob-util` 0.25.1 | works | works at `237dde5b` (G38), with the patch below | the same | not run yet | not run yet |
+| `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | works at `237dde5b` (G38) | the same | not run yet | not run yet |
+
+**The patch of `react-native-blob-util`.** With no patch, `build-native` gives 7 `missing_export` warnings: the library exports type names again with no `export type`, and one name that does not exist (`URIUtil`). `patches/react-native-blob-util@0.25.1.patch` changes only those lines. With it, the one warning of `build-native` on each platform is the direct `eval` of `react-native-worklets`.
+
+**The native set changed with the patch: an app with this change needs new debug builds.** Ferrobase puts each patch of a native library in the fingerprint. The values at `237dde5b`:
+
+| Fingerprint | Before | With the patch |
+|---|---|---|
+| iOS, debug | `4fcc2c618a7d960b7078` | `8a749ff60051521bc7d9` |
+| Android, debug and release | `63ff88164f0514f547ee` | `121eb0644cd63cdf6013` |
+| iOS, release | `459ab50264d36a9312df` | `85700db9f417fba0b280` |
 
 The run in a release bundle used the debug binary with the output of `build-native --plain-js` from a local file server.
 

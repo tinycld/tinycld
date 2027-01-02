@@ -3,6 +3,7 @@ import {
     answered,
     cutOff,
     NOT_AVAILABLE,
+    TooLargeForDevice,
     textOfCode,
 } from '@tinycld/core/client/internal/lib/download-answer'
 import { codeOf, onDevice } from '@tinycld/core/client/internal/lib/on-device'
@@ -213,4 +214,6 @@ const engine = globalThis as { gc?: () => void }
 const SAFE_BYTES = PART_BYTES
 
 const tooLarge = () =>
-    new UserError('This file is too large to download on this device. Open it on a computer.')
+    new TooLargeForDevice(
+        'This file is too large to download on this device. Open it on a computer.'
+    )

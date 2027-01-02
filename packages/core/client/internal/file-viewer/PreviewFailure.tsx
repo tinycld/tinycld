@@ -8,7 +8,8 @@ interface PreviewFailureProps extends Pick<PreviewProps, 'source' | 'onDownload'
     message?: string
     /** For a failure that comes from a press: the button that had the focus is gone. */
     isRetryFocused?: boolean
-    onRetry: () => void
+    /** Not there when a second try cannot help. */
+    onRetry?: () => void
 }
 
 /** In the place of a viewer that could not show its file. */
@@ -29,16 +30,23 @@ export function PreviewFailure({
                 {message}
             </Text>
             <View className="flex-row flex-wrap justify-center gap-3">
-                <Button
-                    // The type of the library says that the ref gets the props, and it gets the view
-                    ref={retryButton as unknown as Ref<never>}
-                    variant="outline"
-                    onPress={onRetry}
-                >
-                    <ButtonText>Try again</ButtonText>
-                </Button>
+                <RetryButton ref={retryButton} onPress={onRetry} />
                 <DownloadButton {...file} />
             </View>
         </View>
+    )
+}
+
+function RetryButton({ ref, onPress }: { ref: Ref<ViewInstance>; onPress?: () => void }) {
+    if (onPress === undefined) return null
+    return (
+        <Button
+            // The type of the library says that the ref gets the props, and it gets the view
+            ref={ref as unknown as Ref<never>}
+            variant="outline"
+            onPress={onPress}
+        >
+            <ButtonText>Try again</ButtonText>
+        </Button>
     )
 }

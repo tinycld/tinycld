@@ -13,7 +13,12 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { cleanup, renderHook } from '@testing-library/react'
 import { downloadFile, downloadFromUrl } from '@tinycld/core/client/file-viewer/download'
+import { PdfNotOnDevice, showPdfFile } from '@tinycld/core/client/internal/file-viewer/pdf-file'
+import { usePdfFile } from '@tinycld/core/client/internal/file-viewer/use-pdf-file'
+import { removeViewedFiles } from '@tinycld/core/client/internal/lib/device-file'
+import { TooLargeForDevice } from '@tinycld/core/client/internal/lib/download-answer'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { saveFile } from '@tinycld/core/client/lib/save-file'
@@ -21,6 +26,7 @@ import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
 import { filesOf } from '@tinycld/core/client/lib/upload-file'
 import { type FileServer, startFileServer } from '@tinycld/core/server/internal/test-files'
+import { Window } from 'happy-dom'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'
@@ -88,8 +94,11 @@ vi.mock('one', () => {
         }
     }
     class Directory extends Entry {
-        create() {
-            mkdirSync(this.path)
+        get exists() {
+            return existsSync(this.path)
+        }
+        create(options?: { idempotent?: boolean }) {
+            mkdirSync(this.path, { recursive: options?.idempotent })
         }
         list() {
             return readdirSync(this.path, { withFileTypes: true }).map(entry =>
@@ -753,4 +762,199 @@ test('saveFile rejects, so that its caller tells the user', async () => {
     })
     expect(notices).toEqual([])
     expect(folders()).toEqual([])
+})
+
+// The viewer of a PDF reads a file of the device, which stays only while it shows
+describe('the PDF that a device shows', () => {
+    const PDF = '%PDF-1.4 hello'
+    const views = () => {
+        const directory = join(device.cache, 'tinycld-view')
+        return existsSync(directory) ? readdirSync(directory) : []
+    }
+
+    /** Opens as a viewer does. `close` is what its close does. */
+    function view(file: string | Blob = otherUrl()) {
+        const controller = new AbortController()
+        const shown: string[] = []
+        const done = showPdfFile(file, controller.signal, uri => shown.push(uri))
+        const ended = done.catch((error: unknown) => error)
+        const close = async () => {
+            controller.abort()
+            return ended
+        }
+        const isShown = () => vi.waitFor(() => expect(shown).toHaveLength(1))
+        return { shown, done, ended, close, isShown }
+    }
+
+    beforeEach(() => {
+        answer = response => response.end(PDF)
+    })
+
+    test('is a file of an own directory until the close, and its name says nothing', async () => {
+        const pdf = view()
+        await pdf.isShown()
+        const path = fileURLToPath(pdf.shown[0])
+        expect(readFileSync(path, 'utf8')).toBe(PDF)
+        expect(path).toMatch(/\/tinycld-view\/[^/]+\.pdf$/)
+        expect(path).not.toMatch(/topsecret|sig=/)
+        await pdf.close()
+        expect(views()).toEqual([])
+        expect(logged.join('\n')).not.toMatch(/topsecret|sig=/)
+    })
+
+    test('of two viewers have two names, and one close keeps the other', async () => {
+        const first = view()
+        const second = view()
+        await Promise.all([first.isShown(), second.isShown()])
+        expect(first.shown[0]).not.toBe(second.shown[0])
+        await first.close()
+        expect(readFileSync(fileURLToPath(second.shown[0]), 'utf8')).toBe(PDF)
+        expect(views()).toHaveLength(1)
+        await second.close()
+        expect(views()).toEqual([])
+    })
+
+    test('that closes during the load shows nothing and leaves no file', async () => {
+        let isAsked = false
+        answer = response => {
+            response.write('%PDF')
+            isAsked = true
+        }
+        const pdf = view()
+        await vi.waitFor(() => expect(isAsked).toBe(true))
+        await pdf.close()
+        expect([pdf.shown, views(), device.openHandles]).toEqual([[], [], 0])
+    })
+
+    test('goes at a sign-out', async () => {
+        const pdf = view()
+        await pdf.isShown()
+        const session = currentSession()
+        if (session) await signOutOf(session.auth)
+        await pdf.ended
+        expect(views()).toEqual([])
+    })
+
+    test('goes at a change of the user during the load, and shows nothing', async () => {
+        let isAsked = false
+        answer = response => {
+            response.write('%PDF')
+            isAsked = true
+        }
+        const pdf = view()
+        await vi.waitFor(() => expect(isAsked).toBe(true))
+        await currentSession()?.signIn(MEMBER, PASSWORD)
+        await pdf.ended
+        expect([pdf.shown, views()]).toEqual([[], []])
+    })
+
+    test('of a share link needs no user', async () => {
+        const session = currentSession()
+        if (session) await signOutOf(session.auth)
+        const pdf = view()
+        await pdf.isShown()
+        expect(readFileSync(fileURLToPath(pdf.shown[0]), 'utf8')).toBe(PDF)
+        await pdf.close()
+        expect(views()).toEqual([])
+    })
+
+    test('that does not load leaves no file', async () => {
+        answer = response => {
+            response.writeHead(404)
+            response.end()
+        }
+        await expect(view().done).rejects.toThrow()
+        expect(views()).toEqual([])
+    })
+
+    test('that is too large for Android says so', async () => {
+        device.os = 'android'
+        vi.stubGlobal('gc', () => {})
+        answer = response => {
+            response.writeHead(200, { 'Content-Length': 8 * MIB + 1 })
+            response.write('abc')
+        }
+        await expect(view().done).rejects.toBeInstanceOf(TooLargeForDevice)
+        expect(views()).toEqual([])
+    })
+
+    test('that is a file of the device already is shown as it is, and stays', async () => {
+        const path = join(device.cache, 'own.pdf')
+        writeFileSync(path, PDF)
+        const pdf = view(pathToFileURL(path).href)
+        await pdf.isShown()
+        expect(pdf.shown).toEqual([pathToFileURL(path).href])
+        await pdf.close()
+        expect(existsSync(path)).toBe(true)
+    })
+
+    test.each([
+        ['bytes', new Blob([PDF])],
+        ['a data address', 'data:application/pdf;base64,JVBERg=='],
+        ['a blob address', 'blob:abc'],
+    ])('of %s is not shown, and says it', async (_what, file) => {
+        await expect(view(file).done).rejects.toBeInstanceOf(PdfNotOnDevice)
+        expect(views()).toEqual([])
+    })
+
+    // A viewer can stay on the screen when the session ends: the page of a share link does
+    describe('on a screen that stays', () => {
+        beforeEach(() => {
+            // A DOM for React only. The requests are still those of Node
+            const page = new Window()
+            vi.stubGlobal('window', page)
+            vi.stubGlobal('document', page.document)
+            vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+        })
+
+        afterEach(() => {
+            cleanup()
+        })
+
+        function open(file: string | Blob = otherUrl()) {
+            const onUnreadable = vi.fn<(sentence: string, canRetry: boolean) => void>()
+            const hook = renderHook(() => usePdfFile(file, { onUnreadable }))
+            return { result: hook.result, onUnreadable }
+        }
+
+        const stopped = { path: null, sentence: 'Could not show this file.' }
+
+        test('says after a sign-out that it did not load, and can be tried again', async () => {
+            const { result, onUnreadable } = open()
+            await vi.waitFor(() => expect(result.current.path).not.toBeNull())
+            const session = currentSession()
+            if (session) await signOutOf(session.auth)
+            await vi.waitFor(() => expect(result.current).toEqual(stopped))
+            expect(onUnreadable.mock.calls).toEqual([[stopped.sentence, true]])
+            expect(views()).toEqual([])
+        })
+
+        test('says it also after a change of the server in the middle of the load', async () => {
+            let isAsked = false
+            answer = response => {
+                response.write('%PDF')
+                isAsked = true
+            }
+            const { result, onUnreadable } = open()
+            await vi.waitFor(() => expect(isAsked).toBe(true))
+            setActiveServer(null)
+            await vi.waitFor(() => expect(result.current).toEqual(stopped))
+            expect(onUnreadable.mock.calls).toEqual([[stopped.sentence, true]])
+            await vi.waitFor(() => expect(views()).toEqual([]))
+        })
+
+        test('has no second try for bytes', async () => {
+            const { onUnreadable } = open(new Blob([PDF]))
+            await vi.waitFor(() => expect(onUnreadable).toHaveBeenCalled())
+            expect(onUnreadable.mock.calls[0][1]).toBe(false)
+        })
+    })
+
+    test('that an ended app left goes at the next start, and nothing else', async () => {
+        mkdirSync(join(device.cache, 'tinycld-view'))
+        writeFileSync(join(device.cache, 'tinycld-view', 'old.pdf'), PDF)
+        writeFileSync(join(device.cache, 'other'), '')
+        removeViewedFiles()
+        expect(folders()).toEqual(['other'])
+    })
 })
