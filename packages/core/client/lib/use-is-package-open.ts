@@ -8,7 +8,8 @@ import { usePackages } from '@tinycld/core/client/lib/packages'
  * `undefined` while the app does not know it, so show nothing then. `false` for an app that is not installed, that an owner
  * turned off (also for the owner), whose terms wait for the owner, or in which the person has no access. An owner and an
  * admin need no row of access. A guest with no row has only an app that takes shares (`core.guestShares`). The wait for
- * the apps that are turned off ends after a short time, as in the navigation: `true` can then become `false`.
+ * the apps that are turned off ends after a short time or a failed load, as in the navigation: a turned-off app then
+ * gives `true`, until the app knows that it is turned off.
  *
  * With nobody signed in, as on a public page, no person and no turned-off app is known: it is `true` for each installed
  * app, except one with terms. It is no access control: the rules of the collections protect the data.
