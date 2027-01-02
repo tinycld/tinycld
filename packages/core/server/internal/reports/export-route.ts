@@ -34,7 +34,7 @@ import {
 import { DEFAULT_DISPLAY } from '@tinycld/core/shared/internal/reports/format'
 
 /** The most time until the first bytes. The server gives the full call more, for a client that reads slowly. */
-const EXPORT_MS = 60_000
+export const EXPORT_MS = 60_000
 
 interface Limit {
     readonly rows: number
@@ -128,7 +128,7 @@ function readerOf({ options, hour12, zoneWords }: ExportBody): ExportReader {
 }
 
 /** Reads the report and makes the first bytes of its file, so an error up to here still has a status. */
-async function openFile(
+export async function openFile(
     body: ExportBody,
     definition: ReadDefinition,
     ctx: RouteContext,
@@ -199,7 +199,7 @@ const notMade = (cause: unknown) => {
     return refused
 }
 
-function refusedExport(error: unknown, format: ExportFormat, isGone: boolean): unknown {
+export function refusedExport(error: unknown, format: ExportFormat, isGone: boolean): unknown {
     if (error instanceof PastRows) {
         return new RouteRefused(422, 'too_many_rows', LIMITS[format].message)
     }
