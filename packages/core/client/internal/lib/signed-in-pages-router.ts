@@ -1,6 +1,6 @@
 import type { NavigationAction, NavigationState, Router } from '@react-navigation/routers'
 
-const SIGNED_IN_PAGES = 'a/(app)'
+export const SIGNED_IN_PAGES = 'a/(app)'
 const SETUP_STEPS = 'a/setup/'
 
 type Params = Record<string, unknown>
