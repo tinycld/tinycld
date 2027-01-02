@@ -45,6 +45,7 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
                     page={page}
                     height={height}
                     onMessage={onMessage}
+                    isBlank={isLoading}
                     onDrawn={onDrawn}
                     onSilent={onSilent}
                 />
@@ -93,13 +94,15 @@ function useKeptFocus({
 interface DocumentFrameProps
     extends Pick<ReturnType<typeof useHtmlSurface>, 'page' | 'height' | 'onMessage'> {
     name: string
+    /** The loader is over the frame, so neither the keys nor a screen reader must reach it. */
+    isBlank: boolean
     /** The document told its height. */
     onDrawn: () => void
     onSilent: () => void
 }
 
 function DocumentFrame(props: DocumentFrameProps) {
-    const { name, page, height, onMessage, onDrawn, onSilent } = props
+    const { name, page, height, isBlank, onMessage, onDrawn, onSilent } = props
     const { onHeard, onLoadEnd } = useSilence(onSilent)
     const frame = useRef<HTMLIFrameElement>(null)
     const receive = useEffectEvent(({ source, data }: MessageEvent) => {
@@ -122,6 +125,7 @@ function DocumentFrame(props: DocumentFrameProps) {
             title={name}
             srcDoc={page}
             sandbox="allow-scripts"
+            inert={isBlank}
             onLoad={onLoadEnd}
             style={{ border: 'none', width: '100%', height, display: 'block' }}
         />

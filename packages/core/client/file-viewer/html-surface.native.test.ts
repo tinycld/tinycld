@@ -10,6 +10,7 @@ import { h } from '../../../../tests/element'
 interface WebViewProps {
     accessibilityLabel?: string
     source: { html: string }
+    focusable: boolean
     scrollEnabled: boolean
     nestedScrollEnabled: boolean
     style: { height: number }
@@ -393,12 +394,30 @@ it('has a loader until the height, and tells the silent state and then the docum
     message({ type: 'height', height: 420 })
     expect(queryByRole('progressbar')).toBeNull()
     expect(onShown.mock.calls).toEqual([['silent'], ['document']])
+})
 
-    // The same document in a new view: a loader again, and nothing new to tell
-    act(() => shown().onContentProcessDidTerminate())
-    expect(queryByRole('progressbar')).not.toBeNull()
+it('tells each time that a stopped view takes the document away, and when it shows again', () => {
+    const onShown = vi.fn()
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '', onShown }))
+    const stop = () => act(() => shown().onContentProcessDidTerminate())
+    const draw = () => message({ type: 'height', height: 420 })
+    // A view that stops before its document shows takes nothing away
+    stop()
+    draw()
+    expect(onShown.mock.calls).toEqual([['document']])
+    stop()
+    expect(onShown.mock.calls.slice(1)).toEqual([['loading']])
+    draw()
+    expect(onShown.mock.calls.slice(2)).toEqual([['document']])
+    stop()
+    expect(onShown.mock.calls.slice(3)).toEqual([['failed']])
+})
+
+it('keeps its view out of the reach of the user while it is blank', () => {
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
+    expect(shown().focusable).toBe(false)
     message({ type: 'height', height: 420 })
-    expect(onShown.mock.calls).toEqual([['silent'], ['document']])
+    expect(shown().focusable).toBe(true)
 })
 
 it('tells that a document could not be shown', () => {

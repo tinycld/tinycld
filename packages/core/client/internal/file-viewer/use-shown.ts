@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
-/** What the person sees of a document: the document itself, or the text that says why it is not there. */
-export type HtmlSurfaceState = 'document' | 'failed' | 'silent'
+/**
+ * What the person sees of a document: the document itself, the text that says why it is not there, or the loader that
+ * comes back after one of these.
+ */
+export type HtmlSurfaceState = 'document' | 'failed' | 'silent' | 'loading'
 
 interface Views {
     /** The view that is on the screen. */
@@ -18,17 +21,22 @@ function stateOf({ isFailed, isSilent }: Views, isDrawn: boolean): HtmlSurfaceSt
     return isDrawn ? 'document' : null
 }
 
-/** Says when a view shows its document, and calls `onShown` one time for each document and each "Try again". */
+/** Says when a view shows its document, and calls `onShown` at each change of what the person sees of it. */
 export function useShown(views: Views, onShown: ((state: HtmlSurfaceState) => void) | undefined) {
     const { view, run } = views
     const [drawnView, setDrawnView] = useState('')
     const state = stateOf(views, drawnView === view)
-    const toldRun = useRef('')
-    const tell = useEffectEvent((state: HtmlSurfaceState) => onShown?.(state))
+    const told = useRef<{ run: string; state: HtmlSurfaceState } | null>(null)
+    const tell = useEffectEvent((run: string, state: HtmlSurfaceState | null) => {
+        const last = told.current?.run === run ? told.current.state : null
+        // The first loader of a document is no news
+        const next = state ?? (last && 'loading')
+        if (next === null || next === last) return
+        told.current = { run, state: next }
+        onShown?.(next)
+    })
     useEffect(() => {
-        if (state === null || toldRun.current === run) return
-        toldRun.current = run
-        tell(state)
+        tell(run, state)
     }, [state, run])
     return {
         isLoading: state === null,

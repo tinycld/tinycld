@@ -41,17 +41,24 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         <View className="w-full">
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
             <View>
-                <DocumentView
-                    key={view}
-                    name={props.ariaLabel ?? 'Document'}
-                    source={source}
-                    height={height}
-                    isCut={isCut}
-                    onMessage={onMessage}
-                    onDrawn={onDrawn}
-                    onLost={onLost}
-                    onSilent={onSilent}
-                />
+                {/* Hidden from a screen reader while it is blank: the first prop is for iOS, the second for Android */}
+                <View
+                    accessibilityElementsHidden={isLoading}
+                    importantForAccessibility={isLoading ? 'no-hide-descendants' : 'auto'}
+                >
+                    <DocumentView
+                        key={view}
+                        name={props.ariaLabel ?? 'Document'}
+                        source={source}
+                        height={height}
+                        isCut={isCut}
+                        isBlank={isLoading}
+                        onMessage={onMessage}
+                        onDrawn={onDrawn}
+                        onLost={onLost}
+                        onSilent={onSilent}
+                    />
+                </View>
                 <SurfaceLoader isVisible={isLoading} />
             </View>
         </View>
@@ -62,6 +69,8 @@ interface DocumentViewProps
     extends Pick<ReturnType<typeof useHtmlSurface>, 'height' | 'isCut' | 'onMessage'> {
     name: string
     source: { html: string }
+    /** The loader is over the view, so the keys must not reach it. */
+    isBlank: boolean
     /** The document told its height. */
     onDrawn: () => void
     onLost: () => void
@@ -69,11 +78,12 @@ interface DocumentViewProps
 }
 
 function DocumentView(props: DocumentViewProps) {
-    const { name, source, height, isCut, onMessage, onDrawn, onLost, onSilent } = props
+    const { name, source, height, isCut, isBlank, onMessage, onDrawn, onLost, onSilent } = props
     const { onHeard, onLoadEnd } = useSilence(onSilent)
     return (
         <WebView<object>
             accessibilityLabel={name}
+            focusable={!isBlank}
             source={source}
             onMessage={({ nativeEvent: { url, data } }) => {
                 if (!isPageAddress(url) || !onMessage(parsed(data))) return

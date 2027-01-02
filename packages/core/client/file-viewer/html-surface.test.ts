@@ -152,6 +152,14 @@ it('has a loader over the frame until the document tells its height', () => {
     expect(queryByRole('progressbar')).toBeNull()
 })
 
+it('keeps its frame out of the reach of the user while it is blank', () => {
+    const { frame, send } = show()
+    // For the keys and for a screen reader
+    expect(frame.hasAttribute('inert')).toBe(true)
+    send(height(420))
+    expect(frame.hasAttribute('inert')).toBe(false)
+})
+
 it('tells one time for each document that it shows', () => {
     const onShown = vi.fn()
     const document = { html: '<p>x</p>', css: '', onShown }
