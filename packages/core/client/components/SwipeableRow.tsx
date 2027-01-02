@@ -142,7 +142,7 @@ function NativeSwipeableRow({
         return () => ctx?.unregister(swipeableRef)
     }, [ctx])
 
-    // `enabled` only stops the gesture. An open row stays open, as when a selection starts
+    // `enabled` only stops the gesture: without this, an open row stays open, as when a selection starts
     useEffect(() => {
         if (!enabled) swipeableRef.current?.close()
     }, [enabled])

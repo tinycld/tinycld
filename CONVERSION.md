@@ -368,7 +368,8 @@ function OrderRow({ order, onClose }: { order: Order; onClose: () => void }) {
 
 - This example compiles. It did not run in a feature yet.
 - The update rule lets only the author close an order. A real screen shows a button only to a user whom the rule permits.
-- **Judge the speed and the memory of a list on native on a release build** , not on a development build. Recipe: "The Android binary" of `docs/v1/native-trial.md` (`ferrobase build-native`, `ferrobase ota embed`, `one prebuild`, then `./gradlew assembleRelease`). Measured on 2027-01-01 on an Android emulator, 5,019 contacts and 460 favorites, 15 flings, 3 runs of each: 18 to 24 live cells, no blank list, no kill, at a machine load of 18 to 114. The development build of the same list had 75 to 190 live cells and was blank for up to 27 s.
+- **Judge the speed and the memory of a list on native on a release build**, not on a development build. Recipe: "The Android binary" of `docs/v1/native-trial.md` (`ferrobase build-native`, `ferrobase ota embed`, `one prebuild`, then `./gradlew assembleRelease`). Measured on 2027-01-01 on an Android emulator, 5,019 contacts and 460 favorites, 15 flings, 3 runs of each: 18 to 24 live cells, no blank list, no kill, at a machine load of 18 to 114. The development build of the same list had 75 to 190 live cells and was blank for up to 27 s.
+
 ## Route and link
 
 **Where a page goes.** Move `tinycld/<name>/screens/<path>.tsx` to `packages/<name>/routes/<path>.tsx`, with a default export. No route file in the app names it. A settings screen goes in `packages/<name>/settings/`, and `client.settings` of the manifest names it. The app shows it at `/a/settings/<name>/<id>`.
