@@ -95,6 +95,10 @@ test('the globals of the app on a phone are no fault', () => {
     const response = await fetch('https://a.example', { signal })
     await response.json()
     const product = navigator.product
+    // A dictionary is an object that the code makes
+    const init: RequestInit = {}
+    init.signal = signal
+    const { headers } = init
     return [typeof document, typeof window.matchMedia, product, atob('')]
 }
 `,
@@ -154,10 +158,98 @@ export default title
         'tests/fixtures/packages/stub/ferrobase-slots.ts': "import './step'\n",
         'tests/fixtures/packages/stub/step.ts': dom,
         'packages/box/server/index.ts': dom,
-        [`${BOX}/split.test.ts`]: "import './test-kit'\n",
-        [`${BOX}/test-kit.ts`]: dom,
     })
     assert.deepEqual(nativeProblems(app), [`${BOX}/android-only.android.ts:1: document`])
+})
+
+const DOM_MODULE = 'export const title = () => document.title\n'
+
+test('a test, a fixture or a type import does not take a file out of the app', () => {
+    const app = appOf({
+        [`${BOX}/by-test.ts`]: DOM_MODULE,
+        [`${BOX}/by-test.test.ts`]: "import './by-test'\n",
+        [`${BOX}/by-fixture.ts`]: DOM_MODULE,
+        'tests/fixtures/packages/stub/step.ts': `import '../../../../${BOX}/by-fixture'\n`,
+        [`${BOX}/by-type.ts`]: `export type Title = string\n${DOM_MODULE}`,
+        [`${BOX}/type-user.ts`]:
+            "import type { Title } from './by-type'\nexport const a: Title = ''\n",
+        [`${BOX}/by-web.ts`]: DOM_MODULE,
+        [`${BOX}/web-user.web.ts`]: "import './by-web'\n",
+        // A helper of the tests with no `.test` in its name
+        [`${BOX}/kit.ts`]: "import { expect } from 'vitest'\nimport './by-kit'\nexpect(document)\n",
+        [`${BOX}/by-kit.ts`]: DOM_MODULE,
+        [`${BOX}/cycle-a.ts`]: `import './cycle-b'\n${DOM_MODULE}`,
+        [`${BOX}/cycle-b.ts`]: "import './cycle-a'\n",
+    })
+    assert.deepEqual(nativeProblems(app), [
+        `${BOX}/by-fixture.ts:1: document`,
+        `${BOX}/by-test.ts:1: document`,
+        `${BOX}/by-type.ts:2: document`,
+        `${BOX}/cycle-a.ts:2: document`,
+    ])
+})
+
+test('a file that only a file of the web imports is not native, through each step', () => {
+    const app = appOf({
+        'app/index.tsx': 'export default 1\n',
+        [`${BOX}/a.web.ts`]: "import './b'\n",
+        [`${BOX}/b.ts`]: "import './c'\n",
+        [`${BOX}/c.ts`]: DOM_MODULE,
+    })
+    assert.deepEqual(nativeProblems(app), [])
+})
+
+test('a read, a write, a reference and a destructure of a DOM member are faults', () => {
+    const app = appOf({
+        [`${BOX}/members.ts`]: `export function use(el: HTMLElement, signal: AbortSignal, event: Event) {
+    const color = el.style.color
+    el.scrollTop = 0
+    const focus = el.focus
+    const { dataset, id: name } = el
+    el.title += 'a'
+    return [color, focus, dataset, name, signal.aborted, event.type]
+}
+export function param({ tagName }: Element) {
+    return tagName
+}
+`,
+    })
+    assert.deepEqual(
+        nativeProblems(app).map(problem => problem.slice(`${BOX}/members.ts:`.length)),
+        [
+            '2: ElementCSSInlineStyle.style',
+            '3: Element.scrollTop',
+            '4: HTMLOrSVGElement.focus',
+            '5: HTMLOrSVGElement.dataset',
+            '5: Element.id',
+            '6: HTMLElement.title',
+            '9: Element.tagName',
+        ]
+    )
+})
+
+test('the check knows OS of Platform, and an exit for each system of a phone', () => {
+    const app = appOf({
+        [`${BOX}/os.ts`]: `const { OS } = Platform
+
+export function destructured() {
+    if (OS === 'web') document.title = 'a'
+    if (OS !== 'web') return
+    document.title = 'b'
+}
+
+export function both() {
+    if (Platform.OS === 'ios' || Platform.OS === 'android') return
+    document.title = 'c'
+}
+
+export function one() {
+    if (Platform.OS === 'ios') return
+    document.title = 'd'
+}
+`,
+    })
+    assert.deepEqual(nativeProblems(app), [`${BOX}/os.ts:16: document`])
 })
 
 test('a run of one package reports only its files', () => {

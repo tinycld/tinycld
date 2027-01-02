@@ -1,7 +1,7 @@
 import type { SlotEntry } from 'ferrobase:packages'
 import { useQueries } from '@tanstack/react-query'
 import type { Failure } from '@tinycld/core/client/internal/components/search/SearchFailure'
-import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
+import { isComposingKey, type PressedKey } from '@tinycld/core/client/internal/lib/is-composing-key'
 import { recoveryOf } from '@tinycld/core/client/internal/lib/search/load-recovery'
 import { LOAD_RETRY } from '@tinycld/core/client/internal/lib/search/load-retry'
 import {
@@ -179,7 +179,7 @@ export function useSearchPalette(installed: SearchPackage[]) {
         }
     }
     const onKeyPress = (event: TextInputKeyPressEvent) => {
-        const native = event.nativeEvent as Partial<KeyboardEvent>
+        const native: PressedKey = event.nativeEvent
         if (isComposingKey(native)) return
         // `onSubmitEditing` comes after this one
         if (native.key !== 'Enter') forget()

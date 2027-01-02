@@ -373,9 +373,8 @@ function isInExitCopy(element: HTMLElement): boolean {
 
 const isGone = (element: HTMLElement | null) =>
     element === null ||
-    (Platform.OS === 'web' && element === document.body) ||
-    !element.isConnected ||
-    isInExitCopy(element)
+    (Platform.OS === 'web' &&
+        (element === document.body || !element.isConnected || isInExitCopy(element)))
 
 /** False for an opener that is gone, hidden, inert or disabled. A phone gives no element to focus. */
 export const canTakeFocus = (element: HTMLElement): boolean =>
@@ -536,5 +535,5 @@ function isUnclaimed(container: HTMLElement) {
 }
 
 function isBackdrop(element: HTMLElement | null) {
-    return element?.dataset.overlayBackdrop === 'true'
+    return Platform.OS === 'web' && element?.dataset.overlayBackdrop === 'true'
 }

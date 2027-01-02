@@ -52,6 +52,7 @@ const KINDS = 'ts,tsx,js,jsx'
 const PLATFORMS = ['ios', 'android']
 // The script of a page in a WebView: `scripts/build-editor-page.mjs` bundles it apart from the app
 const PAGE_ENTRY = /(^|\/)client\/(internal\/)?editor-page\/entry\.ts$/
+const TEST_TOOL = /^(vitest|@testing-library\/)/
 const PLATFORM_END = /\.(web|native|android|ios)(\.[cm]?[jt]sx?)$/
 const LIB_DOM = /\/typescript\/lib\/lib\.dom(\.[a-z]+)*\.d\.ts$/
 
@@ -73,35 +74,46 @@ function importedOn(platform, targets) {
     return [...modules.values()].map(variants => variantFor(platform, variants))
 }
 
-/**
- * The files that the bundle of `platform` holds. It starts from each file of the app that no file imports (a route, or a
- * module that a manifest names), and follows the imports as Metro does. So a file that only `.web` files or tests import
- * is not there.
- */
-function reachedOn(platform, graph, isApp) {
-    const imported = new Set()
-    for (const imports of graph.values()) {
-        for (const { targets } of imports) for (const target of targets) imported.add(target)
-    }
-    const variants = Map.groupBy(graph.keys(), withoutPlatform)
-    const isTaken = file => variantFor(platform, variants.get(withoutPlatform(file))) === file
-    const isRoot = file =>
-        isApp(file) &&
-        !imported.has(file) &&
-        !PAGE_ENTRY.test(file) &&
-        platformOf(file) !== 'web' &&
-        isTaken(file)
-    const reached = new Set([...graph.keys()].filter(isRoot))
-    // A `Set` also gives the values that are added while it is read
-    for (const file of reached) {
-        for (const { isType, targets } of graph.get(file)) {
+/** The files that import each file when the app runs: an `import type` is not there then. */
+function importersOn(platform, graph) {
+    const importers = new Map()
+    for (const [file, imports] of graph) {
+        for (const { isType, targets } of imports) {
             if (isType) continue
             for (const target of importedOn(platform, targets)) {
-                if (graph.has(target)) reached.add(target)
+                if (target === file) continue
+                const from = importers.get(target) ?? []
+                importers.set(target, from.concat(file))
             }
         }
     }
-    return reached
+    return importers
+}
+
+/**
+ * The files of the app that the native code of `platform` can hold. Each file of `graph` counts, also one that no route
+ * reaches yet, but not: a `.web` file, the variant that Metro does not take, the script of a page in a WebView, and a
+ * file that only such files import. `graph` holds the app only, so a test or a fixture that imports a file says nothing.
+ */
+function nativeOn(platform, graph) {
+    const variants = Map.groupBy(graph.keys(), withoutPlatform)
+    // A helper of the tests with another name: a file that imports the tools of a test is not in the app
+    const isTestHelper = file => graph.get(file).some(at => !at.isType && TEST_TOOL.test(at.text))
+    const isTaken = file =>
+        platformOf(file) !== 'web' &&
+        !PAGE_ENTRY.test(file) &&
+        !isTestHelper(file) &&
+        variantFor(platform, variants.get(withoutPlatform(file))) === file
+    const native = new Set([...graph.keys()].filter(isTaken))
+    const importers = importersOn(platform, graph)
+    const isLeftOut = file => importers.get(file)?.every(from => !native.has(from))
+    // A file that leaves can be the only native importer of another one
+    let size
+    do {
+        size = native.size
+        for (const file of native) if (isLeftOut(file)) native.delete(file)
+    } while (native.size < size)
+    return native
 }
 
 export function nativeFiles(appDir) {
@@ -114,9 +126,8 @@ export function nativeFiles(appDir) {
     const isApp = file =>
         ['client', 'shared'].includes(sideOf(file)) ||
         /^(packages\/[^/]+\/)?ferrobase-slots\.ts$/.test(file)
-    // Also the tests: a file that only tests import is not a file that no file imports
-    const sources = glob(`{*,{app,lib,packages,tests}/**/*}.{${KINDS}}`).filter(
-        file => !file.endsWith('.d.ts')
+    const sources = glob(`{*,{app,lib,packages}/**/*}.{${KINDS}}`).filter(
+        file => !file.endsWith('.d.ts') && isApp(file)
     )
     const names = new Map(
         glob('packages/*/package.json').map(file => [
@@ -125,7 +136,7 @@ export function nativeFiles(appDir) {
         ])
     )
     const graph = importsOf(new Map(sources.map(file => [file, read(file)])), names)
-    return new Set(PLATFORMS.flatMap(platform => [...reachedOn(platform, graph, isApp)]))
+    return new Set(PLATFORMS.flatMap(platform => [...nativeOn(platform, graph)]))
 }
 
 function programOf(appDir, files) {
@@ -147,54 +158,73 @@ function programOf(appDir, files) {
 const domDeclaration = symbol =>
     symbol?.declarations?.find(node => LIB_DOM.test(node.getSourceFile().fileName))
 
-function isPlatformOS(node) {
-    return (
-        ts.isPropertyAccessExpression(node) &&
-        node.name.text === 'OS' &&
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === 'Platform'
-    )
+const isPlatform = node => node && ts.isIdentifier(node) && node.text === 'Platform'
+
+function declarationOf(node, checker) {
+    let symbol = checker.getSymbolAtLocation(node)
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
+    return symbol?.valueDeclaration
+}
+
+/** `Platform.OS`, or `OS` of `const { OS } = Platform`. */
+function isPlatformOS(node, checker) {
+    if (ts.isPropertyAccessExpression(node)) {
+        return node.name.text === 'OS' && isPlatform(node.expression)
+    }
+    const declaration = ts.isIdentifier(node) && declarationOf(node, checker)
+    if (!declaration || !ts.isBindingElement(declaration)) return false
+    const name = declaration.propertyName ?? declaration.name
+    return name.getText() === 'OS' && isPlatform(declaration.parent.parent.initializer)
 }
 
 const unwrapped = node => (ts.isParenthesizedExpression(node) ? unwrapped(node.expression) : node)
 
+const APP_SYSTEMS = ['web', ...PLATFORMS]
+
+/** The systems on which `OS === text`, or with `isEqual` false `OS !== text`. Undefined for another comparison. */
+function comparedSystems(node, isEqual, checker) {
+    const sides = [node.left, node.right]
+    const text = sides.find(ts.isStringLiteralLike)
+    if (!text || !sides.some(side => isPlatformOS(side, checker))) return
+    return APP_SYSTEMS.filter(system => (system === text.text) === isEqual)
+}
+
 /**
- * Tells if the code runs only on the web when `condition` has the value `value`. It knows `Platform.OS`, `!`, `&&`,
- * `||`, and a `const` with one of these.
+ * The systems on which `condition` can have the value `value`. It knows `Platform.OS`, `!`, `&&`, `||`, and a `const`
+ * with one of these. Each other condition can have each value on each system.
  */
-function impliesWeb(condition, value, checker, seen = new Set()) {
+function systemsWhen(condition, value, checker, seen = new Set()) {
     const node = unwrapped(condition)
-    const next = (part, partValue = value) => impliesWeb(part, partValue, checker, seen)
+    const next = (part, partValue = value) => systemsWhen(part, partValue, checker, seen)
     if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
         return next(node.operand, !value)
     }
     if (ts.isBinaryExpression(node)) {
         const { kind } = node.operatorToken
-        const { left, right } = node
         const isAnd = kind === ts.SyntaxKind.AmpersandAmpersandToken
         if (isAnd || kind === ts.SyntaxKind.BarBarToken) {
+            const left = next(node.left)
+            const right = next(node.right)
             // A true `&&` and a false `||` give the value of each side
-            return isAnd === value ? next(left) || next(right) : next(left) && next(right)
+            if (isAnd === value) return left.filter(system => right.includes(system))
+            return APP_SYSTEMS.filter(system => left.includes(system) || right.includes(system))
         }
         const isEqual = kind === ts.SyntaxKind.EqualsEqualsEqualsToken
-        if (!isEqual && kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken) return false
-        const isOfWeb = [left, right].some(isPlatformOS)
-        const isWebText = [left, right].some(
-            side => ts.isStringLiteralLike(side) && side.text === 'web'
-        )
-        return isOfWeb && isWebText && isEqual === value
+        if (!isEqual && kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken) return APP_SYSTEMS
+        return comparedSystems(node, isEqual === value, checker) ?? APP_SYSTEMS
     }
-    if (!ts.isIdentifier(node)) return false
-    let symbol = checker.getSymbolAtLocation(node)
-    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
-    const declaration = symbol?.valueDeclaration
-    if (!declaration || seen.has(declaration) || !ts.isVariableDeclaration(declaration))
-        return false
+    const declaration = ts.isIdentifier(node) && declarationOf(node, checker)
+    if (!declaration || seen.has(declaration) || !ts.isVariableDeclaration(declaration)) {
+        return APP_SYSTEMS
+    }
     const isConst = ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const
-    if (!isConst || !declaration.initializer) return false
-    seen.add(declaration)
-    return next(declaration.initializer)
+    if (!isConst || !declaration.initializer) return APP_SYSTEMS
+    return systemsWhen(declaration.initializer, value, checker, new Set([...seen, declaration]))
 }
+
+/** Tells if the code runs only on the web when `condition` has the value `value`. */
+const impliesWeb = (condition, value, checker) =>
+    systemsWhen(condition, value, checker).every(system => system === 'web')
 
 function leaves(statement) {
     if (!statement) return false
@@ -262,7 +292,10 @@ function globalName(node, checker) {
     return isValue ? node.text : undefined
 }
 
-const isMemberName = node => ts.isPropertyAccessExpression(node.parent) && node.parent.name === node
+// The name of a member, or of a part of a destructure, is no reference to a global
+const isMemberName = node =>
+    (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) ||
+    (ts.isBindingElement(node.parent) && ts.isObjectBindingPattern(node.parent.parent))
 
 // `setUpGlobals.js`: each is the global object, so `window.document` is `document`
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self'])
@@ -300,25 +333,68 @@ function globalFault(node, checker) {
     return members.has(member) ? undefined : `${text}.${member}`
 }
 
-/** The text of the fault of a method of a DOM object, such as `element.addEventListener()`. */
-function callFault(node, checker) {
-    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return
-    const { expression: receiver, name } = node.expression
-    // A call on a global, or on a part of one, has the fault of the global
-    let root = receiver
-    while (ts.isPropertyAccessExpression(root)) root = root.expression
-    if (root.getText() === 'globalThis' || globalName(root, checker) !== undefined) return
-    const declaration = domDeclaration(checker.getSymbolAtLocation(name))
-    const owner = declaration?.parent.name?.text
-    if (owner === undefined) return
-    const type = checker.getNonNullableType(checker.getTypeAtLocation(receiver))
-    const types = type.isUnion() ? type.types : [type]
+const isReadonly = member =>
+    member.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ReadonlyKeyword)
+
+/**
+ * A dictionary of `lib.dom`, such as `RequestInit`: the code makes the object, so each member is what the code gave. Its
+ * interface has no constructor, and only plain properties. An interface of an object of the browser has a constructor,
+ * a method, an accessor or a `readonly` member.
+ */
+function isDictionary(owner, checker) {
+    const symbol = checker.getSymbolAtLocation(owner.name)
+    if (symbol.flags & ts.SymbolFlags.Value) return false
+    return owner.members.every(member => ts.isPropertySignature(member) && !isReadonly(member))
+}
+
+/** The interface of `lib.dom` and the name of `member`, when an object of `type` does not have it on a phone. */
+function domMember(type, member, checker) {
+    const owner = domDeclaration(member)?.parent
+    if (!owner || !ts.isInterfaceDeclaration(owner) || isDictionary(owner, checker)) return
+    const name = owner.name.text
+    const object = checker.getNonNullableType(type)
+    const types = object.isUnion() ? object.types : [object]
     // `EventTarget` has the methods of each target, so the type of the object decides
     const isNative =
-        owner === 'EventTarget'
+        name === 'EventTarget'
             ? types.every(part => NATIVE_INTERFACES.has(part.getSymbol()?.name))
-            : NATIVE_INTERFACES.has(owner)
-    return isNative ? undefined : `${owner}.${name.text}()`
+            : NATIVE_INTERFACES.has(name)
+    return isNative ? undefined : `${name}.${member.name}`
+}
+
+/** A member of a global, or of a part of one, has the fault of the global. */
+function isOfGlobal(node, checker) {
+    let root = node
+    while (ts.isPropertyAccessExpression(root)) root = root.expression
+    return root.getText() === 'globalThis' || globalName(root, checker) !== undefined
+}
+
+/** A read, a write or a reference: `element.style`, `element.focus()`. */
+function accessFault(node, checker) {
+    const { expression: receiver, name } = node
+    if (isOfGlobal(receiver, checker)) return
+    // The first DOM member of a chain is the fault: `element.style`, and not also `style.color`
+    if (ts.isPropertyAccessExpression(receiver) && accessFault(receiver, checker)) return
+    const type = checker.getTypeAtLocation(receiver)
+    const fault = domMember(type, checker.getSymbolAtLocation(name), checker)
+    const isCalled = ts.isCallExpression(node.parent) && node.parent.expression === node
+    return fault && isCalled ? `${fault}()` : fault
+}
+
+/** A destructure: `const { style } = element`. */
+function bindingFault(node, checker) {
+    if (node.dotDotDotToken || !ts.isObjectBindingPattern(node.parent)) return
+    // A destructure of a global has the fault of the global
+    const { initializer } = node.parent.parent
+    if (initializer && isOfGlobal(initializer, checker)) return
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(node.parent))
+    const name = (node.propertyName ?? node.name).getText()
+    return domMember(type, type.getProperty(name), checker)
+}
+
+function memberFault(node, checker) {
+    if (ts.isPropertyAccessExpression(node)) return accessFault(node, checker)
+    if (ts.isBindingElement(node)) return bindingFault(node, checker)
 }
 
 function faultsOf(source, checker) {
@@ -328,7 +404,8 @@ function faultsOf(source, checker) {
         if (ts.isTypeNode(node) || ts.isTypeOfExpression(node)) return
         if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return
         const isName = ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)
-        const fault = isName ? globalFault(node, checker) : callFault(node, checker)
+        const ofGlobal = isName ? globalFault(node, checker) : undefined
+        const fault = ofGlobal ?? memberFault(node, checker)
         if (fault && !isOnlyWeb(node, checker)) {
             const { line } = source.getLineAndCharacterOfPosition(node.getStart(source))
             faults.push({ line: line + 1, fault })
