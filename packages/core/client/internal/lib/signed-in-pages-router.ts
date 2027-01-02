@@ -106,7 +106,7 @@ export function withoutQuery<State extends object>(
  * it, and a stack then adds a second screen, with a second frame and its queries. With `pop`, the stack goes back to the
  * screen that it has.
  *
- * The steps of the setup are over then: they leave the stack, so that "back" does not return to them.
+ * The setup is over then: its steps and the page of its token leave the stack, so that "back" does not return to them.
  */
 export function signedInPagesRouter<State extends NavigationState, Action extends NavigationAction>(
     original: Router<State, Action>
@@ -123,7 +123,9 @@ export function signedInPagesRouter<State extends NavigationState, Action extend
     }
 }
 
-function isToSignedInPages({ payload }: NavigationAction): boolean {
+/** A preload names the screen too, but it shows nothing, so the screen that is shown must stay. */
+function isToSignedInPages({ type, payload }: NavigationAction): boolean {
+    if (type === 'PRELOAD') return false
     return payload !== undefined && 'name' in payload && payload.name === SIGNED_IN_PAGES
 }
 
