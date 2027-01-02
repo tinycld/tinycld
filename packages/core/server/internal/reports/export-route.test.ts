@@ -31,7 +31,7 @@ let world: RouteWorld
 beforeAll(async () => {
     world = await startRouteWorld({
         'reports/export-route.ts': [
-            ['rows: 50_000', 'rows: 8'],
+            ['rows: 1_000_000', 'rows: 8'],
             ['rows: 10_000', 'rows: 6'],
             ['withinTime(EXPORT_MS', `withinTime(body.zoneWords === '${SHORT}' ? 300 : EXPORT_MS`],
             [
@@ -488,7 +488,7 @@ describe('the request of a file', () => {
 })
 
 describe('what stops a file', () => {
-    test('a report with too many rows is refused, and a sheet takes more than a PDF', async () => {
+    test('a CSV has each row, and a PDF and an Excel sheet refuse more than they hold', async () => {
         const { clients, addReport } = world
         const busy = await clients.signIn('member')
         const add = (title: string) =>
@@ -511,16 +511,16 @@ describe('what stops a file', () => {
             },
         })
         await add('U')
-        for (const format of ['csv', 'xlsx']) {
-            expect(await refusalOf(busy, bodyOf(reportId, { format }))).toMatchObject({
-                status: 422,
-                body: {
-                    error: {
-                        message: 'This report has more than 50,000 rows. Narrow the period.',
-                    },
+        expect(await linesOfCsv(busy, reportId)).toHaveLength(9)
+        expect(await refusalOf(busy, bodyOf(reportId, { format: 'xlsx' }))).toMatchObject({
+            status: 422,
+            body: {
+                error: {
+                    message:
+                        'This report has more than 1,000,000 rows, too many for an Excel sheet. Download CSV.',
                 },
-            })
-        }
+            },
+        })
     })
 
     test('a report that does not fit in the memory is refused before its file starts', async () => {
