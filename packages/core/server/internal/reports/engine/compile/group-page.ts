@@ -232,6 +232,23 @@ class GroupPage {
         return sql`(${column(LEVEL)} = 1 AND (${sql.join(keys, ' OR ')}))`
     }
 
+    /**
+     * All rows for a file: the totals, then each group before the groups in it. A blank currency is last, as the order of
+     * the totals of a result has it.
+     */
+    stream(): Statement {
+        const { sources, steps, last } = this.#placed()
+        const currencies = this.#currencyKeys.flatMap(key => [
+            sql`${key.column} IS NULL`,
+            sql`${key.column}`,
+        ])
+        const order = sql.join(
+            [sql`(${column(LEVEL)} <> 0)`, ...currencies, listOf(this.#positions)],
+            ', '
+        )
+        return statement(sources, sql`SELECT * FROM ${last} ORDER BY ${order}`, steps)
+    }
+
     /** One group more than the page has room for tells that there is a next page. */
     page(limit: number): Statement {
         const { sources, steps, last } = this.#placed()
@@ -271,6 +288,13 @@ export function compileGroups(
     const cursor = readCursor(plan.levels, levels.currencies)
     const page = new GroupPage(levels, input.expansion, cursor)
     return { ...plan, cursor, statement: page.page(limit) }
+}
+
+/** All groups of a report with groups, for a file. */
+export function compileStream(rows: ReportRows, input: LevelsInput): GroupPagePlan {
+    const levels = new Levels(rows, input)
+    const page = new GroupPage(levels, input.expansion, undefined)
+    return { ...planOf(levels), statement: page.stream() }
 }
 
 /** The groups of a report that shows all of them on each page: up to `cap` rows, and one more when there are others. */

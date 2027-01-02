@@ -5,10 +5,12 @@ import {
     compilePage,
     LEAF,
     type LeafRows,
+    OPEN,
     type PagePlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
 import {
     compileGroups,
+    compileStream,
     groupKeyOf,
     LEVEL,
 } from '@tinycld/core/server/internal/reports/engine/compile/group-page'
@@ -18,6 +20,7 @@ import {
     type GroupedShape,
     type OpenGroup,
 } from '@tinycld/core/server/internal/reports/engine/run/assemble'
+import { GroupStream } from '@tinycld/core/server/internal/reports/engine/run/group-stream'
 import { PastRows, readOpenings } from '@tinycld/core/server/internal/reports/engine/run/grouped'
 import { readLayout, sectionKeyOf } from '@tinycld/core/server/internal/reports/engine/run/layout'
 import { type ChildRows, readChildren } from '@tinycld/core/server/internal/reports/engine/run/nest'
@@ -26,6 +29,7 @@ import {
     pivotNotices,
 } from '@tinycld/core/server/internal/reports/engine/run/notices'
 import { PackedRows } from '@tinycld/core/server/internal/reports/engine/run/packed-rows'
+import { keyValuesOf } from '@tinycld/core/server/internal/reports/engine/run/paging'
 import { readPivot } from '@tinycld/core/server/internal/reports/engine/run/pivot'
 import { type RawRow, wholesOf } from '@tinycld/core/server/internal/reports/engine/run/result'
 import {
@@ -74,6 +78,14 @@ const ANSWER_ROWS = 20
 const MOST_ROW_TEXT = 512 * 1024
 const FEW_KEYS = 500
 const KEYS_TEXT = 64 * 1024
+/** A report with groups and detail rows that has more group rows than this takes them from the stream of its groups. */
+const MANY_GROUPS = 2000
+/** The most detail rows, and the most items, of one statement of a report with many groups. */
+const WINDOW_ROWS = 600
+const WINDOW_ITEMS = 450
+const GROUP_ANSWER = 500
+/** The most text of group rows that wait for the choice between the two ways. */
+const BUFFER_TEXT = 1024 * 1024
 /** The most child rows of one level in memory, and the most bytes of all levels. */
 const CHILD_ROWS = 4000
 const CHILD_BYTES = 1024 * 1024
@@ -217,17 +229,23 @@ class FileRun {
     constructor(
         readonly input: RunInput,
         readonly started: Started,
-        readonly mostRows: number
+        readonly mostRows: number,
+        readonly manyGroups: number
     ) {
         const { length } = input.spec.plan.columns
         this.#batch = Math.max(1, Math.min(BATCH_ROWS, Math.floor(BATCH_CELLS / length)))
         this.#answer = Math.min(ANSWER_ROWS, this.#batch)
     }
 
-    #compileDetails(leaves: LeafRows['leaves'] | undefined, limit: number, wholes?: Wholes) {
+    #compileDetails(
+        leaves: LeafRows['leaves'] | undefined,
+        limit: number,
+        wholes?: Wholes,
+        { after = new Map(), isFile = true }: NonNullable<Parameters<PageOf>[2]> = {}
+    ) {
         const { report } = this.started
-        const rows = leaves === undefined ? undefined : { leaves, after: new Map() }
-        const input = { viewSort: report.viewSort, limit, rows, wholes, isFile: true }
+        const rows = leaves === undefined ? undefined : { leaves, after }
+        const input = { viewSort: report.viewSort, limit, rows, wholes, isFile }
         return withFacts(() => compilePage(report.rows(), input))
     }
 
@@ -248,6 +266,7 @@ class FileRun {
             assembly: new Assembly(shape, { totals, under: () => [] }),
             conditions: markedPlaces(probes, totals),
             notices: [],
+            streamed: undefined,
             // The detail rows are in no group
             flat: { group: { ...FLAT, trail: [{ cnt: count }] }, page },
             pageOf: async () => page,
@@ -279,14 +298,60 @@ class FileRun {
         return { plan, rows }
     }
 
+    /** The groups as a stream. Only a report with groups and detail rows has this form. */
+    async #openStream(isEmpty: boolean) {
+        const { facts, report } = this.started
+        const input = { expansion: report.expansion, isEmpty }
+        const plan = await withFacts(() => compileStream(report.rows(), input))
+        // A group row has no long text, and with few rows in an answer the many groups take many turns with the server
+        const answers = facts.stream<RawRow>(plan.statement, GROUP_ANSWER)
+        const stream = new GroupStream(answers, plan.currencies.length, lengthOf)
+        return { plan, stream }
+    }
+
+    /**
+     * The groups of a report with groups and detail rows. A few are kept, as those of each other report. With more of them,
+     * the rows of the file come from the stream of the groups, and the memory does not grow with their number.
+     */
+    async #readPlain() {
+        /** Reads the totals, and group rows until there are enough to tell that they are many. */
+        const start = async (isEmpty: boolean) => {
+            const found = await this.#openStream(isEmpty)
+            const { stream } = found
+            const isFew = () => stream.pending <= this.manyGroups && stream.textRead < BUFFER_TEXT
+            while (!stream.isDone && isFew()) await stream.fill(stream.pending + 1)
+            return found
+        }
+        let found = await start(false)
+        // With no row at all, the sources tell the currency of the total
+        if (found.stream.totals.length === 0) {
+            await found.stream.close()
+            found = await start(true)
+        }
+        const { plan, stream } = found
+        const rows = new PackedRows(plan.currencies.length)
+        const isMany = stream.pending > this.manyGroups && stream.textRead < BUFFER_TEXT
+        // Groups with long texts are kept packed, and are refused when they do not fit
+        if (!isMany) await stream.drain(row => rows.push(row))
+        for (const total of stream.totals) rows.push(total)
+        return { plan, rows, stream: isMany ? stream : undefined }
+    }
+
     async #grouped() {
         const { facts, report, parts } = this.started
         const openings = await readOpenings(facts)
         const pivot = await readPivot(facts)
-        const found = await this.#readLevels(pivot, false)
-        // With no row at all, the sources tell the currency of the total
-        const { plan, rows } =
-            found.rows.totals.length > 0 ? found : await this.#readLevels(pivot, true)
+        const { layout: sections } = this.input.spec.plan.spec
+        const isPlain = !pivot && !sections && this.input.spec.plan.nest.length === 0
+        const read = async () => {
+            if (isPlain) return this.#readPlain()
+            const found = await this.#readLevels(pivot, false)
+            // With no row at all, the sources tell the currency of the total
+            const filled =
+                found.rows.totals.length > 0 ? found : await this.#readLevels(pivot, true)
+            return { ...filled, stream: undefined }
+        }
+        const { plan, rows, stream } = await read()
         const { totals } = rows
         const { levels, currencies, isFilled } = plan
         const count = currencies.length
@@ -302,11 +367,15 @@ class FileRun {
             shape,
             totals,
             assembly: new Assembly(shape, rows),
+            /** Set for a report with many groups. */
+            streamed: stream && { open: stream, again: async () => this.#openStream(false) },
             conditions: [...markedPlaces(plan.probes, totals), ...(layout?.conditions ?? [])],
             notices: pivotNotices(pivot),
             flat: undefined,
-            pageOf: (leaves: LeafRows['leaves'], limit: number) =>
-                this.#compileDetails(leaves, limit, wholesOf(plan.wholes, count, totals)),
+            pageOf: ((leaves, limit, options?) => {
+                const wholes = wholesOf(plan.wholes, count, totals)
+                return this.#compileDetails(leaves, limit, wholes, options)
+            }) satisfies PageOf,
             reserve: (bytes: number) => rows.reserve(bytes),
             release: () => rows.release(),
             facts,
@@ -334,11 +403,19 @@ class FileRun {
         const { input, mostRows } = this
         const { plan } = input.spec
         const parts = plan.groups.length > 0 ? await this.#grouped() : await this.#flat()
-        const { shape, totals, assembly, facts, flat } = parts
+        const { shape, totals, assembly, facts, flat, streamed } = parts
         const columns = await columnsOf(shape, totals)
-        const items = function* () {
-            if (flat) yield flat.group
-            yield* assembly.items()
+        let first = streamed?.open
+        const items = (): Items => {
+            if (!streamed) {
+                return (function* () {
+                    if (flat) yield flat.group
+                    yield* assembly.items()
+                })()
+            }
+            const open = first
+            first = undefined
+            return this.#fromStream(shape, open ?? streamed.again)
         }
         const rowsIn = (group: OpenGroup) =>
             shape.pivot ? 0 : Number(group.trail.at(-1)?.cnt ?? 0)
@@ -347,22 +424,29 @@ class FileRun {
         const groups = await withFacts(async () => {
             const turn = shortTurns()
             const tally = new Tally(columns)
-            const leaves = new OpenKeys(parts.reserve)
+            // A report with many groups keeps no list of them
+            const leaves = streamed ? undefined : new OpenKeys(parts.reserve)
             let details = 0
-            for (const item of items()) {
+            for await (const item of items()) {
                 await turn()
                 if (isRow(item)) tally.add(item)
                 else if (rowsIn(item) > 0) {
-                    leaves.push(item.key)
+                    leaves?.push(item.key)
                     details += rowsIn(item)
                 }
                 if (tally.size + details > mostRows) throw new PastRows({ topics: [] })
             }
-            return { tally, leaves: leaves.list, details }
+            return { tally, leaves: leaves?.list, details }
         })
         const { leaves, details } = groups
+        // With many groups, this page tells only what all detail rows have
         const page = await parts.pageOf(leaves, details)
-        const walk = () => this.#walk({ items, rowsIn, assembly, details, page })
+        const whole = async function* (this: FileRun) {
+            const rows = this.#parts(page, details)
+            yield { items: items(), details, probes: page.probes, parts: rows }
+        }.bind(this)
+        const windows = streamed ? () => this.#windows(items(), rowsIn, parts.pageOf) : whole
+        const walk = () => this.#walk({ windows, rowsIn, assembly })
 
         let { tally } = groups
         let [count, hasRows] = [tally.shown + details, tally.hasRows || details > 0]
@@ -467,9 +551,7 @@ class FileRun {
     }
 
     /** The rows of the file in batches, and the conditions that their detail rows mark. */
-    async *#walk(way: Way): AsyncGenerator<Batch> {
-        const { items, rowsIn, assembly, page } = way
-        const details = new DetailRows(this.#parts(page, way.details))
+    async *#walk({ windows, rowsIn, assembly }: Way): AsyncGenerator<Batch> {
         let batch: Batch = { entries: [], conditions: [] }
         let length = 0
         const add = (entry: Entry) => {
@@ -483,35 +565,132 @@ class FileRun {
             length = 0
             return full
         }
-        let leaf = 0
         const turn = shortTurns()
-        try {
-            for (const item of items()) {
-                await turn()
-                if (isRow(item)) add(item)
-                else if (rowsIn(item) > 0) {
-                    for (;;) {
-                        const part = await details.take(leaf)
-                        if (!part) break
-                        const { rows, children } = part
-                        batch.conditions.push(...markedPlaces(page.probes, rows))
-                        const added = await withFacts(() =>
-                            rows.flatMap(row => assembly.details(item, row, children))
-                        )
-                        for (const entry of added) add(entry)
-                        if (isFull()) yield take()
+        for await (const window of windows()) {
+            const details = new DetailRows(window.parts)
+            let leaf = 0
+            try {
+                for await (const item of window.items) {
+                    await turn()
+                    if (isRow(item)) add(item)
+                    else if (rowsIn(item) > 0) {
+                        for (;;) {
+                            const part = await details.take(leaf)
+                            if (!part) break
+                            const { rows, children } = part
+                            batch.conditions.push(...markedPlaces(window.probes, rows))
+                            const added = await withFacts(() =>
+                                rows.flatMap(row => assembly.details(item, row, children))
+                            )
+                            for (const entry of added) add(entry)
+                            if (isFull()) yield take()
+                        }
+                        leaf += 1
                     }
-                    leaf += 1
+                    if (isFull()) yield take()
                 }
-                if (isFull()) yield take()
+                await details.check(window.details)
+            } finally {
+                await details.close()
             }
-            await details.check(way.details)
-            yield batch
+        }
+        yield batch
+    }
+
+    /** The items of a report with many groups, as the statement of its groups gives them. */
+    async *#fromStream(
+        shape: GroupedShape,
+        from: GroupStream | (() => Promise<{ stream: GroupStream }>)
+    ): AsyncGenerator<Entry | OpenGroup> {
+        const stream = typeof from === 'function' ? (await from()).stream : from
+        try {
+            // The totals are the first rows
+            await stream.fill()
+            const items = new Assembly(shape, stream).items()
+            for (;;) {
+                await stream.fill()
+                const { value, done } = items.next()
+                if (done) return
+                yield value
+            }
         } finally {
-            await details.close()
+            await stream.close()
+        }
+    }
+
+    /**
+     * Some items at a time, with the detail rows of their open groups. The stream of the groups stays open, so one
+     * statement gives the rows of a window, and no second stream.
+     */
+    async *#windows(
+        items: Items,
+        rowsIn: (group: OpenGroup) => number,
+        pageOf: PageOf
+    ): AsyncGenerator<Window> {
+        let held: (Entry | OpenGroup)[] = []
+        let leaves: GroupKey[] = []
+        let details = 0
+        const window = async () => {
+            const page = await pageOf(leaves, Math.min(details, WINDOW_ROWS))
+            const parts = this.#windowParts(page, { leaves, details }, pageOf)
+            const made = { items: held, details, probes: page.probes, parts }
+            held = []
+            leaves = []
+            details = 0
+            return made
+        }
+        for await (const item of items) {
+            const count = isRow(item) ? 0 : rowsIn(item)
+            // A group with many rows has a window of its own
+            if (details > 0 && details + count > WINDOW_ROWS) yield await window()
+            held.push(item)
+            if (!isRow(item) && count > 0) {
+                leaves.push(item.key)
+                details += count
+            }
+            if (held.length >= WINDOW_ITEMS) yield await window()
+        }
+        if (held.length > 0) yield await window()
+    }
+
+    /** The detail rows of a window. Those of a group with more rows than a window come in pages. */
+    async *#windowParts(
+        page: PagePlan,
+        { leaves, details }: { leaves: readonly GroupKey[]; details: number },
+        pageOf: PageOf
+    ): AsyncGenerator<Details> {
+        if (details === 0) return
+        const { facts } = this.started
+        const read = async ({ statement }: PagePlan) => {
+            const rows = await facts.all<RawRow>(statement)
+            for (const row of rows) lengthOf(row)
+            return rows
+        }
+        if (details <= WINDOW_ROWS) {
+            yield { rows: await read(page) }
+            return
+        }
+        // Only a page of the screen tells where the next one starts
+        let after: LeafRows['after'] = new Map()
+        for (;;) {
+            const next = await pageOf(leaves, WINDOW_ROWS, { after, isFile: false })
+            const found = await read(next)
+            const rows = found.slice(0, WINDOW_ROWS).map(({ [OPEN]: _open, ...row }) => row)
+            yield { rows }
+            const last = rows.at(-1)
+            if (found.length <= WINDOW_ROWS || !last) return
+            after = new Map([[0, keyValuesOf(next.keys, last)]])
         }
     }
 }
+
+type Items = Iterable<Entry | OpenGroup> | AsyncIterable<Entry | OpenGroup>
+
+type PageOf = (
+    leaves: LeafRows['leaves'] | undefined,
+    limit: number,
+    options?: { after?: LeafRows['after']; isFile?: boolean }
+) => Promise<PagePlan>
 
 type Wholes = ReturnType<typeof wholesOf>
 
@@ -520,19 +699,30 @@ interface Batch {
     readonly conditions: string[]
 }
 
+/** Some items of a file in their order, and the detail rows of their open groups. */
+interface Window {
+    readonly items: Items
+    /** The number of the detail rows. */
+    readonly details: number
+    readonly probes: PagePlan['probes']
+    readonly parts: AsyncIterable<Details>
+}
+
 interface Way {
-    readonly items: () => Generator<Entry | OpenGroup>
+    readonly windows: () => AsyncIterable<Window>
     /** The number of the detail rows of an open group. */
     readonly rowsIn: (group: OpenGroup) => number
     readonly assembly: Assembly
-    readonly page: PagePlan
-    readonly details: number
 }
 
 /** Reads what comes before the first row. More than `mostRows` rows, also the hidden ones, is `PastRows`. */
-export async function openReport(input: RunInput, mostRows: number): Promise<ReportFile> {
+export async function openReport(
+    input: RunInput,
+    mostRows: number,
+    manyGroups = MANY_GROUPS
+): Promise<ReportFile> {
     try {
-        return await new FileRun(input, await startRun(input), mostRows).open()
+        return await new FileRun(input, await startRun(input), mostRows, manyGroups).open()
     } catch (error) {
         throw runError(error)
     }
