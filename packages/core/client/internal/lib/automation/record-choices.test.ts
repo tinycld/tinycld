@@ -34,7 +34,7 @@ test('a person with no name shows the address, and one who is deleted is no choi
         { id: 'u2', name: 'Bo', email: 'bo@example.test', deleted: true },
     ]
     const ofUsers = CORE_PICKERS.users as RecordPicker
-    expect(choicesOf(ofUsers, users, '')).toEqual([{ id: 'u1', name: 'ada@example.test' }])
+    expect(choicesOf(ofUsers, users, '')).toMatchObject([{ id: 'u1', name: 'ada@example.test' }])
 })
 
 test('a package gives pickers of its own collections only', () => {

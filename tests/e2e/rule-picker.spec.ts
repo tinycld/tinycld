@@ -75,6 +75,8 @@ test('picks a gizmo with the keyboard', async ({ page }) => {
     await openRules(page)
     await newRule(page, 'Picks with keys', TRIGGER)
     await chooseTwinField(page)
+    // Disabled while the picker of the package loads: a key does nothing there
+    await expect(value(page)).toBeEnabled()
     await value(page).focus()
     await page.keyboard.press('Enter')
     await expect(search(page)).toBeFocused()
@@ -111,6 +113,51 @@ test('says that a gone gizmo is unknown, and takes another one', async ({ page }
     await saveRule(page)
     await chooseInMenu(page, name, 'Edit')
     await expect(value(page)).toHaveAccessibleName('Condition value: Alpha gizmo')
+})
+
+test('shows at the field that the server refused the record', async ({ page }) => {
+    const NEVER = '01ARZ3NDEKTSV4RRFFQ69G5FAV'
+    let chosen = ''
+    // The gizmo goes away between the choice and the save: the write names one that no server has
+    await page.routeWebSocket('**/ws', socket => {
+        const server = socket.connectToServer()
+        server.onMessage(message => socket.send(message))
+        socket.onMessage(message => {
+            const text = String(message)
+            const isWrite = chosen !== '' && JSON.parse(text).t === 'write'
+            server.send(isWrite ? text.replaceAll(chosen, NEVER) : message)
+        })
+    })
+    await openRules(page)
+    await newRule(page, 'Refused record', TRIGGER)
+    await addAction(page, 'automationstub:follow-gizmo')
+    await gizmo(page).click()
+    const option = page.getByRole('menuitem', { name: 'Beta gizmo', exact: true })
+    const testId = (await option.getAttribute('data-testid')) ?? ''
+    await option.click()
+    chosen = testId.replace('record-option-', '')
+    await page.getByTestId('rule-builder-save').click()
+    await expect(param(page, 'gizmo')).toContainText('This record is not available.')
+    await expect(ruleBuilder(page)).toBeVisible()
+})
+
+test('offers "Try again" when the list of the package does not load', async ({ page }) => {
+    let fails = true
+    // A built file has no name to match, so this finds the one of the pickers by a text in it
+    await page.route('**/assets/*.js', async route => {
+        const response = await route.fetch()
+        if (fails && (await response.text()).includes('Twin of ')) {
+            fails = false
+            return route.abort()
+        }
+        return route.fulfill({ response })
+    })
+    await openRules(page)
+    await newRule(page, 'Loads again', TRIGGER)
+    await addAction(page, 'automationstub:follow-gizmo')
+    await button(param(page, 'gizmo'), 'Try again').click()
+    await pick(page, gizmo(page), 'beta', 'Beta gizmo')
+    await expect(gizmo(page)).toHaveAccessibleName('Gizmo: Beta gizmo')
 })
 
 // What the client of a server without the package gets: a catalog with no trigger and no action of it

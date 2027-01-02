@@ -1,5 +1,5 @@
 import { useCollectionByName } from '@ferrobase/client/react'
-import { type Collection, eq } from '@tanstack/db'
+import { type Collection, eq, inArray } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import type { PickerRecord } from '@tinycld/core/client/lib/automation/record-pickers'
@@ -52,6 +52,21 @@ export function useRecordRows(target: string, orderBy: string, match: RelationMa
             )
         },
     }
+}
+
+/** The records with these ids that the user can read, by id. */
+export function useRecordsById(target: string, ids: readonly string[]) {
+    const collection = useRows(target)
+    // A filter takes at most 100 values, and the menu shows fewer rows
+    const wanted = [...new Set(ids)].sort()
+    const { data } = useLiveQuery({
+        queryKey: ['record-within', target, wanted.join(' ')],
+        query: q =>
+            collection && wanted.length > 0
+                ? q.from({ row: collection }).where(({ row }) => inArray(row.id, wanted))
+                : null,
+    })
+    return new Map(((data ?? []) as PickerRecord[]).map(row => [row.id, row]))
 }
 
 /** The record that a rule has, by its id: it can be past the rows of the list, or not one that the list offers. */

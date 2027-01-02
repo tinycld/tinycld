@@ -1,9 +1,11 @@
 import { SelectButton } from '@tinycld/core/client/internal/components/rules/rule-parts'
 import { choicesOf, MAX_CHOICES } from '@tinycld/core/client/internal/lib/automation/record-choices'
 import { useRecordPicker } from '@tinycld/core/client/internal/lib/automation/use-record-picker'
+import { useRecordSearch } from '@tinycld/core/client/internal/lib/automation/use-record-search'
 import {
     useChosenRecord,
     useRecordRows,
+    useRecordsById,
 } from '@tinycld/core/client/internal/lib/automation/use-records'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
@@ -13,8 +15,7 @@ import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
 import type { RelationMatch } from '@tinycld/core/shared/lib/automation/types'
-import { useState } from 'react'
-import { Text } from 'react-native'
+import { Text, View } from 'react-native'
 
 export interface RelationRecordPickerProps {
     /** The address of the collection. */
@@ -37,23 +38,41 @@ export function RelationRecordPicker(props: RelationRecordPickerProps) {
     const found = useRecordPicker(props.target)
     if (found.state === 'ready') return <RecordMenu {...props} picker={found.picker} />
     if (found.state === 'none') return <RecordIdInput {...props} />
-    return <NoList {...props} state={found.state} />
+    const retry = found.state === 'error' ? found.retry : undefined
+    return <NoList {...props} state={found.state} retry={retry} />
 }
 
 const NO_NAME = { loading: '…', unavailable: 'Unknown record', error: 'The name did not load' }
 
+interface NoListProps extends RelationRecordPickerProps {
+    state: keyof typeof NO_NAME
+    retry: (() => void) | undefined
+}
+
 /** In place of the menu while there is no picker: the id is never shown. */
-function NoList(props: RelationRecordPickerProps & { state: keyof typeof NO_NAME }) {
-    const { value, state, accessibilityLabel = 'Record', isInvalid, errorId } = props
+function NoList(props: NoListProps) {
+    const { value, state, retry, accessibilityLabel = 'Record', isInvalid, errorId } = props
     return (
-        <SelectButton
-            purpose={accessibilityLabel}
-            text={value === '' ? 'Select…' : NO_NAME[state]}
-            isInvalid={isInvalid}
-            errorId={errorId}
-            disabled
-            className="flex-1"
-        />
+        <View className="flex-1 flex-row items-center gap-2">
+            <SelectButton
+                purpose={accessibilityLabel}
+                text={value === '' ? 'Select…' : NO_NAME[state]}
+                isInvalid={isInvalid}
+                errorId={errorId}
+                disabled
+                className="flex-1"
+            />
+            <Retry onPress={retry} />
+        </View>
+    )
+}
+
+function Retry({ onPress }: { onPress: (() => void) | undefined }) {
+    if (onPress === undefined) return null
+    return (
+        <Button variant="outline" size="sm" onPress={onPress}>
+            <ButtonText>Try again</ButtonText>
+        </Button>
     )
 }
 
@@ -111,32 +130,41 @@ function nameOfChosen(
     return isReady ? 'Unknown record' : '…'
 }
 
-type Records = ReturnType<typeof useRecordRows>
-
 /** Only in the open menu, so each open starts with an empty search. */
 function Choices({ target, picker, match, value, onChange, canBeEmpty = false }: MenuProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
-    const [term, setTerm] = useState('')
-    const records = useRecordRows(target, picker.orderBy, match)
-    const found = choicesOf(picker, records.rows, term)
-    const items = found
-        .slice(0, MAX_CHOICES)
-        .map(({ id, name }) => (
-            <Menu.Item
-                key={id}
-                label={name}
-                isSelected={id === value}
-                onSelect={() => onChange(id)}
-                testID={`record-option-${id}`}
-            />
-        ))
+    const search = useRecordSearch(target, picker, match)
+    const local = useRecordRows(target, picker.orderBy, match)
+    const { term } = search
+    const records = search.isActive
+        ? { ...search, isCut: false, isMore: search.rows.length > MAX_CHOICES }
+        : { ...local, isTooWide: false, isMore: false }
+    // The server did the search: the name of a record can be another text than the searched field
+    const found = choicesOf(picker, records.rows, search.isActive ? '' : term)
+    const shown = found.slice(0, MAX_CHOICES)
+    const { within = '' } = picker
+    const parents = useRecordsById(
+        target,
+        shown.map(({ record }) => String(record[within] ?? '')).filter(Boolean)
+    )
+    const items = shown.map(({ id, name, record }) => (
+        <Menu.Item
+            key={id}
+            label={name}
+            description={picker.detail?.(record, parents.get(String(record[within]))) || undefined}
+            isSelected={id === value}
+            onSelect={() => onChange(id)}
+            testID={`record-option-${id}`}
+        />
+    ))
+    const hint = hintOf(records, term, found.length)
     return (
         <>
             <Menu.Custom className="px-2 pt-1 pb-2">
                 <PlainInput
                     value={term}
-                    onChangeText={setTerm}
+                    onChangeText={search.type}
                     accessibilityLabel="Search"
                     placeholder="Search…"
                     placeholderTextColor={placeholderColor}
@@ -149,7 +177,7 @@ function Choices({ target, picker, match, value, onChange, canBeEmpty = false }:
                 onSelect={() => onChange('')}
             />
             {items}
-            <Hint text={hintOf(records, term, found.length)} />
+            <Hint text={hint} />
             <TryAgain isVisible={records.isError} onPress={records.retry} />
         </>
     )
@@ -178,10 +206,22 @@ function TryAgain({ isVisible, onPress }: { isVisible: boolean; onPress: () => v
     )
 }
 
-function hintOf({ isReady, isCut, isError }: Records, term: string, count: number): string | null {
+interface Listed {
+    isReady: boolean
+    isError: boolean
+    /** The rows of the device are the first 1,000 only. */
+    isCut: boolean
+    /** The server found more than the menu shows. */
+    isMore: boolean
+    isTooWide: boolean
+}
+
+function hintOf(records: Listed, term: string, count: number): string | null {
+    const { isReady, isCut, isError, isMore, isTooWide } = records
     if (isError) return 'The list did not load.'
+    if (isTooWide) return 'Type more to get fewer'
     if (!isReady) return 'Loading…'
-    if (count > MAX_CHOICES) return `Showing the first ${MAX_CHOICES} — keep typing to narrow`
+    if (isMore || count > MAX_CHOICES) return 'Type more to get fewer'
     // The search looks only at the rows that this device has
     if (isCut) return `${count === 0 ? 'No matches' : 'The matches'} in the first 1,000 records`
     if (count > 0) return null

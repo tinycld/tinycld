@@ -1,6 +1,6 @@
 import { plainConditions, textOf } from '@tinycld/core/client/internal/lib/automation/draft'
 import { DRY_RUN_REFUSALS } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
-import { matchLine }from '@tinycld/core/client/internal/lib/automation/rule-values'
+import { matchLine } from '@tinycld/core/client/internal/lib/automation/rule-values'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { explained } from '@tinycld/core/client/internal/lib/refusals'

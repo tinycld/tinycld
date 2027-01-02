@@ -16,7 +16,8 @@ import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pi
  */
 export type PickerOfTarget =
     | { state: 'ready'; picker: RecordPicker }
-    | { state: 'none' | 'loading' | 'unavailable' | 'error' }
+    | { state: 'none' | 'loading' | 'unavailable' }
+    | { state: 'error'; retry: () => void }
 
 const packageOf = (entry: { package: string }) => entry.package
 
@@ -27,7 +28,7 @@ export function useRecordPicker(target: string): PickerOfTarget {
     const entries = slot('core.recordPickers').filter(entry => entry.package === pkg)
     const open = useOpenPackages(entries, packageOf)
     const areAppsKnown = useAreAppsKnown()
-    const { data, isFetched } = useQuery(
+    const { data, isFetching, refetch } = useQuery(
         {
             queryKey: ['core.recordPickers', pkg],
             queryFn: async () => {
@@ -44,8 +45,8 @@ export function useRecordPicker(target: string): PickerOfTarget {
     if (ofCore) return { state: 'ready', picker: ofCore }
     if (entries.length === 0) return { state: 'none' }
     if (open.length === 0) return { state: areAppsKnown ? 'unavailable' : 'loading' }
-    if (data === null) return { state: isFetched ? 'error' : 'loading' }
-    if (data === undefined) return { state: 'loading' }
+    if (data === undefined || (data === null && isFetching)) return { state: 'loading' }
+    if (data === null) return { state: 'error', retry: () => void refetch() }
     const picker = Object.hasOwn(data, target) ? data[target] : undefined
     return picker ? { state: 'ready', picker } : { state: 'none' }
 }

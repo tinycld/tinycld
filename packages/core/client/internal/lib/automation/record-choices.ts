@@ -25,11 +25,25 @@ export const CORE_PICKERS: RecordPickers = {
     },
 }
 
+const isSearch = (value: unknown) =>
+    isRecord(value) && isRecord(value.collection) && typeof value.field === 'string'
+
+const isAbsentOr = (value: unknown, is: (given: unknown) => boolean) =>
+    value === undefined || is(value)
+
+const isFunction = (value: unknown) => typeof value === 'function'
+
 function isPicker(value: unknown): value is RecordPicker {
     if (!isRecord(value)) return false
-    const { orderBy, name, offers } = value
-    const isOptional = offers === undefined || typeof offers === 'function'
-    return typeof orderBy === 'string' && typeof name === 'function' && isOptional
+    const { orderBy, name, offers, search, within, detail } = value
+    return (
+        typeof orderBy === 'string' &&
+        isFunction(name) &&
+        isAbsentOr(offers, isFunction) &&
+        isAbsentOr(detail, isFunction) &&
+        isAbsentOr(within, given => typeof given === 'string') &&
+        isAbsentOr(search, isSearch)
+    )
 }
 
 /** The default export of an entry of the slot, or an error that says what is wrong. */
@@ -49,16 +63,19 @@ const COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: tr
 /** The most choices that the menu shows at one time. */
 export const MAX_CHOICES = 50
 
+/** The shortest text that the search of the server takes: one letter starts no word there. */
+export const MIN_SEARCHED = 2
+
 /** The choices whose name has each word of `term`, by name. */
 export function choicesOf(
     { name, offers = () => true }: RecordPicker,
     rows: readonly PickerRecord[],
     term: string
-): RecordChoice[] {
+): (RecordChoice & { record: PickerRecord })[] {
     const words = term.toLowerCase().split(/\s+/).filter(Boolean)
     return rows
         .filter(row => offers(row))
-        .map(row => ({ id: row.id, name: name(row) }))
+        .map(record => ({ id: record.id, name: name(record), record }))
         .filter(choice => words.every(word => choice.name.toLowerCase().includes(word)))
         .sort((a, b) => COLLATOR.compare(a.name, b.name))
 }

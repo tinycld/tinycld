@@ -36,6 +36,8 @@ export default defineSchema({
     gizmos: collection({
         fields: gizmoFields,
         indexes: [{ fields: ['owner'] }, { fields: ['watcher'] }, { fields: ['twin'] }],
+        // The picker of a rule searches the titles on the server
+        search: { fields: ['title'] },
         rules: {
             read: row =>
                 and(notGuest(), or(isMine(row), eq(row.watcher, user.id), eq(row.shared, true))),
