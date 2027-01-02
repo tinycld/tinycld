@@ -704,6 +704,9 @@ describe('a record that a rule names', () => {
     test('a run asks again, after the record is gone or out of reach', async () => {
         const gone = await idOf(member)
         const lost = await idOf(other, { watcher: member.id })
+        // The rules of earlier tests are on, so each new gizmo has a job, which reads the rules when it runs. A late one
+        // would find the rules below, and they would run for a gizmo that was there before them
+        await settleJobs(server)
         const rules = [
             await makeRule(member, 'gizmo-added', { actions: [follow(gone)] }),
             await makeRule(member, 'gizmo-added', { actions: [follow(lost)] }),
