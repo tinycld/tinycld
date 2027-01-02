@@ -26,6 +26,8 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 **If the server does not answer,** the rule may or may not be saved. Your text stays, so choose **Save** again. You get one rule, with your newest text. You cannot change whose rule it is any more: cancel, and look in the list first.
 
+**A new rule works for what comes after it.** It does not run for what happened before you made it or turned it on.
+
 **Match all or any.** With **all**, each condition must match. With **any**, one is enough. **Add OR group** makes a second set of conditions.
 
 **Fields in a text.** The `{ }` button in a text of an action puts a field there, such as `{{ name }}`. When the rule runs, the value of the item takes its place.

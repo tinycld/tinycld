@@ -23,7 +23,7 @@ import {
 } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeFixtureApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startWithLog } from '@tinycld/core/server/internal/server-log'
-import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
+import { settleJobs, startWithJobs, withDatabase } from '@tinycld/core/server/internal/test-server'
 import type {
     CatalogResponse,
     DryRunResponse,
@@ -302,6 +302,76 @@ describe('a package gives core', () => {
         expect(more).toEqual([])
         expect(sent).toContain('to classify')
         expect(sent).not.toContain('for me')
+    })
+})
+
+describe('a rule works for what comes after it', () => {
+    /** The jobs of `write` that start rules wait until its end, so a rule can change while an event waits. */
+    async function whileEventsWait(write: () => Promise<void>) {
+        await settleJobs(server)
+        withDatabase(server, database =>
+            database.exec(`CREATE TRIGGER hold_rules AFTER INSERT ON _jobs WHEN NEW.name = '${DISPATCH_JOB}'
+                BEGIN UPDATE _jobs SET run_at = run_at + 60000 WHERE id = NEW.id; END`)
+        )
+        try {
+            await write()
+        } finally {
+            withDatabase(server, database => database.exec('DROP TRIGGER hold_rules'))
+        }
+        await settleJobs(server, { delayed: DISPATCH_JOB })
+    }
+
+    const recordsOf = async (client: SignedInClient, rule: string) =>
+        (await runsOf(client, rule)).map(run => run.record_id)
+
+    const titleHas = (value: string) => ({
+        match: 'all',
+        groups: [{ match: 'all', conditions: [{ field: 'title', op: 'contains', value }] }],
+    })
+
+    test('a rule that is made while an event waits does not run for it', async () => {
+        const member = await clients.signIn('member')
+        const older = await makeRule(member, 'gizmo-added')
+        const before = newId()
+        const after = newId()
+        let younger = ''
+        await whileEventsWait(async () => {
+            await addGizmo(member, { id: before })
+            younger = await makeRule(member, 'gizmo-added')
+            await addGizmo(member, { id: after })
+        })
+        expect((await recordsOf(member, older)).sort()).toEqual([before, after].sort())
+        expect(await recordsOf(member, younger)).toEqual([after])
+    })
+
+    test('a rule that is turned on, or gets the trigger, does not run for what waits', async () => {
+        const member = await clients.signIn('member')
+        await makeRule(member, 'gizmo-added')
+        const turned = await makeRule(member, 'gizmo-added', { enabled: false })
+        const moved = await makeRule(member, 'gizmo-deleted')
+        const after = newId()
+        await whileEventsWait(async () => {
+            await addGizmo(member)
+            await update(member, 'core/rules', turned, { enabled: true })
+            await update(member, 'core/rules', moved, { trigger_ref: 'automationstub:gizmo-added' })
+            await addGizmo(member, { id: after })
+        })
+        expect(await recordsOf(member, turned)).toEqual([after])
+        expect(await recordsOf(member, moved)).toEqual([after])
+    })
+
+    test('a rule that is corrected runs for what waits', async () => {
+        const member = await clients.signIn('member')
+        const rule = await makeRule(member, 'gizmo-added', { conditions: titleHas('nothing') })
+        const id = newId()
+        await whileEventsWait(async () => {
+            await addGizmo(member, { id })
+            await update(member, 'core/rules', rule, {
+                conditions: titleHas('gizmo'),
+                actions: [action('core:notify', { title: 'corrected' })],
+            })
+        })
+        expect(await recordsOf(member, rule)).toEqual([id])
     })
 })
 

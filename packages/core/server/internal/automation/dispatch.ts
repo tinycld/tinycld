@@ -64,6 +64,7 @@ import {
 } from '@tinycld/core/server/internal/automation/rule-groups'
 import {
     countRules,
+    isYounger,
     type RuleCounts,
     type RuleHead,
 } from '@tinycld/core/server/internal/automation/rule-reads'
@@ -192,11 +193,13 @@ async function evaluateHead(
     subject: Subject,
     db: Db,
     server: EngineServer,
-    sharedTime: ConditionTime | undefined
+    sharedTime: ConditionTime | undefined,
+    at: number | undefined
 ) {
     const rule = await db.get('core/rules', id)
     // A person can change it after the job read the list
     if (!rule?.enabled || rule.trigger_ref !== subject.trigger.ref) return null
+    if (isYounger(rule, at)) return null
     const run = await evaluate(rule, subject, db, server, sharedTime)
     if (run === null) return null
     // The job keeps this for each run until its transaction. So the name, which can be long, is there only for `onRun`,
@@ -215,7 +218,7 @@ async function evaluatePart(
     groups: readonly RuleGroup[],
     subject: Subject,
     change: EventChange,
-    { end, attempt }: Dispatch,
+    { end, attempt, payload }: Dispatch,
     db: Db,
     server: EngineServer
 ): Promise<Part> {
@@ -256,7 +259,9 @@ async function evaluatePart(
                 return { runs, handOverAfter: placeInGroup(place, previous), usedTime: spent.ms }
             }
             const found = isReadable
-                ? await evaluateHead(head, subject, db, server, sharedTime).catch(onError)
+                ? await evaluateHead(head, subject, db, server, sharedTime, payload.at).catch(
+                      onError
+                  )
                 : null
             const tried = { ruleId, step: found === null ? 'done' : 'writes' } as const
             // One more time: with the step before it, the rule would have the fault of a slow server
@@ -596,11 +601,12 @@ async function giveUpEvents(
     db: Db,
     server: EngineServer
 ) {
-    const { triggerRef, sourceRule, facts } = payload
+    const { triggerRef, sourceRule, facts, at } = payload
     const broken: BrokenTriggerPayload = {
         triggerRef,
         sourceRule,
         facts,
+        at,
         changes: rowsText(changes, facts),
         firedAt: Date.now(),
     }
