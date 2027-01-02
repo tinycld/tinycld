@@ -118,6 +118,9 @@ function copyApp(): ScratchApp {
         // The fields of `users` that the app adds: `ferrobase-fields.ts` of core has them, and the build compares it
         'users.ts',
         'migrations',
+        // The texts of the mails of the server, and the files that the web serves as they are
+        'mail',
+        'public',
         'packages/core',
     ]
     for (const path of paths) {

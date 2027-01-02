@@ -54,19 +54,20 @@ export function useRecordRows(target: string, orderBy: string, match: RelationMa
     }
 }
 
-/** The records with these ids that the user can read, by id. */
+/** The records with these ids that the user can read, by id, with the state of the query. */
 export function useRecordsById(target: string, ids: readonly string[]) {
     const collection = useRows(target)
     // A filter takes at most 100 values, and the menu shows fewer rows
     const wanted = [...new Set(ids)].sort()
-    const { data } = useLiveQuery({
+    const { data, isReady, isLoadingError, isCrashed } = useLiveQuery({
         queryKey: ['record-within', target, wanted.join(' ')],
         query: q =>
             collection && wanted.length > 0
                 ? q.from({ row: collection }).where(({ row }) => inArray(row.id, wanted))
                 : null,
     })
-    return new Map(((data ?? []) as PickerRecord[]).map(row => [row.id, row]))
+    const byId = new Map(((data ?? []) as PickerRecord[]).map(row => [row.id, row]))
+    return { byId, isReady, isError: isLoadingError || isCrashed }
 }
 
 /** True when another record that the user can read has the same value in `field`, such as a title. */

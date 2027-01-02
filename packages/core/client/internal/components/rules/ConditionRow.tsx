@@ -169,7 +169,7 @@ function ConditionValue(props: PartProps & { field: CatalogField | undefined }) 
                 onChange={next => onChange({ value: next })}
                 accessibilityLabel="Condition value"
                 allowDecimal
-                picksRecord
+                picks="condition"
                 isInvalid={isInvalid}
                 errorId={errorId}
             />

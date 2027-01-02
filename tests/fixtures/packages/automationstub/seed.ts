@@ -9,7 +9,8 @@ const BULK = 1050
  */
 export default defineSeed(async ctx => {
     const isMany = ctx.env === 'test-manygizmos'
-    if (ctx.env !== 'test-picker' && !isMany) return
+    const isWatched = ctx.env === 'test-watchedgizmos'
+    if (ctx.env !== 'test-picker' && !isMany && !isWatched) return
     const owner = await ctx.users.get('user@tinycld.org')
     const other = await ctx.users.get('collaborator@tinycld.org')
     if (owner === null || other === null) throw new Error('the seed of core made no users')
@@ -19,6 +20,11 @@ export default defineSeed(async ctx => {
         return id
     }
     const alpha = await gizmo('alpha', 'Alpha gizmo')
+    // A gizmo of another person that the user watches: the user reads it and cannot change it
+    if (isWatched) {
+        await gizmo('watched', 'Watched gizmo', { owner: other.id, watcher: owner.id, twin: alpha })
+        return
+    }
     const beta = await gizmo('beta', 'Beta gizmo')
     if (isMany) {
         // Two with one title, which only their twins tell apart

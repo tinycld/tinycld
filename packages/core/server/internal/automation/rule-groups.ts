@@ -2,6 +2,7 @@
 
 import type { AggregateDb } from 'ferrobase:server'
 import {
+    isYounger,
     type RuleCounts,
     type RuleHead,
     rulesOfOrg,
@@ -101,17 +102,18 @@ export type GroupsReader = (
  */
 export function groupsReader(
     db: AggregateDb,
-    { triggerRef, sourceRule }: { triggerRef: string; sourceRule: string | null },
+    { triggerRef, sourceRule, at }: { triggerRef: string; sourceRule: string | null; at?: number },
     counts: RuleCounts
 ): GroupsReader {
-    // A rule does not start itself
-    const isOther = ({ id }: RuleHead) => id !== sourceRule
+    // A rule does not start itself, and one that started to work after the event is not for it. It is left out here, so
+    // that no end of the tries gives it the error of the event
+    const isForEvent = (rule: RuleHead) => rule.id !== sourceRule && !isYounger(rule, at)
     const ofPerson = new Map<string, RuleHead[]>()
     let ofOrg: RuleHead[] | undefined
     async function readOrg(after: Place | undefined) {
         // All of them come before the rules of a person
         if (counts.org === 0 || after?.scope === 'personal') return []
-        ofOrg ??= (await rulesOfOrg(db, triggerRef)).filter(isOther)
+        ofOrg ??= (await rulesOfOrg(db, triggerRef)).filter(isForEvent)
         return ofOrg
     }
     async function readPeople(owners: ReadonlySet<string>) {
@@ -119,7 +121,7 @@ export function groupsReader(
         if (counts.personal === 0 || unknown.size === 0) return
         const found = await rulesOfPeople(db, triggerRef, unknown, counts.personal)
         for (const owner of unknown) ofPerson.set(owner, [])
-        for (const head of found.filter(isOther)) ofPerson.get(head.owner)?.push(head)
+        for (const head of found.filter(isForEvent)) ofPerson.get(head.owner)?.push(head)
     }
     return async ({ after }, owners) => {
         const org = await readOrg(after)

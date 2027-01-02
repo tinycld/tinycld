@@ -16,7 +16,8 @@ export {
 export { makeFeatureApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 export {
     settleJobs,
-    startCoreServer,
+    // For a package, the server has each package of packages/
+    startAppServer as startCoreServer,
     startWithJobs,
     type TestServer,
     untilPasses,

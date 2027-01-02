@@ -58,6 +58,7 @@ interface Rule {
     stop_processing?: boolean | null
     failed_runs?: number | null
     next_run_at?: number | null
+    enabled_at?: number | null
     size?: number | null
 }
 
@@ -174,12 +175,29 @@ function nextTime({ enabled, trigger_ref, trigger_config }: Rule) {
     return cron === null ? null : nextRun(cron, Date.now())
 }
 
+/**
+ * Whether the rule starts to work with this write, so that what came before is not for it. A change of the conditions or
+ * the actions is not such a write: a person who corrects a rule would lose the events that wait, with no word.
+ */
+function isNewStart(record: Rule, old: Rule | null) {
+    if (!record.enabled) return false
+    return (
+        !old?.enabled ||
+        record.trigger_ref !== old.trigger_ref ||
+        !isSame(configOf(record), configOf(old))
+    )
+}
+
 /** The fields that only server code sets. */
 function setState(record: Rule, old: Rule | null, isOfUser: boolean) {
     if (isOfUser) {
         record.failed_runs = old ? old.failed_runs : 0
         record.next_run_at = old ? old.next_run_at : null
+        record.enabled_at = old ? old.enabled_at : null
     }
+    // Server code that gives a time keeps it
+    const hasNoNewTime = (record.enabled_at ?? null) === (old?.enabled_at ?? null)
+    if (hasNoNewTime && isNewStart(record, old)) record.enabled_at = Date.now()
     if (old && !old.enabled && record.enabled && record.failed_runs === old.failed_runs) {
         record.failed_runs = 0
     }
