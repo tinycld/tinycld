@@ -9,7 +9,7 @@ order: 20
 
 Enter your email and your password, then select **Sign in**. The page names the server that you sign in to. If it is not the correct one, select **Change server**. See [Servers](help://core:servers).
 
-If you opened a link to a page, you see that page after the sign-in.
+If you opened a link to a page, you see that page after the sign-in. If the person before you signed out on that page, you see the first page of the app.
 
 ## If you use two-step verification
 
@@ -51,3 +51,5 @@ You or an administrator ended your session from another device, your password ch
 Open the user menu at the bottom of the rail and select **Sign out**. On a phone, open **More** and select **Sign out**. You stay signed in on your other servers.
 
 The app then keeps only the page: words such as a search are taken out of its address. The same occurs when your session ends, when you sign out in another tab, and, in the mobile app, when you switch to a server where you are not signed in. In a browser, **Back** can still show an older address with its words, so close the tab on a computer that others use.
+
+If you sign in again, you return to the page where you were. If another person signs in after you, they start at the first page of the app.
