@@ -1,14 +1,18 @@
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { startCoreServer, type TestServer } from '@tinycld/core/server/internal/test-server'
+import {
+    app,
+    coreBinary,
+    startCoreServer,
+    type TestServer,
+} from '@tinycld/core/server/internal/test-server'
 import { ORG_ROW_ID } from '@tinycld/core/shared/internal/lib/org-row'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const app = resolve(import.meta.dirname, '../../..')
-const binary = process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
+const binary = coreBinary()
 const configured = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))
 
 const accounts = [

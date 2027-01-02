@@ -178,6 +178,7 @@ rules: { read: row => eq(row.user, user.id) }
 - An `exists` on the own collection of the rule counts the new row at a create. So with `create: row => manages(row.widget)`, where `manages` asks the members, a user could add the own row as a manager: write `and(ne(row.user, user.id), manages(row.widget))`.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
+- A test of core must not depend on the packages that are installed. `startCoreServer` of `@tinycld/core/server/internal/test-server` gives a server with core only, also with features in `packages/`. The `startCoreServer` of `@tinycld/core/server-test-helpers` has each package.
 
 **A copy row with less content,** for persons who may know that a record is there and may not see the whole of it. A field rule can hide a field and cannot give another text in its place, so make a second row:
 

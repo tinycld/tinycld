@@ -2,26 +2,34 @@
 // which takes seconds of several cores. The first test file that needs a server builds, and the others wait.
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { inject } from 'vitest'
 
 declare module 'vitest' {
     export interface ProvidedContext {
         /** An empty directory of this run, from `tests/server-build-setup.ts`. */
         serverBuildDir: string
+        /** The root of the app of the server tests of core, which has no package but core. */
+        coreAppDir: string
     }
 }
 
-const app = resolve(import.meta.dirname, '../../../..')
-
-/** The build in `directory`, the `prebuilt` of a test server. It makes the build when no other caller does. */
-export async function serverBuild(directory: string, binary: string): Promise<string> {
+/**
+ * The build of `app` in `directory`, the `prebuilt` of a test server. It makes the build when no other caller does.
+ * `app` is by default the app of the tests of core.
+ */
+export async function serverBuild(
+    directory: string,
+    binary: string,
+    app = inject('coreAppDir')
+): Promise<string> {
     const claim = join(directory, 'claim')
     const built = join(directory, 'build')
     const failed = join(directory, 'failed')
     const done = () => existsSync(built) || existsSync(failed)
 
-    if (claimBuild(claim)) await publishBuild(directory, binary, built, failed)
+    if (claimBuild(claim)) await publishBuild(directory, { app, binary }, built, failed)
     while (!done()) {
         const owner = Number(readFileSync(claim, 'utf8'))
         // The build can end between the two checks
@@ -56,10 +64,15 @@ function isRunning(pid: number): boolean {
 
 // Each result gets its name with a rename, so a waiter never reads a part of it. A failure goes to the waiters
 // too. When even that write throws, the caller gets the error, and the waiters see the end of its process.
-async function publishBuild(directory: string, binary: string, built: string, failed: string) {
+async function publishBuild(
+    directory: string,
+    server: { app: string; binary: string },
+    built: string,
+    failed: string
+) {
     const partial = join(directory, 'partial')
     try {
-        await build(directory, binary, partial)
+        await build(directory, server, partial)
         renameSync(partial, built)
     } catch (error) {
         const text = join(directory, 'failed-text')
@@ -68,7 +81,11 @@ async function publishBuild(directory: string, binary: string, built: string, fa
     }
 }
 
-function build(directory: string, binary: string, out: string): Promise<void> {
+function build(
+    directory: string,
+    { app, binary }: { app: string; binary: string },
+    out: string
+): Promise<void> {
     // Not minified, as the build that a test server makes itself
     const args = ['build', '--app', app, '--out', out, '--no-minify']
     const pid = join(directory, 'build-pid')
