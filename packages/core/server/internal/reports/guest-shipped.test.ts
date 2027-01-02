@@ -43,6 +43,11 @@ provideShippedReport({
 provideShippedReport({
     key: 'widgets.cross', title: 'Cross', revision: 1, spec: ${JSON.stringify(spec('gadgets.orders'))},
 })
+// A report that the package gives to nobody. A manager publishes it in the test
+provideShippedReport({
+    key: 'widgets.hidden', title: 'Hidden', revision: 1, unpublished: true,
+    spec: ${JSON.stringify(spec('widgets.orders'))},
+})
 `
 
 const GUESTS = ['full', 'readonly', 'none', 'noRow'] as const
@@ -56,7 +61,7 @@ const REPORT_KINDS = [
     'published',
     'sharedWithOther',
     'sharedWithGuest',
-    'ofCore',
+    'openedByManager',
 ] as const
 type Kind = (typeof REPORT_KINDS)[number]
 
@@ -66,8 +71,8 @@ const READS: Record<Person, readonly Kind[]> = {
     readonly: ['ofP', ...EVERY_GUEST_KIND],
     none: EVERY_GUEST_KIND,
     noRow: EVERY_GUEST_KIND,
-    member: ['ofP', 'ofQ', 'published', 'ofCore'],
-    admin: ['ofP', 'ofQ', 'published', 'ofCore'],
+    member: ['ofP', 'ofQ', 'published', 'openedByManager'],
+    admin: ['ofP', 'ofQ', 'published', 'openedByManager'],
     signedOut: [],
 }
 
@@ -106,8 +111,6 @@ beforeAll(async () => {
     await setLevel(guest, 'widgets', 'full')
     await setLevel(readonly, 'widgets', 'readonly')
     await setLevel(none, 'widgets', 'none')
-    // No app is named `core`, and a row with this name must open nothing
-    await setLevel(guest, 'core', 'full')
 
     // The first call of a route starts the work that ships the reports
     await owner.fetch('/api/core/reports/sources')
@@ -121,7 +124,13 @@ beforeAll(async () => {
     ids.published = await addReport(member, definition, { published: true })
     ids.sharedWithOther = await addReport(await clients.signIn('member'), definition)
     ids.sharedWithGuest = await addReport(world.owner, definition)
-    ids.ofCore = await addReport(owner, definition, { published: true, shipped_key: 'core.orders' })
+    ids.openedByManager = (await shippedId('widgets.hidden')).id
+    await world.probe({
+        op: 'update',
+        collection: REPORTS,
+        id: ids.openedByManager,
+        values: { published: true },
+    })
     const share = (report: string, user: string) =>
         world.probe({
             op: 'create',
@@ -286,6 +295,45 @@ test('the read rule costs no subquery for each row', () => {
 test('a guest gets no report of another package that has the key of an open one', async () => {
     expect(await stored(ids.cross)).toMatchObject({ published: true })
     expect(await idsOf(people.full)).not.toContain(ids.cross)
+})
+
+test('an open live list of a member who becomes a guest keeps the shipped report only', async () => {
+    const user = await world.clients.signIn('member')
+    await setLevel(user, 'widgets', 'full')
+    const seen = new Set<string>()
+    const open = () =>
+        user.connection.subscribe(
+            REPORTS,
+            { where: null },
+            {
+                onSnapshot(found) {
+                    seen.clear()
+                    for (const row of found) seen.add(String(row.id))
+                },
+                onDelta(changed, deletes) {
+                    for (const row of changed) seen.add(String(row.id))
+                    for (const id of deletes) seen.delete(id)
+                },
+                onInsert: row => void seen.add(String(row.id)),
+                onUpdate: row => void seen.add(String(row.id)),
+                onDelete: id => void seen.delete(id),
+                onError(error) {
+                    throw error
+                },
+            }
+        )
+    const shown = () => [ids.ofP, ids.published].map(id => seen.has(id))
+    const end = open()
+    await expect.poll(shown, WAIT).toEqual([true, true])
+    const answer = await world.owner.fetch(`/api/auth/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'guest' }),
+    })
+    expect(answer.status).toBe(200)
+    // The server closes the socket, and the client connects again
+    await expect.poll(shown, WAIT).toEqual([true, false])
+    end()
 })
 
 test('an open live list loses the report when the level becomes none', async () => {

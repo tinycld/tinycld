@@ -1636,8 +1636,10 @@ guests.
 A guest also reads a published report that a package ships, and can run and
 export it, when the guest has the level `full` or `readonly` in that package. The
 report must have the title, the description and the definition that the package
-ships, and its source must be of the same package. The rows follow the read rules
-of the collections, as for each reader. The package needs no code for this.
+ships, and its source must be of the same package. A report with
+`unpublished: true` is not open to guests, also after a person publishes it. The
+rows follow the read rules of the collections, as for each reader. The package
+needs no code for this.
 
 A package ships its own reports with `provideShippedReport` of
 `@tinycld/core/server/reports/registry`. The recipe, and what a higher

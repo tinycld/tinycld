@@ -3,7 +3,7 @@
 import { providedReports } from '@tinycld/core/server/internal/reports/entries'
 
 /** Change it when this code gives another result for the same packages: the reports are then checked again. */
-const CHECK_VERSION = 1
+const CHECK_VERSION = 2
 
 export async function digestOf(text: string): Promise<string> {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))

@@ -58,6 +58,12 @@ test.describe('a shipped report', () => {
         await page.getByTestId('reports-hub-action-open').click()
         await expect(page.getByTestId('report-title')).toHaveText(SHIPPED_TITLE)
 
+        // The share dialog says who reads a published report: guests too for a shipped one.
+        const shareDialog = page.getByTestId('report-share-dialog')
+        await pressToolbar(page, 'report-share-open', 'Share')
+        await expect(shareDialog).toContainText('Guests with access to the app see it too.')
+        await page.getByTestId('report-share-done').click()
+
         // Save as keeps a copy the reader owns.
         const title = uniqueName('Shipped copy')
         await pressToolbar(page, 'report-save-as', 'Save as…')
@@ -70,6 +76,9 @@ test.describe('a shipped report', () => {
         await expect(
             page.getByTestId('report-table').or(page.getByTestId('report-empty'))
         ).toBeVisible()
+        await pressToolbar(page, 'report-share-open', 'Share')
+        await expect(shareDialog).toContainText('Guests do not.')
+        await page.getByTestId('report-share-done').click()
         // The copy's builder edits the if formula (OQ2): its parts are menus.
         await pressToolbar(page, 'report-edit-open', 'Edit report')
         await expect(page.getByTestId('report-builder')).toBeVisible()

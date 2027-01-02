@@ -192,6 +192,7 @@ function PublishRow({ share }: { share: ReportShares }) {
         if (!published && share.access.losesOnUnpublish) setIsAsking(true)
         else share.setPublished(published)
     }
+    const guests = share.guestsRead ? 'Guests with access to the app see it too.' : 'Guests do not.'
     const close = () => setIsAsking(false)
     const onConfirm = () => {
         close()
@@ -202,7 +203,7 @@ function PublishRow({ share }: { share: ReportShares }) {
             <View className="min-w-0 flex-1">
                 <Text className="text-sm font-medium text-foreground">Publish to everyone</Text>
                 <Text className="text-xs text-muted-foreground">
-                    Every member sees it under Published. Guests do not.
+                    Every member sees it under Published. {guests}
                 </Text>
             </View>
             <Switch

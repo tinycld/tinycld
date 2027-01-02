@@ -23,6 +23,11 @@ describe('guestPackageOf', () => {
         expect(packageOf('zoo.costs', 'zoo.feedings')).toBe('zoo')
     })
 
+    test('is null for a report that the package does not publish', () => {
+        const report = { ...shipped('zoo.costs', 'zoo.feedings'), unpublished: true }
+        expect(guestPackageOf(stored('zoo.costs', 'zoo.feedings'), [report])).toBeNull()
+    })
+
     test('is null for a report of core', () => {
         expect(packageOf('core.costs', 'core.entries')).toBeNull()
     })

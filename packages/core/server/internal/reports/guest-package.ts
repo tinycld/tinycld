@@ -20,7 +20,8 @@ interface Row {
 export function guestPackageOf(row: Row, shipped: readonly ShippedReport[]): string | null {
     const key = row.shipped_key
     const report = key ? shipped.find(one => one.key === key) : undefined
-    if (!report) return null
+    // The package gives an unpublished report to nobody: a manager who publishes it does not open it for guests
+    if (!report || report.unpublished) return null
     const pkg = packageOfSource(report.key)
     // Core is no app, so no level of a package can open its reports
     if (pkg === 'core' || pkg !== packageOfSource(row.source ?? '')) return null
