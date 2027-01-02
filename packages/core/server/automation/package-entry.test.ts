@@ -344,6 +344,37 @@ describe('a rule works for what comes after it', () => {
         expect(await recordsOf(member, younger)).toEqual([after])
     })
 
+    test('a rule that is made in the write of the record runs for it', async () => {
+        const member = await clients.signIn('member')
+        const rule = newId()
+        const id = newId()
+        await member.connection.write(
+            [
+                {
+                    op: 'insert',
+                    collection: 'core/rules',
+                    row: {
+                        id: rule,
+                        name: 'rule',
+                        scope: 'personal',
+                        owner: member.id,
+                        trigger_ref: 'automationstub:gizmo-added',
+                        conditions: NO_CONDITIONS,
+                        actions: [notify],
+                    },
+                },
+                {
+                    op: 'insert',
+                    collection: GIZMOS,
+                    row: { id, title: 'a gizmo', owner: member.id },
+                },
+                // The client refuses an object in a field that it does not know as json
+            ],
+            { jsonFields: new Set(['conditions', 'actions']) }
+        )
+        expect(await recordsOf(member, rule)).toEqual([id])
+    })
+
     test('a rule that is turned on, or gets the trigger, does not run for what waits', async () => {
         const member = await clients.signIn('member')
         await makeRule(member, 'gizmo-added')

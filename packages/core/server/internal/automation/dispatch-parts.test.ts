@@ -746,6 +746,19 @@ describe('when a function of the package fails', () => {
         expect(runs).toMatchObject([{ rule: 'org-1', error: NOT_KNOWN }])
     })
 
+    test('a rule that was turned on after the job read the list does not run', async () => {
+        const rule = { ...ofOrg('org-1'), enabled_at: 500 }
+        const { world, runAll, runs, waiting } = await start([rule])
+        // A person turns the rule off and on between the two reads of it
+        world.beforeRule = () => {
+            rule.enabled_at = 2_000
+        }
+        const [job] = waiting
+        if (job !== undefined) job.at = 1_000
+        await runAll()
+        expect(runs).toEqual([])
+    })
+
     test('of `accepts`, only an owner who can read the record hears of it', async () => {
         const persons = [of('ada', 'ada-1'), of('bob', 'bob-1')]
         const parts = { accepts: broken, owners: () => ['ada'] }
