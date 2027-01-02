@@ -1,7 +1,16 @@
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import type { LucideIcon } from 'lucide-react-native'
 import type { ReactNode, RefObject } from 'react'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
 import ReanimatedSwipeable, {
     type SwipeableMethods,
@@ -58,6 +67,33 @@ const TONES = {
     info: { fill: 'bg-info', text: 'text-info-foreground', icon: 'info-foreground' },
 } as const
 
+/**
+ * A list that recycles its rows gives a row to another record. An open swipe and a press must not reach that record.
+ *
+ * So a row that was touched mounts its swipe again for another record: it is closed from its first frame, and no gesture
+ * or animation of the record before goes on. Only a touch can start a swipe, so a row with no touch keeps its swipe.
+ * The touch, not the start of the drag, which reaches JavaScript later. The touch reaches it late too: a row that gets
+ * another record between the finger and the event keeps its swipe. No press of the record before acts even then.
+ */
+function useRecordOfSwipe(rowId: string) {
+    const [touchedId, setTouchedId] = useState<string | null>(null)
+    const [generation, setGeneration] = useState(0)
+    // In the render, so that no frame shows the open swipe with the new record
+    if (touchedId !== null && touchedId !== rowId) {
+        setTouchedId(null)
+        setGeneration(generation + 1)
+    }
+    const shownId = useRef(rowId)
+    useLayoutEffect(() => {
+        shownId.current = rowId
+    }, [rowId])
+
+    const touch = useCallback(() => setTouchedId(rowId), [rowId])
+    const isShown = useCallback((id: string) => id === shownId.current, [])
+
+    return { generation, touch, isShown }
+}
+
 function ActionButton({ action, onPress }: { action: SwipeAction; onPress: () => void }) {
     const { fill, text, icon } = TONES[action.tone]
     const iconColor = useThemeColor(icon)
@@ -87,38 +123,47 @@ function RightActions({
 }
 
 function NativeSwipeableRow({
+    rowId,
     actions,
     children,
     enabled = true,
 }: {
+    rowId: string
     actions: SwipeAction[]
     children: ReactNode
     enabled?: boolean
 }) {
     const swipeableRef = useRef<SwipeableMethods | null>(null)
     const ctx = useContext(SwipeableRowContext)
+    const { generation, touch, isShown } = useRecordOfSwipe(rowId)
 
     useEffect(() => {
         ctx?.register(swipeableRef)
         return () => ctx?.unregister(swipeableRef)
     }, [ctx])
 
+    // `enabled` only stops the gesture: without this, an open row stays open, as when a selection starts
+    useEffect(() => {
+        if (!enabled) swipeableRef.current?.close()
+    }, [enabled])
+
     const handleOpen = useCallback(() => {
         ctx?.closeOthers(swipeableRef)
     }, [ctx])
 
-    const handleActionPress = useCallback((action: SwipeAction) => {
-        swipeableRef.current?.close()
-        action.onPress()
-    }, [])
-
-    const renderRightActions = useCallback(
-        () => <RightActions actions={actions} onActionPress={handleActionPress} />,
-        [actions, handleActionPress]
-    )
+    // `rowId` is the record of the buttons that the render drew, which can be the record before by the time of a press
+    const renderRightActions = useCallback(() => {
+        const press = (action: SwipeAction) => {
+            if (!isShown(rowId)) return
+            swipeableRef.current?.close()
+            action.onPress()
+        }
+        return <RightActions actions={actions} onActionPress={press} />
+    }, [rowId, actions, isShown])
 
     return (
         <ReanimatedSwipeable
+            key={generation}
             ref={swipeableRef}
             renderRightActions={renderRightActions}
             onSwipeableOpen={handleOpen}
@@ -133,7 +178,7 @@ function NativeSwipeableRow({
                 tells iOS to descend into the children instead.
                 The actions are drawn behind the row at all times, so the row
                 must be opaque: a row without its own background showed them. */}
-            <View accessible={false} className="bg-background">
+            <View accessible={false} className="bg-background" onTouchStart={touch}>
                 {children}
             </View>
         </ReanimatedSwipeable>
@@ -141,10 +186,13 @@ function NativeSwipeableRow({
 }
 
 export function SwipeableRow({
+    rowId,
     actions,
     children,
     enabled = true,
 }: {
+    /** The record of the row. A list that recycles its rows changes it. */
+    rowId: string
     actions: SwipeAction[]
     children: ReactNode
     enabled?: boolean
@@ -152,7 +200,7 @@ export function SwipeableRow({
     if (Platform.OS === 'web') return <>{children}</>
 
     return (
-        <NativeSwipeableRow actions={actions} enabled={enabled}>
+        <NativeSwipeableRow rowId={rowId} actions={actions} enabled={enabled}>
             {children}
         </NativeSwipeableRow>
     )

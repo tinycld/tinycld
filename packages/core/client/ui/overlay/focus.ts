@@ -458,7 +458,8 @@ function restoreOnClose(layer: Layer, container: HTMLElement | null) {
         // On `body`, nothing had the focus before the layer
         const before = opener === document.body ? null : opener
         if (pageFocus?.takes(before) || before === null) return
-        if (canTakeFocus(before)) before.focus()
+        // The page can be scrolled by now, and can be why the layer closed: a plain focus scrolls back to the opener
+        if (canTakeFocus(before)) before.focus({ preventScroll: true })
         else focusTopLayer()
     })
 }

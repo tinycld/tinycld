@@ -17,6 +17,7 @@
 @tinycld/core/client/file-viewer/use-pick-files
 @tinycld/core/client/file-viewer/use-previews
 @tinycld/core/client/file-viewer/use-thumbnail-url @tinycld/core/file-viewer/use-authed-file-url
+@tinycld/core/client/file-viewer/with-preview-file
 @tinycld/core/client/lib/file-drop/use-file-drop
 @tinycld/core/client/lib/print/print-html @tinycld/core/lib/print
 @tinycld/core/client/lib/save-file
@@ -31,6 +32,7 @@
 @tinycld/core/server/quota/storage-room
 @tinycld/core/server/quota/storage-source
 @tinycld/core/server/search/define-search
+@tinycld/core/server/sharing/count-download
 @tinycld/core/server/sharing/downloads
 @tinycld/core/server/sharing/file-ticket
 @tinycld/core/server/sharing/link

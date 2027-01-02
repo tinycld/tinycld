@@ -1,3 +1,4 @@
+import { slot } from 'ferrobase:packages'
 import { newId } from '@ferrobase/client'
 import { usePackage } from '@ferrobase/client/react'
 import { eq } from '@tanstack/db'
@@ -8,7 +9,12 @@ import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { usePackages } from '@tinycld/core/client/lib/packages'
 import schema from '@tinycld/core/schema'
-import { type AccessLevel, defaultAccessOf } from '@tinycld/core/shared/internal/lib/package-access'
+import {
+    type AccessLevel,
+    defaultAccessOf,
+    grantOf,
+    type PackageGrant,
+} from '@tinycld/core/shared/internal/lib/package-access'
 
 /** `default` is no row: the role then gives the level. */
 export type AccessChoice = AccessLevel | 'default'
@@ -24,12 +30,16 @@ export function useMemberPackages({ id, role }: { id: string; role?: string }) {
         query: q => q.from({ row: access }).where(({ row }) => eq(row.user, id)),
     })
     const choices = new Map(data?.map(row => [row.pkg, row.access]))
+    const takingShares = new Set(slot('core.guestShares').map(entry => entry.package))
+    // A package with no shares gives a guest with no row nothing
+    const defaultOf = (name: string): PackageGrant =>
+        takingShares.has(name) ? grantOf(role) : defaultAccessOf(role)
     const packages = installed
         // Core is no app: there is no level for it
         .filter(({ name }) => name !== 'core')
         .map(({ name, nav }) => {
             const choice: AccessChoice = choices.get(name) ?? 'default'
-            return { name, label: nav?.label ?? name, choice, defaultLevel: defaultAccessOf(role) }
+            return { name, label: nav?.label ?? name, choice, defaultLevel: defaultOf(name) }
         })
         .sort((a, b) => a.label.localeCompare(b.label))
     const retry = () => {

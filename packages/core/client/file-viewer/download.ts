@@ -1,13 +1,12 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
+import {
+    nameOnDisk,
+    signedAddress,
+} from '@tinycld/core/client/internal/file-viewer/preview-address'
 import { saveFromAddress } from '@tinycld/core/client/internal/lib/device-file'
 import { showErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { whileSignedIn } from '@tinycld/core/client/internal/lib/while-signed-in'
-import { currentDb } from '@tinycld/core/client/lib/data'
 import { errorToString, logDefect } from '@tinycld/core/client/lib/errors'
-import { filesOf } from '@tinycld/core/client/lib/upload-file'
-import { UserError } from '@tinycld/core/client/lib/user-error'
-import { safeFileName } from '@tinycld/core/shared/internal/lib/safe-file-name'
-import { nameWithExtension } from '@tinycld/core/shared/lib/file-naming'
 
 /**
  * Gives a file to the user: a download of the browser on web, the share sheet on native. It ends when the browser has the
@@ -18,7 +17,8 @@ import { nameWithExtension } from '@tinycld/core/shared/lib/file-naming'
  */
 export const downloadFile = (source: FilePreviewSource): Promise<void> =>
     tellFailure(signal => {
-        const address = async () => source.url ?? signedAddress(source.fileId)
+        const address = async () =>
+            source.url ?? signedAddress(source.fileId, 'Sign in to download this file.')
         return saveFromAddress(address, nameOnDisk(source.displayName, source.mimeType), signal)
     })
 
@@ -38,17 +38,6 @@ export function downloadFromUrl(
     }
     return tellFailure(signal => saveFromAddress(address, nameOnDisk(name, mimeType), signal))
 }
-
-async function signedAddress(id: string): Promise<string> {
-    const db = currentDb()
-    if (db === null) throw new UserError('Sign in to download this file.')
-    const { url } = await filesOf(db).fileUrl(id)
-    return url
-}
-
-/** The title of a record can have a `/`, and its parts before it are not a path. */
-const nameOnDisk = (name: string, mimeType: string): string =>
-    safeFileName(nameWithExtension(safeFileName(name.replace(/[/\\]/g, '_')), mimeType))
 
 async function tellFailure(work: (signal: AbortSignal) => Promise<void>): Promise<void> {
     try {

@@ -1,8 +1,14 @@
 // All of the download of a file on a phone is here, so that a native download of Ferrobase can replace it (G94).
+import {
+    answered,
+    cutOff,
+    NOT_AVAILABLE,
+    textOfCode,
+} from '@tinycld/core/client/internal/lib/download-answer'
 import { codeOf, onDevice } from '@tinycld/core/client/internal/lib/on-device'
 import { type RestartLimit, withTimeLimit } from '@tinycld/core/client/internal/lib/time-limit'
 import { log } from '@tinycld/core/client/lib/logger'
-import { refusalOf, ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
+import { refusalOf } from '@tinycld/core/client/lib/server-fetch'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 import { One } from 'one'
 import { Platform } from 'react-native'
@@ -157,23 +163,6 @@ const isEmptyFile = (response: Response): boolean =>
     response.status === 416 && response.headers.get('Content-Range') === 'bytes */0'
 
 const fileChanged = () => new UserError('The file changed during the download. Try again.')
-
-const NOT_AVAILABLE = 'This file is not available.'
-
-/** The texts of the server for these are for a developer. */
-const textOfCode = (code: string): string | undefined =>
-    ['not_found', 'url_expired', 'invalid_signature'].includes(code) ? NOT_AVAILABLE : undefined
-
-/** With no text of the network client, which can have the address: who has the address can read the file. */
-async function answered<T>(work: () => Promise<T>): Promise<T> {
-    try {
-        return await work()
-    } catch {
-        throw cutOff()
-    }
-}
-
-const cutOff = () => new ServerUnreachableError('the download got no answer, or was cut')
 
 interface BodyLimit {
     bytes: number

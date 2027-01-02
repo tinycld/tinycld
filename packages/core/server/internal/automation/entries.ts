@@ -68,6 +68,17 @@ export function provideEngine(start: StartRules): void {
     startRules = start
 }
 
+let bindRecords: ((entry: Entry) => void) | undefined
+
+/**
+ * As `provideEngine`, for the check of the records that a rule names (`record-checks.ts`). Give it before the entries of
+ * core: a unit test of the engine has entries and no check.
+ */
+export function provideRecordChecks(bind: (entry: Entry) => void): void {
+    checkLoading('the check of records')
+    bindRecords = bind
+}
+
 /** `pkg` is the package whose function the client called: `db` has the access of this package and the rules of the user. */
 export type TestConditions = (
     pkg: string,
@@ -155,14 +166,16 @@ export function addEntries(
     if (problems.length > 0) throw new Error(problems.join('\n'))
     bindHooks(parts.server, definitions)
     if (recordTriggers(definitions).length > 0) defineDryRun(pkg, parts.server)
-    entries.set(pkg, {
+    const entry: Entry = {
         pkg,
         definitions,
         parts,
         triggerParts: new Map(Object.entries(parts.triggers ?? {})),
         waiting: new Set(ofCore?.waiting),
         sends: ofCore?.sends ?? {},
-    })
+    }
+    bindRecords?.(entry)
+    entries.set(pkg, entry)
 }
 
 /** The parts of a trigger whose definition is in core. The area of core that has its collection gives them. */

@@ -1,6 +1,7 @@
 // The jobs of the engine, and its place in the hooks of the entries. All state is in rows and in `kv`.
 
 import { cron, hooks, jobs, kv, log, reject, type Tx } from 'ferrobase:server'
+import { provideRuleWrites, type RuleWrite } from '@tinycld/core/server/internal/audit/rule-writes'
 import {
     BROKEN_TRIGGER_ATTEMPTS,
     BROKEN_TRIGGER_JOB,
@@ -40,6 +41,7 @@ import { checkOffRule } from '@tinycld/core/server/internal/automation/off-rule'
 import {
     DISPATCH_JOB,
     type DispatchPayload,
+    marksOf,
     onChanges,
 } from '@tinycld/core/server/internal/automation/on-changes'
 import { PRUNE_JOB, type PrunePayload, prune } from '@tinycld/core/server/internal/automation/prune'
@@ -75,6 +77,14 @@ export const startRules: Parameters<typeof provideEngine>[0] = (triggers, contex
 
 provideEngine(startRules)
 provideDryRun(dryRun)
+
+provideRuleWrites(async (collection, changes) => {
+    const writes = new Map<string, RuleWrite>()
+    for (const [id, { ruleId, owner }] of await marksOf(collection, changes, kv)) {
+        if (owner !== undefined) writes.set(id, { rule: ruleId, owner })
+    }
+    return writes
+})
 
 // With durable `after` hooks (G88), Ferrobase finds the function of a run that waits by a hash of its source. The build
 // makes the hash only for a call on the `hooks` that the same file imports. So the calls are here, and not in the

@@ -21,6 +21,7 @@ import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/u
 import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
 import { logFailure } from '@tinycld/core/client/lib/errors'
 import { useCurrentRole } from '@tinycld/core/client/lib/use-current-role'
+import { useNextPageWait } from '@tinycld/core/client/lib/use-next-page-wait'
 import { Button, ButtonText, ServerActionButton } from '@tinycld/core/client/ui/button'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import schema from '@tinycld/core/schema'
@@ -126,7 +127,9 @@ interface LoadMoreProps {
 }
 
 function LoadMore({ isVisible, isLoading, onPress }: LoadMoreProps) {
+    const waitText = useNextPageWait(isLoading)
     if (!isVisible) return null
+    if (waitText !== null) return <ListMessage text={waitText} />
     return (
         <Button
             variant="outline"

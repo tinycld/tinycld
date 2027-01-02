@@ -1,6 +1,7 @@
 // Raw SQL runs no hook, so its rows are not in the counters. The recount sums the rows again, also the raw SQL and the collections of a peer.
 import type { Address } from 'ferrobase:server'
 import {
+    type BytesDb,
     type CounterDb,
     type CounterWrite,
     entryOf,
@@ -91,6 +92,41 @@ async function readOwners(
     }
 }
 
+/** The answer of `bytesByUser`, which is code of a package, so core checks it. */
+async function askOwners(
+    db: RecountDb,
+    { collection }: StorageSource,
+    bytesByUser: NonNullable<StorageSource['bytesByUser']>,
+    ids: readonly string[]
+): Promise<[owner: string, bytes: number][]> {
+    // The transaction of the job is a whole `Tx`. `RecountDb` names only what core itself calls
+    const answer = [...(await bytesByUser(db as unknown as BytesDb, ids))]
+    const asked = new Set(ids)
+    for (const [owner, bytes] of answer) {
+        // A user of another part would lose these bytes at that part, or keep a wrong counter
+        if (!asked.has(owner)) {
+            throw new Error(`bytesByUser of ${collection} gave a user who was not asked for`)
+        }
+        if (!Number.isInteger(bytes) || bytes < 0) {
+            throw new Error(
+                `bytesByUser of ${collection} gave ${bytes}, which is no count of bytes`
+            )
+        }
+    }
+    return answer
+}
+
+/** The bytes of users in one source, or nothing for shared data. */
+async function ownersOf(
+    db: RecountDb,
+    source: StorageSource,
+    ids: readonly string[]
+): Promise<[owner: string, bytes: number][]> {
+    if (source.bytesByUser) return askOwners(db, source, source.bytesByUser, ids)
+    if (source.ownerField) return readOwners(db, source, source.ownerField, ids)
+    return []
+}
+
 async function correct(
     db: RecountDb,
     pkg: string,
@@ -154,8 +190,7 @@ export async function recountOwners(
 ): Promise<Correction[]> {
     const counted: Counted = new Map()
     for (const source of sources) {
-        if (source.ownerField === undefined) continue
-        for (const [owner, bytes] of await readOwners(db, source, source.ownerField, ids)) {
+        for (const [owner, bytes] of await ownersOf(db, source, ids)) {
             addTo(counted, entryOf(pkg, owner), bytes)
         }
     }

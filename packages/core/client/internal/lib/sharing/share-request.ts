@@ -5,16 +5,20 @@ import { log } from '@tinycld/core/client/lib/logger'
 import { QueryRefusal } from '@tinycld/core/client/lib/query-errors'
 import { refusalOf, ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
 
-/** A request to a public route of a share, on `server`. It sends no sign-in, also for a signed-in user. */
+/**
+ * A request to a public route of a share, on `server`. It sends no sign-in, also for a signed-in user. Only the step of a
+ * sign-in gives another `send`.
+ */
 export async function sendShareRequest(
     server: string,
     path: string,
-    init?: RequestInit
+    init?: RequestInit,
+    send: typeof fetchWithNoUser = fetchWithNoUser
 ): Promise<Response> {
     // `https://server` and `@other.host/` make the address of another host, which would get the session
     if (!path.startsWith('/')) throw new Error('The path of a share request must start with "/"')
     try {
-        return await fetchWithNoUser(`${server}${path}`, init)
+        return await send(`${server}${path}`, init)
     } catch (error) {
         throw init?.signal?.aborted ? error : new ServerUnreachableError(error)
     }

@@ -33,12 +33,12 @@ async function startApp(initialUrl: string | null) {
             stateListeners.push(listener),
     }
     vi.doMock('react-native', () => ({ AppState, Linking }))
-    const { acceptLinkToken } = await import(
+    const { acceptLinkToken, forgetStartLink } = await import(
         '@tinycld/core/client/internal/lib/accept-link-token.native'
     )
     const links = await import('@tinycld/core/client/internal/lib/link-token')
     acceptLinkToken()
-    return { Linking, links, keptLink: links.keptLink }
+    return { Linking, links, keptLink: links.keptLink, forgetStartLink }
 }
 
 function openLink(url: string) {
@@ -73,6 +73,17 @@ test('the link that starts the app gives its token to its own page only, and One
     })
     expect(keptLink('/a/reset-password')).toBeNull()
     expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN)
+})
+
+// Android gives the start link again to a new activity, and the next person at the phone must not get the old search
+test('after a sign-out, the start link comes back without its query', async () => {
+    const start = 'tinycld://a/things?q=private#part'
+    const { Linking, forgetStartLink } = await startApp(start)
+    expect(await Linking.getInitialURL()).toBe(start)
+    forgetStartLink()
+    expect(await Linking.getInitialURL()).toBe('tinycld://a/things')
+    startUrl = 'tinycld://a/things?q=new'
+    expect(await Linking.getInitialURL()).toBe('tinycld://a/things?q=new')
 })
 
 test('a link that opens the running app takes the place of the last one', async () => {

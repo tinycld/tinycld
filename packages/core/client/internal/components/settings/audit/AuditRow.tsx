@@ -71,11 +71,12 @@ function Person({ entry, typeName }: HeadProps) {
     )
 }
 
-/** How a change came, when the person did not make it in their own session. */
+/** How a change came, when the person did not make it by hand in their own session. */
 const VIA_TEXTS: Readonly<Record<string, string>> = {
     api_token: 'with an API token',
     impersonation: 'by an administrator who worked as this person',
     package: 'in a session that an app started',
+    rule: 'by an automation rule',
 }
 
 function Via({ via }: { via: string | null }) {

@@ -1,3 +1,27 @@
+import type { LoadedFileNames } from '@tinycld/core/client/internal/file-viewer/preview-address'
+import {
+    answered,
+    NOT_AVAILABLE,
+    textOfCode,
+} from '@tinycld/core/client/internal/lib/download-answer'
+import { fetchWithNoUser } from '@tinycld/core/client/internal/lib/fetch-with-no-user'
+import { refusalOf } from '@tinycld/core/client/lib/server-fetch'
+import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
+
+/** Loads a file for `use`. The browser keeps it, so there is nothing to delete. */
+export async function withLoadedFile<T>(
+    address: () => Promise<string>,
+    { name, type }: LoadedFileNames,
+    signal: AbortSignal,
+    use: (file: UploadFile) => Promise<T>
+): Promise<T> {
+    const url = await address()
+    const response = await answered(() => fetchWithNoUser(url, { signal }))
+    if (!response.ok) throw await refusalOf(response, NOT_AVAILABLE, textOfCode)
+    const blob = await answered(() => response.blob())
+    return use(new File([blob], name, { type }))
+}
+
 /** Safari reads the bytes some time after the press, and no event tells when. */
 const BLOB_LIFE_MS = 60_000
 

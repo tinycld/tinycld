@@ -52,6 +52,15 @@ const definitions: AutomationDefinitions = {
             on: 'delete',
             fields: ['title', 'private_note'],
         },
+        {
+            id: 'gizmo-paired',
+            label: 'A gizmo gets a twin',
+            collection: GIZMOS,
+            on: 'update',
+            watch: ['twin'],
+            // A condition picks the twin among the gizmos that are not shared
+            fields: ['title', { key: 'twin', label: 'Twin', relationMatch: { shared: false } }],
+        },
     ],
     actions: [
         {
@@ -71,6 +80,20 @@ const definitions: AutomationDefinitions = {
             kind: 'native',
             params: [{ key: 'title', type: 'text', required: true }],
         },
+        {
+            id: 'follow-gizmo',
+            label: 'Follow a gizmo',
+            kind: 'native',
+            params: [
+                {
+                    key: 'gizmo',
+                    label: 'Gizmo',
+                    type: 'relation',
+                    relationTarget: GIZMOS,
+                    relationMatch: { shared: false },
+                },
+            ],
+        },
     ],
 }
 
@@ -89,6 +112,8 @@ provideAutomation('automationstub', definitions, {
     actions: {
         // The create rule of the collection says for whom a user may add a gizmo
         'add-gizmo': { mayUseRecord: { owner: async () => true } },
+        // Core asked first that the owner of the rule reads the gizmo. Nothing to do here
+        'follow-gizmo': { run: async () => {}, mayUseRecord: { gizmo: async () => true } },
         'rename-gizmo': {
             async run({ params: { title = '' }, trigger, record, write, skip }) {
                 if (record === null || trigger.collection !== GIZMOS) {
@@ -121,6 +146,8 @@ export const shape: SchemaShape = {
             private_note: { type: 'text', hasReadRule: true },
             owner: { type: 'relation', target: 'users' },
             watcher: { type: 'relation', target: 'users' },
+            shared: { type: 'boolean' },
+            twin: { type: 'relation', target: 'automationstub/gizmos' },
         },
     },
     users: { fields: { name: { type: 'text' } } },
@@ -142,6 +169,22 @@ do not change an `id` after a release: the rules that use it stop.
 
 The types and their comments are in
 `packages/core/shared/lib/automation/types.ts`.
+
+## A record that a rule names
+
+A param of the type `relation`, and a condition on a relation, hold the id of a
+record. Core checks both at the save: the person who saves must be able to read
+the record, and it must agree with `relationMatch` of the param or of the field.
+A value that the save does not change is not checked again.
+
+A run checks a param again, with the access of the owner of the rule, and also
+asks `mayUseRecord`. A run does not check a condition: it only compares the id
+with the one of the record of the event.
+
+To show names in place of ids in the rule builder, give a picker for the
+collection in the client slot `core.recordPickers`. The form is in
+`packages/core/client/lib/automation/record-pickers.ts`. The example is
+`tests/fixtures/packages/automationstub/client/record-pickers.ts`.
 
 ## The parts of `provideAutomation`
 
@@ -456,7 +499,14 @@ notification in the app, and no push.
 
 ## An event that is slow
 
-One job starts the rules for an event. It has five attempts, in about 150 s.
+One job starts the rules for an event. It tries the rules in four attempts, and
+the fifth one ends what they could not do, about 150 s after the first one. The
+job has eight attempts: the last three only do the fifth one again, after a stop
+of the server or a failed write in it. So up to three stops in that time lose no
+rule. A fourth one, or writes that fail each time for about 20 minutes, end the
+job: the rules after its place do not run, and only a failed write is in the
+log. The error of the rule in the history is a write of its own, which the fifth
+attempt makes first.
 
 **No job reads a record whose texts are too long for its memory**
 (`MAX_ROW_READ` in `memory-cost.ts`), or that has more than 4 MiB for another
@@ -479,7 +529,7 @@ still fill the memory, and ends the attempts as below.
   job gets a job of its own. This needs one record for which `accepts` and
   `owners` work. If they fail for each record that the attempts ask for, these
   records end. The other records of the job get one more job, one time only.
-- **The last attempt evaluates no rule.** It starts the rules that come next.
+- **The fifth attempt evaluates no rule.** It starts the rules that come next.
   The rule at which the attempts ended gets an error in its history:
   - "The server could not run this rule for this item. The item can be too large.
     This does not count as a failure of the rule." The evaluation of the rule
@@ -510,6 +560,10 @@ still fill the memory, and ends the attempts as below.
   - The owner and the admins of the organization get a notification of the type
     `automation_disabled`. It comes one time in a day at most for each trigger.
     It names the package and the trigger, and no record.
+- **A run that no attempt can go on with gets an error.** The sixth attempt of
+  the job of an action ends the run. A stop of the server or a failed write can
+  cut it, so the job has three more attempts that do the same. After a stop the
+  next one starts at once. After a failed write it starts after some minutes.
 - **A run that no job can end gets an error after 30 days.** A job of each day
   does this. It does not count.
 

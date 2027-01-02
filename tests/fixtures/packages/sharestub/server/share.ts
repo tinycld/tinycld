@@ -1,6 +1,7 @@
 // The public routes of the recipe "Share links" of CONVERSION.md, which `recipe.test.ts` of core runs.
 
 import {
+    codes,
     type Db,
     files,
     kv,
@@ -11,11 +12,8 @@ import {
     tokens,
 } from 'ferrobase:server'
 import { eq } from '@ferrobase/client/filter'
-import {
-    countDownload,
-    downloadLimitReached,
-    SHARE_LIMITS,
-} from '@tinycld/core/server/sharing/downloads'
+import { countShareDownload } from '@tinycld/core/server/sharing/count-download'
+import { downloadLimitReached, SHARE_LIMITS } from '@tinycld/core/server/sharing/downloads'
 import {
     checkShareFile,
     type FindSharedFile,
@@ -42,8 +40,6 @@ import { fields } from './ferrobase-fields'
 
 const SCOPE = 'sharestub'
 const links = fields['sharestub/share_links']
-/** A spec reaches it with a few presses. */
-const DOWNLOAD_LIMITS = { lifetime: 2, perDay: 0 }
 const notFound = () => new Response('Not found', { status: 404 })
 
 const LINK_FIELDS = [
@@ -89,22 +85,23 @@ const findFileIn =
     }
 
 const countOne = (db: Db, id: string) =>
-    db.transaction(async tx => {
-        const row = await rowOf(tx, { id })
-        if (row === null) return false
-        const counters = {
-            count: row.downloads,
-            dayCount: row.day_downloads,
-            day: row.download_day ?? '',
-        }
-        const next = countDownload(counters, DOWNLOAD_LIMITS, Date.now())
-        if (next === null) return false
-        await tx.update('sharestub/share_links', row.id, {
-            downloads: next.count,
-            day_downloads: next.dayCount,
-            download_day: next.day,
-        })
-        return true
+    countShareDownload(db, {
+        read: async tx => {
+            const row = await rowOf(tx, { id })
+            return (
+                row && {
+                    count: row.downloads,
+                    dayCount: row.day_downloads,
+                    day: row.download_day ?? '',
+                }
+            )
+        },
+        write: (tx, next) =>
+            tx.update('sharestub/share_links', id, {
+                downloads: next.count,
+                day_downloads: next.dayCount,
+                download_day: next.day,
+            }),
     })
 
 type PublicContext = RouteContext<true>
@@ -157,6 +154,37 @@ routes.post(
             return Response.json({ ...session, name: document.title })
         })
     },
+    { public: true }
+)
+
+const SIGN_IN = 'sign-in'
+const codeArgs = z.object({ email: z.email() })
+const signInArgs = z.object({ id: z.string(), code: z.string() })
+
+// The sign-in of a visitor with a code from a mail, for `signInByLink` of the app
+routes.post(
+    '/share/code',
+    (request, ctx) =>
+        withSession(request, ctx, async () => {
+            const { email } = codeArgs.parse(await request.json())
+            const mail = { subject: 'Your code', text: 'Your code: {code}' }
+            const asked = { purpose: SIGN_IN, subject: email, ttl: 600_000, mail }
+            return Response.json(await codes.issue({ ...asked, proof: 'email' }))
+        }),
+    { public: true }
+)
+
+routes.post(
+    '/share/sign-in',
+    (request, ctx) =>
+        withSession(request, ctx, async () => {
+            const { id, code } = signInArgs.parse(await request.json())
+            // The address that the code proves: one from the body could be of another person
+            const email = await codes.redeem({ id, code, purpose: SIGN_IN })
+            const { user } = await ctx.auth.users.ensure({ email, role: 'guest' })
+            const reason = 'sign-in from a share link'
+            return Response.json(await ctx.auth.sessions.start(user.id, { reason }))
+        }),
     { public: true }
 )
 

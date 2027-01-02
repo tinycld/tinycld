@@ -24,7 +24,10 @@ import {
 import { addPage, makeFixtureApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startWithLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
-import type { DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
+import type {
+    CatalogResponse,
+    DryRunResponse,
+} from '@tinycld/core/shared/internal/lib/automation/api'
 import {
     afterAll,
     afterEach,
@@ -164,9 +167,15 @@ test('the shape of the fields agrees with the schema', () => {
     const { fields } = stubSchema.compiled.collections.gizmos ?? {}
     for (const [name, given] of Object.entries(shape[GIZMOS]?.fields ?? {})) {
         const field = fields?.[name]
-        const target = field?.type === 'relation' ? { target: field.target } : {}
+        // A schema names a collection of its own package with no package
+        const own = stubSchema.compiled.collections
+        const addressOf = (name: string) =>
+            Object.hasOwn(own, name) ? `automationstub/${name}` : name
+        const target = field?.type === 'relation' ? { target: addressOf(field.target) } : {}
         const rule = field?.read === undefined ? {} : { hasReadRule: true }
-        expect(given, name).toEqual({ type: field?.type, ...target, ...rule })
+        // Automation says `boolean` for the type that Ferrobase names `bool`
+        const type = field?.type === 'bool' ? 'boolean' : field?.type
+        expect(given, name).toEqual({ type, ...target, ...rule })
     }
 })
 
@@ -589,5 +598,139 @@ describe('a rule sees what its owner sees', () => {
         expect(await runsOf(member, ofOrg)).toEqual([])
         expect(JSON.stringify(await rows(member, 'core/rule_runs'))).not.toContain(SECRET)
         await remove(boss, 'core/rules', ofOrg)
+    })
+})
+
+// A rule names a record in a param or in a condition. The save asks that the person who saves reads it, and that it agrees
+// with `relationMatch`. A run asks again.
+describe('a record that a rule names', () => {
+    const REFUSED = 'This action cannot use the record that the rule names.'
+    let member: SignedInClient
+    let other: SignedInClient
+
+    beforeAll(async () => {
+        member = await clients.signIn('member')
+        other = await clients.signIn('member')
+    })
+
+    const follow = (gizmo: string, uid = 'a') =>
+        action('automationstub:follow-gizmo', { gizmo }, uid)
+    const withTwin = (value: string, op = 'is') => ({
+        match: 'all',
+        groups: [{ match: 'all', conditions: [{ field: 'twin', op, value }] }],
+    })
+    const paramAt = 'actions.0.params.gizmo'
+    const valueAt = 'conditions.groups.0.conditions.0.value'
+    const refusedAt = (field: string) => ({ code: 'rejected', reason: 'record_unavailable', field })
+    const idOf = async (client: SignedInClient, values: Row = {}) =>
+        (await addGizmo(client, values)).id as string
+
+    /** The ids that no rule of `member` can name. */
+    const unusable = async () => {
+        const gone = await idOf(member)
+        await remove(member, GIZMOS, gone)
+        return {
+            'of another person': await idOf(other),
+            'that is gone': gone,
+            'that does not match': await idOf(member, { shared: true }),
+            'that never was': newId(),
+        }
+    }
+
+    test('a condition on a record that is gone at the run does not match, and is no error', async () => {
+        const twin = await idOf(member)
+        const rule = await makeRule(member, 'gizmo-paired', { conditions: withTwin(twin) })
+        const paired = await idOf(member)
+        await remove(member, GIZMOS, twin)
+        const other = await idOf(member)
+        await update(member, GIZMOS, paired, { twin: other })
+        expect(await runsOf(member, rule)).toMatchObject([{ matched: false, results: [] }])
+    })
+
+    test('the catalog has the match of the picker of a condition and of a param', async () => {
+        const catalog = (await call(member, 'core.automationCatalog', null)) as CatalogResponse
+        const trigger = catalog.triggers.find(({ ref }) => ref === 'automationstub:gizmo-paired')
+        const match = { relationTarget: GIZMOS, relationMatch: { shared: false } }
+        expect(trigger?.fields.find(({ key }) => key === 'twin')).toMatchObject(match)
+        const found = catalog.actions.find(({ ref }) => ref === 'automationstub:follow-gizmo')
+        expect(found?.params[0]?.field).toMatchObject(match)
+    })
+
+    test('a save refuses a param with a record that the person cannot use', async () => {
+        for (const [what, gizmo] of Object.entries(await unusable())) {
+            await expect(
+                makeRule(member, 'gizmo-added', { actions: [follow(gizmo)] }),
+                what
+            ).rejects.toMatchObject(refusedAt(paramAt))
+        }
+        const mine = await idOf(member)
+        const rule = await makeRule(member, 'gizmo-added', { actions: [follow(mine)] })
+        const foreign = await idOf(other)
+        await expect(
+            update(member, 'core/rules', rule, { actions: [follow(foreign)] })
+        ).rejects.toMatchObject(refusedAt(paramAt))
+    })
+
+    test('a save refuses a condition with a record that the person cannot use', async () => {
+        for (const [what, gizmo] of Object.entries(await unusable())) {
+            await expect(
+                makeRule(member, 'gizmo-paired', { conditions: withTwin(gizmo) }),
+                what
+            ).rejects.toMatchObject(refusedAt(valueAt))
+        }
+        const mine = await idOf(member)
+        const rule = await makeRule(member, 'gizmo-paired', { conditions: withTwin(mine) })
+        const foreign = await idOf(other)
+        await expect(
+            update(member, 'core/rules', rule, { conditions: withTwin(foreign, 'is_not') })
+        ).rejects.toMatchObject(refusedAt(valueAt))
+    })
+
+    test('a save of another part keeps a record that is gone', async () => {
+        const gizmo = await idOf(member)
+        const conditions = withTwin(gizmo)
+        const actions = [follow(gizmo)]
+        const rule = await makeRule(member, 'gizmo-paired', { conditions, actions })
+        await remove(member, GIZMOS, gizmo)
+        await update(member, 'core/rules', rule, { name: 'renamed', enabled: false })
+        // The same action and condition again, with one more of each
+        const empty = { match: 'all', conditions: [{ field: 'twin', op: 'is_empty' }] }
+        await update(member, 'core/rules', rule, {
+            conditions: { match: 'any', groups: [...conditions.groups, empty] },
+            actions: [...actions, { ...notify, uid: 'b' }],
+        })
+    })
+
+    test('a run asks again, after the record is gone or out of reach', async () => {
+        const gone = await idOf(member)
+        const lost = await idOf(other, { watcher: member.id })
+        // The rules of earlier tests are on, so each new gizmo has a job, which reads the rules when it runs. A late one
+        // would find the rules below, and they would run for a gizmo that was there before them
+        await settleJobs(server)
+        const rules = [
+            await makeRule(member, 'gizmo-added', { actions: [follow(gone)] }),
+            await makeRule(member, 'gizmo-added', { actions: [follow(lost)] }),
+        ]
+        await remove(member, GIZMOS, gone)
+        await update(other, GIZMOS, lost, { watcher: null })
+        await addGizmo(member)
+        for (const rule of rules) {
+            expect(await runsOf(member, rule)).toMatchObject([
+                { results: [{ status: 'error', message: REFUSED }] },
+            ])
+        }
+    })
+
+    test('a run uses a record that the person can use', async () => {
+        const twin = await idOf(member)
+        const rule = await makeRule(member, 'gizmo-paired', {
+            conditions: withTwin(twin),
+            actions: [follow(twin)],
+        })
+        const { id } = await addGizmo(member)
+        await update(member, GIZMOS, id as string, { twin })
+        expect(await runsOf(member, rule)).toMatchObject([
+            { matched: true, results: [{ status: 'ok' }] },
+        ])
     })
 })

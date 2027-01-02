@@ -96,7 +96,8 @@ export async function markedTransaction<T>(
             const rule = { id: mark.ruleId, scope }
             const actor = await runActor(tx, rule, owner.id, triggerRef)
             if ('refused' in actor) throw new Error(actor.refused)
-            return run(markedTx(tx.as(actor), server.kv, mark, markKeys), tx)
+            const marked = { ...mark, owner: actor.id }
+            return run(markedTx(tx.as(actor), server.kv, marked, markKeys), tx)
         },
         { key }
     )

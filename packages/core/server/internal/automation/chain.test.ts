@@ -149,6 +149,25 @@ describe('the chain of rules', () => {
         expect(payloads).toMatchObject([{ depth: 3, sourceRule: 'a' }])
     })
 
+    // A mention has no version of its comment. A mark of an earlier write stays when the server stopped before its delete
+    test.each([
+        [2, 3],
+        [9, 10],
+    ])('of the marks of a cause, %i and %i, the newest write counts', async (older, newer) => {
+        const note = bound()
+        const collection = 'stub/comments'
+        note.entry.triggerParts.set(note.trigger.id, {
+            causeOf: () => ({ collection, id: 'k' }),
+        })
+        const fake = fakeServer()
+        const mark = (version: number, ruleId: string, depth: number) =>
+            markWrite(fake.server.kv, { collection, id: 'k', version }, { ruleId, depth })
+        await mark(older, 'old', 2)
+        await mark(newer, 'new', 0)
+        await run([created('c')], { triggers: [note], fake })
+        expect(fake.payloads).toMatchObject([{ depth: 1, sourceRule: 'new' }])
+    })
+
     test('a mark counts for its write only', async () => {
         const triggers = [bound({ id: 'x', on: 'update' })]
         const fake = fakeServer()

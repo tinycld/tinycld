@@ -1,6 +1,7 @@
 // Settings → Rules: the list, the builder and the history of the runs. No test makes a request to an outside address:
 // the rule with a webhook is off. The rules with a long history come from the seed, because no client can write a run.
 import type { Locator, Page } from '@playwright/test'
+import { mention, newComment, openAs, startComment, startNote, withName } from './comment-steps'
 import { deleteUser, disableUser, newMemberOf } from './harness/accounts'
 import { expect, type TestServer, test } from './harness/test'
 import { holdWrites, watchSaves } from './held-writes'
@@ -103,6 +104,43 @@ async function signInAsSecondAdmin(page: Page, server: TestServer) {
 }
 
 test.describe('Rules', () => {
+    // The comments are those of the fixture package `notestub`: the trigger is of core, for each package with comments
+    test('a rule for a mention runs when a person mentions its owner in a comment', async ({
+        page,
+        browser,
+        server,
+        newMember,
+    }) => {
+        const ann = await withName(server, await newMember(), 'Ann')
+        const bea = await withName(server, await newMember(), 'Bea')
+        const other = await openAs(browser, bea)
+        await openRules(other.page)
+        await newRule(other.page)
+        await nameInput(other.page).fill('My mentions')
+        await pickTrigger(other.page, 'core:mentioned-in-comment')
+        await addAction(other.page, 'core:notify')
+        await param(other.page, 'title').fill('A rule saw your name')
+        await saveRule(other.page)
+        await expect(row(other.page, 'My mentions')).toContainText(
+            "I'm mentioned in a comment · Send me a notification"
+        )
+
+        await startNote(page, ann)
+        const text = await startComment(page)
+        await mention(page, text, bea)
+        await text.press('ControlOrMeta+Enter')
+        await expect(newComment(page)).toHaveCount(0)
+
+        // The notification of the mention, and the one of the rule
+        const bell = other.page.getByTestId('notification-bell')
+        await expect(bell).toHaveAccessibleName('Notifications (2 unread)')
+        await bell.click()
+        await expect(
+            other.page.getByTestId('notification-row').filter({ hasText: 'A rule saw your name' })
+        ).toBeVisible()
+        await other.close()
+    })
+
     // The bell that shows the notification is not built, so the history says that the action was done
     test('create a manual rule, run it now, and see the action in its history', async ({
         page,

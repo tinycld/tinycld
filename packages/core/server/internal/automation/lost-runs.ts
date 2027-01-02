@@ -1,9 +1,16 @@
 // Ends the runs that no job can end any more, once each day.
 //
-// The last attempt of a job ends its run with an error. When the server stops in that attempt, or it cannot write, the
-// job does not run again. The run, and the runs that wait for it, would show no end for ever.
+// The ending attempts of a step job end its run with an error (`runStep`). When all of them are lost, as with a disk
+// that stays full, the run and the runs that wait for it would show no end for ever. The chain of a next part of the event (`chain-order.ts`) is not one of these runs: it
+// starts when the last run of the lost chain gets its end here.
 
 import type { Db } from 'ferrobase:server'
+import {
+    notLost,
+    startChainAfter,
+    sweepChains,
+    takeTurnAfter,
+} from '@tinycld/core/server/internal/automation/chain-order'
 import {
     type DailyWork,
     noteEnd,
@@ -53,7 +60,8 @@ function endSome(
     db: Db,
     { ruleIds, left, size }: { ruleIds: string[]; left: string[]; size: number },
     key: string,
-    onFound: (ids: string[]) => void
+    onFound: (ids: string[]) => void,
+    server: Pick<EngineServer, 'jobs' | 'kv'>
 ) {
     return db.transaction(
         async tx => {
@@ -67,14 +75,22 @@ function endSome(
                 ...(left.length > 0 && { id: { _nin: left } }),
             }
             const found: string[] = []
+            // A run that waits for the chain before it is not lost: it did not start
+            let isNotLost: Awaited<ReturnType<typeof notLost>> | undefined
             for await (const part of datedPartsOf(tx, 'core/rule_runs', where, 'fired_at')) {
-                found.push(...part.map(({ id }) => id))
+                isNotLost ??= await notLost(server.kv)
+                for (const { id } of part) if (!(await isNotLost(id))) found.push(id)
                 if (found.length >= size) break
             }
             const lost = found.slice(0, size)
             onFound(lost)
             const set = { error: LOST, run_plan: null, finished_at: now }
-            for (const id of lost) await tx.update('core/rule_runs', id, set)
+            for (const id of lost) {
+                await tx.update('core/rule_runs', id, set)
+                // No job of this chain is left to start the next one
+                await takeTurnAfter(id, server.kv)
+                await startChainAfter(id, server, { isLate: true })
+            }
             return lost.length
         },
         { key }
@@ -124,9 +140,10 @@ export async function endLostRuns(
     async function endPart(ruleIds: string[], key: string) {
         let found: string[] = []
         try {
-            const count = await endSome(db, { ruleIds, left, size }, key, ids => {
+            const onFound = (ids: string[]) => {
                 found = ids
-            })
+            }
+            const count = await endSome(db, { ruleIds, left, size }, key, onFound, server)
             if (count > 0) log.warn('automation.lost_runs', 'runs had no end', { runs: count })
             return count === size
         } catch (error) {
@@ -159,5 +176,7 @@ export async function endLostRuns(
         left = []
         if (Date.now() >= end) return void (await goOn())
     }
+    // After the lost runs have their end: else a chain can start before a run of the chain before it ends
+    await sweepChains(db, server, Date.now() - LOST_AGE)
     if (!hasFailed) await noteEnd(WORK, server)
 }

@@ -1,8 +1,10 @@
+import { pressedA11y } from '@tinycld/core/client/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { addMonths, getMonthGrid, isSameDay, toDateString } from '@tinycld/core/shared/lib/dates'
+import { formatFullDate } from '@tinycld/core/shared/lib/format-utils'
 import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 
 // A month grid for every package. Renders on web and native alike — it is
 // ordinary RN views, not a native module, which is why the app uses this
@@ -129,10 +131,16 @@ function DayCell({ date, isCurrentMonth, isToday, isSelected, onPress, colors }:
     const monthTextColor = isCurrentMonth ? colors.fgColor : colors.mutedColor
     const textColor = isToday ? colors.primaryFgColor : monthTextColor
 
+    const day = formatFullDate(date)
+    // React Native has no "current" state, so on a device the name says it
+    const label = isToday && Platform.OS !== 'web' ? `${day}, today` : day
+
     return (
         <Pressable
             accessibilityRole="button"
-            accessibilityLabel={toDateString(date)}
+            accessibilityLabel={label}
+            {...pressedA11y(isSelected)}
+            aria-current={isToday ? 'date' : undefined}
             className="items-center py-px"
             style={{ width: '14.28%' }}
             onPress={() => onPress(date)}

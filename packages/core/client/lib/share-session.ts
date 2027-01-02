@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
+import { fetchWithCookie } from '@tinycld/core/client/internal/lib/fetch-with-no-user'
 import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
 import {
     answerOrRefusal,
@@ -6,8 +7,10 @@ import {
     sendShareRequest,
     whenLinkIsGone,
 } from '@tinycld/core/client/internal/lib/sharing/share-request'
+import { signInFromShare } from '@tinycld/core/client/internal/lib/sharing/sign-in'
 import { readVisitorId, saveVisitorId } from '@tinycld/core/client/internal/lib/sharing/visitor-id'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
+import { currentSession, startSession } from '@tinycld/core/client/lib/session'
 import { removeShareToken, setShareToken } from '@tinycld/core/client/lib/share-token'
 import { useCallback, useEffect, useState } from 'react'
 import { z } from 'zod'
@@ -82,6 +85,12 @@ const sessionQuery = (server: string | null, address: string, token: string) =>
  *
  * All parts of a page that use it with the same link share one session. It needs no user, and does not use the one that
  * is signed in.
+ *
+ * `signInByLink` is only for the route of the package that ends a sign-in, and answers with the session of
+ * `ctx.auth.sessions.start`. It sends `body` as JSON with the session of the link, and signs the visitor in. The path is
+ * below that of `address`. It rejects as `request` does, and with `already_signed_in` when a user is signed in.
+ *
+ *     await signInByLink('/api/widgets/share/verify', { id, code })
  */
 export function useShareSession({ address, token, enabled = true }: ShareSessionOptions) {
     const server = useServerAddress()
@@ -97,8 +106,8 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
     const session = data?.value ?? null
     useCurrentToken(enabled && token !== '', session?.sessionToken ?? null)
 
-    const request = useCallback(
-        async (path: string, init: RequestInit = {}): Promise<Response> => {
+    const ask = useCallback(
+        async (path: string, init: RequestInit, fetcher?: typeof fetchWithCookie) => {
             const query = sessionQuery(server, address, token)
             const current = async () => {
                 const { value, refusal } = await publicQueryClient.fetchQuery(query)
@@ -108,9 +117,9 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
             const send = (sessionToken: string) => {
                 const headers = new Headers(init.headers)
                 headers.set('X-Share-Token', sessionToken)
-                return sendShareRequest(server ?? '', path, { ...init, headers })
+                return sendShareRequest(server ?? '', path, { ...init, headers }, fetcher)
             }
-            const ask = async () => {
+            const answered = async () => {
                 const used = await current()
                 const first = await send(used)
                 if (first.status !== 401) return checkShareAnswer(first)
@@ -121,13 +130,50 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
                 return checkShareAnswer(await send(await current()))
             }
             // The session has the name of the file
-            return whenLinkIsGone(ask(), refusal =>
+            return whenLinkIsGone(answered(), refusal =>
                 publicQueryClient.setQueryData(query.queryKey, { value: null, refusal })
             )
         },
         [server, address, token]
     )
-    return { session, error: data?.refusal ?? error, request }
+    const request = useCallback(
+        (path: string, init: RequestInit = {}): Promise<Response> => ask(path, init),
+        [ask]
+    )
+    const signInByLink = useCallback(
+        async (path: string, body: Record<string, unknown>): Promise<void> => {
+            if (!isBeside(address, path)) {
+                throw new Error('The path of signInByLink must be below the address of the session')
+            }
+            // A page of a link can have no session of the app yet, and only that tells whether a user is signed in
+            startSession()
+            const device = currentSession()
+            if (device === null) throw new Error('A sign-in needs a server')
+            const init = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            }
+            await signInFromShare(device, () => ask(path, init, fetchWithCookie))
+        },
+        [address, ask]
+    )
+    return { session, error: data?.refusal ?? error, request, signInByLink }
+}
+
+const SEGMENTS = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/
+
+/** `/api/<package>/`: the routes of Ferrobase itself, such as `/api/auth/`, are not those of a package. */
+const PACKAGE_FOLDER = /^\/api\/(?!auth\/)[A-Za-z0-9_-]+\//
+
+/** With no `.`, `%`, `?` or second `/`, the path stays among the routes beside `address`, also for a proxy. */
+function isBeside(address: string, path: string): boolean {
+    const folder = address.slice(0, address.lastIndexOf('/') + 1)
+    return (
+        PACKAGE_FOLDER.test(folder) &&
+        path.startsWith(folder) &&
+        SEGMENTS.test(path.slice(folder.length))
+    )
 }
 
 /** For the requests that no hook makes: see `lib/share-token`. A part that asks for no session must not hide another one. */

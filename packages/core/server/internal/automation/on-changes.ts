@@ -14,6 +14,7 @@ import {
     tooManyRecords,
 } from '@tinycld/core/server/internal/automation/limits'
 import { isTooLargeToRead } from '@tinycld/core/server/internal/automation/memory-cost'
+import type { CoreTriggerParts } from '@tinycld/core/server/internal/automation/parts'
 import type { Place } from '@tinycld/core/server/internal/automation/rule-groups'
 import { countRules } from '@tinycld/core/server/internal/automation/rule-reads'
 import type { Notifications } from '@tinycld/core/server/internal/notify/bind'
@@ -45,8 +46,10 @@ export interface ChangeContext {
     readonly commit?: { readonly seq: number; readonly db: Pick<Db, 'transaction'> }
 }
 
-/** What the earlier jobs did for a change. `room`, `tooMany` and `cut` are there only with `after`. */
+/** What the earlier jobs did for a change. `prior`, `room`, `tooMany` and `cut` are there only with `after`. */
 interface Progress {
+    /** The last run of the last chain that an earlier job of the change made. The next chain starts after it. */
+    prior?: string
     /** The last group of rules that an earlier job took for this change. This job goes on after it. */
     after?: Place
     /** The most rules that fit in one transaction, when an earlier job could not write more. */
@@ -110,6 +113,8 @@ export interface DispatchPayload {
 export interface Mark {
     ruleId: string
     depth: number
+    /** The user that the write acted as. The audit log names this user. */
+    owner?: string
 }
 
 export function eventsOf({ changes, facts }: Pick<DispatchPayload, 'changes' | 'facts'>) {
@@ -127,10 +132,11 @@ const eventRow = (id: string, values: unknown[] | null, changed: string[]): Even
 
 /** The `changes` of a next job, for events that `eventsOf` gave with the same facts. */
 export function rowsText(events: readonly EventChange[], { keys }: EventFacts): string {
-    const rows = events.map(({ id, snapshot, changed, after, room, tooMany, cut }): EventRow => {
+    const rows = events.map((event): EventRow => {
+        const { id, snapshot, changed, after, room, tooMany, cut, prior } = event
         const values = snapshot && keys.map(key => snapshot[key])
         if (after === undefined) return eventRow(id, values, changed)
-        return [id, values, changed, { after, room, tooMany, cut }]
+        return [id, values, changed, { after, room, tooMany, cut, prior }]
     })
     return JSON.stringify(rows)
 }
@@ -149,6 +155,8 @@ const MARK_TTL_MS = 10_000
 const AFTER_HOOK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 // The most that `kv.list` gives
 const MARKS_OF_READ = 1000
+/** The pages of the read that all the records share, before each one has its own. */
+const MOST_SHARED_PAGES = 2
 // A payload has at most 256 KiB
 const MAX_BYTES = 200 * 1024
 const MAX_DELETED_TEXT = 8 * 1024
@@ -243,7 +251,7 @@ function isChanged(old: Values | null, record: Values | null, field: string) {
 }
 
 /** The start that all the ids have. For one id it is the full id. */
-function commonStart(changes: readonly Change[]) {
+function commonStart(changes: readonly Pick<Change, 'id'>[]) {
     let first = changes[0]?.id ?? ''
     let last = first
     for (const { id } of changes) {
@@ -258,16 +266,28 @@ function commonStart(changes: readonly Change[]) {
 const versionOf = (values: Values | null, none: number) => Number(values?._version ?? none)
 
 /**
- * The marks of the changes, by the id of the record. One read gives up to 1,000 marks: a read for each record takes too
- * long for a write of many records. A mark counts only for the change that has its version: an earlier write ends below
- * it, and a later one starts from it.
+ * The stored marks of the records, by their ids. One read gives up to 1,000 marks: a read for each record takes longer
+ * for a write of many records. But the marks of `users` stay for days, and the marks of other records with the same
+ * start of the id can be more than the memory of a hook holds. So a caller that knows which versions a mark of each
+ * record can have gives `versionsOf`, the newest first: then, after some pages, each record is read by these keys.
  */
-async function marksOf(collection: string, changes: readonly Change[], kv: EngineServer['kv']) {
+async function storedMarks<T extends Pick<Change, 'id'>>(
+    collection: string,
+    records: readonly T[],
+    kv: EngineServer['kv'],
+    versionsOf?: (record: T) => number[]
+) {
     const start = marksStart(collection)
-    const prefix = start + commonStart(changes)
     const stored = new Map<string, { version: number; mark: Mark }[]>()
+    const add = (id: string, version: number, mark: Mark) => {
+        const ofRecord = stored.get(id) ?? []
+        ofRecord.push({ version, mark })
+        stored.set(id, ofRecord)
+    }
+    const prefix = start + commonStart(records)
     let after: string | null = null
-    do {
+    const most = versionsOf === undefined ? Number.POSITIVE_INFINITY : MOST_SHARED_PAGES
+    for (let pages = 0; pages < most; pages++) {
         const page: Awaited<ReturnType<typeof kv.list<Mark>>> = await kv.list<Mark>({
             prefix,
             limit: MARKS_OF_READ,
@@ -275,26 +295,87 @@ async function marksOf(collection: string, changes: readonly Change[], kv: Engin
         })
         for (const { key, value } of page) {
             const end = key.lastIndexOf(':')
-            const id = key.slice(start.length, end)
-            const ofRecord = stored.get(id) ?? []
-            ofRecord.push({ version: Number(key.slice(end + 1)), mark: value })
-            stored.set(id, ofRecord)
+            add(key.slice(start.length, end), Number(key.slice(end + 1)), value)
         }
-        after = page.more ? page.cursor : null
-    } while (after !== null)
+        if (!page.more) return stored
+        after = page.cursor
+    }
+    stored.clear()
+    // The loop ends here only with `versionsOf`
+    await Promise.all(
+        records.map(async record => {
+            for (const version of versionsOf?.(record) ?? []) {
+                const mark = await kv.get<Mark>(`${start}${record.id}:${version}`)
+                if (mark === null) continue
+                // One transaction is of one rule, so one mark is enough
+                add(record.id, version, mark)
+                return
+            }
+        })
+    )
+    return stored
+}
 
+/** The most writes of one record in the transaction of a change that `marksOf` reads one by one. */
+const MOST_VERSIONS = 10
+
+/** The versions that the transaction of the change gave the record. A hook can write it again after a rule did. */
+function versionsOfChange({ old, record }: Pick<Change, 'old' | 'record'>) {
+    const from = versionOf(old, 0)
+    // A delete has the version after the last one of the record
+    const to = versionOf(record, from + 1)
+    return Array.from({ length: Math.min(to - from, MOST_VERSIONS) }, (_, index) => to - index)
+}
+
+/**
+ * The marks of the changes, by the id of the record. A mark counts only for the change that has its version: an earlier
+ * write ends below it, and a later one starts from it.
+ */
+export async function marksOf(
+    collection: string,
+    changes: readonly Omit<Change, 'operation'>[],
+    kv: EngineServer['kv']
+) {
+    const stored = await storedMarks(collection, changes, kv, versionsOfChange)
     const marks = new Map<string, Mark>()
     if (stored.size === 0) return marks
-    for (const { operation, id, old, record } of changes) {
+    for (const { id, old, record } of changes) {
         // An action writes as a user, who can neither make nor delete a user. The marks of `users` stay for days, so
         // the open range of a create or a delete would find one of another write.
-        if (collection === COLLECTION_OF_SIGN_IN && operation !== 'update') continue
+        if (collection === COLLECTION_OF_SIGN_IN && (old === null || record === null)) continue
         const from = versionOf(old, 0)
         // A deleted record has no version
         const to = versionOf(record, Number.POSITIVE_INFINITY)
         // One transaction is of one rule, so all the marks between the two are the same
         const found = stored.get(id)?.find(({ version }) => version > from && version <= to)
         if (found !== undefined) marks.set(id, found.mark)
+    }
+    return marks
+}
+
+type CauseOf = NonNullable<CoreTriggerParts['causeOf']>
+
+/**
+ * The marks of the writes that caused the changes, by the id of the change: of each cause, the mark with the highest
+ * version, which is that of the newest write of a rule. An older one stays when the server stops before it deletes it.
+ *
+ * The hook cannot know the version of the cause now: a change has none, and core cannot read the record of a package. So
+ * when server code writes the cause again while a mark of an earlier write is still there (at most `MARK_TTL_MS`), that
+ * write counts as one of the rule: its rules are one step deeper, and that rule does not start.
+ */
+async function marksOfCauses(causeOf: CauseOf, changes: readonly Change[], kv: EngineServer['kv']) {
+    const causes = changes.flatMap(({ id, record }) =>
+        record === null ? [] : [{ change: id, ...causeOf(record) }]
+    )
+    const marks = new Map<string, Mark>()
+    for (const collection of new Set(causes.map(cause => cause.collection))) {
+        const ofCollection = causes.filter(cause => cause.collection === collection)
+        const stored = await storedMarks(collection, ofCollection, kv)
+        for (const { change, id } of ofCollection) {
+            // The order of the keys is that of texts, in which 10 comes before 9
+            const [newest] = (stored.get(id) ?? []).toSorted((a, b) => b.version - a.version)
+            if (newest !== undefined) marks.set(change, newest.mark)
+        }
     }
     return marks
 }
@@ -507,13 +588,13 @@ export async function onChanges(
 
     // No rule makes the write of a person, so it needs no read of the marks
     const isOfPerson = user !== null && user.session.kind !== 'server'
-    const marks = isOfPerson
-        ? new Map<string, Mark>()
-        : await marksOf(
-              first.bound.trigger.collection,
-              waiting.flatMap(item => item.changes),
-              kv
-          )
+    const marksOfWrite = () => {
+        const { entry, trigger } = first.bound
+        const all = waiting.flatMap(item => item.changes)
+        const causeOf = entry.triggerParts.get(trigger.id)?.causeOf
+        return causeOf ? marksOfCauses(causeOf, all, kv) : marksOf(trigger.collection, all, kv)
+    }
+    const marks = isOfPerson ? new Map<string, Mark>() : await marksOfWrite()
 
     // One answer for all the triggers, because it can take a copy of each text of the record
     const answers = new Map<Change, boolean>()

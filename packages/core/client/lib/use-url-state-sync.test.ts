@@ -57,6 +57,15 @@ describe('useUrlStateSync', () => {
         useStore.setState({ item: null })
         spelling.suffix = ''
     })
+
+    // A sign-out takes the params from the address, and a store can keep its value until the next sign-in
+    it('does not write a kept value back to an address that has none', () => {
+        useStore.setState({ item: 'abc' })
+        setParams.mockClear()
+        renderHook(() => useSync({ params: { item: '' } }))
+        expect(item()).toBeNull()
+        expect(setParams).not.toHaveBeenCalled()
+    })
     // Unmount every hook, or its store subscription outlives the test and
     // answers the next test's writes with its own params.
     afterEach(() => {

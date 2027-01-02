@@ -22,7 +22,7 @@ afterEach(() => {
 it('gives the box no name on native, and the cursor to the text in it', () => {
     const { result } = renderHook(() => useBoxFocus('Signed-in devices'))
     expect(result.current.boxProps).not.toHaveProperty('accessibilityLabel')
-    const text = {}
+    const text = { isConnected: true }
     Object.assign(result.current.textRef, { current: text })
     Object.assign(result.current.boxProps.ref, { current: {} })
     result.current.focus()

@@ -17,3 +17,6 @@ export function acceptLinkToken(): void {
         if (linkIn(location) !== null) location.reload()
     })
 }
+
+/** A browser keeps no start link: the address of the page is what it has. */
+export function forgetStartLink(): void {}

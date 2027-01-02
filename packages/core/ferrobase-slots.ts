@@ -5,25 +5,27 @@ import type { EventSources as T1 } from './client/lib/event-sources/types.ts'
 import type { FormHostContribution as T2 } from './client/lib/forms/host-ui.ts'
 import type { GroupDrawerPanel as T3 } from './client/lib/groups/group-panel.ts'
 import type { GroupMemberRemovalNotice as T4 } from './client/lib/groups/removal-notice.ts'
-import type { IssueAddress as T5 } from './client/lib/help/types.ts'
-import type { MailSender as T6 } from './client/lib/setup/types.ts'
-import type { MemberDrawerPanel as T7 } from './client/lib/members/member-panel.ts'
-import type { NotificationTypes as T8 } from './client/lib/notify/notification-types.ts'
-import type { PackageNotifyEvents as T9 } from './client/lib/notify/registry.ts'
-import type { PackageKey as T10 } from './client/lib/shortcuts/package-key.ts'
-import type { PreviewContribution as T11 } from './client/file-viewer/types.ts'
-import type { ReportHostContribution as T12 } from './client/reports/lib/report-hosts.ts'
-import type { ReportPanelContribution as T13 } from './client/reports/lib/report-panels.ts'
-import type { SearchContribution as T14 } from './shared/lib/search/types.ts'
-import type { SetupStep as T15 } from './client/lib/setup/types.ts'
-import type { SetupTeamPart as T16 } from './client/lib/setup/types.ts'
-import type { SidebarContribution as T17 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { SidebarContribution as T18 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { GuestShares as T5 } from './client/lib/members/guest-shares.ts'
+import type { IssueAddress as T6 } from './client/lib/help/types.ts'
+import type { MailSender as T7 } from './client/lib/setup/types.ts'
+import type { MemberDrawerPanel as T8 } from './client/lib/members/member-panel.ts'
+import type { NotificationTypes as T9 } from './client/lib/notify/notification-types.ts'
+import type { PackageNotifyEvents as T10 } from './client/lib/notify/registry.ts'
+import type { PackageKey as T11 } from './client/lib/shortcuts/package-key.ts'
+import type { PreviewContribution as T12 } from './client/file-viewer/types.ts'
+import type { RecordPickers as T13 } from './client/lib/automation/record-pickers.ts'
+import type { ReportHostContribution as T14 } from './client/reports/lib/report-hosts.ts'
+import type { ReportPanelContribution as T15 } from './client/reports/lib/report-panels.ts'
+import type { SearchContribution as T16 } from './shared/lib/search/types.ts'
+import type { SetupStep as T17 } from './client/lib/setup/types.ts'
+import type { SetupTeamPart as T18 } from './client/lib/setup/types.ts'
 import type { SidebarContribution as T19 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T20 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T21 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
 import type { SidebarContribution as T22 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
-import type { PackageTerms as T23 } from './shared/lib/terms.ts'
+import type { SidebarContribution as T23 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { SidebarContribution as T24 } from './client/components/sidebar-primitives/SidebarSlot.tsx'
+import type { PackageTerms as T25 } from './shared/lib/terms.ts'
 declare module 'ferrobase:packages' {
     interface SlotTypes {
         'core.contactSuggestions': T0
@@ -31,24 +33,26 @@ declare module 'ferrobase:packages' {
         'core.formHosts': T2
         'core.groupDrawer': T3
         'core.groupMemberRemoval': T4
-        'core.issueAddress': T5
-        'core.mailSenders': T6
-        'core.memberDrawer': T7
-        'core.notificationTypes': T8
-        'core.notifyEvents': T9
-        'core.packageKey': T10
-        'core.previews': T11
-        'core.reportHost': T12
-        'core.reportPanels': T13
-        'core.search': T14
-        'core.setupSteps': T15
-        'core.setupTeam': T16
-        'core.sidebarAfterCalendars': T17
-        'core.sidebarAfterLabels': T18
-        'core.sidebarAfterNavigation': T19
-        'core.sidebarAfterNew': T20
-        'core.sidebarAfterReports': T21
-        'core.sidebarAfterTree': T22
-        'core.terms': T23
+        'core.guestShares': T5
+        'core.issueAddress': T6
+        'core.mailSenders': T7
+        'core.memberDrawer': T8
+        'core.notificationTypes': T9
+        'core.notifyEvents': T10
+        'core.packageKey': T11
+        'core.previews': T12
+        'core.recordPickers': T13
+        'core.reportHost': T14
+        'core.reportPanels': T15
+        'core.search': T16
+        'core.setupSteps': T17
+        'core.setupTeam': T18
+        'core.sidebarAfterCalendars': T19
+        'core.sidebarAfterLabels': T20
+        'core.sidebarAfterNavigation': T21
+        'core.sidebarAfterNew': T22
+        'core.sidebarAfterReports': T23
+        'core.sidebarAfterTree': T24
+        'core.terms': T25
     }
 }

@@ -8,6 +8,7 @@ import {
     recountTotal,
 } from '@tinycld/core/server/internal/quota/recount'
 import {
+    type BytesDb,
     type Change,
     type CounterDb,
     countChanges,
@@ -16,7 +17,7 @@ import {
     type StorageSource,
 } from '@tinycld/core/server/internal/quota/usage'
 
-export type { StorageSource }
+export type { BytesDb, StorageSource }
 
 /** The package's own objects of `ferrobase:server`. */
 export interface StorageServer {
@@ -81,7 +82,19 @@ export function registerStorageSources(
         }
         // A hook on a collection of a peer runs in the writes of the peer. When it refuses or fails, so does that write,
         // and a mail server then refuses an incoming mail. So only the recount counts a peer
-        if (!source.collection.startsWith(`${pkg}/`)) {
+        const isOfPeer = !source.collection.startsWith(`${pkg}/`)
+        if (source.bytesByUser && source.ownerField !== undefined) {
+            throw new Error(
+                `the storage source ${source.collection} has both ownerField and bytesByUser`
+            )
+        }
+        // The hooks count an own collection from `ownerField`, and cannot ask the function
+        if (source.bytesByUser && !isOfPeer) {
+            throw new Error(
+                `the storage source ${source.collection} has bytesByUser, which is only for a collection of a peer`
+            )
+        }
+        if (isOfPeer) {
             hasPeerSource = true
             continue
         }

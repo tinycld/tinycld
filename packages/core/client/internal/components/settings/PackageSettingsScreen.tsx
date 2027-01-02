@@ -6,7 +6,9 @@ import { AudienceGate } from '@tinycld/core/client/internal/components/settings/
 import { LoadFailure } from '@tinycld/core/client/internal/components/settings/LoadFailure'
 import { SettingsPage } from '@tinycld/core/client/internal/components/settings/SettingsPage'
 import { PackageGate } from '@tinycld/core/client/internal/components/workspace/PackageGate'
+import { useHasPackageSettings } from '@tinycld/core/client/internal/lib/closed-packages'
 import { usePackages } from '@tinycld/core/client/lib/packages'
+import type { ReactNode } from 'react'
 
 interface PackageSettingsScreenProps {
     packageName: string
@@ -26,12 +28,20 @@ export function PackageSettingsScreen({ packageName, id }: PackageSettingsScreen
     return (
         <SettingsPage title={screen.label}>
             <PackageGate name={packageName}>
-                <AudienceGate id={screen.id}>
-                    <ScreenContent packageName={packageName} screen={screen} />
-                </AudienceGate>
+                <SharedOnlyGate packageName={packageName}>
+                    <AudienceGate id={screen.id}>
+                        <ScreenContent packageName={packageName} screen={screen} />
+                    </AudienceGate>
+                </SharedOnlyGate>
             </PackageGate>
         </SettingsPage>
     )
+}
+
+function SharedOnlyGate({ packageName, children }: { packageName: string; children: ReactNode }) {
+    const hasSettings = useHasPackageSettings()
+    if (hasSettings(packageName)) return children
+    return <EmptyState message="A guest has no settings in this app." />
 }
 
 interface ScreenContentProps {

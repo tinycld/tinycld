@@ -32,6 +32,8 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 **A schedule is in UTC,** not in your local time.
 
+**A record in a condition or an action,** such as a label or a person: open the list, type the start of a word of its name, and choose it. The end or the middle of a word can find nothing. When the list says **Type more to get fewer**, type more of the name. A second line below a name, such as the folder of a folder, tells records with one name apart. Where an app has no list for its records, you type the id of the record. You can only save a record that you can see. **Unknown record** means that the record is gone, that you cannot see it, or that you cannot use its app now. The rule keeps it: choose another one, or leave it.
+
 **How large a rule can be.** A rule has at most:
 
 - 100 actions.
@@ -40,12 +42,13 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 When a rule is over a limit, a message shows the limit and what your rule has. Then remove what you do not need, or make a second rule.
 
-**The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches.
+**The order of the rules.** The rules run from the top to the bottom. To move a rule, drag it, or use its arrows. With **Stop processing further rules**, the rules below do not run for an item that this rule matches. For one item, the actions of a rule are done before the actions of the next rule start. So one slow action also delays the rules that come after it for this item.
 
 ## What you can always use
 
 Each app that is installed can add triggers and actions. While an app is turned off, or you do not have access to it, or its [terms](help://core:package-terms) are not accepted, you cannot pick its triggers and actions for a rule. This does not stop the rules that use them already, with one exception: while you have no access to an app, your personal rules with its triggers do not run, and their history says why. The list says so at each of these rules, and you can still change them. These triggers and actions are always there:
 
+- **I'm mentioned in a comment:** starts when a comment [mentions](help://core:comments-and-mentions) you, in each app that has comments. An edit starts it only for a person whom the comment did not name before. Your own mention does not start it. In a rule of the organization, it starts for the mention of each person. The conditions can use the **Comment type** and the **Record**. They show internal names and ids. A rule of the organization also shows the id of a record that its admin cannot open.
 - **A user joins:** starts when a person joins the organization. Only a rule of the organization can use it, because nobody owns a new user. You cannot save a personal rule with it.
 - **A web form is sent:** starts for each answer to one form. See [Web forms](help://core:web-forms).
 - **On a schedule:** starts at the times that you set.
@@ -87,7 +90,7 @@ Only an owner or an admin sees the runs of a rule of the organization.
 
 Below each run you see its actions. **Skipped** means that an action did not run, with the reason. **Run again** does the same run for the same item, with the rule as it is now.
 
-The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use more than the history shows.
+The history keeps the last 200 runs of a rule. It shows only the start of a long text, with **…** at the end. The actions use more than the history shows. While you have no access to an app, the history of your personal rules does not show the runs of that app, also the older ones.
 
 When a text of an item is very long, an action reads it from the item when it runs. If the item was changed or deleted before that, or you may not see it now, the action uses only the start of the text, with **…** at the end.
 

@@ -3,6 +3,10 @@
 
 import type { Db, Tx } from 'ferrobase:server'
 import { CLAIM_TTL_MS, dropClaim } from '@tinycld/core/server/internal/automation/budget'
+import {
+    startChainAfter,
+    takeTurnAfter,
+} from '@tinycld/core/server/internal/automation/chain-order'
 import { findTrigger, sendOf } from '@tinycld/core/server/internal/automation/entries'
 import { isReadTooLarge } from '@tinycld/core/server/internal/automation/error-kind'
 import {
@@ -32,8 +36,13 @@ import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automatio
 
 /** The attempt that does not run the action again. The run goes on with its next action. */
 const LAST_OF_ACTION = 5
-/** One more, for a run that no attempt could go on with: it ends the run before it reads anything that can be large. */
-export const STEP_ATTEMPTS = LAST_OF_ACTION + 1
+/**
+ * From this attempt on, the job only ends a run that no attempt could go on with, before it reads anything that can be
+ * large. It does so with the same keys each time.
+ */
+const ENDING_ATTEMPT = LAST_OF_ACTION + 1
+/** The server counts an attempt that a stop cut, so the end needs spare ones. */
+export const STEP_ATTEMPTS = ENDING_ATTEMPT + 3
 // An action can do its work and then lose its result, so no text says that it was not done
 const NO_END = 'The action did not end. It is not known if it was done.'
 const NOT_FINISHED =
@@ -46,15 +55,16 @@ async function actorOf(rule: Rule, { owner, evenIfOff, trigger }: RunPlan, db: D
 }
 
 /**
- * Starts the run after the first one. When a rule is deleted, its run cannot say that it started the next one, and two
- * jobs can see that the run is gone. So a mark in the same transaction says it.
+ * Starts the run after the first one. After the last one, it starts the chain that waits for this one. When a rule is
+ * deleted, its run cannot say that it started the next one, and two jobs can see that the run is gone. So a mark in the
+ * same transaction says it.
  */
-async function startNextRun([runId, ...runIds]: readonly string[], { jobs, kv }: EngineServer) {
-    if (runIds.length === 0) return
-    const options = { ifAbsent: true, ttl: CLAIM_TTL_MS }
-    if (!(await kv.set(`after-run:${runId}`, true, options))) return
+async function startNextRun([runId, ...runIds]: readonly string[], server: EngineServer) {
+    if (runId === undefined) return
+    if (!(await takeTurnAfter(runId, server.kv))) return
+    if (runIds.length === 0) return startChainAfter(runId, server)
     const step: StepPayload = { runIds, action: 0 }
-    await jobs.enqueue(STEP_JOB, step)
+    await server.jobs.enqueue(STEP_JOB, step)
 }
 
 /** Says that a step has its result, for `endUnread`: the results themselves can be too large to read. */
@@ -223,7 +233,7 @@ async function endUnread(
         const { failedRule } = await db.transaction(end, { key: `step-end-${runId}-${action}` })
         if (failedRule !== null) await countUnread(failedRule, { runId, action }, db, server)
     } catch (error) {
-        // No attempt comes after this one, so this line is all that says it, until `endLostRuns` ends the run
+        // Maybe no attempt comes after this one, so this line is all that says it, until `endLostRuns` ends the run
         logEnd()
         throw error
     }
@@ -286,7 +296,7 @@ export async function runStep(
 ): Promise<void> {
     const [runId] = payload.runIds
     if (runId === undefined) return
-    if (attempt >= STEP_ATTEMPTS) return endUnread(payload, runId, db, server)
+    if (attempt >= ENDING_ATTEMPT) return endUnread(payload, runId, db, server)
     if (attempt < LAST_OF_ACTION) return tryStep(payload, runId, attempt, db, server)
     // A server that cannot write a mark still does the attempt, and still gives the job the error of the attempt
     const mark = (key: string) =>

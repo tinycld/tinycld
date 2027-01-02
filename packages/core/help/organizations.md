@@ -33,6 +33,10 @@ person leaves all groups, and does not come back to them with a new role.
 The share links of a guest do not work. When you make the person a member again,
 they work again.
 
+A change to guest does not give what the person owns to another person. For that,
+remove the member and choose who gets the work (see **Remove a member**), or make
+the person a member again.
+
 A person who manages the server cannot be a guest. To make this person a guest,
 remove that right first. You cannot do this in the app: the right to manage the
 server is changed only on the server.
@@ -48,8 +52,9 @@ new link** and send it. The new link gives the new role.
 Choose the person in the list, then go to **Access to apps**. For each app, choose
 one of these:
 
-- **Default**: the role decides. A member has full access. A guest changes no
-  data of the app, but can still read records that are shared with them.
+- **Default**: the role decides. A member has full access. A guest uses only what
+  people shared with them, with the right of that share, and makes nothing new of
+  their own.
 - **Full**: the person uses the app and changes its data.
 - **Read-only**: the person sees the data and does not change it.
 - **None**: the person has no access.
@@ -104,8 +109,9 @@ for a time, choose **Disable the account** instead.
      count them, the dialog says so, and you can count again or remove. The shared links of
      the person close, and the rules that the person owns stop.
    - **Give their work to another person**: choose the new owner, who also gets all the
-     report drafts. No draft is deleted. The list marks each guest. The app then shows
-     what the removal does in each app, with the number of records.
+     report drafts. No draft is deleted. A guest cannot get the work, so the list has no
+     guest. The app then shows what the removal does in each app, with the number of
+     records.
 4. Type the name of the person, then choose **Remove**. The app can ask for your own
    password first.
 
@@ -122,18 +128,8 @@ An app can refuse the removal, for example because only this person has somethin
 that the others need. The dialog then says what to do first.
 
 Only an owner or an admin can own a rule of the organization. When you give the work
-to a member or a guest, these rules go off. An admin who turns one on again becomes its
+to a member, these rules go off. An admin who turns one on again becomes its
 owner.
-
-A guest also cannot own shared links. When you give the work to a guest, the shared links
-of the person close, and visitors cannot open them any more. The links that the guest still
-has from an earlier time as a member close too. These links stay closed when the guest
-becomes a member again.
-
-A guest gets the reports of the person, published reports too, and can change, share and
-delete them. Nobody can delete a report that comes with an app. If you do not want that a
-guest gets the reports, choose a member, or keep the work: then the published reports go
-to an owner or an admin.
 
 You can remove only a person whose role is below your own.
 

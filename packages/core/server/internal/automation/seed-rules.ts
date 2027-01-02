@@ -62,6 +62,7 @@ export async function seedRules(ctx: SeedContext) {
         ctx.put('core/rule_runs', {
             id: ctx.id(`rules-run-${key}`),
             rule: withHistory,
+            trigger_pkg: 'core',
             fired_at: ctx.clock.at(at),
             finished_at: ctx.clock.at(at),
             matched: true,

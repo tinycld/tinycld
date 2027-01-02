@@ -16,7 +16,8 @@ function fakeDb() {
     let stored = new Map<string, unknown>()
     /** How long `kv` keeps each value, in ms. */
     const lives = new Map<string, number>()
-    let isNextRefused = false
+    /** The commits that are good before the one that fails. Below 0, none fails. */
+    let goodCommits = -1
     let isOpen = false
     let made = 0
     let isRefused = (_name: string, _set: object) => false
@@ -73,8 +74,7 @@ function fakeDb() {
             .finally(() => {
                 isOpen = false
             })
-        if (isNextRefused) {
-            isNextRefused = false
+        if (goodCommits-- === 0) {
             undo(Object.assign(new Error('the disk is full'), { code: 'storage' }))
         }
         tables = copy
@@ -82,8 +82,15 @@ function fakeDb() {
     }
     // One at a time, as on the server
     let last: Promise<unknown> = Promise.resolve()
-    function transaction(run: (tx: unknown) => Promise<unknown>) {
-        const next = last.then(() => commit(run))
+    /** With a map, the answer of a commit stays for its key, as for the attempts of one job. */
+    let answers: Map<string, unknown> | undefined
+    function transaction(run: (tx: unknown) => Promise<unknown>, { key }: { key?: string } = {}) {
+        const next = last.then(async () => {
+            if (key !== undefined && answers?.has(key)) return answers.get(key)
+            const answer = await commit(run)
+            if (key !== undefined) answers?.set(key, answer)
+            return answer
+        })
         last = next.catch(() => {})
         return next
     }
@@ -110,8 +117,13 @@ function fakeDb() {
         db: { ...now, as: () => now, transaction } as unknown as Db,
         put: (name: string, row: Row) => void tableOf(tables, name).set(row.id, row),
         rows: (name: string) => [...tableOf(tables, name).values()],
-        refuseNextCommit: () => {
-            isNextRefused = true
+        /** From now on, the attempts are those of one job, with the answers of its transactions. */
+        keepAnswers: () => {
+            answers = new Map()
+        },
+        /** With `after`, that many commits are good first. */
+        refuseNextCommit: (after = 0) => {
+            goodCommits = after
         },
         /** From now on, each update for which `refused` is true fails. */
         refuseUpdates: (refused: typeof isRefused) => {
@@ -122,6 +134,9 @@ function fakeDb() {
 
 const APPLY_LABEL = { uid: 'a', ref: 'core:apply-label', params: { label: 'label' } }
 const NOTIFY = { uid: 'a', ref: 'core:notify', params: { title: 'Hello' } }
+
+/** The first attempt of a step job that only ends the run. */
+const ENDING = 6
 
 /** A run with one action. */
 async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) {
@@ -174,7 +189,7 @@ async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) 
     } as unknown as EngineServer
     const step = (attempt = 1, runIds = ['run']) =>
         runStep({ runIds, action: 0 }, attempt, fake.db, server)
-    return { ...fake, step, server, attempts: STEP_ATTEMPTS }
+    return { ...fake, step, server, attempts: ENDING, most: STEP_ATTEMPTS }
 }
 
 test('a notification has the same key when its step runs again', async () => {
@@ -396,6 +411,39 @@ describe('a run that no attempt can go on with', () => {
         expect(vi.mocked(server.log.error).mock.calls).toEqual([
             ['automation.step', 'a run could not go on', { runId: 'run', action: 0 }],
         ])
+    })
+
+    test('has its end also when the server stopped before it in the attempts before', async () => {
+        const { step, most, rows, enqueue } = await prepareRun([NOTIFY])
+        await step(most, ['run', 'next'])
+        expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED }])
+        expect(enqueue.mock.calls).toEqual([startsNext])
+    })
+
+    test('has one end and one failure when a later attempt does the end again', async () => {
+        const { step, attempts, put, rows, enqueue, server } = await prepareRun([NOTIFY])
+        const [rule] = rows('core/rules')
+        put('core/rules', { ...rule, id: 'rule', failed_runs: 5 })
+        await server.kv.set(STARTED, true)
+        await step(attempts, ['run', 'next'])
+        await step(attempts + 1, ['run', 'next'])
+        expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED }])
+        expect(rows('core/rules')).toMatchObject([{ failed_runs: 6 }])
+        expect(enqueue.mock.calls).toEqual([startsNext])
+    })
+
+    test('counts its failure in a later attempt when the server stopped after its end', async () => {
+        const { step, attempts, rows, server, refuseNextCommit, keepAnswers } = await prepareRun([
+            NOTIFY,
+        ])
+        keepAnswers()
+        await server.kv.set(STARTED, true)
+        // The end is good, and the count after it is not
+        refuseNextCommit(1)
+        await expect(step(attempts)).rejects.toThrow('the disk is full')
+        expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
+        await step(attempts + 1)
+        expect(rows('core/rules')).toMatchObject([{ failed_runs: 1 }])
     })
 
     test('starts the next one when it went away with its rule', async () => {

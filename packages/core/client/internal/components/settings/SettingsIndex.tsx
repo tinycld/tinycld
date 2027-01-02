@@ -9,7 +9,11 @@ import {
     type SettingsSection,
     settingsSections,
 } from '@tinycld/core/client/internal/components/settings/settings-sections'
-import { useAreAppsKnown, useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
+import {
+    useAreAppsKnown,
+    useHasPackageSettings,
+    useOpenPackages,
+} from '@tinycld/core/client/internal/lib/closed-packages'
 import { useOperatorGroups } from '@tinycld/core/client/internal/lib/operator/use-operator'
 import { useShownUser } from '@tinycld/core/client/internal/lib/use-shown-user'
 import { appHref } from '@tinycld/core/client/lib/org-routes'
@@ -26,7 +30,8 @@ export function SettingsIndex() {
     // A failure of the groups has no row here: the page has many rows that need none
     const operator = useOperatorGroups()
     const isRoleLoading = (!isReady && !isError) || operator.isLoading
-    const packages = useOpenPackages(usePackages(), nameOf)
+    const hasSettings = useHasPackageSettings()
+    const packages = useOpenPackages(usePackages(), nameOf).filter(({ name }) => hasSettings(name))
     const sections = settingsSections(role, coreSettingsLinks, packages, operator.groups)
     const account = sections.find(section => section.key === 'Account')
     const others = sections.filter(section => section !== account)

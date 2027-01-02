@@ -20,6 +20,19 @@ export const CORE_AUTOMATION: AutomationDefinitions = {
             fields: ['name', 'username', 'email', { key: 'role', label: 'Role' }],
         },
         {
+            // One mention of a user in a comment of any package. The fields say where it is, and hold no text of it: the
+            // person can lose the access to the record later.
+            id: 'mentioned-in-comment',
+            label: "I'm mentioned in a comment",
+            collection: 'core/comment_mentions',
+            on: 'create',
+            ownerField: 'mentioned_user',
+            fields: [
+                { key: 'target_collection', label: 'Comment type' },
+                { key: 'target_id', label: 'Record' },
+            ],
+        },
+        {
             // A submission has no user, so only a rule of the organization matches. The answers are dynamic fields
             // (`fields.<key>`) of the form that the rule names in its trigger config.
             id: 'form-submitted',

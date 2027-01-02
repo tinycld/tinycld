@@ -46,6 +46,23 @@ async function expectOpen(page: Page, isPhone: boolean) {
 const markLoad = (page: Page) => page.evaluate(() => Object.assign(window, { isSameLoad: true }))
 const isSameLoad = (page: Page) => page.evaluate(() => 'isSameLoad' in window)
 
+// `sharestub` gives to the slot `core.guestShares`, and `shortcutstub` does not
+test('a guest with no level gets only an app with things that can be shared', async ({
+    browser,
+    newMember,
+}) => {
+    const { email, password } = await newMember('guest')
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await loginAs(page, email, password, { startAt: '/a/sharestub' })
+
+    await expect(page.getByTestId('sharestub-landing')).toBeVisible()
+    await expect(page.getByTestId('nav-sharestub')).toBeVisible()
+    await expect(denied(page)).toHaveCount(0)
+    await expect(entry(page)).toHaveCount(0)
+    await context.close()
+})
+
 for (const { layout, isPhone } of [
     { layout: 'wide', isPhone: false },
     { layout: 'phone', isPhone: true },

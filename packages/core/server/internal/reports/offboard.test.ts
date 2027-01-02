@@ -380,30 +380,21 @@ describe('the reports of a user who is deleted', () => {
             expect(await org.ownerOf(published)).toBe(heir.id)
         })
 
-        test('a guest gets each report as a member does, also a published one', async () => {
+        test('a guest is not the new owner, and no report moves', async () => {
             const { leaver, draft, published, shipped } = await leaverWithReports()
             const guest = await org.signIn('guest')
-            await org.share(published, { user: guest.id })
-            const answer = await org.remove(leaver, boss, guest)
-            expect(answer).toMatchObject(counted(0, 1, 0))
-            expect(answer.body.reassigned).toMatchObject({ 'core/reports.owner': 3 })
+            expect(await org.remove(leaver, boss, guest)).toMatchObject({
+                status: 409,
+                body: {
+                    error: {
+                        code: 'offboard_refused',
+                        detail: { package: 'core', reason: 'offboard_guest_heir' },
+                    },
+                },
+            })
             for (const id of [draft, published, shipped]) {
-                expect(await org.ownerOf(id)).toBe(guest.id)
-                expect(await org.shareIds(id)).toHaveLength(1)
+                expect(await org.ownerOf(id)).toBe(leaver.id)
             }
-            // What the dialog tells the manager
-            const denied = { code: 'rule_denied' }
-            await update(guest, REPORTS, published, { title: 'of a guest' })
-            const share = { id: newId(), report: published, user: youngAdmin.id, role: 'viewer' }
-            await insert(guest, SHARES, share)
-            await expect(update(guest, REPORTS, draft, { published: true })).rejects.toMatchObject(
-                denied
-            )
-            await remove(guest, REPORTS, draft)
-            const kept = { code: 'rejected', reason: 'shipped' }
-            await expect(remove(guest, REPORTS, shipped)).rejects.toMatchObject(kept)
-            // A manager still has a way to take a published report away
-            await remove(boss, REPORTS, published)
         })
     })
 

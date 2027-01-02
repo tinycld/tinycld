@@ -1,8 +1,9 @@
 // What the jobs of a run give one another: the plan in the row of the run, and the payload of a step.
 
-import type { Rec } from 'ferrobase:server'
+import type { ReadDb, Rec } from 'ferrobase:server'
 import type { Row } from '@tinycld/core/server/internal/automation/parts'
 import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automation/api'
+import { parseRefSafe } from '@tinycld/core/shared/internal/lib/automation/helpers'
 import type { FieldType } from '@tinycld/core/shared/lib/automation/types'
 
 export interface ActionResult {
@@ -77,6 +78,19 @@ export const MAX_RUNS = 100
 
 export type Run = Rec<'core/rule_runs'>
 export type Rule = Rec<'core/rules'>
+
+/** `trigger_pkg` of a run: the level `none` of this package hides the run from a member. */
+export const packageOfTrigger = (triggerRef: string) => parseRefSafe(triggerRef).pkg
+
+/** As `packageOfTrigger`, of the trigger that the rule has now. It reads no large field of the rule. */
+export async function packageOfRule(db: ReadDb, ruleId: string): Promise<string | null> {
+    const [rule] = await db.find('core/rules', {
+        where: { id: { _eq: ruleId } },
+        fields: ['trigger_ref'],
+        limit: 1,
+    })
+    return rule === undefined ? null : packageOfTrigger(rule.trigger_ref)
+}
 
 export const planOf = (run: Run) => (run.run_plan ?? null) as RunPlan | null
 export const resultsOf = (run: Run) => (run.results ?? []) as ActionResult[]

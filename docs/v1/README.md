@@ -4,7 +4,7 @@ Spec: `docs/superpowers/specs/2026-12-21-ferrobase-transition-design.md` in the 
 
 Phase 0 documents. Paths are from the root of this repo.
 
-- `FERROBASE-GAPS.md`: the gap list, with the gap rows and their briefs.
+- `gaps/`: one file for each gap of Ferrobase, with its briefs in `briefs/`. `FERROBASE-GAPS.md` has the rules and the work of the next pin raise.
 - `docs/v1/core-go-triage.md`: the triage of the Go code in core.
 - `docs/v1/core-import-map.md`: the import map of core, with the old import texts.
 - `docs/v1/core-layout.md`: the folders of `packages/core/`, what a feature may import, how a lane adds a file, and the new path of each old file.
@@ -31,7 +31,7 @@ The base lane (Plan 1) goes first: `docs/superpowers/plans/2026-12-21-ferrobase-
 - Each Go module with the outcome `ts` (`core-go-triage.md`) and each core collection that does not go away (`schema-inventory.md`, "no" and "open") is in exactly one lane.
 - **Files of `coreserver`** are the files that become TS. They are not modules, so they are not in the count.
 - **Areas** are the target areas of `core-import-map.md`.
-- **Gaps** are rows of `FERROBASE-GAPS.md`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`, and the pin has it: a lane that names it does not wait. G11, G13, G19 (`ctx.client`), G25, G62, G78 and G79 are merged too, and the pin `6fcd7676` has them. The specs of 1b, 1c, 1f and 1g that use a stub package have the fixture packages `shortcutstub` and `notestub` of `tests/fixtures/packages/` (see "Stub packages" in `test-harness.md`). A stub with a screen has it at `/a/<package>`. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
+- **Gaps** are the files of `gaps/`. A lane starts before its gaps close, and leaves the part that waits to the end. All the lanes needed G1, which is merged. G3 is also merged, at `5307f550`, and the pin has it: a lane that names it does not wait. G11, G13, G19 (`ctx.client`), G25, G62, G78 and G79 are merged too, and the pin `6fcd7676` has them. The specs of 1b, 1c, 1f and 1g that use a stub package have the fixture packages `shortcutstub` and `notestub` of `tests/fixtures/packages/` (see "Stub packages" in `test-harness.md`). A stub with a screen has it at `/a/<package>`. "Interim in Plan 1" means that the base lane does not wait: it has an interim, and changes it when the gap closes. G2 and G12 wait only for package lanes. No lane waits for G4 and G24 (not needed) and for G29 (a script replaces it).
 
 | Lane | Modules | Collections | Areas | Files of `coreserver` | Gaps |
 |---|---|---|---|---|---|
@@ -200,7 +200,7 @@ The app sends its errors to the Sentry service of the operator, and to no other 
 - The native app sends its reports in the same way. Its native library sends the report of a native crash itself, and `sentry-scrub.ts` does not see that one. So the native library makes no breadcrumb and no session: `packages/core/client/lib/sentry.ts` turns them off. The library has no option for the breadcrumbs of touches on Android, and no test run had one.
 - These stay in the native app, with no scrub of ours: the reports of a native crash, of a hang or an end for too much memory (iOS), and of an app that does not answer (Android). Each native report has a random id of the installation. It is not the id of an account.
 - A development build sends nothing.
-- `packages/core/client/internal/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out.
+- `packages/core/client/internal/lib/sentry-scrub.ts` removes tokens, cookies, `Authorization` headers, signatures of file addresses, email addresses and private fields before a report goes out. In each address it also removes the value of each query param and keeps the name, because a screen keeps a search text there. It does the same for a `#` part with `name=`.
 - By default Ferrobase serves no source maps (`serve --source-maps` does), so the stack of a web report has the names of the build.
 - An error of `Providers` (`packages/core/client/internal/components/Providers.tsx`) is outside our boundaries, because their views need its theme. It shows the view of One and gets no report. That view has no button on native, so the user must start the app again.
 - The stack on the error screen ends at 10,000 characters. A report has its stack as frames, and nothing cuts it as a whole.

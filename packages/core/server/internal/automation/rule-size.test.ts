@@ -835,23 +835,43 @@ test('more rules of a person than a save permits do not stop the event for the o
     expect(await runsOf(mine)).toHaveLength(1)
 }, 120_000)
 
+// The step log is a diagnosis: this test passed its limit one time in CI, and nothing told where the time went
 test('each rule of 500 people has one error for an event that a package cannot answer', async () => {
+    const mark = stepLog()
     const id = await make(member)
     const people = copyUser(member.id, 500)
+    mark('the users are there')
     const ids = copyRule(
         server,
         id,
         people.flatMap(owner => Array<string>(10).fill(owner))
     )
+    mark(`${ids.length} rules are there`)
     await belongsTo(...people.map(id => ({ id })))
     await probe({ op: 'set', key: 'closed', value: true })
     await probe({ op: 'delete', key: 'asked' })
     await addLabel()
-    await settleJobs(server, { expected: 'not now', rounds: 400 })
+    mark('the event is there')
+    const markProgress = () => {
+        const progress = withDatabase(server, database => ({
+            rows: database.prepare('SELECT count(*) n FROM core_rule_runs').get(),
+            jobs: database
+                .prepare(
+                    'SELECT name, state, attempts, count(*) n FROM _jobs GROUP BY name, state, attempts'
+                )
+                .all(),
+        }))
+        mark(JSON.stringify(progress))
+    }
+    const progressLog = setInterval(markProgress, SLOW_MS)
+    onTestFinished(() => clearInterval(progressLog))
+    await settleJobs(server, { expected: 'not now', rounds: 400, onStep: mark })
+    markProgress()
     const error = 'The server could not find out if this event is for this rule.'
     const found = (await probe({ op: 'rows', value: error })) as { rule: string; count: number }[]
     const counts = new Map(found.map(({ rule, count }) => [rule, count]))
     expect(ids.filter(id => counts.get(id) !== 1)).toEqual([])
     // Many jobs, and one question to the package
     expect(await probe({ op: 'get', key: 'asked' })).toBe(1)
+    mark('the checks are done')
 }, 300_000)

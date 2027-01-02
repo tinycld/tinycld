@@ -76,8 +76,7 @@ export function useRemovalPreview(userId: string, withProof: WithProof) {
     const step = useMemberStep(REFUSALS)
     return useMutation({
         mutationKey: [PREVIEW],
-        // `isGuest` stays in the `variables`: a count for a member is not true for a guest
-        mutationFn: ({ id }: Pick<Person, 'id' | 'isGuest'>) =>
+        mutationFn: ({ id }: Pick<Person, 'id'>) =>
             withProof(() =>
                 step(auth => auth.admin.remove(userId, { transferTo: id, dryRun: true }))
             ),

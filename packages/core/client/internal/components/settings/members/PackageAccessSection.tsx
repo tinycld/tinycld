@@ -16,15 +16,17 @@ import { useServerActionState } from '@tinycld/core/client/lib/use-writes-availa
 import { ChoiceGroup } from '@tinycld/core/client/ui/choice'
 import {
     ACCESS_LEVELS,
-    type AccessLevel,
     hasEachPackage,
+    type PackageGrant,
 } from '@tinycld/core/shared/internal/lib/package-access'
 import { Text, View } from 'react-native'
 
-const LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = {
+const LEVEL_LABELS: Readonly<Record<PackageGrant, string>> = {
     full: 'Full',
     readonly: 'Read-only',
     none: 'None',
+    // Only as the default: a guest with no row
+    shared: 'Shared only',
 }
 
 const CHOICES: readonly AccessChoice[] = ['default', ...ACCESS_LEVELS]

@@ -5,7 +5,6 @@ import { useBoxFocus } from '@tinycld/core/client/internal/lib/use-box-focus'
 import { moveFocus } from '@tinycld/core/client/lib/move-focus'
 import { type Person, usePersons } from '@tinycld/core/client/lib/use-persons'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
-import { ROLE_LABELS } from '@tinycld/core/shared/lib/roles'
 import { type Ref, useEffect, useRef, useState } from 'react'
 import {
     type HostInstance,
@@ -18,9 +17,6 @@ import {
 } from 'react-native'
 
 const nameOf = ({ name, email }: Person) => name || email || 'No name'
-
-/** For a screen reader, which reads the label of a row and not the mark in it. */
-const spokenNameOf = (person: Person) => `${nameOf(person)}${person.isGuest ? ', a guest' : ''}`
 
 /** So few that the rest of the dialog stays on the screen. The search finds the others. */
 const MOST_SHOWN = 5
@@ -71,15 +67,15 @@ function findPersons(persons: Person[], query: string) {
 }
 
 /**
- * Who can get the work of a person who leaves: each other person with an active account. The server refuses the others.
- * The list follows the changes of the users, so a chosen person can go out of it, or become a guest.
+ * Who can get the work of a person who leaves: each other person with an active account, but no guest. The server
+ * refuses the others. The list follows the changes of the users, so a chosen person can go out of it.
  *
  * `isNeeded` is false until the manager gives the work away: the list has all persons of the organization.
  */
 export function useHeirs(leaverId: string, isNeeded: boolean) {
     const { persons, isReady, isError, retry } = usePersons({ isEnabled: isNeeded })
     // After a failure the list can be old
-    const heirs = isError ? [] : persons.filter(({ id }) => id !== leaverId)
+    const heirs = isError ? [] : persons.filter(({ id, isGuest }) => id !== leaverId && !isGuest)
     return { heirs, isReady, isError, retry }
 }
 
@@ -97,7 +93,7 @@ export function HeirField({ list, chosen, onChange, isDisabled }: HeirFieldProps
     const [query, setQuery] = useState('')
     const [isChanged, setChanged] = useState(false)
     const input = useSearchAfterChange(isChanged)
-    const chosenName = chosen ? `The new owner is ${spokenNameOf(chosen)}` : ''
+    const chosenName = chosen ? `The new owner is ${nameOf(chosen)}` : ''
     const chosenRow = useBoxFocus(chosenName)
     const { oweFocus, cancelMove } = useFocusAfterChoice(chosen, chosenRow.focus)
     if (isError) return <PersonsFailure onRetry={retry} />
@@ -190,17 +186,7 @@ function PersonLine({ person, nameRef }: PersonLineProps) {
                     {person.email}
                 </Text>
             </View>
-            <GuestBadge isVisible={person.isGuest} />
         </>
-    )
-}
-
-function GuestBadge({ isVisible }: { isVisible: boolean }) {
-    if (!isVisible) return null
-    return (
-        <View className="rounded-full bg-warning-soft px-2 py-0.5">
-            <Text className="text-xs font-medium text-foreground">{ROLE_LABELS.guest}</Text>
-        </View>
     )
 }
 
@@ -209,7 +195,7 @@ function PersonRow({ person, onPress }: { person: Person; onPress: () => void })
         <Pressable
             testID={`heir-${person.email ?? person.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`Give the work to ${spokenNameOf(person)}`}
+            accessibilityLabel={`Give the work to ${nameOf(person)}`}
             onPress={onPress}
             className="min-h-11 flex-row items-center gap-3 rounded-md px-2 py-1 hover:bg-foreground/5 web:outline-none web:focus-visible:ring-2 web:focus-visible:ring-inset web:focus-visible:ring-ring"
         >

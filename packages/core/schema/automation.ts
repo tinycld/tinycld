@@ -10,6 +10,7 @@ import {
     isNull,
     json,
     ne,
+    not,
     or,
     type RowProxy,
     real,
@@ -88,13 +89,35 @@ const rule_runs = collection({
         record_id: text(),
         // The actions and values of a run that is not finished
         run_plan: json(),
+        // The package that registered the trigger, as it was at the run: an edit of the rule moves no old value to
+        // another package. The server sets it. With none, only an owner or an admin reads the run
+        trigger_pkg: text(),
+        // The run holds no value of a record, as one that was refused: its owner still reads why
+        is_blank: bool(),
     },
     indexes: [{ fields: ['rule', 'fired_at'] }, { fields: ['record_id'] }],
     rules: {
-        // A run can hold the values of a record, so a member sees no run of an organization rule
+        // A run can hold the values of a record, so a member sees no run of an organization rule, and no run with values
+        // of a package whose level for them is `none`
         read: row =>
             and(
                 notGuest(),
+                or(
+                    isOwnerOrAdmin(),
+                    eq(row.is_blank, true),
+                    and(
+                        not(isNull(row.trigger_pkg)),
+                        not(
+                            exists(org.org_pkg_access, level =>
+                                and(
+                                    eq(level.user, user.id),
+                                    eq(level.pkg, row.trigger_pkg),
+                                    eq(level.access, 'none')
+                                )
+                            )
+                        )
+                    )
+                ),
                 or(
                     exists(rules, rule =>
                         and(
