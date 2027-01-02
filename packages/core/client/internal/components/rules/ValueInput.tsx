@@ -2,6 +2,7 @@ import { RelationRecordPicker } from '@tinycld/core/client/internal/components/r
 import { OptionMenu, SelectButton } from '@tinycld/core/client/internal/components/rules/rule-parts'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import type { PickerUse } from '@tinycld/core/client/lib/automation/record-pickers'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { numberSigns } from '@tinycld/core/client/ui/form/decimal-sign'
 import { numberKeyboardType, parseNumberText } from '@tinycld/core/client/ui/form/number-input-text'
@@ -24,7 +25,7 @@ export interface ValueInputProps {
     /** A number can have a fraction. */
     allowDecimal?: boolean
     /** Offers the records of a relation by name, in place of an input for the id. */
-    picksRecord?: boolean
+    picks?: PickerUse
     /** A choice can be taken back with "None". */
     canBeEmpty?: boolean
     isInvalid?: boolean
@@ -34,7 +35,7 @@ export interface ValueInputProps {
     autoFocus?: boolean
 }
 
-type InputProps = Omit<ValueInputProps, 'field' | 'op' | 'picksRecord'>
+type InputProps = Omit<ValueInputProps, 'field' | 'op' | 'picks'>
 
 const inputClass = (isInvalid?: boolean) =>
     `flex-1 min-w-0 border rounded-lg px-2.5 py-1.5 text-sm text-foreground bg-background ${
@@ -174,7 +175,7 @@ function BooleanValueInput(props: InputProps) {
     )
 }
 
-export function ValueInput({ field, op, picksRecord = false, ...input }: ValueInputProps) {
+export function ValueInput({ field, op, picks, ...input }: ValueInputProps) {
     const kind = inputKind(field, op)
 
     if (kind === 'days') return <NumberValueInput {...input} allowDecimal={false} />
@@ -182,9 +183,10 @@ export function ValueInput({ field, op, picksRecord = false, ...input }: ValueIn
     if (kind === 'number') return <NumberValueInput {...input} />
     if (kind === 'date') return <DateValueInput {...input} />
     if (kind === 'select') return <SelectValueInput {...input} field={field} />
-    if (kind === 'relation' && picksRecord) {
+    if (kind === 'relation' && picks) {
         return (
             <RelationRecordPicker
+                use={picks}
                 target={field.relationTarget ?? ''}
                 match={field.relationMatch}
                 value={typeof input.value === 'string' ? input.value : ''}

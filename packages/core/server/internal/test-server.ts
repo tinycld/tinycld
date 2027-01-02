@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { globSync, mkdtempSync, rmSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -15,18 +15,35 @@ import { startWithReport } from '../../../../tests/start-report'
 export { untilPasses } from '../../../../tests/until-passes'
 export type { TestServer }
 
-export const app = resolve(import.meta.dirname, '../../../..')
+const root = resolve(import.meta.dirname, '../../../..')
 
-export const coreBinary = () => process.env.FERROBASE_BIN ?? resolve(app, '../ferrobase/ferrobase')
+/** The app of the server tests of core: it has no package but core, also with features in packages/. */
+export const app = inject('coreAppDir')
+
+export const coreBinary = () => process.env.FERROBASE_BIN ?? resolve(root, '../ferrobase/ferrobase')
 
 /** The server of a server test of core, with the seed of `env`. The test stops it in `afterAll`. */
-export async function startCoreServer(
+export const startCoreServer = (env?: string, settings?: Record<string, string>) =>
+    startTestServer(app, inject('serverBuildDir'), env, settings)
+
+/** The server of a server test of a package: the app with each package of packages/. */
+export function startAppServer(env?: string, settings?: Record<string, string>) {
+    const shared = inject('serverBuildDir')
+    // With no feature, the two apps are one, and so is their build
+    const directory = app === root ? shared : join(shared, 'all')
+    mkdirSync(directory, { recursive: true })
+    return startTestServer(root, directory, env, settings)
+}
+
+async function startTestServer(
+    app: string,
+    directory: string,
     env = 'test',
     settings?: Record<string, string>
 ): Promise<TestServer> {
     const binary = coreBinary()
     const from = Date.now()
-    const prebuilt = await serverBuild(inject('serverBuildDir'), binary)
+    const prebuilt = await serverBuild(directory, binary, app)
     const steps = { build: Date.now() - from }
     // Below the 120 s of a hook, whose own error has nothing of the server
     return startWithReport(() => startServer({ app, env, binary, prebuilt, settings }), {

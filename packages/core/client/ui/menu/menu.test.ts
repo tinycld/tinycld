@@ -692,6 +692,36 @@ describe('Menu (phone)', () => {
         expect(press('t')).toBe('three')
     })
 
+    // A person with no pointer reads why the row is refused
+    it('gives the focus to a disabled row that says why, and the keys do nothing on it', () => {
+        const onSelect = vi.fn()
+        const onOpenChange = vi.fn()
+        const refused = { onSelect, isDisabled: true, isReasonDescribed: true }
+        render(
+            h(
+                Menu,
+                { isOpen: true, onOpenChange, anchor: { x: 10, y: 10 }, title: 'Records' },
+                h(Menu.Item, { ...refused, label: 'One', description: 'Not yours', testID: 'one' }),
+                h(Menu.Item, { ...refused, label: 'Two', description: 'Not yours', testID: 'two' })
+            )
+        )
+        const press = (key: string) => {
+            fireEvent.keyDown(document.activeElement as Element, { key })
+            return document.activeElement?.getAttribute('data-testid')
+        }
+        act(() => (document.querySelector('[role="menu"]') as HTMLElement).focus())
+        expect(press('ArrowDown')).toBe('one')
+        expect(press('ArrowDown')).toBe('two')
+        expect(press('Home')).toBe('one')
+        expect(press('End')).toBe('two')
+        expect(document.activeElement?.getAttribute('aria-disabled')).toBe('true')
+        expect(document.activeElement?.textContent).toContain('Not yours')
+        press('Enter')
+        press(' ')
+        expect(onSelect).not.toHaveBeenCalled()
+        expect(onOpenChange).not.toHaveBeenCalled()
+    })
+
     it.each(['Enter', ' '])('chooses a row one time with the key "%s"', key => {
         const onSelect = vi.fn()
         const onToggle = vi.fn()

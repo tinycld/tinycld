@@ -9,7 +9,14 @@ import type { Rule } from '@tinycld/core/server/internal/automation/runs'
 import { idPartsOf } from '@tinycld/core/server/internal/ids'
 
 /** The part of a rule that no person can make large. `size` says how large the rest is: see `mayRead`. */
-export type RuleHead = Pick<Rule, 'id' | 'scope' | 'owner' | 'position' | 'size'>
+export type RuleHead = Pick<Rule, 'id' | 'scope' | 'owner' | 'position' | 'size' | 'enabled_at'>
+
+/**
+ * Whether the rule started to work after the event, which is then not for it. `at` is not there in a job from before it
+ * was, and a rule with no time works for all events.
+ */
+export const isYounger = ({ enabled_at }: Pick<Rule, 'enabled_at'>, at: number | undefined) =>
+    at !== undefined && (enabled_at ?? 0) > at
 
 /** `RULES_OF_PERSON` for each of them is 1,000 rules, which fit in one part. */
 const OWNERS_AT_ONCE = 10
@@ -20,7 +27,7 @@ const isOnFor = (triggerRef: string) =>
 
 const scopeOf = (value: unknown): Rule['scope'] => (value === 'org' ? 'org' : 'personal')
 /** Null stays null: a rule whose size is not known is not a small one. */
-const sizeOf = (value: unknown) => (typeof value === 'number' ? value : null)
+const numberOrNull = (value: unknown) => (typeof value === 'number' ? value : null)
 
 /** `where` finds at most 1,000 rules. */
 async function headsOf(db: AggregateDb, where: Where<'core/rules'>): Promise<RuleHead[]> {
@@ -32,14 +39,16 @@ async function headsOf(db: AggregateDb, where: Where<'core/rules'>): Promise<Rul
             { fn: 'min', field: 'owner', as: 'owner' },
             { fn: 'min', field: 'position', as: 'position' },
             { fn: 'min', field: 'size', as: 'size' },
+            { fn: 'min', field: 'enabled_at', as: 'enabled_at' },
         ],
     })
-    return groups.map(({ group: [id], values: { scope, owner, position, size } }) => ({
+    return groups.map(({ group: [id], values }) => ({
         id: String(id),
-        scope: scopeOf(scope),
-        owner: String(owner),
-        position: Number(position ?? 0),
-        size: sizeOf(size),
+        scope: scopeOf(values.scope),
+        owner: String(values.owner),
+        position: Number(values.position ?? 0),
+        size: numberOrNull(values.size),
+        enabled_at: numberOrNull(values.enabled_at),
     }))
 }
 
@@ -168,7 +177,7 @@ export async function* dueRules(
             scope: scopeOf(values.scope),
             owner: String(values.owner),
             at: Number(values.at),
-            size: sizeOf(values.size),
+            size: numberOrNull(values.size),
         }))
     }
 }

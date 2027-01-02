@@ -190,6 +190,44 @@ test('a dispatch of many changes makes jobs of 50', async () => {
     )
 })
 
+describe('a rule and the time of an event', () => {
+    const change = {
+        id: 'c',
+        collection: 'stub/cards',
+        operation: 'create' as const,
+        snapshot: { title: 'a' },
+        changed: [],
+    }
+    const base = { triggerRef: 'stub:card-added', depth: 0, sourceRule: null }
+
+    async function runsWith(enabled_at: number | null, at?: number) {
+        const rule = { ...RULE, enabled_at }
+        const { dispatch, db, server, create } = await prepare({}, { id: 'c' }, [rule])
+        await dispatch({ ...base, ...eventsIn([change]), at }, 1, db, server)
+        return create.mock.calls.length
+    }
+
+    test.each([
+        { name: 'an older rule runs', enabledAt: 999, at: 1_000, runs: 1 },
+        { name: 'a rule of the same time runs', enabledAt: 1_000, at: 1_000, runs: 1 },
+        { name: 'a younger rule does not', enabledAt: 1_001, at: 1_000, runs: 0 },
+        { name: 'a rule with no time runs', enabledAt: null, at: 1_000, runs: 1 },
+        { name: 'an event with no time is for each rule', enabledAt: 1_001, runs: 1 },
+    ])('$name', async ({ enabledAt, at, runs }) => {
+        expect(await runsWith(enabledAt, at)).toBe(runs)
+    })
+
+    test('each next job has the time of the event', async () => {
+        const { dispatch, db, server } = await prepare({}, { id: 'c' })
+        const changes = Array.from({ length: 60 }, (_, index) => ({ ...change, id: `c${index}` }))
+        await dispatch({ ...base, ...eventsIn(changes), at: 1_000 }, 1, db, server)
+        expect(vi.mocked(server.jobs.enqueue).mock.calls).toMatchObject([
+            ['automation-dispatch', { at: 1_000 }],
+            ['automation-dispatch', { at: 1_000 }],
+        ])
+    })
+})
+
 describe('a dispatch with no more time', () => {
     const changes = ['c0', 'c1', 'c2', 'c3', 'c4'].map(id => ({
         id,
