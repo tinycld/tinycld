@@ -299,6 +299,14 @@ export const steps = [
     ['imports of configs and specs', () => withTypes(types, proveTestingImports)],
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
+    [
+        'browser code in the native app',
+        () =>
+            run(process.execPath, [
+                'scripts/native-globals.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
     ['SQL text of the reports', () => run(process.execPath, ['scripts/sql-text.mjs'])],
     [
         'comments of the e2e specs',

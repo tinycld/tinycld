@@ -34,6 +34,19 @@ Typical cases for `shared/`:
 - The data of the seed that the app also uses.
 - A zod schema that a form and a function use.
 
+## Browser code
+
+The iOS and Android app runs the client code, and it has no DOM. It has classes with the names `Element` and `HTMLElement`, so `typeof` and `instanceof` checks do not protect a DOM call: `element.addEventListener` then stops the screen. `scripts/native-globals.mjs` of `check` finds the globals and the DOM methods that the phone does not have, in each file that the native bundle holds. Write browser code in one of these forms:
+
+1. A `.web.ts` file with a `.native.ts` file beside it that has the same exports. Use it for a whole module.
+2. A `Platform.OS === 'web'` branch. Use it for some lines of code that both apps use. The check also knows `if (Platform.OS !== 'web') return`, a `const` with such a value, `&&`, `||`, `? :` and `Platform.select`. It reads one function and the blocks around it, not the callers. So a function that only web code calls also has the line.
+
+- A `typeof` check alone is not a guard.
+- `Platform.OS === 'web'` stays permitted, because it is exact: the value is `ios` or `android` on a phone.
+- The check finds a method by the TypeScript type of its object. So a DOM object with a type of your own, or `any`, is not found. Keep the DOM types of `lib.dom`.
+- It does not find a write to a property, such as `element.style.color = …`.
+- Globals that the phone has, such as `fetch`, `URL`, `WebSocket` and timers, are in `NATIVE_GLOBALS` of the script, with the source of each. Add a name only with its source in React Native, Hermes or One.
+
 ## The first steps of a package lane
 
 1. Make the empty package and its CI the first PR. Copy `docs/v1/feature-ci.yml` to `.github/workflows/ci.yml` of the feature repo, and set its values:
