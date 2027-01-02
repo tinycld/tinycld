@@ -76,10 +76,55 @@ test('asks for a new address when the source has `renewUrl`, also with nobody si
     await withPreviewFile({ ...shared, renewUrl }, {}, textOf)
     await withPreviewFile(shared, {}, textOf)
     expect(asked).toEqual(['https://widgets.test/new', ADDRESS])
-    const gone = { ...shared, renewUrl: async () => null }
+})
+
+test('uses `url` when `renewUrl` gives no address, and fails with no `url`', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+        asked.push(url)
+        return new Response('abc')
+    })
+    const renewUrl = async () => null
+    await withPreviewFile({ ...shared, renewUrl }, {}, textOf)
+    expect(asked).toEqual([ADDRESS])
+    const gone = { ...shared, url: undefined, renewUrl }
     expect((await errorOf(withPreviewFile(gone, {}, textOf))).message).toBe(
         'This file is not available.'
     )
+})
+
+test('asks for no address after an abort before the start', async () => {
+    const renewUrl = vi.fn(async () => ADDRESS)
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const use = vi.fn()
+    const signal = AbortSignal.abort()
+    const work = withPreviewFile({ ...shared, renewUrl }, { signal }, use)
+    expect(await errorOf(work)).toBe(signal.reason)
+    for (const call of [renewUrl, fetch, use]) expect(call).not.toHaveBeenCalled()
+})
+
+test('rejects at once at an abort while it waits for the address', async () => {
+    const controller = new AbortController()
+    const renewUrl = () => {
+        setTimeout(() => controller.abort())
+        return new Promise<never>(() => {})
+    }
+    const options = { signal: controller.signal }
+    const work = withPreviewFile({ ...shared, renewUrl }, options, vi.fn())
+    expect(await errorOf(work)).toBe(controller.signal.reason)
+})
+
+test('ends with the session, and tells `use` with its signal', async () => {
+    vi.stubGlobal('fetch', async () => new Response('abc'))
+    const session = currentSession()
+    let cut: AbortSignal | undefined
+    const work = withPreviewFile(shared, {}, async (_, signal) => {
+        cut = signal
+        if (session) await signOutOf(session.auth)
+    })
+    expect(await errorOf(work)).toMatchObject({ code: 'other_user' })
+    expect(cut?.aborted).toBe(true)
 })
 
 test('asks for a sign-in for a stored file with nobody signed in', async () => {

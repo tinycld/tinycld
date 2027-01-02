@@ -19,7 +19,7 @@ import { withPreviewFile } from '@tinycld/core/client/file-viewer/with-preview-f
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { ServerUnreachableError } from '@tinycld/core/client/lib/server-fetch'
 import { setActiveServer } from '@tinycld/core/client/lib/servers'
-import { currentSession } from '@tinycld/core/client/lib/session'
+import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
 import { filesOf } from '@tinycld/core/client/lib/upload-file'
 import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
 import { type FileServer, startFileServer } from '@tinycld/core/server/internal/test-files'
@@ -206,21 +206,39 @@ test('asks for the address again for each part', async () => {
     expect(paths).toEqual([...part, ...part, ...part])
 })
 
-async function deletesAfterAbort(abortAt: 'download' | 'use'): Promise<void> {
+test('deletes the file after an abort in the download, and does not use it', async () => {
     const controller = new AbortController()
-    vi.stubGlobal('fetch', async () => {
-        if (abortAt === 'download') controller.abort()
+    // As the real one: only its signal stops a request
+    vi.stubGlobal('fetch', async (_url: string, { signal }: RequestInit) => {
+        controller.abort()
+        signal?.throwIfAborted()
         return new Response('abc')
     })
+    const use = vi.fn()
+    const work = withPreviewFile(shared, { signal: controller.signal }, use)
+    expect(await errorOf(work)).toBe(controller.signal.reason)
+    expect(use).not.toHaveBeenCalled()
+    expect(folders()).toEqual([])
+})
+
+test('deletes the file after an abort in the upload, with the error of uploadFile', async () => {
+    const controller = new AbortController()
+    vi.stubGlobal('fetch', async () => new Response('abc'))
     const work = withPreviewFile(shared, { signal: controller.signal }, async file => {
         controller.abort()
         await files().uploadFile(file, { signal: controller.signal })
     })
     expect(await errorOf(work)).toBe(controller.signal.reason)
-    await vi.waitFor(() => expect(folders()).toEqual([]))
-}
+    expect(folders()).toEqual([])
+})
 
-test.each(['download', 'use'] as const)(
-    'deletes the file after an abort in the %s, with the error of an abort of uploadFile',
-    deletesAfterAbort
-)
+test('deletes the file at the end of the session', async () => {
+    vi.stubGlobal('fetch', async () => new Response('abc'))
+    const session = currentSession()
+    const work = withPreviewFile(shared, {}, async () => {
+        expect(folders()).toHaveLength(1)
+        if (session) await signOutOf(session.auth)
+    })
+    expect(await errorOf(work)).toMatchObject({ code: 'other_user' })
+    expect(folders()).toEqual([])
+})

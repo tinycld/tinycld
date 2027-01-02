@@ -7,6 +7,7 @@ import { withLoadedFile } from '@tinycld/core/client/internal/lib/device-file'
 import { NOT_AVAILABLE } from '@tinycld/core/client/internal/lib/download-answer'
 import { whileOpen } from '@tinycld/core/client/internal/lib/while-open'
 import { currentDb } from '@tinycld/core/client/lib/data'
+import { untilAborted } from '@tinycld/core/client/lib/server-fetch'
 import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
 import { UserError } from '@tinycld/core/client/lib/user-error'
 
@@ -32,22 +33,19 @@ export function withPreviewFile<T>(
 ): Promise<T> {
     const { displayName, mimeType } = source
     const names = { name: displayName, diskName: nameOnDisk(displayName, mimeType), type: mimeType }
-    return whileOpen(currentDb(), signal, cut =>
-        withLoadedFile(
-            () => addressOf(source),
-            names,
-            cut,
-            file => use(file, cut)
-        )
-    )
+    return whileOpen(currentDb(), signal, cut => {
+        // After an abort, nothing asks for an address: `renewUrl` can count a download
+        const address = () =>
+            cut.aborted ? Promise.reject(cut.reason) : untilAborted(addressOf(source), cut)
+        return withLoadedFile(address, names, cut, file => use(file, cut))
+    })
 }
 
 /** An address can end after some time, so it is asked for again for each part. */
 async function addressOf({ url, renewUrl, fileId }: FilePreviewSource): Promise<string> {
-    if (renewUrl) {
-        const next = await renewUrl()
-        if (next === null) throw new UserError(NOT_AVAILABLE)
-        return next
-    }
-    return url ?? signedAddress(fileId, 'Sign in to use this file.')
+    if (renewUrl === undefined) return url ?? signedAddress(fileId, 'Sign in to use this file.')
+    // One failed renewal does not say that the file is gone: the server says that for `url`
+    const address = (await renewUrl()) ?? url
+    if (address === undefined) throw new UserError(NOT_AVAILABLE)
+    return address
 }
