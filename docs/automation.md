@@ -456,7 +456,12 @@ notification in the app, and no push.
 
 ## An event that is slow
 
-One job starts the rules for an event. It has five attempts, in about 150 s.
+One job starts the rules for an event. It tries the rules in four attempts, and
+the fifth one ends what they could not do, about 150 s after the first one. The
+job has eight attempts: the last three only do the fifth one again, after a stop
+of the server or a failed write in it. So a stop in that time loses no rule. When
+the writes fail each time, the job ends after about 20 minutes, and only the log
+says it.
 
 **No job reads a record whose texts are too long for its memory**
 (`MAX_ROW_READ` in `memory-cost.ts`), or that has more than 4 MiB for another
@@ -479,7 +484,7 @@ still fill the memory, and ends the attempts as below.
   job gets a job of its own. This needs one record for which `accepts` and
   `owners` work. If they fail for each record that the attempts ask for, these
   records end. The other records of the job get one more job, one time only.
-- **The last attempt evaluates no rule.** It starts the rules that come next.
+- **The fifth attempt evaluates no rule.** It starts the rules that come next.
   The rule at which the attempts ended gets an error in its history:
   - "The server could not run this rule for this item. The item can be too large.
     This does not count as a failure of the rule." The evaluation of the rule

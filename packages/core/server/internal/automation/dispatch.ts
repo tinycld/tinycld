@@ -2,8 +2,9 @@
 //
 // The first attempt takes all the changes of the job. After a failure, each change gets a job of its own, so a change that
 // fails holds back no other one. But this needs one change for which the functions of the package work: when they fail
-// for each change, the job stays one job. The last attempt does no work that can fail again: it only makes jobs for the
-// rest and for the error in the history.
+// for each change, the job stays one job. The attempt `ENDING_ATTEMPT` does no work that can fail again: it only makes
+// jobs for the rest and for the error in the history. The job has more attempts than that. They do the same again, with
+// the same keys, so a stop of the server or a failed write in one of them loses no rule and makes none two times.
 
 import type { Address, Db, Tx } from 'ferrobase:server'
 import {
@@ -78,9 +79,12 @@ import { LARGEST_SIZE, sizeOf } from '@tinycld/core/shared/internal/lib/automati
 import type { RecordTriggerDef } from '@tinycld/core/shared/lib/automation/types'
 
 const MAX_CHANGES = 50
-export const DISPATCH_ATTEMPTS = 5
+/** From this attempt on, the job only ends the part that it could not do. */
+const ENDING_ATTEMPT = 5
+/** The server counts an attempt that a stop cut, so the end needs spare ones. */
+export const DISPATCH_ATTEMPTS = ENDING_ATTEMPT + 3
 /** The last attempt that evaluates rules. It takes one run, so an error of it is of one rule. */
-const LAST_TRY = DISPATCH_ATTEMPTS - 1
+const LAST_TRY = ENDING_ATTEMPT - 1
 /**
  * Less than the 1 s of CPU time of a transaction, because the time of the next one can differ. This code can only measure
  * the time of the clock, which is never less.
@@ -707,7 +711,7 @@ async function dispatchAgain(
     const index = taken
     const change = changes[index]
     if (change === undefined) return
-    if (attempt < DISPATCH_ATTEMPTS) {
+    if (attempt < ENDING_ATTEMPT) {
         await dispatchChange(change, index, given, db, server, () => keepOnly(index))
         return
     }
@@ -770,7 +774,7 @@ export async function dispatch(
                 waitingRuns: changes.flatMap(({ cut }) => cut?.runIds ?? []),
                 ...kindOfError(error),
             })
-        } else {
+        } else if (attempt < ENDING_ATTEMPT) {
             // The end of the memory never comes here, so the next jobs stay smaller then (`tooManyOf`). Without this
             // write they only stay smaller too
             await storeAnswer(db, errorKey(attempt), true).catch(() => {})
