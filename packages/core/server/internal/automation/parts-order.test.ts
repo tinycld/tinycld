@@ -4,6 +4,7 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { newId, type Row } from '@ferrobase/client'
 import { type Client, insert, rows, update } from '@tinycld/core/server/internal/schema-client'
@@ -83,17 +84,21 @@ provideAutomation(
 `
 
 // In the code of core: it makes each write of the run of one rule fail, as a full disk does. With `slow`, the write of
-// the end that the last attempt of a step makes stays open first, so that the server can stop in it
+// the end that the sixth attempt of a step makes stays open first, so that the server can stop in it. With `create`, a
+// run with actions cannot be made, so the part of its rule fails in each try
 const PROBE = `
-import { hooks, kv, rpc } from 'ferrobase:server'
+import { hooks, kv, log, rpc } from 'ferrobase:server'
 
 const NOT_FINISHED = 'The server could not finish this run.'
 
 hooks.beforeCommit('core/rule_runs', async ({ changes }) => {
     for (const { old, record } of changes) {
-        if (!old || !record) continue
+        if (!record) continue
         const mode = await kv.get('probe-break:' + record.rule)
         if (mode === null) continue
+        const isRefused = old ? mode !== 'create' : mode === 'create' && record.run_plan !== null
+        if (!isRefused) continue
+        log.warn('probe.refused', 'probe refused a write of a run')
         const isEnd = String(record.error).startsWith(NOT_FINISHED)
         if (isEnd && mode === 'slow') await new Promise(resolve => setTimeout(resolve, 1_000))
         throw new Error('the disk is full')
@@ -118,8 +123,8 @@ let data: string
 let server: Awaited<ReturnType<typeof serve>>
 let admin: Client
 
-// With the short delay, the five attempts before the last one take 3 s
-const start = () => serve({ app, prebuilt, data, retryBaseMs: 200 })
+// With the short delay, the five attempts before the ending one take 6 s
+const start = (retryBaseMs = 200) => serve({ app, prebuilt, data, retryBaseMs })
 
 beforeAll(async () => {
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
@@ -149,16 +154,16 @@ afterAll(async () => {
 const write = (ops: Parameters<Client['connection']['write']>[0]) =>
     admin.connection.write(ops, { jsonFields: new Set(['conditions', 'actions']) })
 
-/** Rules whose tail of the first job sets `first`, and whose one rule of the next job sets `last`. */
-async function makeRules(item: string, tail: readonly string[]) {
-    const ids = Array.from({ length: RULES }, () => newId())
+/** Rules whose tail of the first job sets `first`, and whose last rule, of the next job, sets `last`. */
+async function makeRules(item: string, tail: readonly string[], count = RULES) {
+    const ids = Array.from({ length: count }, () => newId())
     const set = (title: string) => ({ ref: 'widgets:set', params: { item, title } })
     const actionsOf = (index: number) => {
         if (index === 0) return [{ ref: 'widgets:hold', params: { item } }]
         if (index === TAIL) {
             return [set('first'), ...tail.map(ref => ({ ref, params: {} }))]
         }
-        return index === RULES - 1 ? [set('last')] : [{ ref: 'widgets:noop', params: {} }]
+        return index === count - 1 ? [set('last')] : [{ ref: 'widgets:noop', params: {} }]
     }
     await write(
         ids.map((id, index) => ({
@@ -283,17 +288,18 @@ async function expectEndOfTail(item: string, ids: readonly string[]) {
     expect(tail?.error).toContain('The server could not finish this run.')
 }
 
-// The last attempt of the step does not run again, and only the guard job can end the run
-test('the next job runs when the server stops in the last attempt of a step', async () => {
+// The stop is in the write of the end, in the sixth attempt
+test('the next job runs when the server stops while a step writes the end of its run', async () => {
     const { item, ids, repair } = await breakTail('slow')
     await server.stop('SIGKILL')
-    server = await start()
+    // The next attempt starts at once, and can come before the repair. The one after it then comes soon
+    server = await start(20)
     admin = await server.connect(admin.id)
     await repair()
     await expectEndOfTail(item, ids)
 })
 
-test('the next job runs when the write of the end fails in the last attempt of a step', async () => {
+test('the next job runs when the write of the end of a step fails', async () => {
     const { item, ids, repair } = await breakTail('all')
     await repair()
     await expectEndOfTail(item, ids)
@@ -309,4 +315,80 @@ test('after a restart of the server in the middle, each run ends one time', asyn
         titles: ['first', 'last'],
         title: 'last',
     })
+})
+
+/**
+ * For a stopped server: leaves the one job `name` as a stop in its attempt `attempt` leaves it, which is running, with
+ * this count. No function of the server brings a job to a given attempt in the time of a test, and a stop cannot be
+ * aimed at one, so this writes the row of the job.
+ */
+function cutInAttempt(name: string, attempt: number) {
+    const database = new DatabaseSync(join(data, 'db/data.sqlite'))
+    try {
+        const cut = database.prepare(
+            `UPDATE _jobs SET state = 'running', attempts = ? WHERE name = ? AND state IN ('waiting', 'running')`
+        )
+        expect(cut.run(attempt, name).changes).toBe(1)
+    } finally {
+        database.close()
+    }
+}
+
+const refusals = (from: number) =>
+    server
+        .log()
+        .slice(from)
+        .filter(line => line.includes('probe refused a write of a run'))
+
+async function restartAfterCut(name: string, attempt: number) {
+    await server.stop('SIGKILL')
+    cutInAttempt(name, attempt)
+    server = await start()
+    admin = await server.connect(admin.id)
+}
+
+// The first job of the event takes 100 rules. The run of the first rule of the next job cannot be made
+test('no rule is lost when the server stops in the fifth attempt of a dispatch job', async () => {
+    const item = newId()
+    await insert(admin, 'widgets/items', { id: item, title: 'new' })
+    const ids = await makeRules(item, [], RULES + 1)
+    const bad = ids[RULES - 1] ?? ''
+    await admin.connection.call('core.probeBreak', { rule: bad, mode: 'create' })
+    const from = server.log().length
+    await insert(admin, 'widgets/boxes', { id: newId(), title: 'a box', owner: admin.id })
+    await untilPasses(() => {
+        expect(refusals(from)).toHaveLength(4)
+    })
+    await restartAfterCut('automation-dispatch', 5)
+
+    await untilPasses(async () => {
+        expect((await runsOf(ids)).filter(runs => runs.length === 1)).toHaveLength(ids.length)
+    })
+    const [ofBad] = (await runsOf(ids))[RULES - 1] ?? []
+    expect(ofBad?.error).toContain('The server was too slow to run this rule.')
+    expect(await finish(item, ids)).toEqual({
+        runs: ids.map(() => 1),
+        titles: ['first', 'last'],
+        title: 'last',
+    })
+})
+
+// The sixth attempt is the first one that only ends the run
+test('the next job runs when the server stops in the sixth attempt of a step, before its end', async () => {
+    // With the long delay, no attempt comes between the repair and the stop
+    await server.stop()
+    server = await start(5_000)
+    admin = await server.connect(admin.id)
+    const { item, ids } = await fire([])
+    const rule = ids[TAIL] ?? ''
+    await admin.connection.call('core.probeBreak', { rule, mode: 'all' })
+    const from = server.log().length
+    await insert(admin, 'widgets/releases', { id: newId(), item })
+    await untilPasses(() => {
+        expect(refusals(from).length).toBeGreaterThan(0)
+    })
+    await admin.connection.call('core.probeBreak', { rule, mode: null })
+    await restartAfterCut('automation-step', 6)
+
+    await expectEndOfTail(item, ids)
 })

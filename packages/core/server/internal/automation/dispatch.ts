@@ -119,6 +119,7 @@ const OWNERS_KEY = 'owners-are-known'
 /** Its answer is the key in `kv` where the last try writes at which rule it is. */
 const TRIED_KEY = 'rule-of-last-try'
 const GIVE_UP_KEY = 'give-up-the-event'
+const ERROR_KEY = 'error-of-the-end'
 /** With its answer, the attempt ended with an error that this code saw, such as that of a slow write. */
 const errorKey = (attempt: number) => `error-of-attempt-${attempt}`
 /** The longest that `kv` keeps a value: the server can be off for days before the next attempt. */
@@ -128,7 +129,7 @@ const TRIED_TTL = 30 * 24 * 60 * 60 * 1000
 interface Tried {
     ruleId: string
     step: 'evaluates' | 'reads' | 'writes' | 'done'
-    /** The `sizeOf` of the record. The last attempt does not read the record, which can be too large for it. */
+    /** The `sizeOf` of the record. The ending attempts do not read the record, which can be too large for them. */
     recordSize: number
 }
 
@@ -175,7 +176,7 @@ const usedTimeOf = ({ after, cut }: EventChange, place: Place) =>
         ? (cut?.usedTime ?? 0)
         : 0
 
-/** Gives the function that keeps, for the last attempt, at which rule the last try is. */
+/** Gives the function that keeps, for the ending attempts, at which rule the last try is. */
 async function noteOf({ record }: Subject, db: Db, { kv }: EngineServer) {
     const key = await storeAnswer(db, TRIED_KEY, `automation.tried:${crypto.randomUUID()}`)
     const recordSize = sizeOf(record)
@@ -318,7 +319,7 @@ async function subjectOf(
             ofPerson: { folded: new Map() },
         }
     } catch (error) {
-        // The last attempt does not have the error
+        // The attempts after it do not have the error
         if (attempt === LAST_TRY) {
             server.log.error('automation.dispatch', 'nothing says for whom an event is', {
                 ...ids,
@@ -528,7 +529,7 @@ function errorOf({ size }: RuleHead, tried: Tried | null): FailedEventPayload['e
 }
 
 /**
- * The last attempt for a change whose owners are known. It calls no function of a package and writes no run, because one
+ * The end of the tries for a change whose owners are known. It calls no function of a package and writes no run, because one
  * of these ended each attempt before it. In one transaction, which has no hook, it makes the jobs for the rest, for the
  * runs that wait and for the error.
  */
@@ -544,12 +545,21 @@ async function giveUp(
         remaining.length > 0 ? await giveUpRule(remaining, change, db, server) : { next: {} }
     const { id, collection, operation, changed, cutFields } = change
     if (failed !== undefined) {
-        server.log.error('automation.dispatch', 'the rules of an event could not start', {
-            trigger: trigger.ref,
-            record: id,
-            nextRule: failed.ruleId,
-            waitingRules: remaining.reduce((sum, { rules }) => sum + rules.length, 0),
-        })
+        const ofRule: FailedEventPayload = {
+            ...failed,
+            triggerRef: trigger.ref,
+            change: { id, collection, operation, changed, ...(cutFields && { cutFields }) },
+            firedAt: Date.now(),
+        }
+        const write = () => server.jobs.enqueue(FAILED_EVENT_JOB, ofRule)
+        await writeError(db, write, () =>
+            server.log.error('automation.dispatch', 'the rules of an event could not start', {
+                trigger: trigger.ref,
+                record: id,
+                nextRule: failed.ruleId,
+                waitingRules: remaining.reduce((sum, { rules }) => sum + rules.length, 0),
+            })
+        )
     }
     const write = async () => {
         if (isAgain) {
@@ -557,20 +567,26 @@ async function giveUp(
             return
         }
         await goOn(nextOf(change, next, []), payload, server)
-        if (failed === undefined) return
-        const ofRule: FailedEventPayload = {
-            ...failed,
-            triggerRef: trigger.ref,
-            change: { id, collection, operation, changed, ...(cutFields && { cutFields }) },
-            firedAt: Date.now(),
-        }
-        await server.jobs.enqueue(FAILED_EVENT_JOB, ofRule)
     }
     await db.transaction(write, { key: GIVE_UP_KEY })
 }
 
 /**
- * The last attempt when no try got an answer of the package. The events that it was asked for end, and `others` get one
+ * Makes the job of the error in the history before the writes of the rest, and on its own: so the person hears of it also
+ * when these fail each time. `log` runs only for the attempt that made the job.
+ */
+async function writeError(db: Db, enqueue: () => Promise<unknown>, log: () => void) {
+    let isNew = false
+    const write = async () => {
+        await enqueue()
+        isNew = true
+    }
+    await db.transaction(write, { key: ERROR_KEY })
+    if (isNew) log()
+}
+
+/**
+ * The end of the tries when no try got an answer of the package. The events that it was asked for end, and `others` get one
  * more job.
  */
 async function giveUpEvents(
@@ -580,12 +596,6 @@ async function giveUpEvents(
     db: Db,
     server: EngineServer
 ) {
-    server.log.error('automation.dispatch', 'the rules of some events could not start', {
-        trigger: trigger.ref,
-        records: changes.map(({ id }) => id),
-        organizationRules: counts.org,
-        personalRules: counts.personal,
-    })
     const { triggerRef, sourceRule, facts } = payload
     const broken: BrokenTriggerPayload = {
         triggerRef,
@@ -594,11 +604,19 @@ async function giveUpEvents(
         changes: rowsText(changes, facts),
         firedAt: Date.now(),
     }
+    const writeBroken = () => server.jobs.enqueue(BROKEN_TRIGGER_JOB, broken)
+    await writeError(db, writeBroken, () =>
+        server.log.error('automation.dispatch', 'the rules of some events could not start', {
+            trigger: trigger.ref,
+            records: changes.map(({ id }) => id),
+            organizationRules: counts.org,
+            personalRules: counts.personal,
+        })
+    )
     const write = async () => {
         for (const change of changes) {
             await goOn(nextOf(change, {}, []), payload, server)
         }
-        await server.jobs.enqueue(BROKEN_TRIGGER_JOB, broken)
         const second: DispatchPayload = { ...payload, isSecond: true }
         if (others.length > 0) await enqueueChanges(others, second, server.jobs)
     }
@@ -616,14 +634,18 @@ async function split(
     }
 }
 
-/** With no rule or no trigger any more, only the runs that wait for the other rules of a person remain. */
+/**
+ * With no rule or no trigger any more, only the runs that wait for the other rules of a person remain. They start under the
+ * key of the runs of their change, and not after the end of the tries: so no other attempt starts them again, and none
+ * runs rules for the change after their start. A job with such runs has one change.
+ */
 async function startWaiting(changes: readonly EventChange[], db: Db, server: EngineServer) {
-    const waiting = changes.filter(({ cut }) => cut !== undefined && cut.runIds.length > 0)
-    if (waiting.length === 0) return
-    const start = async () => {
-        for (const { cut, prior } of waiting) await startChain(cut?.runIds ?? [], { prior }, server)
+    const waiting = [...changes.entries()].filter(([, { cut }]) => (cut?.runIds.length ?? 0) > 0)
+    if (waiting.length === 0 || (await storedAnswer(db, GIVE_UP_KEY)) !== null) return
+    for (const [index, { cut, prior }] of waiting) {
+        const start = () => startChain(cut?.runIds ?? [], { prior }, server)
+        await db.transaction(start, { key: runsKey(index) })
     }
-    await db.transaction(start, { key: 'start-the-waiting-runs' })
 }
 
 /**

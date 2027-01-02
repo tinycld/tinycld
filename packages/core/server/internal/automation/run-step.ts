@@ -28,7 +28,6 @@ import {
     type Run,
     type RunPlan,
     resultsOf,
-    STEP_GUARD_JOB,
     STEP_JOB,
     type StepPayload,
     visibleRecord,
@@ -37,8 +36,13 @@ import type { RuleActionItem } from '@tinycld/core/shared/internal/lib/automatio
 
 /** The attempt that does not run the action again. The run goes on with its next action. */
 const LAST_OF_ACTION = 5
-/** One more, for a run that no attempt could go on with: it ends the run before it reads anything that can be large. */
-export const STEP_ATTEMPTS = LAST_OF_ACTION + 1
+/**
+ * From this attempt on, the job only ends a run that no attempt could go on with, before it reads anything that can be
+ * large. It does so with the same keys each time.
+ */
+const ENDING_ATTEMPT = LAST_OF_ACTION + 1
+/** The server counts an attempt that a stop cut, so the end needs spare ones. */
+export const STEP_ATTEMPTS = ENDING_ATTEMPT + 3
 // An action can do its work and then lose its result, so no text says that it was not done
 const NO_END = 'The action did not end. It is not known if it was done.'
 const NOT_FINISHED =
@@ -229,7 +233,7 @@ async function endUnread(
         const { failedRule } = await db.transaction(end, { key: `step-end-${runId}-${action}` })
         if (failedRule !== null) await countUnread(failedRule, { runId, action }, db, server)
     } catch (error) {
-        // No attempt comes after this one, so this line is all that says it, until `endLostRuns` ends the run
+        // Maybe no attempt comes after this one, so this line is all that says it, until `endLostRuns` ends the run
         logEnd()
         throw error
     }
@@ -283,30 +287,6 @@ function plannedStep(
     }
 }
 
-/**
- * No attempt comes after the last one, and the run and all that wait for it must get their end. So before all other work
- * the last attempt makes a job that does the same work with attempts of its own: a stop of the server or a failed write
- * does not take it away. It can run beside the last attempt: the writes of the two are in transactions, one after the
- * other, and the second one finds the run with its end.
- */
-async function startGuard(payload: StepPayload, runId: string, db: Db, server: EngineServer) {
-    const enqueue = async () => {
-        await server.jobs.enqueue(STEP_GUARD_JOB, payload)
-    }
-    try {
-        await db.transaction(enqueue, { key: `step-guard-${runId}-${payload.action}` })
-    } catch (error) {
-        // The attempt still does its work
-        server.log.error('automation.step', 'a run has no guard', { runId, error: String(error) })
-    }
-}
-
-/** The guard job of a step. */
-export async function guardStep(payload: StepPayload, db: Db, server: EngineServer) {
-    const [runId] = payload.runIds
-    if (runId !== undefined) await endUnread(payload, runId, db, server)
-}
-
 /** `attempt` is 1 for the first time that the job runs. */
 export async function runStep(
     payload: StepPayload,
@@ -316,10 +296,7 @@ export async function runStep(
 ): Promise<void> {
     const [runId] = payload.runIds
     if (runId === undefined) return
-    if (attempt >= STEP_ATTEMPTS) {
-        await startGuard(payload, runId, db, server)
-        return endUnread(payload, runId, db, server)
-    }
+    if (attempt >= ENDING_ATTEMPT) return endUnread(payload, runId, db, server)
     if (attempt < LAST_OF_ACTION) return tryStep(payload, runId, attempt, db, server)
     // A server that cannot write a mark still does the attempt, and still gives the job the error of the attempt
     const mark = (key: string) =>

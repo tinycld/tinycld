@@ -82,8 +82,18 @@ function fakeDb() {
     }
     // One at a time, as on the server
     let last: Promise<unknown> = Promise.resolve()
-    function transaction(run: (tx: unknown) => Promise<unknown>) {
-        const next = last.then(() => commit(run))
+    /** With a map, the answer of a commit stays for its key, as for the attempts of one job. */
+    let answers: Map<string, unknown> | undefined
+    function transaction(
+        run: (tx: unknown) => Promise<unknown>,
+        { key }: { key?: string } = {}
+    ) {
+        const next = last.then(async () => {
+            if (key !== undefined && answers?.has(key)) return answers.get(key)
+            const answer = await commit(run)
+            if (key !== undefined) answers?.set(key, answer)
+            return answer
+        })
         last = next.catch(() => {})
         return next
     }
@@ -110,6 +120,10 @@ function fakeDb() {
         db: { ...now, as: () => now, transaction } as unknown as Db,
         put: (name: string, row: Row) => void tableOf(tables, name).set(row.id, row),
         rows: (name: string) => [...tableOf(tables, name).values()],
+        /** From now on, the attempts are those of one job, with the answers of its transactions. */
+        keepAnswers: () => {
+            answers = new Map()
+        },
         /** With `after`, that many commits are good first. */
         refuseNextCommit: (after = 0) => {
             goodCommits = after
@@ -124,13 +138,16 @@ function fakeDb() {
 const APPLY_LABEL = { uid: 'a', ref: 'core:apply-label', params: { label: 'label' } }
 const NOTIFY = { uid: 'a', ref: 'core:notify', params: { title: 'Hello' } }
 
+/** The first attempt of a step job that only ends the run. */
+const ENDING = 6
+
 /** A run with one action. */
 async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) {
     // The list of the entries is of the module, and it closes at the first read
     vi.resetModules()
     const { addEntries } = await import('@tinycld/core/server/internal/automation/entries')
     const { notifyOwner } = await import('@tinycld/core/server/internal/automation/notify-owner')
-    const { guardStep, runStep, STEP_ATTEMPTS } = await import(
+    const { runStep, STEP_ATTEMPTS } = await import(
         '@tinycld/core/server/internal/automation/run-step'
     )
     const fake = fakeDb()
@@ -175,8 +192,7 @@ async function prepare(action: object = APPLY_LABEL, { hasNotify = true } = {}) 
     } as unknown as EngineServer
     const step = (attempt = 1, runIds = ['run']) =>
         runStep({ runIds, action: 0 }, attempt, fake.db, server)
-    const guard = (runIds = ['run']) => guardStep({ runIds, action: 0 }, fake.db, server)
-    return { ...fake, step, guard, server, attempts: STEP_ATTEMPTS }
+    return { ...fake, step, server, attempts: ENDING, most: STEP_ATTEMPTS }
 }
 
 test('a notification has the same key when its step runs again', async () => {
@@ -242,9 +258,6 @@ describe('a run that no attempt can go on with', () => {
     const NOT_FINISHED =
         'The server could not finish this run. It is not known if the last action was done.'
     const startsNext = ['automation-step', { runIds: ['next'], action: 0 }]
-    /** What the last attempt makes before all other work. */
-    const guardOf = (...runIds: string[]) => ['automation-step-guard', { runIds, action: 0 }]
-    const startsGuard = guardOf('run', 'next')
 
     // Each action of the run fails, so its end counts for the rule
     async function prepareRun(actions: object[]) {
@@ -272,7 +285,7 @@ describe('a run that no attempt can go on with', () => {
         expect(rows('core/rule_runs')).toMatchObject([
             { error: NOT_FINISHED, run_plan: null, finished_at: expect.any(Number) },
         ])
-        expect(enqueue.mock.calls).toEqual([startsGuard, startsNext])
+        expect(enqueue.mock.calls).toEqual([startsNext])
         // The server gave an error, so it is not the size of the rule
         expect(rows('core/rules')).toMatchObject([{ enabled: true }])
         expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
@@ -364,7 +377,7 @@ describe('a run that no attempt can go on with', () => {
         refuseUpdates(name => name === 'core/rules')
         await expect(step(attempts, ['run', 'next'])).rejects.toThrow('out of memory')
         expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED, run_plan: null }])
-        expect(enqueue.mock.calls).toEqual([startsGuard, startsNext])
+        expect(enqueue.mock.calls).toEqual([startsNext])
     })
 
     test('stays as it is when the step has its result', async () => {
@@ -374,7 +387,7 @@ describe('a run that no attempt can go on with', () => {
         enqueue.mockClear()
         await step(attempts, ['run', 'next'])
         expect(rows('core/rule_runs')).toEqual(before)
-        expect(enqueue.mock.calls).toEqual([startsGuard])
+        expect(enqueue).not.toHaveBeenCalled()
         expect(server.log.error).not.toHaveBeenCalled()
         // The server can be off for days before the last attempt
         expect(lives.get('step-done:run:0')).toBe(30 * 24 * 60 * 60 * 1000)
@@ -386,7 +399,7 @@ describe('a run that no attempt can go on with', () => {
         const before = rows('core/rule_runs')
         await step(attempts, ['run', 'next'])
         expect(rows('core/rule_runs')).toEqual(before)
-        expect(enqueue.mock.calls).toEqual([startsNext, startsGuard])
+        expect(enqueue.mock.calls).toEqual([startsNext])
         expect(server.log.error).not.toHaveBeenCalled()
         expect(lives.get('after-run:run')).toBe(30 * 24 * 60 * 60 * 1000)
     })
@@ -395,8 +408,7 @@ describe('a run that no attempt can go on with', () => {
         const { step, attempts, refuseUpdates, refuseNextCommit, server } = await prepareRun([
             NOTIFY,
         ])
-        // The first commit is that of the guard
-        if (what === 'commit') refuseNextCommit(1)
+        if (what === 'commit') refuseNextCommit()
         else refuseUpdates(() => true)
         await expect(step(attempts)).rejects.toThrow()
         expect(vi.mocked(server.log.error).mock.calls).toEqual([
@@ -404,49 +416,43 @@ describe('a run that no attempt can go on with', () => {
         ])
     })
 
-    test('has its end also when no guard can be made', async () => {
-        const { step, attempts, rows, enqueue, server } = await prepareRun([NOTIFY])
-        enqueue.mockRejectedValueOnce(new Error('the disk is full'))
-        await step(attempts, ['run', 'next'])
+    test('has its end also when the server stopped before it in the attempts before', async () => {
+        const { step, most, rows, enqueue } = await prepareRun([NOTIFY])
+        await step(most, ['run', 'next'])
         expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED }])
-        expect(enqueue.mock.calls).toEqual([startsGuard, startsNext])
-        expect(server.log.error).toHaveBeenCalledWith('automation.step', 'a run has no guard', {
-            runId: 'run',
-            error: 'Error: the disk is full',
-        })
+        expect(enqueue.mock.calls).toEqual([startsNext])
     })
 
-    test('gets nothing more from the guard after its last attempt', async () => {
-        const { step, guard, attempts, put, rows, enqueue, server } = await prepareRun([NOTIFY])
+    test('has one end and one failure when a later attempt does the end again', async () => {
+        const { step, attempts, put, rows, enqueue, server } = await prepareRun([NOTIFY])
         const [rule] = rows('core/rules')
         put('core/rules', { ...rule, id: 'rule', failed_runs: 5 })
         await server.kv.set(STARTED, true)
         await step(attempts, ['run', 'next'])
-        const before = [rows('core/rule_runs'), rows('core/rules')]
-        enqueue.mockClear()
-        vi.mocked(server.log.error).mockClear()
-        await guard(['run', 'next'])
-        expect([rows('core/rule_runs'), rows('core/rules')]).toEqual(before)
-        expect(enqueue).not.toHaveBeenCalled()
-        expect(server.log.error).not.toHaveBeenCalled()
-    })
-
-    test('has one end and one failure when the guard comes before the attempt', async () => {
-        const { step, guard, attempts, put, rows, enqueue, server } = await prepareRun([NOTIFY])
-        const [rule] = rows('core/rules')
-        put('core/rules', { ...rule, id: 'rule', failed_runs: 5 })
-        await server.kv.set(STARTED, true)
-        await guard(['run', 'next'])
-        await step(attempts, ['run', 'next'])
+        await step(attempts + 1, ['run', 'next'])
         expect(rows('core/rule_runs')).toMatchObject([{ error: NOT_FINISHED }])
         expect(rows('core/rules')).toMatchObject([{ failed_runs: 6 }])
-        expect(enqueue.mock.calls).toEqual([startsNext, startsGuard])
+        expect(enqueue.mock.calls).toEqual([startsNext])
+    })
+
+    test('counts its failure in a later attempt when the server stopped after its end', async () => {
+        const { step, attempts, rows, server, refuseNextCommit, keepAnswers } = await prepareRun([
+            NOTIFY,
+        ])
+        keepAnswers()
+        await server.kv.set(STARTED, true)
+        // The end is good, and the count after it is not
+        refuseNextCommit(1)
+        await expect(step(attempts)).rejects.toThrow('the disk is full')
+        expect(rows('core/rules')[0]?.failed_runs).toBeUndefined()
+        await step(attempts + 1)
+        expect(rows('core/rules')).toMatchObject([{ failed_runs: 1 }])
     })
 
     test('starts the next one when it went away with its rule', async () => {
         const { step, attempts, enqueue } = await prepareRun([NOTIFY])
         await step(attempts, ['gone', 'next'])
-        expect(enqueue.mock.calls).toEqual([guardOf('gone', 'next'), startsNext])
+        expect(enqueue.mock.calls).toEqual([startsNext])
     })
 })
 

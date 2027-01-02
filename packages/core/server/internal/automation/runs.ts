@@ -61,8 +61,6 @@ export interface StepPayload {
 }
 
 export const STEP_JOB = 'automation-step'
-/** Ends the run of a step whose last attempt gave no result. Its payload is that of the step. */
-export const STEP_GUARD_JOB = 'automation-step-guard'
 
 export const RULE_OFF = 'This rule was turned off before the run ended.'
 /** For a write that did not end in time. */

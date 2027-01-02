@@ -268,14 +268,14 @@ const versionOf = (values: Values | null, none: number) => Number(values?._versi
 /**
  * The stored marks of the records, by their ids. One read gives up to 1,000 marks: a read for each record takes longer
  * for a write of many records. But the marks of `users` stay for days, and the marks of other records with the same
- * start of the id can be more than the memory of a hook holds. So a caller that knows the version of the last write of
- * each record gives `lastVersionOf`: then, after some pages, each record is read by the key of that write.
+ * start of the id can be more than the memory of a hook holds. So a caller that knows which versions a mark of each
+ * record can have gives `versionsOf`, the newest first: then, after some pages, each record is read by these keys.
  */
 async function storedMarks<T extends Pick<Change, 'id'>>(
     collection: string,
     records: readonly T[],
     kv: EngineServer['kv'],
-    lastVersionOf?: (record: T) => number
+    versionsOf?: (record: T) => number[]
 ) {
     const start = marksStart(collection)
     const stored = new Map<string, { version: number; mark: Mark }[]>()
@@ -286,7 +286,7 @@ async function storedMarks<T extends Pick<Change, 'id'>>(
     }
     const prefix = start + commonStart(records)
     let after: string | null = null
-    const most = lastVersionOf === undefined ? Number.POSITIVE_INFINITY : MOST_SHARED_PAGES
+    const most = versionsOf === undefined ? Number.POSITIVE_INFINITY : MOST_SHARED_PAGES
     for (let pages = 0; pages < most; pages++) {
         const page: Awaited<ReturnType<typeof kv.list<Mark>>> = await kv.list<Mark>({
             prefix,
@@ -301,15 +301,30 @@ async function storedMarks<T extends Pick<Change, 'id'>>(
         after = page.cursor
     }
     stored.clear()
-    // The loop ends here only with `lastVersionOf`
+    // The loop ends here only with `versionsOf`
     await Promise.all(
         records.map(async record => {
-            const version = lastVersionOf?.(record) ?? 0
-            const mark = await kv.get<Mark>(`${start}${record.id}:${version}`)
-            if (mark !== null) add(record.id, version, mark)
+            for (const version of versionsOf?.(record) ?? []) {
+                const mark = await kv.get<Mark>(`${start}${record.id}:${version}`)
+                if (mark === null) continue
+                // One transaction is of one rule, so one mark is enough
+                add(record.id, version, mark)
+                return
+            }
         })
     )
     return stored
+}
+
+/** The most writes of one record in the transaction of a change that `marksOf` reads one by one. */
+const MOST_VERSIONS = 10
+
+/** The versions that the transaction of the change gave the record. A hook can write it again after a rule did. */
+function versionsOfChange({ old, record }: Pick<Change, 'old' | 'record'>) {
+    const from = versionOf(old, 0)
+    // A delete has the version after the last one of the record
+    const to = versionOf(record, from + 1)
+    return Array.from({ length: Math.min(to - from, MOST_VERSIONS) }, (_, index) => to - index)
 }
 
 /**
@@ -321,10 +336,7 @@ export async function marksOf(
     changes: readonly Omit<Change, 'operation'>[],
     kv: EngineServer['kv']
 ) {
-    // A delete has the version after the last one of the record
-    const stored = await storedMarks(collection, changes, kv, ({ old, record }) =>
-        versionOf(record, versionOf(old, 0) + 1)
-    )
+    const stored = await storedMarks(collection, changes, kv, versionsOfChange)
     const marks = new Map<string, Mark>()
     if (stored.size === 0) return marks
     for (const { id, old, record } of changes) {

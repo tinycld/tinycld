@@ -27,14 +27,17 @@ test('reads the mark of each record by its key when there are too many to list',
         'chain:widgets/items:gone:8',
         // An earlier write of the record
         'chain:widgets/items:late:2',
+        // A hook wrote the record again after the write of the rule
+        'chain:widgets/items:again:3',
     ])
     const changes = [
         { id: 'made', old: null, record: { _version: 1 } },
         { id: 'set', old: { _version: 4 }, record: { _version: 5 } },
         { id: 'gone', old: { _version: 7 }, record: null },
         { id: 'late', old: { _version: 2 }, record: { _version: 3 } },
+        { id: 'again', old: { _version: 2 }, record: { _version: 4 } },
     ]
     const marks = await marksOf('widgets/items', changes, kv as never)
-    expect([...marks.keys()].sort()).toEqual(['gone', 'made', 'set'])
+    expect([...marks.keys()].sort()).toEqual(['again', 'gone', 'made', 'set'])
     expect(kv.list.mock.calls.length).toBeLessThanOrEqual(2)
 })

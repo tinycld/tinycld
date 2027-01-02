@@ -251,7 +251,9 @@ describe('the time of the job', () => {
                 return work({ aggregate: async () => [{ values: { count: 0 } }], update: vi.fn() })
             },
         }
-        const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
+        // No chain waits
+        const list = async () => Object.assign([], { more: false, cursor: null })
+        const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() }, kv: { list } }
         await endLostRuns({ afterRule: 'q000' }, 1, ...([db, server] as unknown as [never, never]))
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
@@ -296,7 +298,10 @@ describe('a job that runs again', () => {
         }
         const server = {
             jobs: { enqueue: vi.fn() },
-            kv: { delete: vi.fn() },
+            kv: {
+                delete: vi.fn(),
+                list: async () => Object.assign([], { more: false, cursor: null }),
+            },
             log: { error: vi.fn() },
         }
         const run = () =>
@@ -334,7 +339,7 @@ describe('an error of the job of each day', () => {
      * Two pages of rules. The first rule has `total` open runs, and the last one has one. A transaction ends `fits` runs
      * at most, and never the run `bad`. `each` is its time.
      */
-    function fake({ total = 1, fits = 1000, bad = '', each = 0 }) {
+    function fake({ total = 1, fits = 1000, bad = '', each = 0, gone = false }) {
         let now = 0
         vi.spyOn(Date, 'now').mockImplementation(() => now)
         const nameOf = (index: number) => `r${String(index).padStart(3, '0')}`
@@ -359,6 +364,8 @@ describe('an error of the job of each day', () => {
                         if (groupBy === undefined) return [{ values: { count: found.length } }]
                         return found.map(([id], index) => ({ group: [index, id] }))
                     },
+                    // The run of a deleted rule is not there
+                    get: async () => (gone ? null : { finished_at: 1 }),
                     async update(_collection: string, id: string) {
                         written.push(id)
                         if (id === bad || written.length > fits) throw new Error('too slow')
@@ -378,6 +385,33 @@ describe('an error of the job of each day', () => {
             endLostRuns(payload, attempt, ...([db, server] as unknown as [never, never]))
         return { run, ended, enqueued, log, open, kv }
     }
+
+    // The chain waits for one whose last run is gone with its rule, and whose run before it has no end yet
+    test('starts a waiting chain only after it ended the lost runs', async () => {
+        const { run, ended, kv } = fake({ total: 3, gone: true })
+        const stored = new Map<string, unknown>([
+            // Older than a lost run
+            ['open-chain:gone', -31 * 24 * 60 * 60 * 1000],
+            ['next-chain:gone', ['waits']],
+        ])
+        Object.assign(kv, {
+            get: async (key: string) => stored.get(key) ?? null,
+            delete: async (key: string) => stored.delete(key),
+            list: async ({ prefix }: { prefix: string }) => {
+                const found = [...stored].filter(([key]) => key.startsWith(prefix))
+                const entries = found.map(([key, value]) => ({ key, value }))
+                return Object.assign(entries, { more: false, cursor: null })
+            },
+        })
+        /** How many runs had their end when the chain got its job. */
+        let endedAtStart: number | undefined
+        kv.set = vi.fn(async (key: string) => {
+            if (key === 'late-run:waits') endedAtStart = ended.length
+            return true
+        }) as never
+        await run({ isDaily: true })
+        expect(endedAtStart).toBe(4)
+    })
 
     // A job whose memory is full can end with no error that code can catch
     test.each([

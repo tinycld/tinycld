@@ -54,12 +54,10 @@ import {
     startRequested,
 } from '@tinycld/core/server/internal/automation/request-run'
 import {
-    guardStep,
     runStep,
     STEP_ATTEMPTS,
 } from '@tinycld/core/server/internal/automation/run-step'
 import {
-    STEP_GUARD_JOB,
     STEP_JOB,
     type StepPayload,
 } from '@tinycld/core/server/internal/automation/runs'
@@ -126,9 +124,6 @@ jobs.define<StepPayload>(
     ({ payload, job, db }) => runStep(payload, job.attempt, db, server),
     { attempts: STEP_ATTEMPTS }
 )
-jobs.define<StepPayload>(STEP_GUARD_JOB, ({ payload, db }) => guardStep(payload, db, server), {
-    attempts: STEP_ATTEMPTS,
-})
 
 jobs.define<NoticePayload>(NOTICE_JOB, ({ payload, db }) => runNotices(payload, db, server), {
     attempts: NOTICE_ATTEMPTS,

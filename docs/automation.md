@@ -459,9 +459,11 @@ notification in the app, and no push.
 One job starts the rules for an event. It tries the rules in four attempts, and
 the fifth one ends what they could not do, about 150 s after the first one. The
 job has eight attempts: the last three only do the fifth one again, after a stop
-of the server or a failed write in it. So a stop in that time loses no rule. When
-the writes fail each time, the job ends after about 20 minutes, and only the log
-says it.
+of the server or a failed write in it. So up to three stops in that time lose no
+rule. A fourth one, or writes that fail each time for about 20 minutes, end the
+job: the rules after its place do not run, and only a failed write is in the
+log. The error of the rule in the history is a write of its own, which the fifth
+attempt makes first.
 
 **No job reads a record whose texts are too long for its memory**
 (`MAX_ROW_READ` in `memory-cost.ts`), or that has more than 4 MiB for another
@@ -515,9 +517,10 @@ still fill the memory, and ends the attempts as below.
   - The owner and the admins of the organization get a notification of the type
     `automation_disabled`. It comes one time in a day at most for each trigger.
     It names the package and the trigger, and no record.
-- **A run whose last attempt ends with no result gets an error at once.** A
-  stop of the server or a failed write can do this. A second job, the guard,
-  has its own attempts and does the work of the last one.
+- **A run that no attempt can go on with gets an error.** The sixth attempt of
+  the job of an action ends the run. A stop of the server or a failed write can
+  cut it, so the job has three more attempts that do the same. After a stop the
+  next one starts at once. After a failed write it starts after some minutes.
 - **A run that no job can end gets an error after 30 days.** A job of each day
   does this. It does not count.
 

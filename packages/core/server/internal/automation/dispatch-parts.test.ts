@@ -1271,3 +1271,84 @@ describe('when the server stops', () => {
         expectEachOneTime(parts)
     })
 })
+
+// With no rule any more, a job starts only the runs that wait for it, and no other attempt may start them again
+describe('when the rules go away or come back between two attempts', () => {
+    const ids = idsOf(ofAda(30))
+
+    /** The first job wrote 25 runs, which wait for the job of the other five. */
+    async function withWaiting() {
+        const started = await start(ofAda(30))
+        started.world.fits = 25
+        await started.runJob()
+        const removeAll = () => started.world.rules.splice(0)
+        const firstPart = () => started.started().flat().slice(0, 25)
+        return { ...started, removeAll, firstPart }
+    }
+
+    test('the runs that wait start one time when the rules go away after the runs of the job', async () => {
+        const { world, runAll, started, removeAll, firstPart } = await withWaiting()
+        let isDone = false
+        world.stops = key => {
+            if (isDone || key !== 'runs-of-change-0') return
+            isDone = true
+            removeAll()
+            return 'after'
+        }
+        await runAll()
+        expect(firstPart()).toEqual(ids.slice(0, 25))
+        expect(started().flat()).toEqual(ids)
+    })
+
+    test('the runs that wait start one time when the rules go away after the end of the tries', async () => {
+        const { world, runAll, started, removeAll } = await withWaiting()
+        world.failing.add('ada-025')
+        let isDone = false
+        world.stops = key => {
+            if (isDone || key !== 'give-up-the-event') return
+            isDone = true
+            removeAll()
+            return 'after'
+        }
+        await runAll()
+        expect(isDone).toBe(true)
+        expect(started().flat()).toEqual(ids.slice(0, 25))
+    })
+
+    test('the runs that wait start one time when the rules come back after their start', async () => {
+        const { world, runAll, started, removeAll } = await withWaiting()
+        const rules = removeAll()
+        let isDone = false
+        world.stops = key => {
+            if (isDone || key === 'give-up-the-event') return
+            isDone = true
+            world.rules.push(...rules)
+            return 'after'
+        }
+        await runAll()
+        expect(isDone).toBe(true)
+        expect(started().flat()).toEqual(ids.slice(0, 25))
+    })
+})
+
+describe('when the writes of the end fail each time', () => {
+    test('the rule still has its error, and the log says it one time', async () => {
+        const { world, runJob, runAll, runs, log } = await start(ofAda(30))
+        world.fits = 25
+        await runJob()
+        world.failing.add('ada-025')
+        world.beforeTransaction = key => {
+            if (key === 'give-up-the-event') throw new Error('the disk is full')
+        }
+        expect(await runJob()).toBeNull()
+        // The job of the error of the rule
+        await runAll()
+        const lines = log.error.mock.calls.map(([, text]) => text)
+        expect(lines).toEqual([
+            'the rules of an event could not start',
+            'the rules of some events do not run',
+        ])
+        expect(runs).toHaveLength(26)
+        expect(runs.at(-1)).toMatchObject({ rule: 'ada-025', error: TOO_SLOW })
+    })
+})

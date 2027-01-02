@@ -1,8 +1,7 @@
 // Ends the runs that no job can end any more, once each day.
 //
-// The last attempt of a step job ends its run with an error, and a guard job does the same work when that attempt ends
-// with no result (`runStep`). When both are lost, as with a disk that stays full, the run and the runs that wait for it
-// would show no end for ever. The chain of a next part of the event (`chain-order.ts`) is not one of these runs: it
+// The ending attempts of a step job end its run with an error (`runStep`). When all of them are lost, as with a disk
+// that stays full, the run and the runs that wait for it would show no end for ever. The chain of a next part of the event (`chain-order.ts`) is not one of these runs: it
 // starts when the last run of the lost chain gets its end here.
 
 import type { Db } from 'ferrobase:server'
@@ -119,10 +118,7 @@ export async function endLostRuns(
 ) {
     const { jobs, log } = server
     const end = Date.now() + JOB_TIME
-    if (isDaily) {
-        await noteStart(WORK, db, server)
-        await sweepChains(db, server, Date.now() - LOST_AGE)
-    }
+    if (isDaily) await noteStart(WORK, db, server)
     let hasFailed = hadFailed
     let done = afterRule
     let left = [...leftBefore]
@@ -180,5 +176,7 @@ export async function endLostRuns(
         left = []
         if (Date.now() >= end) return void (await goOn())
     }
+    // After the lost runs have their end: else a chain can start before a run of the chain before it ends
+    await sweepChains(db, server, Date.now() - LOST_AGE)
     if (!hasFailed) await noteEnd(WORK, server)
 }
