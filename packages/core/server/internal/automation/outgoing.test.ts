@@ -1,4 +1,3 @@
-import { spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { once } from 'node:events'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -13,12 +12,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { type Connection, newId, type Row } from '@ferrobase/client'
+import { newId, type Row } from '@ferrobase/client'
 import { EMAILS, POSTS } from '@tinycld/core/server/internal/automation/limits'
 import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
 import { type Client, insert, remove, rows } from '@tinycld/core/server/internal/schema-client'
 import { addPage, makeScratchApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
-import { connectAs, untilPasses } from '@tinycld/core/server/internal/test-server'
+import { serve as serveData, untilPasses } from '@tinycld/core/server/internal/test-server'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 // `widgets` is a real package with a field that a member may not read. It gives its own objects through a global, to
@@ -397,65 +396,11 @@ function dataDirectory() {
 /** A test server sends no mail and loses its data at its end, so these tests use the server of a real installation. */
 async function serve(
     env: Record<string, string>,
-    {
-        data = dataDirectory(),
-        publicUrl = 'http://127.0.0.1',
-    }: { data?: string; publicUrl?: string } = {}
+    { data = dataDirectory(), publicUrl }: { data?: string; publicUrl?: string } = {}
 ) {
-    const at = ['--data', data, '--port', '0', '--public-url', publicUrl]
-    // Nothing moves the clock of this server, and a job that fails its first try on a busy machine would wait for 10 s
-    const retry = ['--job-retry-base-ms', '500']
-    const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...retry]
-    const child = spawn(app.binary, args, { env: { ...process.env, ...env } })
-    const closed = once(child, 'close')
-    const connections: Connection[] = []
-    const stop = async () => {
-        for (const connection of connections) connection.close()
-        child.kill('SIGTERM')
-        await closed
-    }
-    endings.push(stop)
-    const lines: string[] = []
-    createInterface({ input: child.stderr }).on('line', line => lines.push(line))
-    const url = await new Promise<string>((resolve, reject) => {
-        child.once('close', code => {
-            reject(new Error(`serve ended with ${code}\n${lines.slice(-50).join('\n')}`))
-        })
-        createInterface({ input: child.stdout }).on('line', line => {
-            const event = JSON.parse(line)
-            if (event.event === 'ready') resolve(event.url)
-        })
-    })
-
-    function auth(command: string[]) {
-        const { status, stdout, stderr } = spawnSync(
-            app.binary,
-            ['auth', ...command, '--data', data],
-            { encoding: 'utf8', input: 'correct horse battery staple' }
-        )
-        if (status !== 0) throw new Error(`${command.join(' ')}\n${stdout}\n${stderr}`)
-        return stdout.trim()
-    }
-
-    /** A client of a user that is there. */
-    async function connect(id: string): Promise<Client> {
-        const connection = await connectAs({ url }, { token: auth(['token', '--user', id]) })
-        connections.push(connection)
-        return { id, connection }
-    }
-
-    async function signIn(role = 'member', values: string[] = []) {
-        const id = newId()
-        const email = `${id.toLowerCase()}@example.test`
-        auth([
-            ...['create-user', '--id', id, '--email', email, '--role', role],
-            ...values,
-            '--password-stdin',
-        ])
-        return connect(id)
-    }
-
-    return { url, signIn, connect, stop, log: () => lines }
+    const server = await serveData({ app, prebuilt, data, env, publicUrl })
+    endings.push(server.stop)
+    return server
 }
 
 describe('on a server that reaches the test servers', () => {

@@ -126,7 +126,7 @@ test('`write` marks each record with the version that it gives', async () => {
     rows.set('old', { id: 'old', _version: 4 })
     rows.set('gone', { id: 'gone', _version: 7 })
     expect(await run()).toEqual({ ref: 'stub:act', status: 'ok' })
-    const mark = { ruleId: 'r', depth: 1 }
+    const mark = { ruleId: 'r', depth: 1, owner: 'u' }
     expect(set.mock.calls.map(([key, value]) => [key, value])).toEqual([
         ['chain:users:person:1', mark],
         ['chain:stub/cards:new:1', mark],

@@ -27,6 +27,7 @@ Some changes have the name of a person who did not make them in their own sessio
 - **with an API token:** a program made the change with a token of the person.
 - **by an administrator who worked as this person:** a person who manages the server made the change.
 - **in a session that an app started:** an app made the change in a session that it started for the person.
+- **by an automation rule:** an [automation rule](help://core:rules) made the change. It ran with the access of the person. The details show the id of the rule.
 
 Changes from before this version do not have these texts.
 
