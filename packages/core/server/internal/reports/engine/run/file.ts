@@ -1,7 +1,11 @@
 import { shortTurns } from '@tinycld/core/server/internal/new-turn'
-import type { GroupKey } from '@tinycld/core/server/internal/reports/engine/compile/expansion'
+import {
+    type GroupKey,
+    keyText,
+} from '@tinycld/core/server/internal/reports/engine/compile/expansion'
 import { withFacts } from '@tinycld/core/server/internal/reports/engine/compile/facts'
 import {
+    type CodesPlan,
     compilePage,
     LEAF,
     type LeafRows,
@@ -84,6 +88,9 @@ const MANY_GROUPS = 2000
 const WINDOW_ROWS = 600
 const WINDOW_ITEMS = 450
 const GROUP_ANSWER = 500
+/** The detail rows of the first window, before a row tells how long they are, and the most text of one answer after it. */
+const FIRST_WINDOW_ROWS = 100
+const WINDOW_TEXT = 1024 * 1024
 /** The most text of group rows that wait for the choice between the two ways. */
 const BUFFER_TEXT = 1024 * 1024
 /** The most child rows of one level in memory, and the most bytes of all levels. */
@@ -224,6 +231,7 @@ type Started = Awaited<ReturnType<typeof startRun>>
 
 class FileRun {
     readonly #batch: number
+    #windowRows = FIRST_WINDOW_ROWS
     readonly #answer: number
 
     constructor(
@@ -330,7 +338,12 @@ class FileRun {
         }
         const { plan, stream } = found
         const rows = new PackedRows(plan.currencies.length)
-        const isMany = stream.pending > this.manyGroups && stream.textRead < BUFFER_TEXT
+        // A stream gives the groups of one currency after those of another, in the order of SQL. The assembly takes the
+        // currencies in the order of their texts, which differs for a few unusual codes: then the groups are kept
+        const codes = stream.totals.map(row => keyText(groupKeyOf(row, 0, plan.currencies.length)))
+        const isInOrder = codes.every((code, i) => i === 0 || (codes[i - 1] ?? '') < code)
+        const isLong = stream.textRead >= BUFFER_TEXT
+        const isMany = stream.pending > this.manyGroups && !isLong && isInOrder
         // Groups with long texts are kept packed, and are refused when they do not fit
         if (!isMany) await stream.drain(row => rows.push(row))
         for (const total of stream.totals) rows.push(total)
@@ -458,7 +471,11 @@ class FileRun {
                 if (tally.size > mostRows) throw new PastRows({ topics: [] })
             }
             ;[count, hasRows] = [tally.shown, tally.hasRows]
-        } else if (details > 0) await this.#addCodes(tally, page, shape)
+        } else if (details > 0) {
+            // With many groups, a hidden one can have rows: only the windows have just the rows of the file
+            const inWindows = streamed && { windows: windows(), pageOf: parts.pageOf }
+            await this.#addCodes(tally, page, shape, inWindows)
+        }
         const { twoCurrencies } = tally
         const last = new Tally(columns)
         for (const at of parts.conditions) last.conditions.add(at)
@@ -489,7 +506,12 @@ class FileRun {
     }
 
     /** The currencies of the detail rows that no total tells. */
-    async #addCodes(tally: Tally, { codes, cells }: PagePlan, shape: GroupedShape) {
+    async #addCodes(
+        tally: Tally,
+        { codes, cells }: PagePlan,
+        shape: GroupedShape,
+        inWindows?: { windows: AsyncIterable<Window>; pageOf: PageOf }
+    ) {
         const { facts } = this.started
         for (const { plan, code } of cells) {
             const { id } = plan.column
@@ -498,9 +520,17 @@ class FileRun {
             tally.addCode(id, await withFacts(() => facts.currencyOf(code.source)))
         }
         if (!codes) return
-        const [row = {}] = await facts.all<RawRow>(codes.statement)
-        for (const { id, names } of codes.columns) {
-            for (const name of names) tally.addCode(id, row[name])
+        const add = async ({ statement, columns }: CodesPlan) => {
+            const [row = {}] = await facts.all<RawRow>(statement)
+            for (const { id, names } of columns) {
+                for (const name of names) tally.addCode(id, row[name])
+            }
+        }
+        if (!inWindows) return add(codes)
+        for await (const { leaves, details } of inWindows.windows) {
+            if (!leaves || details === 0) continue
+            const page = await inWindows.pageOf(leaves, details)
+            if (page.codes) await add(page.codes)
         }
     }
 
@@ -579,11 +609,15 @@ class FileRun {
                             if (!part) break
                             const { rows, children } = part
                             batch.conditions.push(...markedPlaces(window.probes, rows))
-                            const added = await withFacts(() =>
-                                rows.flatMap(row => assembly.details(item, row, children))
-                            )
-                            for (const entry of added) add(entry)
-                            if (isFull()) yield take()
+                            // A part can have many rows with long texts, and a batch not
+                            for (let at = 0; at < rows.length; at += this.#answer) {
+                                const some = rows.slice(at, at + this.#answer)
+                                const added = await withFacts(() =>
+                                    some.flatMap(row => assembly.details(item, row, children))
+                                )
+                                for (const entry of added) add(entry)
+                                if (isFull()) yield take()
+                            }
                         }
                         leaf += 1
                     }
@@ -610,9 +644,12 @@ class FileRun {
             for (;;) {
                 await stream.fill()
                 const { value, done } = items.next()
-                if (done) return
+                if (done) break
                 yield value
             }
+            // A file with groups left out is wrong
+            await stream.fill(1)
+            if (stream.pending > 0) throw new Error('the file has not all groups of the report')
         } finally {
             await stream.close()
         }
@@ -631,9 +668,9 @@ class FileRun {
         let leaves: GroupKey[] = []
         let details = 0
         const window = async () => {
-            const page = await pageOf(leaves, Math.min(details, WINDOW_ROWS))
+            const page = await pageOf(leaves, Math.min(details, this.#windowRows))
             const parts = this.#windowParts(page, { leaves, details }, pageOf)
-            const made = { items: held, details, probes: page.probes, parts }
+            const made = { items: held, leaves, details, probes: page.probes, parts }
             held = []
             leaves = []
             details = 0
@@ -642,7 +679,7 @@ class FileRun {
         for await (const item of items) {
             const count = isRow(item) ? 0 : rowsIn(item)
             // A group with many rows has a window of its own
-            if (details > 0 && details + count > WINDOW_ROWS) yield await window()
+            if (details > 0 && details + count > this.#windowRows) yield await window()
             held.push(item)
             if (!isRow(item) && count > 0) {
                 leaves.push(item.key)
@@ -661,24 +698,31 @@ class FileRun {
     ): AsyncGenerator<Details> {
         if (details === 0) return
         const { facts } = this.started
+        /** An answer is in memory as a whole, so the texts of its rows tell how many the next one may have. */
         const read = async ({ statement }: PagePlan) => {
             const rows = await facts.all<RawRow>(statement)
-            for (const row of rows) lengthOf(row)
+            const length = rows.reduce((sum, row) => sum + lengthOf(row), 0)
+            const fit = Math.floor((WINDOW_TEXT * rows.length) / Math.max(length, 1))
+            if (rows.length > 0) {
+                this.#windowRows = Math.max(ANSWER_ROWS, Math.min(WINDOW_ROWS, fit))
+            }
             return rows
         }
-        if (details <= WINDOW_ROWS) {
+        // `page` has the most rows that its window had when it was made
+        if (details <= this.#windowRows) {
             yield { rows: await read(page) }
             return
         }
         // Only a page of the screen tells where the next one starts
         let after: LeafRows['after'] = new Map()
         for (;;) {
-            const next = await pageOf(leaves, WINDOW_ROWS, { after, isFile: false })
+            const limit = this.#windowRows
+            const next = await pageOf(leaves, limit, { after, isFile: false })
             const found = await read(next)
-            const rows = found.slice(0, WINDOW_ROWS).map(({ [OPEN]: _open, ...row }) => row)
+            const rows = found.slice(0, limit).map(({ [OPEN]: _open, ...row }) => row)
             yield { rows }
             const last = rows.at(-1)
-            if (found.length <= WINDOW_ROWS || !last) return
+            if (found.length <= limit || !last) return
             after = new Map([[0, keyValuesOf(next.keys, last)]])
         }
     }
@@ -702,6 +746,8 @@ interface Batch {
 /** Some items of a file in their order, and the detail rows of their open groups. */
 interface Window {
     readonly items: Items
+    /** The open groups of the items that have detail rows. */
+    readonly leaves?: readonly GroupKey[]
     /** The number of the detail rows. */
     readonly details: number
     readonly probes: PagePlan['probes']

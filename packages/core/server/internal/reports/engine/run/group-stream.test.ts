@@ -3,7 +3,7 @@ import type { RunInput } from '@tinycld/core/server/internal/reports/engine/run/
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
 import { observed } from '@tinycld/core/server/internal/reports/engine/testing/shape'
-import { wholeFile } from '@tinycld/core/server/internal/reports/engine/testing/whole-file'
+import { toldBy, wholeFile } from '@tinycld/core/server/internal/reports/engine/testing/whole-file'
 import type { ReportReader, ReportSource } from '@tinycld/core/server/internal/reports/source-types'
 import { loadSpec } from '@tinycld/core/shared/internal/reports/definition/load'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
@@ -140,6 +140,68 @@ describe('a file of many groups', () => {
             expect(streamed).toEqual(kept)
         })
     }
+
+    /** Runs with the rows of the meals changed, and puts them back. */
+    const withMeals = async (change: string, run: () => Promise<void>) => {
+        db.exec('BEGIN')
+        try {
+            db.exec(change)
+            await run()
+        } finally {
+            db.exec('ROLLBACK')
+        }
+    }
+
+    // The order of two such codes in SQL is not that of their texts in the code
+    test('has each group when a currency code starts with another one', () =>
+        withMeals(
+            `UPDATE zoo_meals SET currency = 'USD !' WHERE pen IN ('p00001', 'p00002')`,
+            async () => {
+                const kept = await wholeFile(inputOf(journal))
+                expect(await wholeFile(inputOf(journal), undefined, 5)).toEqual(kept)
+            }
+        ))
+
+    test('tells the currencies of the rows that it has, and of no hidden group', () =>
+        // The only other currency is in the row that sorts last, and a group before it is hidden
+        withMeals(
+            `UPDATE zoo_meals SET currency = 'USD';
+             UPDATE zoo_meals SET currency = 'EUR', note = 'zz' WHERE id =
+                 (SELECT max(id) FROM zoo_meals WHERE pen = 'p00699')`,
+            async () => {
+                const count = { op: 'count', args: [field('note')] }
+                const isOwn = {
+                    op: 'eq',
+                    args: [{ path: [{ field: 'id' }] }, { outer: [{ field: 'id' }] }],
+                }
+                const value = field('cost')
+                const own = { op: 'lookup', source: 'zoo.meals', value, where: isOwn, pick: 'sum' }
+                const spec = {
+                    // No total has the currency of this amount
+                    columns: [columns[0], columns[1], { id: 'own', formula: own }],
+                    noTotal: true,
+                    groups: [
+                        {
+                            id: 'g',
+                            col: 'pen',
+                            open: true,
+                            having: { op: 'gt', args: [count, { value: 1 }] },
+                        },
+                    ],
+                    sort: [{ col: 'note' }],
+                }
+                const kept = await wholeFile(inputOf(spec))
+                expect(kept.told).toEqual(toldBy(kept.result))
+                expect(kept.told.twoCurrencies).toEqual(new Set(['own']))
+                expect(await wholeFile(inputOf(spec), undefined, 5)).toEqual(kept)
+            }
+        ))
+
+    test('has long texts in its detail rows', () =>
+        withMeals(`UPDATE zoo_meals SET note = note || hex(zeroblob(4000))`, async () => {
+            const kept = await wholeFile(inputOf(journal))
+            expect(await wholeFile(inputOf(journal), undefined, 5)).toEqual(kept)
+        }))
 
     test('has only the rows that the reader may see, in its groups and in its detail rows', async () => {
         const all = db.prepare('SELECT id FROM zoo_meals ORDER BY id').all()
