@@ -434,6 +434,18 @@ function monthsLater(day: string, months: number): string | undefined {
     return first.toISOString().slice(0, 10)
 }
 
+const firstDayInSql = partOfDay(day => sql`(substr(${day}, 1, 8) || '01')`)
+
+/** The first day of the month of a known day is a known day too, so a comparison with it makes a bound. */
+const firstOfMonth: Compile = (args, facts, call) => {
+    const from = at(args, 0)
+    const day = constantDay(from)
+    const isKnown = day && from.type === 'date'
+    const first = isKnown ? monthsLater(`${day.slice(0, 8)}01`, 0) : undefined
+    if (first) return constantValue({ type: call.type }, first)
+    return firstDayInSql(args, facts, call)
+}
+
 /** A known day, such as the end of the period one year before, bounds the days that are compared with it. */
 const laterMonth: Compile = (args, facts, { type }) => {
     const [from, { constant: months, fragment }] = [at(args, 0), at(args, 1)]
@@ -475,7 +487,7 @@ const OPERATORS: ReadonlyMap<string, Compile> = new Map<string, Compile>([
     ['month', month],
     ['fiscalYear', yearOfDay],
     ['fiscalPeriod', partOfDay((day, { fiscalStart }) => fiscalPeriod(day, fiscalStart))],
-    ['startOfMonth', partOfDay(day => sql`(substr(${day}, 1, 8) || '01')`)],
+    ['startOfMonth', firstOfMonth],
     ['addDays', addDays],
     ['addMonths', laterMonth],
     ['diffDays', diffDays],
