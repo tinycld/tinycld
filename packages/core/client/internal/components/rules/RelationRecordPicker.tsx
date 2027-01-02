@@ -140,7 +140,7 @@ function useChosenDetail(target: string, picker: RecordPicker, record: PickerRec
     const parentId = String(record?.[within] ?? '')
     const parents = useRecordsById(target, hasNamesake && parentId ? [parentId] : [])
     if (!hasNamesake || record === undefined) return ''
-    return detailOf(picker, record, parents.byId, parents.isReady)
+    return detailOf(picker, record, parents)
 }
 
 function nameOfChosen(
@@ -174,7 +174,7 @@ function Choices({ target, picker, match, value, onChange, use, canBeEmpty = fal
     const rows = shown.map(({ id, name, record }) => ({
         id,
         name,
-        detail: detailOf(picker, record, parents.byId, parents.isReady),
+        detail: detailOf(picker, record, parents),
     }))
     const hint = hintOf(records, term, found.length, search.isActive)
     return (

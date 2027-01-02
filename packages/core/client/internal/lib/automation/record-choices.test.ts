@@ -17,13 +17,17 @@ test('asks for the second line only when the record above is known', () => {
     }
     const child = { id: 'c', name: 'Child', parent: 'p' }
     const parents = new Map([['p', { id: 'p', name: 'Top' }]])
-    expect(detailOf(picker, child, new Map(), false)).toBe('')
-    expect(detailOf(picker, child, new Map(), true)).toBe('No parent to read')
-    expect(detailOf(picker, child, parents, false)).toBe('In Top')
-    expect(detailOf(picker, { id: 't', name: 'T', parent: '' }, new Map(), false)).toBe(
-        'No parent to read'
-    )
-    expect(detailOf({ ...picker, detail: undefined }, child, parents, true)).toBe('')
+    const loading = { byId: new Map(), isReady: false, isError: false }
+    const ready = { ...loading, isReady: true }
+    const held = { ...loading, byId: parents }
+    // A query that failed never gets ready, and the picker would say that the person cannot read the record above
+    const failed = { ...loading, isError: true }
+    expect(detailOf(picker, child, loading)).toBe('')
+    expect(detailOf(picker, child, ready)).toBe('No parent to read')
+    expect(detailOf(picker, child, held)).toBe('In Top')
+    expect(detailOf(picker, child, failed)).toBe('Details did not load')
+    expect(detailOf(picker, { id: 't', name: 'T', parent: '' }, failed)).toBe('No parent to read')
+    expect(detailOf({ ...picker, detail: undefined }, child, failed)).toBe('')
 })
 
 const labels = [

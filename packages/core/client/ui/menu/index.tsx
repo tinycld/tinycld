@@ -533,8 +533,10 @@ function MenuRow({
     const textClass = `${isSheet ? 'text-[15px]' : 'text-[14px]'} ${
         isDestructive ? 'text-danger' : 'text-foreground'
     }`
+    // A refused row that takes the focus shows it. Its content stays faded, so it still looks disabled
+    const focusClass = hasReason ? 'focus:bg-accent' : ''
     const rowClass = `${isSheet ? `${SHEET_ROW_CLASS} ${touchTarget}` : ROW_CLASS} ${
-        isDisabled ? '' : 'hover:bg-accent focus:bg-accent'
+        isDisabled ? focusClass : 'hover:bg-accent focus:bg-accent'
     } web:outline-none web:cursor-pointer`
     const content = (
         <>

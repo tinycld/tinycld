@@ -92,19 +92,27 @@ export const MAX_CHOICES = 50
 /** The shortest text that the search of the server takes: one letter starts no word there. */
 export const MIN_SEARCHED = 2
 
+/** The records above that the person reads, and the state of their query. */
+export interface ParentRecords {
+    byId: ReadonlyMap<string, PickerRecord>
+    isReady: boolean
+    isError: boolean
+}
+
 /**
- * The second line of a record, or an empty text. `parents` are the records above that the person reads. `isReady` says
- * that they are all there: before that, a record that is not held can still come, so the picker is not asked.
+ * The second line of a record, or an empty text. While the record above can still come, or when it did not load, the
+ * picker is not asked: it would say that the person cannot read it.
  */
 export function detailOf(
     { detail, within = '' }: RecordPicker,
     record: PickerRecord,
-    parents: ReadonlyMap<string, PickerRecord>,
-    isReady: boolean
+    { byId, isReady, isError }: ParentRecords
 ): string {
     const id = String(record[within] ?? '')
-    if (id !== '' && !parents.has(id) && !isReady) return ''
-    return detail?.(record, parents.get(id)) ?? ''
+    const isUnknown = id !== '' && !byId.has(id) && (isError || !isReady)
+    if (detail === undefined) return ''
+    if (isUnknown) return isError ? 'Details did not load' : ''
+    return detail(record, byId.get(id))
 }
 
 /** The choices whose name has each word of `term`, by name. */

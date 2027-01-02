@@ -59,9 +59,18 @@ for (const { size, viewport } of [
         await page.getByRole('textbox', { name: 'Search' }).fill('watched')
         await expect(option(page, 'Alpha gizmo')).toHaveCount(0)
         await expect(option(page, 'Watched gizmo')).toBeDisabled()
-        // The keys reach the refused row, so that a screen reader reads its name and the reason
-        await page.getByRole('textbox', { name: 'Search' }).press('ArrowDown')
-        await expect(option(page, 'Watched gizmo')).toBeFocused()
+        // The keys reach the refused row, so that a screen reader reads its name and the reason. A person who sees it
+        // must see where the keys are, in both themes
+        const watched = option(page, 'Watched gizmo')
+        const background = () => watched.evaluate(row => getComputedStyle(row).backgroundColor)
+        for (const colorScheme of ['dark', 'light'] as const) {
+            await page.emulateMedia({ colorScheme })
+            await page.getByRole('textbox', { name: 'Search' }).focus()
+            const unfocused = await background()
+            await page.getByRole('textbox', { name: 'Search' }).press('ArrowDown')
+            await expect(watched).toBeFocused()
+            await expect(watched).not.toHaveCSS('background-color', unfocused)
+        }
         await page.keyboard.press('Enter')
         await expect(option(page, 'Watched gizmo')).toBeFocused()
         await page.getByRole('textbox', { name: 'Search' }).fill('alpha')
