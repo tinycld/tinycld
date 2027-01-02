@@ -8,6 +8,8 @@ import {
     runReport,
 } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import { Priors } from '@tinycld/core/server/internal/reports/engine/sql/priors'
+import { randomOf } from '@tinycld/core/server/internal/reports/engine/testing/farm'
 import {
     nodeRead,
     plainStatement,
@@ -412,6 +414,158 @@ describe('a condition on the fiscal year of a day', () => {
         const [first] = seen
         const [source] = first ? plainStatement(first).text.split('LIMIT -1') : []
         expect(source).toMatch(/WHERE .*"day"/s)
+    })
+})
+
+// A comparison of a stored day with a known day finds its rows by a bound. The bound must keep each row that the
+// comparison keeps: one day too tight gives a wrong balance with no error
+describe('a condition on the first day of a known month', () => {
+    const call = (op: string, ...args: object[]) => ({ op, args })
+    const params = [{ id: 'p', label: 'P', type: 'date' }]
+    const first = call('startOfMonth', { param: 'p' })
+    const yearEarlier = call('startOfMonth', call('addMonths', { param: 'p' }, { value: -12 }))
+
+    interface Run {
+        p?: string
+        zone?: number
+        month?: number
+    }
+
+    async function run(db: DatabaseSync, spec: object, { p, zone = 0, month = 1 }: Run) {
+        const { seen, run } = setUp(
+            { params, noTotal: true, ...spec },
+            {
+                db,
+                entries: [{ ...meals, fiscalStartMonth: async () => month }, pens],
+                options: { zone: { name: 'Test', changes: [[0, zone]] }, limit: 10_000 },
+                input: { params: p === undefined ? {} : { p } },
+            }
+        )
+        const { rows } = await run()
+        // With `Priors`, the text has the filters of each table, which are the bounds
+        const statements = seen.map(statement => plainStatement(statement, {}, new Priors()))
+        return { rows: rows.filter(row => row.kind === 'detail'), statements }
+    }
+
+    const lookup = {
+        op: 'lookup',
+        source: 'zoo.meals',
+        value: field('grams'),
+        pick: 'sum',
+        where: call(
+            'and',
+            call('eq', { path: [{ link: 'pen' }] }, { outer: [{ link: 'pen' }] }),
+            call('gte', field('day'), first)
+        ),
+    }
+    const dayOnly = { columns: [note], filter: call('gte', field('day'), first) }
+    const instant = { columns: [note], filter: call('gte', field('at'), first) }
+    const ofLookup = { columns: [note, { id: 'sum', formula: lookup }] }
+    const firstInstant = (day: string, minutes: number) =>
+        Date.parse(`${day}T00:00:00Z`) - minutes * 60_000
+
+    test.each([
+        ['a text day', dayOnly, { p: '2026-03-17' }, 'day', '2026-03-01'],
+        ['the first of a month', dayOnly, { p: '2026-03-01' }, 'day', '2026-03-01'],
+        ['a lookup', ofLookup, { p: '2026-03-17' }, 'day', '2026-03-01'],
+        [
+            'an instant, west of UTC',
+            instant,
+            { p: '2026-03-31', zone: -300 },
+            'at',
+            firstInstant('2026-03-01', -300),
+        ],
+        [
+            'an instant, east of UTC',
+            instant,
+            { p: '2026-03-31', zone: 120 },
+            'at',
+            firstInstant('2026-03-01', 120),
+        ],
+    ])('%s bounds the rows', async (_, spec, values, column, bound) => {
+        const { statements } = await run(makeDatabase(), spec, values)
+        const bounded = statements.filter(({ text }) => text.includes(`"${column}" >= ?`))
+        expect(bounded.length).toBeGreaterThan(0)
+        expect(bounded.flatMap(statement => statement.values)).toContain(bound)
+    })
+
+    const yearLater = call('startOfMonth', call('addMonths', { param: 'p' }, { value: 12 }))
+
+    test.each([
+        ['an empty param', dayOnly, {}],
+        [
+            'a day past the last year',
+            { columns: [note], filter: call('gte', field('day'), yearLater) },
+            { p: '9999-06-15' },
+        ],
+    ])('%s bounds nothing', async (_, spec, values) => {
+        const { statements } = await run(makeDatabase(), spec, values)
+        expect(statements.length).toBeGreaterThan(0)
+        for (const { text } of statements) expect(text).not.toContain('"day" >=')
+    })
+
+    // The negation of the opposite comparison gives the same rows, and gives no bound. Its day is computed here, so the
+    // day of the engine is tested too
+    const OPPOSITE = { gte: 'lt', gt: 'lte', lt: 'gte', lte: 'gt' } as const
+
+    test('gives the rows of the same condition with no bound, on random days', async () => {
+        const { below, pick } = randomOf(7)
+        const db = makeDatabase()
+        db.exec('DELETE FROM zoo_meals')
+        const meal = db.prepare('INSERT INTO zoo_meals VALUES (?, ?, ?, ?, ?, ?)')
+        /** Mostly the days at the two ends of a month, where a bound can be one day wrong. */
+        const randomDay = () => {
+            const [year, month] = [2023 + below(4), below(12)]
+            const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+            const date = pick([1, 2, 1 + below(last), last - 1, last])
+            return new Date(Date.UTC(year, month, date)).toISOString().slice(0, 10)
+        }
+        for (let i = 0; i < 600; i += 1) {
+            const day = randomDay()
+            const at = Date.parse(`${randomDay()}T00:00:00Z`) + (below(29) - 14) * 3_600_000
+            meal.run(`r${i}`, `p${1 + below(3)}`, day, at, 1 + below(100), `r${i}`)
+        }
+
+        for (let round = 0; round < 300; round += 1) {
+            const values = {
+                p: randomDay(),
+                zone: pick([-600, -300, 0, 120, 840]),
+                month: pick([1, 4, 7, 10]),
+            }
+            const column = field(pick(['day', 'at']))
+            const back = pick([0, 1])
+            const from = back ? yearEarlier : first
+            const known = {
+                value: `${Number(values.p.slice(0, 4)) - back}${values.p.slice(4, 8)}01`,
+            }
+            const op = pick(['gte', 'gt', 'lt', 'lte', 'eq', 'between', 'year'])
+            const not = (name: keyof typeof OPPOSITE, day: object) =>
+                call('not', call(OPPOSITE[name], column, day))
+            const sameYear = (day: object) =>
+                call('eq', call('fiscalYear', column), call('fiscalYear', day))
+            const pairs = {
+                gte: [call('gte', column, from), not('gte', known)],
+                gt: [call('gt', column, from), not('gt', known)],
+                lt: [call('lt', column, from), not('lt', known)],
+                lte: [call('lte', column, from), not('lte', known)],
+                eq: [call('eq', column, from), call('not', call('ne', column, known))],
+                between: [
+                    call('between', column, from, { param: 'p' }),
+                    call('and', not('gte', known), not('lte', { param: 'p' })),
+                ],
+                year: [
+                    call('and', call('gte', column, from), sameYear(from)),
+                    call('and', not('gte', known), call('not', call('not', sameYear(known)))),
+                ],
+            }
+            const [bounded, unbounded] = pairs[op]
+            const notes = async (filter: object | undefined) => {
+                const { rows } = await run(db, { columns: [note], filter }, values)
+                return rows.map(row => row.cells.note)
+            }
+            const about = JSON.stringify({ ...values, column, op })
+            expect(await notes(bounded), about).toEqual(await notes(unbounded))
+        }
     })
 })
 
