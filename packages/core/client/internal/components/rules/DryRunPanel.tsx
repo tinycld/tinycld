@@ -1,6 +1,6 @@
 import { plainConditions, textOf } from '@tinycld/core/client/internal/lib/automation/draft'
 import { DRY_RUN_REFUSALS } from '@tinycld/core/client/internal/lib/automation/rule-refusals'
-import { recordValues } from '@tinycld/core/client/internal/lib/automation/rule-values'
+import { matchLine }from '@tinycld/core/client/internal/lib/automation/rule-values'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { useRuleMutations } from '@tinycld/core/client/internal/lib/automation/use-rule-mutations'
 import { explained } from '@tinycld/core/client/internal/lib/refusals'
@@ -86,8 +86,6 @@ function TestError({ error }: { error: Error | null }) {
 }
 
 const MAX_MATCHES = 10
-/** The values that name a record in one line. */
-const MAX_VALUES = 2
 
 interface TestResultProps {
     result: DryRunResponse | undefined
@@ -102,15 +100,11 @@ function TestResult({ result, fields }: TestResultProps) {
             <Text className="mt-3 text-sm text-foreground">There are no recent items to test.</Text>
         )
     }
-    const shown = matches.slice(0, MAX_MATCHES).map(({ id, summary }) => {
-        const values = recordValues(summary, fields).slice(0, MAX_VALUES)
-        const line = values.map(({ text }) => text).join(' · ') || id
-        return (
-            <Text key={id} className="text-sm text-muted-foreground" numberOfLines={2}>
-                {line}
-            </Text>
-        )
-    })
+    const shown = matches.slice(0, MAX_MATCHES).map(({ id, summary }) => (
+        <Text key={id} className="text-sm text-muted-foreground" numberOfLines={2}>
+            {matchLine(summary, fields)}
+        </Text>
+    ))
     return (
         <>
             <Text className="mt-3 text-sm text-foreground">

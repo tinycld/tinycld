@@ -22,6 +22,15 @@ const isRecordId = (value: unknown) => typeof value === 'string' && RECORD_ID.te
 export const storedValueText = (value: unknown) =>
     isRecordId(value) ? 'Unknown record' : String(value)
 
+/** The values that name a record in one line. */
+const MAX_VALUES = 2
+
+/** One match of a test of a rule. Never the id of the record, which no person can read. */
+export function matchLine(summary: unknown, fields: CatalogField[]): string {
+    const values = recordValues(summary, fields).slice(0, MAX_VALUES)
+    return values.map(({ text }) => text).join(' · ') || 'Unknown record'
+}
+
 function textOf(value: unknown, type: CatalogField['type'] | undefined): string {
     if (type === undefined && isRecordId(value)) return ''
     if (typeof value === 'boolean') return value ? 'yes' : 'no'

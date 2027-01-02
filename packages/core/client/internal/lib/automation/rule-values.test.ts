@@ -1,4 +1,5 @@
 import {
+    matchLine,
     recordValues,
     storedValueText,
 } from '@tinycld/core/client/internal/lib/automation/rule-values'
@@ -34,6 +35,12 @@ test('a stored value of an unknown field is shown, and an id is not', () => {
     expect(storedValueText('Lamp')).toBe('Lamp')
     expect(storedValueText(7)).toBe('7')
     expect(storedValueText('01KDVDNA003ZGS3BZW6J0X6Y13')).toBe('Unknown record')
+})
+
+test('a match with no value to show has a plain text, and no id', () => {
+    const summary = { shelf: '01KDVDNA003ZGS3BZW6J0X6Y13' }
+    expect(matchLine(summary, FIELDS)).toBe('Unknown record')
+    expect(matchLine({ name: 'Lamp', is_new: true, color: 'red' }, FIELDS)).toBe('Lamp · yes')
 })
 
 test('an empty value, an object and the id of a relation are left out', () => {
