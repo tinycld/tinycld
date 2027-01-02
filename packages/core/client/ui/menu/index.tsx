@@ -138,6 +138,8 @@ function MenuRoot({
 // ── Keyboard ──
 
 const ROW_SELECTOR = '[role="menuitem"], [role="menuitemcheckbox"]'
+// A disabled row that the keys still reach, because its text says why it is disabled
+const REASON_MARK = 'data-has-reason'
 
 /**
  * Roving focus for the rows of whichever menu surface holds focus — the root
@@ -166,7 +168,8 @@ function handleMenuKeyDown(event: KeyboardEvent) {
         surface
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
         row =>
-            row.closest('[role="menu"]') === scope && row.getAttribute('aria-disabled') !== 'true'
+            row.closest('[role="menu"]') === scope &&
+            (row.getAttribute('aria-disabled') !== 'true' || row.hasAttribute(REASON_MARK))
     )
     if (rows.length === 0) return
     const index = active ? rows.indexOf(active) : -1
@@ -240,6 +243,11 @@ export interface MenuItemProps {
     /** A check mark: the current choice among alternatives. */
     isSelected?: boolean
     isDisabled?: boolean
+    /**
+     * `description` says why the row is disabled. The row then takes the focus of the keys, so that a person with no
+     * pointer can read the reason. The keys do nothing on it.
+     */
+    isReasonDescribed?: boolean
     isDestructive?: boolean
     /** Levels of leading space before the leading node, to show a hierarchy. */
     indent?: number
@@ -258,6 +266,7 @@ function MenuItem({
     shortcut,
     isSelected = false,
     isDisabled = false,
+    isReasonDescribed = false,
     isDestructive = false,
     indent,
     testID,
@@ -281,6 +290,7 @@ function MenuItem({
             onActivate={select}
             href={href}
             isDisabled={isDisabled}
+            hasReason={isDisabled && isReasonDescribed}
             isDestructive={isDestructive}
             indent={indent}
             testID={testID}
@@ -390,6 +400,8 @@ interface MenuRowProps {
     onActivate: () => void
     href?: string
     isDisabled: boolean
+    /** The disabled row stays in the order of the keys, because it says why it is disabled. */
+    hasReason?: boolean
     isDestructive?: boolean
     indent?: number
     testID?: string
@@ -503,6 +515,7 @@ function MenuRow({
     onActivate,
     href,
     isDisabled,
+    hasReason = false,
     isDestructive = false,
     indent,
     testID,
@@ -552,6 +565,7 @@ function MenuRow({
         }
         const shared = {
             'aria-disabled': isDisabled || undefined,
+            [REASON_MARK]: hasReason || undefined,
             'aria-haspopup': isExpanded === undefined ? undefined : ('menu' as const),
             'aria-expanded': isExpanded,
             'data-testid': testID,

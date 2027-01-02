@@ -59,6 +59,11 @@ for (const { size, viewport } of [
         await page.getByRole('textbox', { name: 'Search' }).fill('watched')
         await expect(option(page, 'Alpha gizmo')).toHaveCount(0)
         await expect(option(page, 'Watched gizmo')).toBeDisabled()
+        // The keys reach the refused row, so that a screen reader reads its name and the reason
+        await page.getByRole('textbox', { name: 'Search' }).press('ArrowDown')
+        await expect(option(page, 'Watched gizmo')).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(option(page, 'Watched gizmo')).toBeFocused()
         await page.getByRole('textbox', { name: 'Search' }).fill('alpha')
         await option(page, 'Alpha gizmo').click()
         await expect(gizmo(page)).toHaveAccessibleName('Gizmo: Alpha gizmo')

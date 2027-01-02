@@ -52,6 +52,7 @@ function Rows({ rows, value, onChange, reasons }: RowsProps & { reasons: PickerR
             // The reason first: the line has one row, and it cuts the end
             description={[reasons[id], detail].filter(Boolean).join(' · ') || undefined}
             isDisabled={Boolean(reasons[id])}
+            isReasonDescribed
             isSelected={id === value}
             onSelect={() => onChange(id)}
             testID={`record-option-${id}`}
