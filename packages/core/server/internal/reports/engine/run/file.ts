@@ -13,6 +13,7 @@ import {
     type PagePlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
 import {
+    compileClasses,
     compileGroups,
     compileStream,
     groupKeyOf,
@@ -127,9 +128,10 @@ class Tally {
         this.#amounts = new Map(amounts)
     }
 
-    add({ row, mixed }: Entry) {
-        this.size += 1
-        if (!this.#isFolded(row)) this.shown += 1
+    /** `times`: this many rows are like this one. Not for a row of a layout. */
+    add({ row, mixed }: Entry, times = 1) {
+        this.size += times
+        if (!this.#isFolded(row)) this.shown += times
         if (row.kind === 'detail' || row.kind === 'group') this.hasRows = true
         for (const id of mixed) this.mixed.add(id)
         for (const [id, cell] of this.#amounts) this.addCode(id, row.cells[cell])
@@ -232,6 +234,7 @@ type Started = Awaited<ReturnType<typeof startRun>>
 class FileRun {
     readonly #batch: number
     #windowRows = FIRST_WINDOW_ROWS
+    #held?: GroupStream
     readonly #answer: number
 
     constructor(
@@ -316,7 +319,10 @@ class FileRun {
         const stream = new GroupStream(answers, plan.currencies.length, lengthOf)
         /** Reads the same statement one more time. */
         const again = () => this.#openStream(isEmpty)
-        return { plan, stream, again }
+        /** One row for each class of the groups of the stream. */
+        const classes = async () =>
+            facts.all<RawRow>(await withFacts(() => compileClasses(report.rows(), input)))
+        return { plan, stream, again, classes }
     }
 
     /**
@@ -349,7 +355,8 @@ class FileRun {
         // Groups with long texts are kept packed, and are refused when they do not fit
         if (!isMany) await stream.drain(row => rows.push(row))
         for (const total of stream.totals) rows.push(total)
-        const streamed = isMany ? { open: stream, again: found.again } : undefined
+        const { again, classes } = found
+        const streamed = isMany ? { open: stream, again, classes } : undefined
         return { plan, rows, streamed }
     }
 
@@ -415,11 +422,45 @@ class FileRun {
         }
     }
 
+    /**
+     * What the file of a report with many groups holds, from a statement that has one row for each class of groups. A
+     * pass over all the groups would hold back the first byte of the file.
+     */
+    #tallyOf(
+        classes: readonly RawRow[],
+        shape: GroupedShape,
+        totals: readonly RawRow[],
+        tally: Tally
+    ) {
+        const alone = new Assembly(shape, { totals, under: () => [] })
+        let details = 0
+        // With no groups under them, these are the rows of the totals
+        for (const item of alone.items()) if (isRow(item)) tally.add(item)
+        for (const row of classes) {
+            for (const item of alone.ownItems(row, Number(row[LEVEL]))) {
+                if (isRow(item)) tally.add(item, Number(row.tally_groups))
+                else details += Number(row.tally_rows)
+            }
+        }
+        return { tally, leaves: undefined, details }
+    }
+
     async open(): Promise<ReportFile> {
+        try {
+            return await this.#file()
+        } catch (error) {
+            // The file takes the stream of the groups only with its rows
+            await this.#held?.close()
+            throw error
+        }
+    }
+
+    async #file(): Promise<ReportFile> {
         const { input, mostRows } = this
         const { plan } = input.spec
         const parts = plan.groups.length > 0 ? await this.#grouped() : await this.#flat()
         const { shape, totals, assembly, facts, flat, streamed } = parts
+        this.#held = streamed?.open
         const columns = await columnsOf(shape, totals)
         let first = streamed?.open
         const items = (): Items => {
@@ -436,10 +477,19 @@ class FileRun {
         const rowsIn = (group: OpenGroup) =>
             shape.pivot ? 0 : Number(group.trail.at(-1)?.cnt ?? 0)
 
+        // With a closed group, the classes do not tell which groups show
+        const { expandAll, collapse } = input.options
+        const classes = expandAll && !collapse?.length ? await streamed?.classes() : undefined
+
         // The groups in the order of the file. The facts that their cells need are read here, so no later pass stops for one
         const groups = await withFacts(async () => {
             const turn = shortTurns()
             const tally = new Tally(columns)
+            if (classes) {
+                const counted = this.#tallyOf(classes, shape, totals, tally)
+                if (tally.size + counted.details > mostRows) throw new PastRows({ topics: [] })
+                return counted
+            }
             // A report with many groups keeps no list of them
             const leaves = streamed ? undefined : new OpenKeys(parts.reserve)
             let details = 0
@@ -476,7 +526,8 @@ class FileRun {
             ;[count, hasRows] = [tally.shown, tally.hasRows]
         } else if (details > 0) {
             // With many groups, a hidden one can have rows: only the windows have just the rows of the file
-            const inWindows = streamed && { windows: windows(), pageOf: parts.pageOf }
+            // The windows take the stream of the groups, so they start only when they are read
+            const inWindows = streamed && { windows, pageOf: parts.pageOf }
             await this.#addCodes(tally, page, shape, inWindows)
         }
         const { twoCurrencies } = tally
@@ -513,7 +564,7 @@ class FileRun {
         tally: Tally,
         { codes, cells }: PagePlan,
         shape: GroupedShape,
-        inWindows?: { windows: AsyncIterable<Window>; pageOf: PageOf }
+        inWindows?: { windows: () => AsyncIterable<Window>; pageOf: PageOf }
     ) {
         const { facts } = this.started
         for (const { plan, code } of cells) {
@@ -530,7 +581,7 @@ class FileRun {
             }
         }
         if (!inWindows) return add(codes)
-        for await (const { leaves, details } of inWindows.windows) {
+        for await (const { leaves, details } of inWindows.windows()) {
             if (!leaves || details === 0) continue
             const page = await inWindows.pageOf(leaves, details)
             if (page.codes) await add(page.codes)
@@ -645,7 +696,7 @@ class FileRun {
             await stream.fill()
             const items = new Assembly(shape, stream).items()
             for (;;) {
-                await stream.fill()
+                await stream.ahead()
                 const { value, done } = items.next()
                 if (done) break
                 yield value
@@ -738,6 +789,7 @@ interface OpenedStream {
     readonly plan: ReturnType<typeof compileStream>
     readonly stream: GroupStream
     readonly again: () => Promise<OpenedStream>
+    readonly classes: () => Promise<readonly RawRow[]>
 }
 
 type PageOf = (

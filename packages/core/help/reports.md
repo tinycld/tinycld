@@ -242,7 +242,9 @@ Some reports come with an app. You cannot delete such a report while it can run.
 | Rows in an Excel file | 1,000,000, the size of an Excel sheet |
 | Rows in a PDF | 10,000, and fewer with more than 4 columns or with long texts |
 | Time until a file starts to come | 60 seconds |
-| Time until a file is complete | 10 minutes |
+| Time until a file is complete | 2 minutes |
+
+A very large export needs a connection that can get the whole file in 2 minutes.
 
 A statement with computed rows that read many earlier rows can show "the layout's computed rows are too large; reference fewer earlier rows". One with too many columns can show "the computed rows of the layout have too many cells; use fewer rows or columns".
 

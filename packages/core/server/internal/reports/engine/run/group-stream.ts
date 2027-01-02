@@ -6,13 +6,21 @@ import type { RawRow } from '@tinycld/core/server/internal/reports/engine/run/re
 // The group rows of a report as their statement gives them: the totals, then each group before the groups in it. A report
 // with more groups than a call can keep goes into its file from here.
 
-/** Rows that are there before the assembly goes on: it reads at most one row of each level for one row that it gives. */
+/**
+ * Rows with a row of the file that are there before the assembly goes on: it reads at most one of them for each level for
+ * one row that it gives.
+ */
 const AHEAD = 16
+
+/** An inlined group has no row in the file, and any number of them can come one after another. */
+const isInlined = (row: RawRow) => Boolean(row.inl)
 
 export class GroupStream implements LevelSource {
     readonly totals: RawRow[] = []
     #rows: RawRow[] = []
     #at = 0
+    /** The pending rows that are not inlined. */
+    #shown = 0
     #isDone = false
     #textRead = 0
     readonly #answers: AsyncIterator<RawRow[]>
@@ -54,13 +62,26 @@ export class GroupStream implements LevelSource {
         for (const row of value) {
             this.#textRead += this.check(row)
             if (Number(row[LEVEL]) === 0) this.totals.push(row)
-            else this.#rows.push(row)
+            else {
+                this.#rows.push(row)
+                if (!isInlined(row)) this.#shown += 1
+            }
         }
     }
 
     /** Reads until at least `count` group rows are there, or all of them. */
     async fill(count = AHEAD) {
         while (!this.#isDone && this.pending < count) await this.#more()
+    }
+
+    /** Reads the rows that the assembly needs for its next row of the file. */
+    async ahead() {
+        while (!this.#isDone && this.#shown < AHEAD) await this.#more()
+    }
+
+    #take(row: RawRow) {
+        this.#at += 1
+        if (!isInlined(row)) this.#shown -= 1
     }
 
     /** Gives all group rows to `keep`, as they are read. None is taken before. */
@@ -86,11 +107,11 @@ export class GroupStream implements LevelSource {
             const own = Number(row[LEVEL])
             if (own <= level) return
             if (own > level + 1) {
-                this.#at += 1
+                this.#take(row)
                 continue
             }
             if (keyText(groupKeyOf(row, level, this.currencies)) !== text) return
-            this.#at += 1
+            this.#take(row)
             yield row
         }
     }

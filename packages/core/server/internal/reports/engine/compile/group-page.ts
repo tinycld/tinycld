@@ -259,6 +259,35 @@ class GroupPage {
         return statement(sources, page, steps)
     }
 
+    /**
+     * One row for each class of group rows, the rows with the same level and the same values of `by`: one row of the
+     * class, its number of rows in `tally_groups` and the sum of their `cnt` in `tally_rows`.
+     */
+    classes(by: readonly Expression[]): Statement {
+        const { sources, steps, last } = this.#placed()
+        const groups = sql.join([column(LEVEL), ...by], ', ')
+        const rows = sql`SELECT *, count(${column(LEVEL)}) AS tally_groups, sum(cnt) AS tally_rows FROM ${last} WHERE ${column(LEVEL)} > 0 GROUP BY ${groups}`
+        return statement(sources, rows, steps)
+    }
+
+    /** What makes the rows of a file for one group row differ from those for another one, without their keys. */
+    classKeys(): Expression[] {
+        const { levels, currencies } = this.levels
+        const cells = levels.slice(1).flatMap(({ result }) => [...result.cells, ...result.opening])
+        const named = (name: string) => this.#names.includes(name)
+        const keys = this.levels.plan.groups.map((_, i) => sql`${column(keyName(i))} IS NULL`)
+        return [
+            sql`cnt = 0`,
+            ...(named('kid') ? [sql`kid IS NULL OR kid > 0`] : []),
+            ...(named('inl') ? [sql`coalesce(inl, 0)`] : []),
+            ...keys,
+            ...Array.from({ length: currencies }, (_, i) => column(currencyName(i))),
+            ...cells.flatMap(({ codeName, mixed }) =>
+                [codeName, mixed].flatMap(name => (name && named(name) ? [column(name)] : []))
+            ),
+        ]
+    }
+
     /** The blank key of a level with `blank: skip` and an inlined group show no row: those below take their place. */
     #isCounted(): Expression {
         const tests = [sql`${column(LEVEL)} > 0`, sql`${column(PLACE)} = ${PLACES.after}`]
@@ -295,6 +324,12 @@ export function compileStream(rows: ReportRows, input: LevelsInput): GroupPagePl
     const levels = new Levels(rows, input)
     const page = new GroupPage(levels, input.expansion, undefined)
     return { ...planOf(levels), statement: page.stream() }
+}
+
+/** The classes of the groups of `compileStream`, with the same rights. It tells what a file holds before its rows. */
+export function compileClasses(rows: ReportRows, input: LevelsInput): Statement {
+    const page = new GroupPage(new Levels(rows, input), input.expansion, undefined)
+    return page.classes(page.classKeys())
 }
 
 /** The groups of a report that shows all of them on each page: up to `cap` rows, and one more when there are others. */

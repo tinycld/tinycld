@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
+import type { Read, StreamOptions } from '@tinycld/core/server/internal/reports/engine/read'
 import type { RunInput } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
+import type { Statement } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
 import { nodeRead } from '@tinycld/core/server/internal/reports/engine/testing/node-read'
 import { observed } from '@tinycld/core/server/internal/reports/engine/testing/shape'
 import { toldBy, wholeFile } from '@tinycld/core/server/internal/reports/engine/testing/whole-file'
@@ -122,13 +124,20 @@ const ledger = {
 }
 const filled = { ...journal, groups: [{ ...journal.groups[0], fill: {} }] }
 
-const cases = { journal, ledger, filled }
+/** Two levels, each with its own rows: a pen with its balance, then the notes of the pen. */
+const nested = {
+    ...ledger,
+    groups: [...ledger.groups, { id: 'n', col: 'note', open: true, subtotals: true }],
+    sort: [{ formula: field('pen', 'name') }],
+}
+
+const cases = { journal, ledger, filled, nested }
 
 describe('a file of many groups', () => {
     test('has one statement for its groups and one for each window of detail rows', async () => {
         const { read, seen } = observed(nodeRead(db))
         await wholeFile({ ...inputOf(journal), reading: read }, undefined, 5)
-        // The groups two times, and more than one window
+        // The groups, their classes, and more than one window
         expect(seen.length).toBeGreaterThan(3)
     })
 
@@ -203,6 +212,43 @@ describe('a file of many groups', () => {
             const kept = await wholeFile(inputOf(filled))
             expect(await wholeFile(inputOf(filled), undefined, 5)).toEqual(kept)
         }))
+
+    // An inlined group shows no row, so the assembly takes many group rows between two rows of the file
+    test('has each group after a long run of inlined groups', async () => {
+        const count = { op: 'count', args: [field('note')] }
+        const below = (most: number) => ({ op: 'lt', args: [count, { value: most }] })
+        const level = (id: string) => ({ id, col: id, open: true })
+        const spec = {
+            columns: [...columns, { id: 'currency', ...field('currency') }],
+            groups: [
+                { ...level('pen'), inline: below(4) },
+                { ...level('note'), inline: below(2) },
+                { ...level('currency'), having: { op: 'gt', args: [count, { value: 1 }] } },
+            ],
+        }
+        const kept = await wholeFile(inputOf(spec))
+        expect(await wholeFile(inputOf(spec), undefined, 5)).toEqual(kept)
+    })
+
+    test('leaves no statement open', async () => {
+        const open = new Set<object>()
+        const inner = nodeRead(db)
+        const reading: Read = {
+            all: (statement, options) => inner.all(statement, options),
+            collections: () => inner.collections(),
+            async *stream<R>(statement: Statement, options: StreamOptions) {
+                const own = {}
+                open.add(own)
+                try {
+                    yield* inner.stream<R>(statement, options)
+                } finally {
+                    open.delete(own)
+                }
+            },
+        }
+        await wholeFile({ ...inputOf(journal), reading }, undefined, 5)
+        expect(open.size).toBe(0)
+    })
 
     test('has long texts in its detail rows', () =>
         withMeals(`UPDATE zoo_meals SET note = note || hex(zeroblob(4000))`, async () => {

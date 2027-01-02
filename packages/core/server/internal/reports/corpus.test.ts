@@ -454,6 +454,11 @@ class Corpus {
             expect(told).toEqual(toldBy(result))
             // The same file when each report with groups takes them from their stream
             expect(await wholeFile(read.input, undefined, 0)).toEqual({ told, result })
+            // As a CSV or Excel file has it, with each group open: then SQL counts what the groups hold
+            const { options } = read.input
+            const open = { ...options, expandAll: true, expand: undefined, collapse: undefined }
+            const sheet = { ...read.input, options: open }
+            expect(await wholeFile(sheet, undefined, 0)).toEqual(await wholeFile(sheet))
             return result
         })
         return { run, file }
