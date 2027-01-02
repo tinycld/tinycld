@@ -1,3 +1,5 @@
+import { Platform } from 'react-native'
+
 /**
  * Web: sets or clears `inert` on a node that a cover holds out of play.
  *
@@ -6,6 +8,7 @@
  * still takes typed keys, so it loses the focus here.
  */
 export function setInert(node: HTMLElement, isInert: boolean) {
+    if (Platform.OS !== 'web') return
     if (!isInert) {
         node.removeAttribute('inert')
         return

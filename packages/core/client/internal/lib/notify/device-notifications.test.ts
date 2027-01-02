@@ -570,6 +570,11 @@ test('a phone whose push service never answers says after 20 s that it is not re
     await device.idle()
     phone.isGranted = true
     phone.readToken = () => new Promise(() => {})
+    // Hermes has no `DOMException`, and React Native makes it no global
+    // Not `unstubAllGlobals`: it also takes the `fetch` of this file away
+    const browserException = globalThis.DOMException
+    vi.stubGlobal('DOMException', undefined)
+    onTestFinished(() => void vi.stubGlobal('DOMException', browserException))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
         toFront()

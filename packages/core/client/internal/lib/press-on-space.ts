@@ -26,6 +26,7 @@ export function pressOnSpace(event: KeyDownEvent): void {
  * Known limit: after a selection of text in the control, React Native Web ignores the click until the next press.
  */
 function press(element: HTMLElement) {
+    if (Platform.OS !== 'web') return
     const isChosen =
         element.getAttribute('role') === 'radio' && element.getAttribute('aria-checked') === 'true'
     if (!isChosen) element.click()

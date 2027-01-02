@@ -8,7 +8,7 @@ import {
     shownTextOf,
     type Trigger,
 } from '@tinycld/core/client/internal/lib/comments/mention-edit'
-import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
+import { isComposingKey, type PressedKey } from '@tinycld/core/client/internal/lib/is-composing-key'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
     Platform,
@@ -100,7 +100,7 @@ interface MentionKeys {
 
 /** The keys of the field. Escape is not here: the list is a layer, so the key closes only the list. */
 export function onMentionKey(event: TextInputKeyPressEvent, keys: MentionKeys): void {
-    const native = event.nativeEvent as Partial<KeyboardEvent>
+    const native: PressedKey = event.nativeEvent
     if (isComposingKey(native)) return
     const { candidates, selected, onSelect } = keys
     const count = candidates.length

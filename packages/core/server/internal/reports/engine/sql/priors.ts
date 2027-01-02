@@ -28,6 +28,7 @@ function* tablesIn(shape: Shape): Iterable<Table> {
     for (const part of parts) if (isFragment(part)) yield* tablesIn(part.shape)
 }
 
+const MOST_KEPT = 100
 const NO_VALUES: Values = new Set()
 const isGiven = (value: Value): value is FieldValue => value !== null
 
@@ -55,8 +56,19 @@ const isTooLarge = (error: unknown) =>
 export class Priors {
     /** By the key of the statement: its columns, or null when it did not run or has too many rows for a filter. */
     readonly #columns = new Map<number, readonly Values[] | null>()
-    readonly #keys = new WeakMap<Statement, number>()
+    #keys = new WeakMap<Statement, number>()
     readonly #texts = new Map<string, number>()
+
+    /**
+     * Lets the answers go when there are many. A file of a report with many groups has statements with new values for each
+     * window of its rows. Call it before the `load` of a statement, not during one.
+     */
+    trim() {
+        if (this.#texts.size <= MOST_KEPT) return
+        this.#keys = new WeakMap()
+        this.#texts.clear()
+        this.#columns.clear()
+    }
 
     /**
      * One number for two statements that differ only in the names that the engine made. A statement can stand many times in the

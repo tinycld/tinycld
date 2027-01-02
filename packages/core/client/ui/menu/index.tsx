@@ -148,6 +148,7 @@ const REASON_MARK = 'data-has-reason'
  * Space are the row's own business.
  */
 function handleMenuKeyDown(event: KeyboardEvent) {
+    if (Platform.OS !== 'web') return
     const surface = event.currentTarget as HTMLElement
     const active = document.activeElement as HTMLElement | null
     // A search field inside the menu owns its own keys: typing must not
@@ -213,6 +214,7 @@ function handleMenuKeyDown(event: KeyboardEvent) {
 
 /** The search field above the first row. ArrowDown left it, so ArrowUp goes back. */
 function fieldAbove(scope: HTMLElement, first: HTMLElement): HTMLInputElement | undefined {
+    if (Platform.OS !== 'web') return undefined
     return Array.from(scope.querySelectorAll('input')).find(
         field =>
             field.closest('[role="menu"]') === scope &&
@@ -221,7 +223,7 @@ function fieldAbove(scope: HTMLElement, first: HTMLElement): HTMLInputElement | 
 }
 
 function isEditable(target: EventTarget | null): boolean {
-    if (!(target instanceof HTMLElement)) return false
+    if (Platform.OS !== 'web' || !(target instanceof HTMLElement)) return false
     return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
 }
 
@@ -845,6 +847,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
                 onHoverOut={scheduleClose}
                 onCloseKey={() => {
                     close()
+                    if (Platform.OS !== 'web') return
                     ;(rowRef.current as unknown as HTMLElement | null)?.focus?.()
                 }}
             >
@@ -856,6 +859,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
 
 /** Focus the panel's first row; whether the focus landed (a hidden panel takes none). */
 function focusFirstPanelRow(panelRef: React.MutableRefObject<ViewInstance | null>) {
+    if (Platform.OS !== 'web') return false
     const panel = panelRef.current as unknown as HTMLElement | null
     const row = panel?.querySelector<HTMLElement>(ROW_SELECTOR)
     if (!row) return false

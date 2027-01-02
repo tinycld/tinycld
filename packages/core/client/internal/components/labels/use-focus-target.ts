@@ -47,5 +47,7 @@ const activeElement = (): unknown => (Platform.OS === 'web' ? document.activeEle
 /** False when the person moved the focus away from `target`. Always true on native. */
 export function isFocusLeftOn(target: unknown): boolean {
     const active = activeElement()
-    return active === null || active === target || active === document.body
+    return (
+        active === null || active === target || (Platform.OS === 'web' && active === document.body)
+    )
 }

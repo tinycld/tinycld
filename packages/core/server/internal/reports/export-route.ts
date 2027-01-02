@@ -34,7 +34,7 @@ import {
 import { DEFAULT_DISPLAY } from '@tinycld/core/shared/internal/reports/format'
 
 /** The most time until the first bytes. The server gives the full call more, for a client that reads slowly. */
-const EXPORT_MS = 60_000
+export const EXPORT_MS = 60_000
 
 interface Limit {
     readonly rows: number
@@ -43,14 +43,22 @@ interface Limit {
     readonly tooLarge: string
 }
 
-const SHEET_LIMIT: Limit = {
-    rows: 50_000,
-    message: 'This report has more than 50,000 rows. Narrow the period.',
-    tooLarge: 'This report is too large to export. Choose a shorter period.',
-}
+// The groups of a report are in the memory of the call, and its detail rows are not
+const SHEET_TOO_LARGE = 'This report is too large to export. Choose a shorter period.'
 const LIMITS: Record<ExportFormat, Limit> = {
-    csv: SHEET_LIMIT,
-    xlsx: SHEET_LIMIT,
+    csv: {
+        // No limit: the file goes out as the rows come
+        rows: Number.MAX_SAFE_INTEGER,
+        message: SHEET_TOO_LARGE,
+        tooLarge: SHEET_TOO_LARGE,
+    },
+    xlsx: {
+        // A sheet of Excel holds 1,048,576 rows, with the header block and the notices
+        rows: 1_000_000,
+        message:
+            'This report has more than 1,000,000 rows, too many for an Excel sheet. Download CSV.',
+        tooLarge: SHEET_TOO_LARGE,
+    },
     pdf: {
         // About 220 pages with few columns. The converter of the server makes only two files at one time
         rows: 10_000,
@@ -120,7 +128,7 @@ function readerOf({ options, hour12, zoneWords }: ExportBody): ExportReader {
 }
 
 /** Reads the report and makes the first bytes of its file, so an error up to here still has a status. */
-async function openFile(
+export async function openFile(
     body: ExportBody,
     definition: ReadDefinition,
     ctx: RouteContext,
@@ -191,7 +199,7 @@ const notMade = (cause: unknown) => {
     return refused
 }
 
-function refusedExport(error: unknown, format: ExportFormat, isGone: boolean): unknown {
+export function refusedExport(error: unknown, format: ExportFormat, isGone: boolean): unknown {
     if (error instanceof PastRows) {
         return new RouteRefused(422, 'too_many_rows', LIMITS[format].message)
     }

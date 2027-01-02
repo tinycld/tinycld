@@ -167,7 +167,9 @@ export function createDeviceNotifications(options: DeviceOptions) {
     async function askToken(): Promise<string> {
         let timer: ReturnType<typeof setTimeout> | undefined
         const limit = new Promise<never>((_resolve, reject) => {
-            timer = setTimeout(() => reject(new DOMException('no token', 'TimeoutError')), TOKEN_MS)
+            // Not a `DOMException`: React Native gives no such global
+            const timedOut = Object.assign(new Error('no token'), { name: 'TimeoutError' })
+            timer = setTimeout(() => reject(timedOut), TOKEN_MS)
         })
         try {
             return (await Promise.race([notifications.getDevicePushToken(), limit])).data

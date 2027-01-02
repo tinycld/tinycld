@@ -1,6 +1,7 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
 import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { useRef } from 'react'
+import { Platform } from 'react-native'
 
 interface Place {
     file: string
@@ -20,7 +21,10 @@ const FULL = 0.99
  * For `onFail` of `ViewerFile`: `played` after a minute, or after all of a shorter file. It counts what the element played
  * since its load, without the parts that the user jumped over.
  */
-export function proofOf({ played, duration }: HTMLMediaElement): 'played' | undefined {
+export function proofOf(media: HTMLMediaElement): 'played' | undefined {
+    // Only the players of a browser are elements
+    if (Platform.OS !== 'web') return undefined
+    const { played, duration } = media
     let seconds = 0
     for (let index = 0; index < played.length; index++) {
         seconds += played.end(index) - played.start(index)
@@ -40,7 +44,7 @@ export function useMediaPlace(source: FilePreviewSource) {
 
     const keep = (media: HTMLMediaElement) => {
         // An address that never loaded says nothing of the place
-        if (media.readyState === 0) return
+        if (Platform.OS !== 'web' || media.readyState === 0) return
         kept.current = {
             file,
             time: media.currentTime,
@@ -52,6 +56,7 @@ export function useMediaPlace(source: FilePreviewSource) {
     }
 
     const goBack = (media: HTMLMediaElement) => {
+        if (Platform.OS !== 'web') return
         const place = kept.current
         kept.current = null
         if (place?.file !== file) return

@@ -1,3 +1,4 @@
+import { attributeOf } from '@tinycld/core/client/internal/lib/editor/rich/dom-reads'
 import {
     type MentionAttrs,
     readMentionToken,
@@ -190,7 +191,7 @@ export const MentionNode = Node.create<MentionNodeOptions>({
         return {
             userId: {
                 default: null,
-                parseHTML: element => element.getAttribute('data-mention-id'),
+                parseHTML: element => attributeOf(element, 'data-mention-id'),
                 renderHTML: attributes =>
                     attributes.userId ? { 'data-mention-id': attributes.userId } : {},
             },
@@ -200,7 +201,7 @@ export const MentionNode = Node.create<MentionNodeOptions>({
             // survives into the serialized token.
             name: {
                 default: null,
-                parseHTML: element => element.getAttribute('data-mention-name'),
+                parseHTML: element => attributeOf(element, 'data-mention-name'),
                 renderHTML: attributes =>
                     attributes.name ? { 'data-mention-name': attributes.name } : {},
             },

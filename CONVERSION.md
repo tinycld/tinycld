@@ -34,6 +34,28 @@ Typical cases for `shared/`:
 - The data of the seed that the app also uses.
 - A zod schema that a form and a function use.
 
+## Browser code
+
+The iOS and Android app runs the client code, and it has no DOM. It has classes with the names `Element` and `HTMLElement`, so `typeof` and `instanceof` checks do not protect a DOM call: `element.addEventListener` then stops the screen. `scripts/native-globals.mjs` of `check` finds the globals of a browser that the phone does not have, and each read, write, reference and destructure of a DOM member.
+
+It reads each file of client and shared code, also one that no route imports yet. It leaves out a `.web` file, the variant that the platform does not take, the script of a page in a WebView, a helper that imports `vitest` or `@testing-library`, and a file that only such files import. A test, a fixture and an `import type` do not count as importers.
+
+Write browser code in one of these forms:
+
+1. A `.web.ts` file with a `.native.ts` file beside it that has the same exports. Use it for a whole module.
+2. A `Platform.OS === 'web'` branch. Use it for some lines of code that both apps use. The check also knows `if (Platform.OS !== 'web') return`, a `const` with such a value, `&&`, `||`, `? :` and `Platform.select`. It reads one function and the blocks around it, not the callers. So a function that only web code calls also has the line.
+
+- A `typeof` check alone is not a guard.
+- `Platform.OS === 'web'` stays permitted, because it is exact: the value is `ios` or `android` on a phone.
+- The key event of a `TextInput` is not a DOM object on a phone: give it the type `PressedKey` of core, not `KeyboardEvent`.
+- The check finds a member by the TypeScript type of its object. It does NOT find:
+  - a member of a value of type `any`, also a parameter with no type;
+  - a DOM object behind a type of your own, such as `{ focus?: () => void }` or a cast to it. Keep the DOM types of `lib.dom`;
+  - a member by a computed name, such as `element['style']`, and a destructure in an assignment with no `const`;
+  - a DOM object that code gives to a library;
+  - a member that a spread or `Reflect.get` reads.
+- Globals that the phone has, such as `fetch`, `URL`, `WebSocket` and timers, are in `NATIVE_GLOBALS` of the script, with the source of each. Add a name only with its source in React Native, Hermes or One.
+
 ## The first steps of a package lane
 
 1. Make the empty package and its CI the first PR. Copy `docs/v1/feature-ci.yml` to `.github/workflows/ci.yml` of the feature repo, and set its values:
