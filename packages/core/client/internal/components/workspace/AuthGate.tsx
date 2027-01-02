@@ -96,7 +96,9 @@ function Gate({ children }: { children: ReactNode }) {
     const screen = useGateScreen()
     const container = useNavigationContainerRef()
     usePathOnlyAtSignOut(container, screen)
-    const { isElsewhere, arrive } = usePlaceOfAnother(screen)
+    const address = useServerAddress()
+    const { user } = useAuth({ throwIfAnon: false })
+    const { isElsewhere, arrive } = usePlaceOfAnother(screen, user ? `${address} ${user.id}` : null)
     if (isElsewhere) return <ToLanding container={container} onArrive={arrive} />
     if (screen === null) return <KeepPlaces container={container}>{children}</KeepPlaces>
     const Screen = SCREENS[screen]
