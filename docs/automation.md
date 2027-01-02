@@ -52,6 +52,15 @@ const definitions: AutomationDefinitions = {
             on: 'delete',
             fields: ['title', 'private_note'],
         },
+        {
+            id: 'gizmo-paired',
+            label: 'A gizmo gets a twin',
+            collection: GIZMOS,
+            on: 'update',
+            watch: ['twin'],
+            // A condition picks the twin among the gizmos that are not shared
+            fields: ['title', { key: 'twin', label: 'Twin', relationMatch: { shared: false } }],
+        },
     ],
     actions: [
         {
@@ -71,6 +80,20 @@ const definitions: AutomationDefinitions = {
             kind: 'native',
             params: [{ key: 'title', type: 'text', required: true }],
         },
+        {
+            id: 'follow-gizmo',
+            label: 'Follow a gizmo',
+            kind: 'native',
+            params: [
+                {
+                    key: 'gizmo',
+                    label: 'Gizmo',
+                    type: 'relation',
+                    relationTarget: GIZMOS,
+                    relationMatch: { shared: false },
+                },
+            ],
+        },
     ],
 }
 
@@ -89,6 +112,8 @@ provideAutomation('automationstub', definitions, {
     actions: {
         // The create rule of the collection says for whom a user may add a gizmo
         'add-gizmo': { mayUseRecord: { owner: async () => true } },
+        // Core asked first that the owner of the rule reads the gizmo. Nothing to do here
+        'follow-gizmo': { run: async () => {}, mayUseRecord: { gizmo: async () => true } },
         'rename-gizmo': {
             async run({ params: { title = '' }, trigger, record, write, skip }) {
                 if (record === null || trigger.collection !== GIZMOS) {
@@ -121,6 +146,8 @@ export const shape: SchemaShape = {
             private_note: { type: 'text', hasReadRule: true },
             owner: { type: 'relation', target: 'users' },
             watcher: { type: 'relation', target: 'users' },
+            shared: { type: 'boolean' },
+            twin: { type: 'relation', target: 'automationstub/gizmos' },
         },
     },
     users: { fields: { name: { type: 'text' } } },
@@ -142,6 +169,22 @@ do not change an `id` after a release: the rules that use it stop.
 
 The types and their comments are in
 `packages/core/shared/lib/automation/types.ts`.
+
+## A record that a rule names
+
+A param of the type `relation`, and a condition on a relation, hold the id of a
+record. Core checks both at the save: the person who saves must be able to read
+the record, and it must agree with `relationMatch` of the param or of the field.
+A value that the save does not change is not checked again.
+
+A run checks a param again, with the access of the owner of the rule, and also
+asks `mayUseRecord`. A run does not check a condition: it only compares the id
+with the one of the record of the event.
+
+To show names in place of ids in the rule builder, give a picker for the
+collection in the client slot `core.recordPickers`. The form is in
+`packages/core/client/lib/automation/record-pickers.ts`. The example is
+`tests/fixtures/packages/automationstub/client/record-pickers.ts`.
 
 ## The parts of `provideAutomation`
 

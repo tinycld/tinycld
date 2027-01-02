@@ -573,7 +573,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.contactSuggestions` (see "Address lookup and contact suggestions"), `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.packageKey` (see "The key of a package"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.mailSenders`, `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.contactSuggestions` (see "Address lookup and contact suggestions"), `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.packageKey` (see "The key of a package"), `core.previews` (see "File field"), `core.recordPickers` (see "A record that a rule names" in "Registry registration"), `core.search` (see "Search"), `core.mailSenders`, `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -2836,6 +2836,35 @@ provideAutomation('widgets', definitions, {
 - **The params of an action** are texts, and only the declared ones. A placeholder gets the value of the field, or an empty text when the rule does not see the field or the run has no record. The old code left the placeholder in the text when there was no record. A date is `2026-08-11`, or an ISO time when it has a time. A param with `markdown: true` escapes each value, but not a field that the trigger declares with `markdown: true`. A param with `secret` or of a relation has no placeholders. A `recipient` param is one text: a value with a comma does not make a list, so the action must check that it is one address.
 - **A relation in a text or in `row` is the name of its record,** and only when the owner of the rule can read it. Else it is an empty text, or null in `row`. The old code gave the id. The name comes from `recordLabels.<address>` of the package that has the collection: `'widgets/orders': order => String(order.title ?? '')`. The function gets the record as the owner of the rule sees it, and a `db` with the rules of this user. A key can be absent: the record has no key for a field that this user may not see. An empty field is null. Without it, the name is the first of `name`, `title`, `label`, `subject`, `display_name`, `email` and `username` that has a text, else the id.
 - **A record that a param names** must exist, the owner of the rule must be able to read it, it must agree with `relationMatch`, and `mayUseRecord` must permit it. The user gets one text for each refusal, also when `mayUseRecord` throws: another text would tell that a record exists.
+- **The save of a rule asks too.** A value that the save adds or changes, in a param or in a condition on a relation, must be a record that the person who saves can read, and it must agree with `relationMatch`. Else the save is refused with `record_unavailable` at that input. Core does this in a `beforeCommit` hook of the `hooks` of your package, so you write nothing. The save does not call `mayUseRecord`: its `db` can be the imported one, which has no authority in a hook. A save with no user, such as a seed, is not checked.
+- **A condition on a relation can limit the records** as a param does: a field of a trigger can have `relationMatch`, such as `{ key: 'shelf', label: 'Shelf', relationMatch: { closed: false } }`. It limits the picker and the save. It does not change which records start the rule.
+- **The rule builder shows the name of a record** when your package gives a picker for its collection. Else the person types the id. The picker is client data in the slot `core.recordPickers`:
+
+    ```ts
+    // manifest.ts
+    client: { slots: { 'core.recordPickers': 'client/record-pickers' } },
+
+    // client/record-pickers.ts
+    import type { RecordPickers } from '@tinycld/core/client/lib/automation/record-pickers'
+
+    const pickers: RecordPickers = {
+        'widgets/orders': {
+            // The field of the order in the list. Give it an index
+            orderBy: 'title',
+            name: ({ title }) => String(title ?? ''),
+            // The typed text searches on the server. `orders` of `schema.ts` has `search: { fields: ['title'] }`
+            search: 'title',
+            // Optional: a second line for records with one name. `within` names a field with the id of another order
+            within: 'part_of',
+            detail: (_order, whole) => String(whole?.title ?? ''),
+            // Optional: false leaves a record out of the list
+            offers: ({ closed }) => closed !== true,
+        },
+    }
+    export default pickers
+    ```
+
+    The list and the name have the read rules of the person who looks. A record that this person cannot read, or that is gone, shows as "Unknown record". `relationMatch` is part of the query, so do not repeat it in `offers`. The menu shows 50 records, and says "Type more to get fewer" when there are more. With `search`, a text of 2 or more characters finds each record: whole words, and the start of the last one. Without `search`, it looks only at the names of the first 1,000, so give `search` for each collection that can grow. `recordLabels` is another thing: the name of a record in a text of an action, on the server.
 - **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.
 - **`files()`** calls the function `files.<address>` with the record as it is now. It gives no files when the record is gone, or when the owner of a personal rule may not see it now. For a personal rule, the function gets the record as the owner of the rule sees it: a field that this user may not see has no key. For a rule of the organization it gets all the fields. Its `db` has full authority. So when it reads other records, it must give only the files that the user `ownerId` may see. `ownerId` is null for a rule of the organization.
 - **`db` of the context of an action only reads. Each write goes through `write`,** which gives a `tx` with `get`, `find`, `create`, `update` and `delete`. The write of an action starts other rules, but not the rule of the action. A chain of rules ends at depth 3. A record that a hook of your package writes after that write has no mark: it starts rules at depth 0, also the rule of the action. So do not let such a hook write a record that can start the same rule.
@@ -5695,7 +5724,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
 | `FileField` | Not an import. `FormRenderer` draws it for a file field: see "Files of a record with a form" |
-| `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
+| `RelationRecordPicker` | Internal to core. It shows labels, members, and the records of a package that gives the slot `core.recordPickers`: see "A record that a rule names" in "Registry registration" |
 
 **Pictures**
 

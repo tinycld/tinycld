@@ -8,6 +8,8 @@ export const shape: SchemaShape = {
             private_note: { type: 'text', hasReadRule: true },
             owner: { type: 'relation', target: 'users' },
             watcher: { type: 'relation', target: 'users' },
+            shared: { type: 'boolean' },
+            twin: { type: 'relation', target: 'automationstub/gizmos' },
         },
     },
     users: { fields: { name: { type: 'text' } } },

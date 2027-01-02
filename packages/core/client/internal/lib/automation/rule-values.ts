@@ -10,7 +10,29 @@ export interface RecordValue {
     text: string
 }
 
+// The form of `newId`: a ULID
+const RECORD_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/
+
+const isRecordId = (value: unknown) => typeof value === 'string' && RECORD_ID.test(value)
+
+/**
+ * The stored value of a condition whose field nothing describes, such as one of a removed package. It can be the id of a
+ * record, which no person must read.
+ */
+export const storedValueText = (value: unknown) =>
+    isRecordId(value) ? 'Unknown record' : String(value)
+
+/** The values that name a record in one line. */
+const MAX_VALUES = 2
+
+/** One match of a test of a rule. Never the id of the record, which no person can read. */
+export function matchLine(summary: unknown, fields: CatalogField[]): string {
+    const values = recordValues(summary, fields).slice(0, MAX_VALUES)
+    return values.map(({ text }) => text).join(' · ') || 'Unknown record'
+}
+
 function textOf(value: unknown, type: CatalogField['type'] | undefined): string {
+    if (type === undefined && isRecordId(value)) return ''
     if (typeof value === 'boolean') return value ? 'yes' : 'no'
     if (type === 'date' && typeof value === 'number') return formatDate(value)
     if (Array.isArray(value)) return value.map(String).join(', ')
