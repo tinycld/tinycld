@@ -92,7 +92,7 @@ describe('scrub', () => {
     it('redacts credential query params in URL string values', () => {
         const input = { url: 'https://api.example.com/x?token=abc123&keep=1' }
         const out = scrub(input) as Record<string, unknown>
-        expect(out.url).toBe('https://api.example.com/x?token=[Filtered]&keep=1')
+        expect(out.url).toBe('https://api.example.com/x?token=[Filtered]&keep=[Filtered]')
     })
 
     it('redacts a bare ?token= URL passed as a top-level string', () => {
@@ -107,11 +107,12 @@ describe('scrub', () => {
         // The link of the native app, and a link inside a text
         const link = 'tinycld://a/setup?server=https%3A%2F%2Fx.test'
         expect(scrub(`opened ${link}#token=a.b-c_d, then "${page}#token=x"`)).toBe(
-            `opened ${link}, then "${page}"`
+            `opened tinycld://a/setup?server=[Filtered], then "${page}"`
         )
         expect(scrub('/login?next=%2Fa%2Fsetup%23token%3Dabc&keep=1')).toBe(
-            '/login?next=%2Fa%2Fsetup&keep=1'
+            '/login?next=[Filtered]&keep=[Filtered]'
         )
+        expect(scrub('no page %2Fa%2Fsetup%23token%3Dabc')).toBe('no page %2Fa%2Fsetup')
         expect(scrub(`${page}#section-token`)).toBe(`${page}#section-token`)
     })
 
@@ -138,10 +139,10 @@ describe('scrub', () => {
     })
 
     it('removes the signature of a file address', () => {
-        const file = 'https://x.test/api/files/01J/thumb/200?exp=1790000000000&sig='
-        expect(scrub(`${file}aBc-_9`)).toBe(`${file}[Filtered]`)
+        const file = 'https://x.test/api/files/01J/thumb/200?exp='
+        expect(scrub(`${file}1790000000000&sig=aBc-_9`)).toBe(`${file}[Filtered]&sig=[Filtered]`)
         // The server can answer with an address of the bucket
-        const bucket = 'https://s3.test/files/abc?X-Amz-Expires=300'
+        const bucket = 'https://s3.test/files/abc?X-Amz-Expires=[Filtered]'
         expect(
             scrub(`${bucket}&X-Amz-Credential=AK%2F1&X-Amz-Security-Token=t&X-Amz-Signature=ff`)
         ).toBe(
@@ -164,14 +165,12 @@ describe('scrub', () => {
     })
 
     it('removes an escaped token, signature and time from an address inside another', () => {
-        expect(scrub('/login?next=%2Ff%3Ftoken%3Dabc%26keep%3D1&more=2')).toBe(
-            '/login?next=%2Ff%3Ftoken%3D[Filtered]%26keep%3D1&more=2'
+        expect(scrub('at %2Ff%3Ftoken%3Dabc%26embed')).toBe('at %2Ff%3Ftoken%3D[Filtered]%26embed')
+        expect(scrub('at %2Ff%3Fexp%3D179%26sig%3DaB-_9')).toBe(
+            'at %2Ff%3Fexp%3D[Filtered]%26sig%3D[Filtered]'
         )
-        expect(scrub('/login?next=%2Ff%3Fexp%3D179%26sig%3DaB-_9')).toBe(
-            '/login?next=%2Ff%3Fexp%3D[Filtered]%26sig%3D[Filtered]'
-        )
-        expect(scrub('/login?next=%252Ff%253Fsig%253DaB9%2526keep')).toBe(
-            '/login?next=%252Ff%253Fsig%253D[Filtered]%2526keep'
+        expect(scrub('at %252Ff%253Fsig%253DaB9%2526keep')).toBe(
+            'at %252Ff%253Fsig%253D[Filtered]%2526keep'
         )
     })
 
@@ -200,7 +199,7 @@ describe('scrub', () => {
     it('removes an email address from a text and from an address', () => {
         expect(scrub('no user ada.l+x@mail.example.com here')).toBe('no user [Filtered] here')
         expect(scrub('/a/invite?email=ada@example.com&keep=1')).toBe(
-            '/a/invite?email=[Filtered]&keep=1'
+            '/a/invite?email=[Filtered]&keep=[Filtered]'
         )
         expect(scrub('/a/invite?email=ada%40example.com')).toBe('/a/invite?email=[Filtered]')
         // The version of a library in the path of a file
@@ -246,7 +245,7 @@ describe('scrub', () => {
         expect(scrub('sent otp=123 now')).toBe('sent otp=[Filtered] now')
         const names = ['refreshToken', 'accessToken', 'id_token', 'client_secret', 'otp']
         for (const name of names) {
-            expect(scrub(`/f?${name}=abc&keep=1`)).toBe(`/f?${name}=[Filtered]&keep=1`)
+            expect(scrub(`/f?${name}=abc&keep=1`)).toBe(`/f?${name}=[Filtered]&keep=[Filtered]`)
         }
         expect(scrub('refused code=not_found')).toBe('refused code=not_found')
     })
@@ -266,10 +265,10 @@ describe('scrub', () => {
     it('removes the token of a share link from the path of its page', () => {
         const token = `${'aB3'.repeat(21)}z`
         const page = 'https://x.test/p/widgets/share/'
-        expect(scrub(`${page}${token}?view=1`)).toBe(`${page}[Filtered]?view=1`)
+        expect(scrub(`${page}${token}?view=1`)).toBe(`${page}[Filtered]?view=[Filtered]`)
         expect(scrub(['widgets.share', token])).toEqual(['widgets.share', '[Filtered]'])
         for (const slash of ['%2F', '%252F']) {
-            const address = `/login?next=${slash}p${slash}share${slash}`
+            const address = `/login/${slash}p${slash}share${slash}`
             expect(scrub(`${address}${token}`)).toBe(`${address}[Filtered]`)
         }
         const crumb = {
@@ -320,10 +319,168 @@ describe('scrub', () => {
         expect(text).not.toContain('xxx')
     })
 
+    it('removes the value of each param of an address, and keeps its name', () => {
+        const clean = '?q=[Filtered]&from=[Filtered]&view=&embed#section-token'
+        for (const base of ['https://x.test/a/gizmos', '/a/gizmos', 'gizmos', '']) {
+            const address = `${base}?q=private+words&from=Ada%20L&view=&embed#section-token`
+            expect(scrub(address)).toBe(`${base}${clean}`)
+            expect(scrub(`no answer from ${address} today`)).toBe(
+                `no answer from ${base}${clean} today`
+            )
+        }
+        expect(scrub("failed (/a/x?q=it's,(odd)), again")).toBe(
+            'failed (/a/x?q=[Filtered])), again'
+        )
+        expect(scrub('{"path":"/a/x?q=one","id":"e"}')).toBe(
+            '{"path":"/a/x?q=[Filtered]","id":"e"}'
+        )
+        // With no `=`, only a word that can be a name stays
+        expect(scrub('/a/x?private%20words&embed')).toBe('/a/x?[Filtered]&embed')
+    })
+
+    it('removes the values of an address that is escaped inside another one', () => {
+        expect(scrub('/login?next=%2Fa%2Fx%3Fq%3Dprivate&more=2')).toBe(
+            '/login?next=[Filtered]&more=[Filtered]'
+        )
+        expect(scrub('no page %2Fa%2Fx%3Fq%3Dprivate%26embed')).toBe(
+            'no page %2Fa%2Fx%3Fq%3D[Filtered]%26embed'
+        )
+        expect(scrub('/a/%252Fx%253Fq%253Dprivate%2526from%253Dada')).toBe(
+            '/a/%252Fx%253Fq%253D[Filtered]%2526from%253D[Filtered]'
+        )
+    })
+
+    it('removes the values of an address that the cut goes through', () => {
+        const text = scrub(`/a/x?q=${'word+'.repeat(3_000)}`)
+        expect(text).toBe('/a/x?q=[Filtered][Cut]')
+        expect(scrub(text)).toBe(text)
+    })
+
+    it('removes the values of the whole address under a key of an address', () => {
+        const address = '/a/x?q=private words "here"&from=ada'
+        const clean = '/a/x?q=[Filtered]&from=[Filtered]'
+        for (const key of ['url', 'from', 'to', 'href', 'Referer', 'referrer', 'http.url']) {
+            expect(scrub({ [key]: address })).toEqual({ [key]: clean })
+        }
+        // Such a key can hold another thing
+        expect(scrub({ from: 'why? a=1' })).toEqual({ from: 'why? a=1' })
+    })
+
+    it('removes the values of a separate query string in each form', () => {
+        for (const key of ['query_string', 'http.query', 'url.query']) {
+            for (const mark of ['', '?']) {
+                expect(scrub({ [key]: `${mark}q=private words&embed` })).toEqual({
+                    [key]: `${mark}q=[Filtered]&embed`,
+                })
+            }
+            expect(scrub({ [key]: { q: 'private', page: 2 } })).toEqual({
+                [key]: { q: '[Filtered]', page: '[Filtered]' },
+            })
+            expect(scrub({ [key]: [['q', 'private'], 'odd'] })).toEqual({
+                [key]: [['q', '[Filtered]'], '[Filtered]'],
+            })
+        }
+        const event = { request: { url: '/a/x?q=a', query_string: 'q=a' } }
+        expect(scrubEvent(event)).toEqual({
+            request: { url: '/a/x?q=[Filtered]', query_string: 'q=[Filtered]' },
+        })
+    })
+
+    it('removes the values of a `#` part, and keeps its names', () => {
+        expect(scrub('/a/x#q=private&embed&from=ada')).toBe(
+            '/a/x#q=[Filtered]&embed&from=[Filtered]'
+        )
+        expect(scrub('/a/x#/list?q=private')).toBe('/a/x#/list?q=[Filtered]')
+        expect(scrub('/a/x#q=private?from=ada')).toBe('/a/x#q=[Filtered]?from=[Filtered]')
+        expect(scrub({ url: 'x#q=private words' })).toEqual({ url: 'x#q=[Filtered]' })
+        expect(scrub('at %2Fa%23q%3Dprivate%26from%3Dada')).toBe(
+            'at %2Fa%23q%3D[Filtered]%26from%3D[Filtered]'
+        )
+        for (const text of ['/a/x#section-token', '/a/x#/list', 'see #5, and a=1']) {
+            expect(scrub(text)).toBe(text)
+        }
+    })
+
+    it('removes the values of a relative address with no `/` at its start', () => {
+        for (const base of ['api/x', 'x', 'tinycld:a', 'blob:https://x.test/a']) {
+            expect(scrub({ url: `${base}?q=a SEKRET` })).toEqual({ url: `${base}?q=[Filtered]` })
+        }
+        for (const text of ['why? a=1', 'note: why? a=1', 'no page x? y=2']) {
+            expect(scrub({ url: text })).toEqual({ url: text })
+        }
+    })
+
+    it('keeps the line and the column only in a stack', () => {
+        const script = 'https://x.test/index.bundle?platform=ios&dev='
+        const clean = 'https://x.test/index.bundle?platform=[Filtered]&dev=[Filtered]'
+        const stack = `Error: no\n    at send (${script}true:10:23)\n    at ${script}true:4:5`
+        expect(scrub(stack)).toBe(`Error: no\n    at send (${clean}:10:23)\n    at ${clean}:4:5`)
+        for (const key of ['filename', 'abs_path']) {
+            const event = { exception: { frames: [{ [key]: `${script}true:10:23` }] } }
+            expect(scrubEvent(event)).toEqual({
+                exception: { frames: [{ [key]: `${clean}:10:23` }] },
+            })
+        }
+        expect(scrub('/a/x?q=10:23')).toBe('/a/x?q=[Filtered]')
+        expect(scrub('/a/x?q=word:10:23')).toBe('/a/x?q=[Filtered]')
+        expect(scrub('    at /a/x?q=10:23')).toBe('    at /a/x?q=[Filtered]')
+    })
+
+    it('removes each value of params with `;` or `&amp;` between them', () => {
+        expect(scrub('/a/x?a=one;q=two&amp;from=three')).toBe(
+            '/a/x?a=[Filtered];q=[Filtered]&amp;from=[Filtered]'
+        )
+        // A `;` that is a part of a value
+        expect(scrub('/a/x?q=one;private')).toBe('/a/x?q=[Filtered]')
+    })
+
+    it('removes a value in other letters, and in an address of each scheme', () => {
+        for (const value of ['Прогноз', '秘密', '🙂🙂', 'é%20x']) {
+            expect(scrub(`/a/x?q=${value}`)).toBe('/a/x?q=[Filtered]')
+            expect(scrub(`/a/x?${value}`)).toBe('/a/x?[Filtered]')
+        }
+        for (const base of ['exp://192.168.0.2:8081/--/a', 'file:///var/mobile/a.html']) {
+            expect(scrub(`opened ${base}?q=private`)).toBe(`opened ${base}?q=[Filtered]`)
+        }
+    })
+
+    it('keeps a text with `?` or `=` that is no address', () => {
+        const texts = [
+            'why? a=1',
+            'is a == b? no: c=2 & d=3',
+            'cannot read x?.y of and/or?maybe',
+            'what?no',
+            'total=5?',
+        ]
+        for (const text of texts) expect(scrub(text)).toBe(text)
+    })
+
     it('has patterns that are fast, also with no cut', () => {
-        const started = performance.now()
-        removeSecrets('%23'.repeat(60_000))
-        expect(performance.now() - started).toBeLessThan(1_000)
+        const long = [
+            '%23',
+            '%3F',
+            '%26',
+            '%3D',
+            '?',
+            '&',
+            '=',
+            '#',
+            '/',
+            'a?=',
+            '? ',
+            '%3F%3D%26',
+        ].map(part => part.repeat(60_000))
+        long.push(`/x?q=${')'.repeat(180_000)}a`, `/x?${'a'.repeat(180_000)}`)
+        long.push(`%${'25'.repeat(90_000)}`, `/x?${'&a=b'.repeat(45_000)}`)
+        long.push(`/x?a=1${';a'.repeat(90_000)}`, `/x?${';a='.repeat(60_000)}`)
+        long.push('#a='.repeat(60_000), `/x#${'a=b?'.repeat(45_000)}`, '%23a%3D'.repeat(30_000))
+        long.push(`at ${':1'.repeat(90_000)}`, 'at /x?a=b:1:2\n'.repeat(12_000))
+        long.push(`${' '.repeat(180_000)}at`)
+        for (const text of long) {
+            const started = performance.now()
+            removeSecrets(text)
+            expect(performance.now() - started, text.slice(0, 20)).toBeLessThan(1_000)
+        }
     })
 
     it('cuts a long text', () => {
