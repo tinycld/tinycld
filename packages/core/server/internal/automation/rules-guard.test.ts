@@ -210,6 +210,12 @@ async function make(client: SignedInClient, values: Row = {}) {
 }
 const change = (client: SignedInClient, id: string, set: Row) =>
     update(client, 'core/rules', id, set)
+/** A label that each user reads, for a param that names one. */
+async function addLabel() {
+    const id = newId()
+    await insert(adminA, 'core/labels', { id, name: 'l', color: 'red', scope: 'shared' })
+    return id
+}
 
 async function read(id: string, client = adminA) {
     const found = (await rows(client, 'core/rules')).find(row => row.id === id)
@@ -574,8 +580,9 @@ describe('the checks', () => {
             { size: '', count: '12', flag: 'true', due: '2026-02-28T10:00:00Z' },
             { size: '{{name}}', count: '{{ fields.total }}', flag: '', due: '{{created}}' },
         ]
+        const label = await addLabel()
         for (const params of values) {
-            await make(adminA, { actions: [{ ...fileIt({}), params: { label: 'l', ...params } }] })
+            await make(adminA, { actions: [{ ...fileIt({}), params: { label, ...params } }] })
         }
         const paint = { uid: 'a', ref: 'gadgets:paint', params: { color: 'red' } }
         await make(adminA, { actions: [paint] })
@@ -716,7 +723,7 @@ describe('secrets', () => {
 
     test('an action never gets the secret of another action', async () => {
         const id = await make(adminA, { actions: [hook('s3cret-one')] })
-        const label = newId()
+        const label = await addLabel()
         await expect(
             change(adminA, id, { actions: [fileIt({ label, token: '__saved__' })] })
         ).rejects.toMatchObject(refused('secret_missing', 'actions.0.params.token'))

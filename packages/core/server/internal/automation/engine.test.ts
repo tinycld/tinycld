@@ -1660,9 +1660,15 @@ describe('a record that a rule names', () => {
     const act = (ref: string, params: { label: string }) => ({ uid: 'a', ref, params })
 
     async function resultOf(client: SignedInClient, action: ReturnType<typeof act>) {
+        const { id: usable } = await addLabel(client)
         // The labels from before are events too, and they must not find the new rule
         await settle()
-        const id = await makeRule(client, { actions: [action] })
+        const id = await makeRule(client, {
+            actions: [{ ...action, params: { label: usable as string } }],
+        })
+        // A save refuses the records of these tests. A job writes with no user, so the run is the one that asks
+        await probe({ op: 'update', collection: 'core/rules', id, set: { actions: [action] } })
+        await settle()
         await addLabel(client)
         const [run, ...more] = await runsOf(client, id)
         expect(more).toEqual([])
