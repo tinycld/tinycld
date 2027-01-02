@@ -1,6 +1,7 @@
+import { setPackageAccess } from './harness/accounts'
 import { expect, test } from './harness/test'
-import { login } from './helpers'
-import { pressToolbar } from './report-view-helpers'
+import { login, loginAs } from './helpers'
+import { downloadReport, pressToolbar } from './report-view-helpers'
 import { hubRow, openReportsHub, rowMenu, SHIPPED_TITLE, uniqueName } from './reports-helpers'
 
 /**
@@ -11,6 +12,35 @@ import { hubRow, openReportsHub, rowMenu, SHIPPED_TITLE, uniqueName } from './re
  * can delete.
  */
 test.describe('a shipped report', () => {
+    test('a guest with access to its package runs and exports it, and saves no copy', async ({
+        page,
+        server,
+        newMember,
+    }) => {
+        const guest = await newMember('guest')
+        await setPackageAccess(server, guest.id, 'salesstub', 'readonly')
+        await loginAs(page, guest.email, guest.password)
+        await openReportsHub(page)
+        await page.getByTestId('reports-hub-tab-published').click()
+        const row = hubRow(page, SHIPPED_TITLE)
+        await expect(row).toHaveCount(1)
+
+        await row.locator('[data-testid^="reports-hub-row-menu-"]').click()
+        await expect(page.getByTestId('reports-hub-action-open')).toBeVisible()
+        await expect(page.getByTestId('reports-hub-action-duplicate')).toHaveCount(0)
+        await page.getByTestId('reports-hub-action-open').click()
+        await expect(page.getByTestId('report-title')).toHaveText(SHIPPED_TITLE)
+        await expect(
+            page.getByTestId('report-table').or(page.getByTestId('report-empty'))
+        ).toBeVisible()
+        await expect(page.getByTestId('report-copy-link')).toBeVisible()
+        await expect(page.getByTestId('report-save-as')).toHaveCount(0)
+        await expect(page.getByTestId('report-edit-open')).toHaveCount(0)
+
+        const download = await downloadReport(page, 'csv')
+        expect(download.suggestedFilename()).toContain('.csv')
+    })
+
     test('is published, cannot be deleted, and a copy edits its formula and saves it unchanged', async ({
         page,
     }) => {

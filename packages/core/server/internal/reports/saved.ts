@@ -2,6 +2,8 @@
 
 import { hooks, jsonBytes, type Rec, reject } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
+import { providedReports } from '@tinycld/core/server/internal/reports/entries'
+import { guestPackageOf } from '@tinycld/core/server/internal/reports/guest-package'
 import { specOf } from '@tinycld/core/server/internal/reports/stored'
 import {
     hasTooManyParts,
@@ -105,6 +107,11 @@ function keepPublisher(record: Report) {
     record.published_by = record.published ? (record.published_by ?? record.owner) : null
 }
 
+/** For each write, also of server code, so the field never says more than the row does. */
+function keepGuestPackage(record: Report) {
+    record.guest_package = guestPackageOf(record, providedReports().shipped)
+}
+
 hooks.before('core/reports', 'create', ({ record, user, authority }) => {
     const isOfPerson = authority === 'user'
     takeSpec(record, isOfPerson)
@@ -113,6 +120,7 @@ hooks.before('core/reports', 'create', ({ record, user, authority }) => {
     checkTexts(record, null, isOfPerson)
     if (isOfPerson) record.published_by = record.published ? (user?.id ?? null) : null
     keepPublisher(record)
+    keepGuestPackage(record)
 })
 
 // The next build would make a shipped report again. One that cannot run can go, such as after its package is gone
@@ -147,6 +155,7 @@ hooks.before('core/reports', 'update', ({ record, old, user, authority }) => {
     const isNew = isNewSpec(record, old, !isOfPerson && record.owner !== old.owner)
     if (isNew) takeSpec(record, isOfPerson)
     checkTexts(record, old, isOfPerson)
+    keepGuestPackage(record)
     if (!isOfPerson) return keepPublisher(record)
     // The rules let an owner who is also in an editor group of the report do it
     if (record.owner !== old.owner) {

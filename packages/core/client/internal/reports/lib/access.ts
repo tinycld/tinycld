@@ -19,6 +19,8 @@ export interface ReportAccess {
     losesOnUnpublish: boolean
     /** The owner, or an admin on a published report; a shipped report only when it is broken. */
     canDelete: boolean
+    /** A copy is a new saved report. A guest runs a shipped report, and saves none of it. */
+    canCopy: boolean
     isShipped: boolean
 }
 
@@ -29,6 +31,7 @@ export const NO_ACCESS: ReportAccess = {
     canPublish: false,
     losesOnUnpublish: false,
     canDelete: false,
+    canCopy: false,
     isShipped: false,
 }
 
@@ -41,6 +44,7 @@ export function reportAccess(input: {
     userId: string
     roles: readonly ShareRole[]
     isAdmin: boolean
+    isGuest: boolean
 }): ReportAccess {
     const isOwner = input.owner === input.userId
     const canShare = isOwner || input.roles.includes('editor')
@@ -54,6 +58,7 @@ export function reportAccess(input: {
         canPublish: input.isAdmin && canEdit,
         losesOnUnpublish: isManaged && !isOwner && input.roles.length === 0,
         canDelete: (!isShipped || input.isBroken) && (isOwner || isManaged),
+        canCopy: !(input.isGuest && isShipped),
         isShipped,
     }
 }

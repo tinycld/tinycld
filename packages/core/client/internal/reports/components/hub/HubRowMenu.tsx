@@ -67,7 +67,7 @@ export function HubRowMenu({ row, actions, onOpen }: HubRowMenuProps) {
             id: 'duplicate',
             label: 'Duplicate',
             // The server refuses a copy of a report that cannot run
-            isVisible: !report.isBroken,
+            isVisible: access.canCopy && !report.isBroken,
             isWrite: true,
             onSelect: () => actions.duplicate(report.id),
         },
