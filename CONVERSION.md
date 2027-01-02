@@ -2846,12 +2846,18 @@ provideAutomation('widgets', definitions, {
 
     // client/record-pickers.ts
     import type { RecordPickers } from '@tinycld/core/client/lib/automation/record-pickers'
+    import schema from '../schema'
 
     const pickers: RecordPickers = {
         'widgets/orders': {
             // The field of the order in the list. Give it an index
             orderBy: 'title',
             name: ({ title }) => String(title ?? ''),
+            // The typed text searches on the server. `schema.orders` has `search: { fields: ['title'] }`
+            search: { collection: schema.orders, field: 'title' },
+            // Optional: a second line for records with one name. `within` names a field with the id of another order
+            within: 'part_of',
+            detail: (_order, whole) => String(whole?.title ?? ''),
             // Optional: false leaves a record out of the list
             offers: ({ closed }) => closed !== true,
         },
@@ -2859,7 +2865,7 @@ provideAutomation('widgets', definitions, {
     export default pickers
     ```
 
-    The list and the name have the read rules of the person who looks. A record that this person cannot read, or that is gone, shows as "Unknown record". `relationMatch` is part of the query, so do not repeat it in `offers`. The menu shows 50 records and searches the names of the first 1,000. `recordLabels` is another thing: the name of a record in a text of an action, on the server.
+    The list and the name have the read rules of the person who looks. A record that this person cannot read, or that is gone, shows as "Unknown record". `relationMatch` is part of the query, so do not repeat it in `offers`. The menu shows 50 records, and says "Type more to get fewer" when there are more. With `search`, a text of 2 or more characters finds each record: whole words, and the start of the last one. Without `search`, it looks only at the names of the first 1,000, so give `search` for each collection that can grow. `recordLabels` is another thing: the name of a record in a text of an action, on the server.
 - **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.
 - **`files()`** calls the function `files.<address>` with the record as it is now. It gives no files when the record is gone, or when the owner of a personal rule may not see it now. For a personal rule, the function gets the record as the owner of the rule sees it: a field that this user may not see has no key. For a rule of the organization it gets all the fields. Its `db` has full authority. So when it reads other records, it must give only the files that the user `ownerId` may see. `ownerId` is null for a rule of the organization.
 - **`db` of the context of an action only reads. Each write goes through `write`,** which gives a `tx` with `get`, `find`, `create`, `update` and `delete`. The write of an action starts other rules, but not the rule of the action. A chain of rules ends at depth 3. A record that a hook of your package writes after that write has no mark: it starts rules at depth 0, also the rule of the action. So do not let such a hook write a record that can start the same rule.

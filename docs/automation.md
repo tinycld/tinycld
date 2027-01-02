@@ -173,9 +173,13 @@ The types and their comments are in
 ## A record that a rule names
 
 A param of the type `relation`, and a condition on a relation, hold the id of a
-record. Core checks it at the save, with the access of the person who saves, and
-at each run, with the access of the owner of the rule. `relationMatch` of a param
-or of a field limits the records.
+record. Core checks both at the save: the person who saves must be able to read
+the record, and it must agree with `relationMatch` of the param or of the field.
+A value that the save does not change is not checked again.
+
+A run checks a param again, with the access of the owner of the rule, and also
+asks `mayUseRecord`. A run does not check a condition: it only compares the id
+with the one of the record of the event.
 
 To show names in place of ids in the rule builder, give a picker for the
 collection in the client slot `core.recordPickers`. The form is in

@@ -52,7 +52,10 @@ function problemsOf(match: RelationMatch, field = 'shelf') {
                 },
             ],
         },
-        { ...parts, actions: { move: { run: async () => {}, mayUseRecord: { shelf: async () => true } } } }
+        {
+            ...parts,
+            actions: { move: { run: async () => {}, mayUseRecord: { shelf: async () => true } } },
+        }
     )
 }
 
