@@ -52,7 +52,7 @@ const EMPTY_TO = '1902-01-31'
 /** 1 234.50 in cents: its raw CSV text is `1234.50`. */
 const SALE_AMOUNT = 123450
 const FILE_STEM = 'stub-team-balance'
-const ROW_LIMIT = 'This report has more than 50,000 rows. Narrow the period.'
+const ROW_LIMIT = 'This report is too large to export. Choose a shorter period.'
 const TOAST_TITLE = 'Could not create the file'
 const EXPORT_ROUTE = '**/api/salesstub/reports/export'
 const RUN_ROUTE = '**/api/salesstub/reports/run'

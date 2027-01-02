@@ -43,14 +43,22 @@ interface Limit {
     readonly tooLarge: string
 }
 
-const SHEET_LIMIT: Limit = {
-    rows: 50_000,
-    message: 'This report has more than 50,000 rows. Narrow the period.',
-    tooLarge: 'This report is too large to export. Choose a shorter period.',
-}
+// The groups of a report are in the memory of the call, and its detail rows are not
+const SHEET_TOO_LARGE = 'This report is too large to export. Choose a shorter period.'
 const LIMITS: Record<ExportFormat, Limit> = {
-    csv: SHEET_LIMIT,
-    xlsx: SHEET_LIMIT,
+    csv: {
+        // No limit: the file goes out as the rows come
+        rows: Number.MAX_SAFE_INTEGER,
+        message: SHEET_TOO_LARGE,
+        tooLarge: SHEET_TOO_LARGE,
+    },
+    xlsx: {
+        // A sheet of Excel holds 1,048,576 rows, with the header block and the notices
+        rows: 1_000_000,
+        message:
+            'This report has more than 1,000,000 rows, too many for an Excel sheet. Download CSV.',
+        tooLarge: SHEET_TOO_LARGE,
+    },
     pdf: {
         // About 220 pages with few columns. The converter of the server makes only two files at one time
         rows: 10_000,
