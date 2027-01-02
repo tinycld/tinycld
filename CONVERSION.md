@@ -4130,6 +4130,8 @@ The page of the link is a public page (`/p/widgets/...`). The `href` of a `membe
 - **Give `updated`** when the content of the record can change under an open page: a new value loads the file again.
 - **A page with many files** gives each `FilePreviewSource` its `url` and a `renewUrl` of `batchShareAddresses` (`client/lib/share-addresses`). One request then runs at a time, for at most 100 files that failed.
 
+**A visitor who signs in on the page** does it with `signInByLink(path, body)` of `useShareSession`, for the route that answers with `ctx.auth.sessions.start` (`/share/sign-in` of the `sharestub` fixture). Do not use `request` with `auth.adoptSession`: `request` drops the cookie, and after a reload the visitor is signed out. The route answers 200 with the session answer only, and refuses before it starts a session. The user comes from the address that the code proves, which `codes.redeem` gives, never from the body. With a user signed in on the device, the call rejects with the code `already_signed_in` and asks nothing: show the text, and offer to sign out. When the app cannot keep the answer, core ends that session. A page of another origin cannot use the route: the server starts no session for it (`origin_refused`), and it cannot send the session of the link.
+
 ### The address of a file
 
 `<img src>`, `<video src>` and a download send no header, so the address itself opens the file. It has a ticket in the parameter `fileToken`, which `signShareFiles` makes and `checkShareFile` checks.
