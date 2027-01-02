@@ -17,7 +17,8 @@ export function moveFocus(target: HostInstance, isStillWanted?: () => boolean) {
     // event does not wait for that. A frame callback is a later task, so the event is behind the mount.
     const isCovered = watchNewFrontLayer()
     requestAnimationFrame(() => {
-        if (isStillWanted?.() === false || isCovered()) return
+        // A view that left is no native view: React Native logs an error for an event to it
+        if (!target.isConnected || isStillWanted?.() === false || isCovered()) return
         AccessibilityInfo.sendAccessibilityEvent(target, 'focus')
     })
 }

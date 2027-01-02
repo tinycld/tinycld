@@ -2,8 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { type SwipeAction, SwipeableRow } from '@tinycld/core/client/components/SwipeableRow'
 import { Trash2 } from 'lucide-react-native'
-import type { ReactElement, ReactNode } from 'react'
-import { useEffect } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
+import { useEffect, useImperativeHandle } from 'react'
 import { Platform, Text } from 'react-native'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h } from '../../../../tests/element'
@@ -16,11 +16,12 @@ interface Swipeable {
     renderRightActions: () => ReactElement<{ onActionPress: (action: SwipeAction) => void }>
 }
 
-const swipe = vi.hoisted(() => ({ mounts: 0, props: null as unknown }))
+const swipe = vi.hoisted(() => ({ mounts: 0, props: null as unknown, close: vi.fn() }))
 
 vi.mock('react-native-gesture-handler/ReanimatedSwipeable', () => ({
-    default: (props: Swipeable & { children: ReactNode }) => {
+    default: (props: Swipeable & { children: ReactNode; ref: Ref<{ close: () => void }> }) => {
         swipe.props = props
+        useImperativeHandle(props.ref, () => ({ close: swipe.close }), [])
         useEffect(() => {
             swipe.mounts += 1
         }, [])
@@ -33,6 +34,7 @@ const webOS = Platform.OS
 beforeEach(() => {
     setOS('ios')
     swipe.mounts = 0
+    swipe.close.mockClear()
 })
 
 afterEach(() => {
@@ -48,8 +50,8 @@ const actionOf = (onPress: () => void): SwipeAction => ({
     tone: 'warning',
 })
 
-function row(rowId: string, action: SwipeAction) {
-    return h(SwipeableRow, { rowId, actions: [action] }, h(Text, null, rowId))
+function row(rowId: string, action: SwipeAction, enabled = true) {
+    return h(SwipeableRow, { rowId, actions: [action], enabled }, h(Text, null, rowId))
 }
 
 const props = () => swipe.props as Swipeable
@@ -73,6 +75,14 @@ test('a second touch, on the new record, does not keep the swipe of the record b
     rerender(row('b', actionOf(vi.fn())))
     touch('b')
     expect(swipe.mounts).toBe(2)
+})
+
+// As when a selection starts: the buttons of an open row stay reachable else
+test('an open row closes when the swipe goes off', () => {
+    const { rerender } = render(row('a', actionOf(vi.fn())))
+    swipe.close.mockClear()
+    rerender(row('a', actionOf(vi.fn()), false))
+    expect(swipe.close).toHaveBeenCalled()
 })
 
 test('a row with no touch stays when it gets another record', () => {
