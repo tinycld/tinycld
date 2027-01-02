@@ -1,4 +1,5 @@
 import { SilentDocument } from '@tinycld/core/client/internal/file-viewer/SilentDocument'
+import { SurfaceLoader } from '@tinycld/core/client/internal/file-viewer/SurfaceLoader'
 import {
     DOCUMENT_FAILED,
     IMAGES_MISSING,
@@ -10,12 +11,16 @@ import {
     type HtmlSurfaceProps,
     useHtmlSurface,
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
+import { useShown } from '@tinycld/core/client/internal/file-viewer/use-shown'
 import { useSilence } from '@tinycld/core/client/internal/file-viewer/use-silence'
 import { useViews } from '@tinycld/core/client/internal/file-viewer/use-views'
 import { isPageAddress } from '@tinycld/core/client/internal/lib/is-page-address'
 import { useMemo } from 'react'
 import { Platform, View } from 'react-native'
 import { WebView } from 'react-native-webview'
+
+export { SURFACE_START_HEIGHT } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
+export type { HtmlSurfaceState } from '@tinycld/core/client/internal/file-viewer/use-shown'
 
 /** As `HtmlSurface.tsx`, in a web view. */
 export function HtmlSurface(props: HtmlSurfaceProps) {
@@ -28,22 +33,35 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         }),
         [page, key, origin]
     )
-    const { view, isFailed, isSilent, onLost, onSilent, onRetry } = useViews(key)
+    const { view, run, isFailed, isSilent, onLost, onSilent, onRetry } = useViews(key)
+    const { isLoading, onDrawn } = useShown({ view, run, isFailed, isSilent }, props.onShown)
     if (isFailed) return <SurfaceFailure text={DOCUMENT_FAILED} />
     if (isSilent) return <SilentDocument onRetry={onRetry} />
     return (
         <View className="w-full">
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
-            <DocumentView
-                key={view}
-                name={props.ariaLabel ?? 'Document'}
-                source={source}
-                height={height}
-                isCut={isCut}
-                onMessage={onMessage}
-                onLost={onLost}
-                onSilent={onSilent}
-            />
+            <View>
+                {/* Hidden from a screen reader while it is blank: the first prop is for iOS, the second for Android */}
+                <View
+                    // Else Android can flatten this view when these props change, and the web view gets a new parent
+                    collapsable={false}
+                    accessibilityElementsHidden={isLoading}
+                    importantForAccessibility={isLoading ? 'no-hide-descendants' : 'auto'}
+                >
+                    <DocumentView
+                        key={view}
+                        name={props.ariaLabel ?? 'Document'}
+                        source={source}
+                        height={height}
+                        isCut={isCut}
+                        onMessage={onMessage}
+                        onDrawn={onDrawn}
+                        onLost={onLost}
+                        onSilent={onSilent}
+                    />
+                </View>
+                <SurfaceLoader isVisible={isLoading} />
+            </View>
         </View>
     )
 }
@@ -52,19 +70,23 @@ interface DocumentViewProps
     extends Pick<ReturnType<typeof useHtmlSurface>, 'height' | 'isCut' | 'onMessage'> {
     name: string
     source: { html: string }
+    /** The document told its height. */
+    onDrawn: () => void
     onLost: () => void
     onSilent: () => void
 }
 
 function DocumentView(props: DocumentViewProps) {
-    const { name, source, height, isCut, onMessage, onLost, onSilent } = props
+    const { name, source, height, isCut, onMessage, onDrawn, onLost, onSilent } = props
     const { onHeard, onLoadEnd } = useSilence(onSilent)
     return (
         <WebView<object>
             accessibilityLabel={name}
             source={source}
             onMessage={({ nativeEvent: { url, data } }) => {
-                if (isPageAddress(url) && onMessage(parsed(data))) onHeard()
+                if (!isPageAddress(url) || !onMessage(parsed(data))) return
+                onHeard()
+                onDrawn()
             }}
             // Not a list of addresses: the library gives each other one to the device, with no question to us
             originWhitelist={ANY}

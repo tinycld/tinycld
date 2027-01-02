@@ -141,6 +141,51 @@ it('does not open a link of another window', () => {
     expect(opened).not.toHaveBeenCalled()
 })
 
+it('has a loader over the frame until the document tells its height', () => {
+    const { frame, queryByRole, send } = show()
+    expect(queryByRole('progressbar', { name: 'Loading' })).not.toBeNull()
+    const start = frame.style.height
+    send({ source: SURFACE, type: 'loaded' })
+    expect(queryByRole('progressbar')).not.toBeNull()
+    expect(frame.style.height).toBe(start)
+    send(height(420))
+    expect(queryByRole('progressbar')).toBeNull()
+})
+
+it('keeps its frame out of the reach of the user while it is blank', () => {
+    const { frame, send } = show()
+    // For the keys and for a screen reader
+    expect(frame.hasAttribute('inert')).toBe(true)
+    send(height(420))
+    expect(frame.hasAttribute('inert')).toBe(false)
+})
+
+it('tells one time for each document that it shows', () => {
+    const onShown = vi.fn()
+    const document = { html: '<p>x</p>', css: '', onShown }
+    const { container, rerender, queryByRole } = render(h(HtmlSurface, document))
+    const send = (frame: HTMLIFrameElement | null, value: number) => {
+        const key = /<script nonce="([^"]*)"/.exec(frame?.srcdoc ?? '')?.[1]
+        const init = { data: { key, ...height(value) }, source: frame?.contentWindow }
+        act(() => {
+            window.dispatchEvent(new MessageEvent('message', init as MessageEventInit))
+        })
+    }
+    const old = container.querySelector('iframe')
+    expect(onShown).not.toHaveBeenCalled()
+    send(old, 420)
+    send(old, 500)
+    expect(onShown.mock.calls).toEqual([['document']])
+
+    rerender(h(HtmlSurface, { ...document, html: '<p>y</p>' }))
+    expect(queryByRole('progressbar')).not.toBeNull()
+    // The old frame still speaks
+    send(old, 420)
+    expect(onShown.mock.calls).toEqual([['document']])
+    send(container.querySelector('iframe'), 300)
+    expect(onShown.mock.calls).toEqual([['document'], ['document']])
+})
+
 it('says that images are missing, until another document comes', () => {
     const { container, send, rerender } = show()
     expect(container.textContent).toBe('')
