@@ -377,6 +377,37 @@ it('opens no window and no preview of a link', () => {
     expect(device.openURL).not.toHaveBeenCalled()
 })
 
+it('has a loader until the height, and tells the silent state and then the document', async () => {
+    useClock()
+    const onShown = vi.fn()
+    const { queryByRole, getByRole } = render(
+        h(HtmlSurface, { html: '<p>x</p>', css: '', onShown })
+    )
+    expect(queryByRole('progressbar', { name: 'Loading' })).not.toBeNull()
+    await endLoad()
+    expect(queryByRole('progressbar')).toBeNull()
+    expect(onShown.mock.calls).toEqual([['silent']])
+
+    fireEvent.click(getByRole('button', { name: 'Try again' }))
+    expect(queryByRole('progressbar')).not.toBeNull()
+    message({ type: 'height', height: 420 })
+    expect(queryByRole('progressbar')).toBeNull()
+    expect(onShown.mock.calls).toEqual([['silent'], ['document']])
+
+    // The same document in a new view: a loader again, and nothing new to tell
+    act(() => shown().onContentProcessDidTerminate())
+    expect(queryByRole('progressbar')).not.toBeNull()
+    message({ type: 'height', height: 420 })
+    expect(onShown.mock.calls).toEqual([['silent'], ['document']])
+})
+
+it('tells that a document could not be shown', () => {
+    const onShown = vi.fn()
+    render(h(HtmlSurface, { html: '<p>x</p>', css: '', onShown }))
+    for (let lost = 0; lost < 3; lost++) act(() => shown().onContentProcessDidTerminate())
+    expect(onShown.mock.calls).toEqual([['failed']])
+})
+
 it('cannot print yet', async () => {
     expect(canPrintHtml).toBe(false)
     await expect(printHtml('<p>x</p>')).rejects.toThrow(

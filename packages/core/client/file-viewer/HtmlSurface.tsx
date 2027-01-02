@@ -1,4 +1,5 @@
 import { SilentDocument } from '@tinycld/core/client/internal/file-viewer/SilentDocument'
+import { SurfaceLoader } from '@tinycld/core/client/internal/file-viewer/SurfaceLoader'
 import {
     IMAGES_MISSING,
     SurfaceNotice,
@@ -7,10 +8,14 @@ import {
     type HtmlSurfaceProps,
     useHtmlSurface,
 } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
+import { useShown } from '@tinycld/core/client/internal/file-viewer/use-shown'
 import { useSilence } from '@tinycld/core/client/internal/file-viewer/use-silence'
 import { useViews } from '@tinycld/core/client/internal/file-viewer/use-views'
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { View, type ViewInstance } from 'react-native'
+
+export { SURFACE_START_HEIGHT } from '@tinycld/core/client/internal/file-viewer/use-html-surface'
+export type { HtmlSurfaceState } from '@tinycld/core/client/internal/file-viewer/use-shown'
 
 /**
  * Shows a fragment of HTML that the server made of a file. It is as high as the document, so the parent must scroll. A
@@ -25,21 +30,26 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
         document.documentElement.lang
     )
     const name = props.ariaLabel ?? 'Document'
-    const { view, isSilent, ...views } = useViews(key)
+    const { view, run, isFailed, isSilent, ...views } = useViews(key)
+    const { isLoading, onDrawn } = useShown({ view, run, isFailed, isSilent }, props.onShown)
     const { place, isRetryFocused, onSilent, onRetry } = useKeptFocus(views)
     const surface = isSilent ? (
         <SilentDocument isRetryFocused={isRetryFocused} onRetry={onRetry} />
     ) : (
         <>
             <SurfaceNotice isVisible={isMissingImages} text={IMAGES_MISSING} />
-            <DocumentFrame
-                key={view}
-                name={name}
-                page={page}
-                height={height}
-                onMessage={onMessage}
-                onSilent={onSilent}
-            />
+            <View>
+                <DocumentFrame
+                    key={view}
+                    name={name}
+                    page={page}
+                    height={height}
+                    onMessage={onMessage}
+                    onDrawn={onDrawn}
+                    onSilent={onSilent}
+                />
+                <SurfaceLoader isVisible={isLoading} />
+            </View>
         </>
     )
     return (
@@ -83,16 +93,21 @@ function useKeptFocus({
 interface DocumentFrameProps
     extends Pick<ReturnType<typeof useHtmlSurface>, 'page' | 'height' | 'onMessage'> {
     name: string
+    /** The document told its height. */
+    onDrawn: () => void
     onSilent: () => void
 }
 
-function DocumentFrame({ name, page, height, onMessage, onSilent }: DocumentFrameProps) {
+function DocumentFrame(props: DocumentFrameProps) {
+    const { name, page, height, onMessage, onDrawn, onSilent } = props
     const { onHeard, onLoadEnd } = useSilence(onSilent)
     const frame = useRef<HTMLIFrameElement>(null)
     const receive = useEffectEvent(({ source, data }: MessageEvent) => {
         // The origin of the frame is `null`, as that of each other sandbox, so only its window tells who sent this
         if (source === null || source !== frame.current?.contentWindow) return
-        if (onMessage(data)) onHeard()
+        if (!onMessage(data)) return
+        onHeard()
+        onDrawn()
     })
 
     // Before the frame can load, so that no message is lost

@@ -1,5 +1,6 @@
 import { surfaceDocument } from '@tinycld/core/client/internal/file-viewer/surface-document'
 import { readSurfaceMessage } from '@tinycld/core/client/internal/file-viewer/surface-message'
+import type { HtmlSurfaceState } from '@tinycld/core/client/internal/file-viewer/use-shown'
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { log } from '@tinycld/core/client/lib/logger'
 import { useMemo, useRef, useState } from 'react'
@@ -21,10 +22,17 @@ export interface HtmlSurfaceProps {
      * with addresses that end after some time: give a new `html` then.
      */
     onLoadAgain?: () => void
+    /**
+     * Called one time for each document, and again after "Try again", when the loader of the surface ends: with
+     * 'document' when the document shows, else with the state that shows in its place.
+     */
+    onShown?: (state: HtmlSurfaceState) => void
 }
 
-/** Until the document tells its height. */
-const START_SIZE = { height: 120, isCut: true }
+/** The height of the surface, and of its loader, until the document tells its own. */
+export const SURFACE_START_HEIGHT = 120
+
+const START_SIZE = { height: SURFACE_START_HEIGHT, isCut: true }
 
 /** One press opens one link. No document can open many tabs, also when it finds a way to send more messages. */
 const LINK_PAUSE_MS = 1000

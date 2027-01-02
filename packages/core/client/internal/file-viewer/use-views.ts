@@ -16,6 +16,8 @@ export function useViews(key: string) {
     const [silentView, setSilentView] = useState('')
     return {
         view,
+        /** The document with its count of "Try again". */
+        run: `${key} ${retries}`,
         isFailed: lost >= MAX_LOST,
         isSilent: silentView === view,
         onLost: () => setLast({ key, lost: lost + 1, retries }),
