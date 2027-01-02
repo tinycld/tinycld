@@ -63,6 +63,7 @@ Ferrobase refuses a SQLite keyword as the name of a collection or a field. This 
 | `action`, `trigger`, `update`, `values`, `row`, `rows`, `groups` | A name that tells what it is |
 
 - A name has lower-case letters, digits and `_`, and starts with a letter.
+- `drains` is not a name of a package: Ferrobase reserves it.
 - Change the name in the schema, the queries, the forms, the seed and the specs in one PR.
 
 ## Schema
@@ -133,6 +134,7 @@ export default defineSchema({ orders, order_lines, photos })
 ```
 
 - An order line has no `update` and no `delete` rule, and a photo has no `delete` rule. No client can do what has no rule. Add the rules that your screen needs. The delete of an order also deletes its lines.
+- **The delete of a row that many rows name** changes all of them in one transaction, which may have 256 MiB of changes (`write_too_large`). A relation with `onDelete: 'setNull'` can have `drain: true`: the server then empties the field in parts of `writes.drainChunkRows` rows (1,000 by default), and the row goes with the last part. A drain is not one transaction, and the client gets success when the server accepts the delete. A step that fails drops the delete: the row stays, and only the log says so (`drain_failed`). Put an index on the field. A delete of a user never drains.
 - `due` is a day with no time, so it is a `text` field. `sent_at` is a moment, so it is a `date` field.
 - Then generate the migration and the types: see "Schema and rules" in `CLAUDE.md`.
 
@@ -2088,7 +2090,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
 - **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
-- **A person who runs an own server sets the wait for a converter to 10,000 ms** (G222): the flag `--convert-wait-ms 10000`, the environment value `FERROBASE_CONVERT_WAIT_MS=10000`, or `waitMs = 10000` below `[convert]` in `<data>/ferrobase.toml`. The default of 30 s is also the limit of one call. So with each converter busy, a user gets the error 500 in place of "busy", and a job loses an attempt.
+- **With each converter busy, a call throws `server_busy`.** It waits at most `convert.waitMs` (10,000 ms by default), and never longer than the rest of the time of the call less 1 s. So nobody who runs a server sets `--convert-wait-ms` for this. A route then answers 503. In a job, catch `server_busy`: an error that the job does not catch counts as a failed attempt.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
 
