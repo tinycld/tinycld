@@ -1,7 +1,6 @@
 import { useAuth } from '@tinycld/core/client/lib/auth'
 import { useServerFetch } from '@tinycld/core/client/lib/data-context'
-import { handleMutationErrorsWithForm, isRecord } from '@tinycld/core/client/lib/errors'
-import { log } from '@tinycld/core/client/lib/logger'
+import { handleMutationErrorsWithForm } from '@tinycld/core/client/lib/errors'
 import { useMutation } from '@tinycld/core/client/lib/mutations'
 import { useToastStore } from '@tinycld/core/client/lib/stores/toast-store'
 import { DIALOG_SUBMIT_SHORTCUT, Dialog } from '@tinycld/core/client/ui/dialog'
@@ -13,6 +12,7 @@ import {
     TextAreaInput,
     TextInput,
     useForm,
+    useFormErrors,
     useWatch,
     zodResolver,
 } from '@tinycld/core/client/ui/form'
@@ -26,6 +26,7 @@ import {
 } from '@tinycld/core/shared/internal/reports/export-email-form'
 import { EXPORT_FORMATS } from '@tinycld/core/shared/internal/reports/export-format'
 import { type RefObject, useRef } from 'react'
+import { useFormState } from 'react-hook-form'
 import { Text, type TextInputInstance, View } from 'react-native'
 import type { ReportExportModel } from '../../hooks/use-report-export'
 import { sendReportEmail } from '../../lib/export-client'
@@ -49,16 +50,6 @@ interface ReportEmailDialogProps {
 export function ReportEmailDialog({ model, heading, periodWords }: ReportEmailDialogProps) {
     if (!model.email.isOpen) return null
     return <OpenEmailDialog model={model} heading={heading} periodWords={periodWords} />
-}
-
-/** A refusal the reader can cause (a limit, a bad address) is expected; any other failure is a defect. */
-function logRefusal(error: unknown) {
-    const status = isRecord(error) && typeof error.status === 'number' ? error.status : 0
-    if (status >= 400 && status < 500) {
-        log.info('reports.email', 'report email refused', { status })
-        return
-    }
-    log.error('reports.email', error)
 }
 
 /**
@@ -93,7 +84,7 @@ function OpenEmailDialog({ model, heading, periodWords }: ReportEmailDialogProps
     const { user } = useAuth()
     const serverFetch = useServerFetch()
     const toRef = useRef<TextInputInstance>(null)
-    const { control, handleSubmit, setError, getValues, formState } = useForm<ReportEmailValues>({
+    const { control, handleSubmit, setError, getValues } = useForm<ReportEmailValues>({
         resolver: zodResolver(reportEmailSchema),
         defaultValues: emailDefaults({
             title: model.title,
@@ -103,6 +94,9 @@ function OpenEmailDialog({ model, heading, periodWords }: ReportEmailDialogProps
         }),
     })
     const format = useWatch({ control, name: 'format' })
+    // Not `formState.errors`: a refusal of the server is written into the same object, and nothing draws again
+    const errors = useFormErrors({ control })
+    const { isSubmitted } = useFormState({ control })
     const showRefusal = handleMutationErrorsWithForm({
         setError,
         getValues,
@@ -120,18 +114,12 @@ function OpenEmailDialog({ model, heading, periodWords }: ReportEmailDialogProps
                 subject: values.subject,
                 message: values.message,
             }),
-        onSuccess: (_answer, values) => {
+        onSuccess: (answer, values) => {
             model.email.onClose()
-            useToastStore.getState().addToast({
-                title: sentToastTitle(parseAddresses(values.to), parseAddresses(values.cc)),
-                variant: 'success',
-                duration: 4000,
-            })
+            const notices = sentNotice(values, answer.refused ?? [])
+            useToastStore.getState().addToast(notices)
         },
-        onError: error => {
-            logRefusal(error)
-            showRefusal(error)
-        },
+        onError: showRefusal,
     })
     const isSending = send.isPending
     // A rerun that lands while the dialog is open (a change by someone else) disables Send until the attachment line
@@ -149,7 +137,7 @@ function OpenEmailDialog({ model, heading, periodWords }: ReportEmailDialogProps
             initialFocusRef={toRef}
         >
             <Dialog.Body>
-                <RefusalSummary errors={formState.errors} isSubmitted={formState.isSubmitted} />
+                <RefusalSummary errors={errors} isSubmitted={isSubmitted} />
                 <EmailFields
                     control={control}
                     toRef={toRef}
@@ -173,6 +161,15 @@ function OpenEmailDialog({ model, heading, periodWords }: ReportEmailDialogProps
             </Dialog.Footer>
         </Dialog>
     )
+}
+
+/** What the send did: the mail server can refuse some addresses and take the mail for the others. */
+function sentNotice(values: ReportEmailValues, refused: readonly string[]) {
+    const left = (text: string) => parseAddresses(text).filter(one => !refused.includes(one))
+    const title = sentToastTitle(left(values.to), left(values.cc))
+    if (refused.length === 0) return { title, variant: 'success' as const, duration: 4000 }
+    const body = `The mail server refused ${refused.join(', ')}. No mail went there.`
+    return { title, body, variant: 'warning' as const, duration: 12000 }
 }
 
 /** The send is offered only with a request (Export is disabled without one). */

@@ -167,7 +167,7 @@ export async function sendReportEmail(
     request: ExportRequest,
     format: ExportFormat,
     email: ReportEmail
-): Promise<{ sent: boolean; recipients: number }> {
+): Promise<{ sent: boolean; recipients: number; refused?: string[] }> {
     // Only a route of the package of the source can read its collections
     const { source, ...sent } = request
     const response = await serverFetch(

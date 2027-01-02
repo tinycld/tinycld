@@ -22,6 +22,7 @@ import { exportFormatEntry } from '@tinycld/core/shared/internal/reports/export-
 
 const MOST_ADDRESSES = 10
 const MOST_SUBJECT = 200
+const MOST_SUBJECT_BYTES = 512
 const MOST_MESSAGE = 5000
 /** The largest file that a report mail has. The server's own limit of attachments can be lower. */
 const MOST_BYTES = 10 * 1024 * 1024
@@ -70,6 +71,9 @@ function messageOf(body: EmailBody) {
     if ([...subject].length > MOST_SUBJECT) {
         throw new FieldRefused('subject', `The subject is longer than ${MOST_SUBJECT} characters.`)
     }
+    if (bytesIn(subject) > MOST_SUBJECT_BYTES) {
+        throw new FieldRefused('subject', 'The subject is too long for an email. Make it shorter.')
+    }
     if (/[\r\n]/.test(subject)) {
         throw new FieldRefused('subject', 'The subject cannot hold a line break.')
     }
@@ -117,8 +121,39 @@ async function bytesOf(first: Uint8Array, rest: AsyncIterable<Uint8Array>, most:
 }
 
 // A mail refuses these in the name of a file and in the name of a sender
-const NOT_IN_A_NAME = /["<>/\\\p{Cc}\p{Cf}\u2028\u2029]/gu
-const nameOf = (text: string) => text.replace(NOT_IN_A_NAME, ' ').replace(/\s+/g, ' ').trim()
+const NOT_IN_A_NAME = /["<>/\\\p{Cc}\p{Cf}\u2028\u2029\u115F\u1160\u2800\u3164]|\u034F/gu
+// Removed with no space: one changes only the look of the character before it
+const VARIATION = /\p{Variation_Selector}/gu
+const nameOf = (text: string) =>
+    text.replace(VARIATION, '').replace(NOT_IN_A_NAME, ' ').replace(/\s+/g, ' ').trim()
+
+const bytesIn = (text: string) => new TextEncoder().encode(text).length
+
+/** The start of the text, in whole characters, that has at most `most` bytes. */
+function startOf(text: string, most: number): string {
+    let start = ''
+    let size = 0
+    for (const char of text) {
+        size += bytesIn(char)
+        if (size > most) break
+        start += char
+    }
+    return start.trim()
+}
+
+// The mail's limits of bytes, which a title or a name in some scripts passes with few characters
+const MOST_SENDER_BYTES = 128
+const MOST_FILE_NAME_BYTES = 255
+const VIA = ' via TinyCld'
+
+const fromNameOf = (sender: string) => `${startOf(sender, MOST_SENDER_BYTES - VIA.length)}${VIA}`
+
+function attachmentNameOf(fileName: string): string {
+    const name = nameOf(fileName)
+    const dot = name.lastIndexOf('.')
+    const extension = name.slice(dot)
+    return startOf(name.slice(0, dot), MOST_FILE_NAME_BYTES - bytesIn(extension)) + extension
+}
 
 function refusedSend(error: unknown): unknown {
     const code = codeOf(error)
@@ -185,45 +220,54 @@ async function send(request: Request, ctx: RouteContext): Promise<Response> {
     const email = user?.email ?? undefined
     const sender = nameOf(user?.name ?? '') || nameOf(email?.split('@')[0] ?? '')
     const { mimeType } = exportFormatEntry(body.format)
+    const all = [...to, ...cc]
+    const sent = { format: body.format, rows: file.count }
+    // The mail can be out, so a missing entry is logged and not answered
+    const record = async (metadata: object) => {
+        try {
+            await auditEvent(ctx.admin.db, {
+                key: null,
+                verb: 'report.email',
+                resourceType: 'core/reports',
+                resourceId: body.reportId,
+                label: file.label,
+                actor: userId,
+                via: null,
+                metadata: { ...sent, ...metadata },
+            })
+        } catch (error) {
+            log.error('reports.email', 'no audit entry for a sent report', {
+                reportId: body.reportId,
+                error: String(error),
+            })
+        }
+    }
+    let refused: readonly string[]
     try {
-        await mail.send({
+        const answer = await mail.send({
             to,
             ...(cc.length > 0 && { cc }),
             ...(email && { replyTo: email }),
-            fromName: `${sender} via TinyCld`,
+            fromName: fromNameOf(sender),
             subject,
             text: message,
-            attachments: [{ name: nameOf(file.name), type: mimeType, bytes: file.bytes }],
+            attachments: [{ name: attachmentNameOf(file.name), type: mimeType, bytes: file.bytes }],
             // A person wrote it and sends it
             autoSubmitted: 'no',
         })
+        refused = answer.refused
     } catch (error) {
         log.error('reports.email', 'a report email was not sent', {
             reportId: body.reportId,
             code: String(codeOf(error)),
         })
+        // The connection closed after the whole mail went out, so each address can have the file
+        if (codeOf(error) === 'mail_failed') await record({ recipients: all, unconfirmed: true })
         throw refusedSend(error)
     }
-    const recipients = [...to, ...cc]
-    // The mail is out, so a missing entry is logged and not answered
-    try {
-        await auditEvent(ctx.admin.db, {
-            key: null,
-            verb: 'report.email',
-            resourceType: 'core/reports',
-            resourceId: body.reportId,
-            label: file.label,
-            actor: userId,
-            via: null,
-            metadata: { format: body.format, rows: file.count, recipients },
-        })
-    } catch (error) {
-        log.error('reports.email', 'no audit entry for a sent report', {
-            reportId: body.reportId,
-            error: String(error),
-        })
-    }
-    return Response.json({ sent: true, recipients: recipients.length })
+    const recipients = all.filter(one => !refused.includes(one))
+    await record({ recipients, ...(refused.length > 0 && { refused }) })
+    return Response.json({ sent: true, recipients: recipients.length, refused })
 }
 
 export async function emailRoute(request: Request, ctx: RouteContext): Promise<Response> {

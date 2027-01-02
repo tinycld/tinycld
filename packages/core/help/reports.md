@@ -197,6 +197,8 @@ Each file has your sort order, no column that you hid, and only the rows that yo
 
 The file is the one that a download gives you: only the rows that you can see, at the time you send it. The mail comes from the mail address of the server, with your name, and replies go to you. Each person who gets it can read the whole file, also a person with no account.
 
+If the mail server refuses some of the addresses, a message names them. The other addresses get the mail.
+
 **Email report…** is not available when the server has no email set up. **Settings → Audit log** records each email with its addresses.
 
 ## Share and publish
