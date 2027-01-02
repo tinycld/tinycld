@@ -12,5 +12,5 @@ import type { Href } from 'one'
  * On web, a page whose files do not come opens as a new document.
  */
 export function openPage(href: Href, { action = 'push' }: { action?: MoveAction } = {}): void {
-    movePage(href, action)
+    void movePage(href, action)
 }

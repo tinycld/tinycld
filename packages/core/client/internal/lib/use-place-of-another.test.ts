@@ -80,8 +80,8 @@ test('a switch to another server with a session keeps the place', async () => {
 })
 
 test.each([
-    'tinycld://a/drive',
-    'https://home.example.com/a/drive?folder=x',
+    'tinycld://a/shop',
+    'https://home.example.com/a/shop?shelf=x',
 ])('on a phone, the link %s after a sign-out keeps its page for another person', async url => {
     app.os = 'ios'
     const gate = await openGate()
@@ -96,7 +96,7 @@ test('on a phone, a link to a public page does not keep the place of another per
     app.os = 'ios'
     const gate = await openGate()
     gate.show('signIn', null)
-    openLink('https://home.example.com/p/drive/share/a/x')
+    openLink('https://home.example.com/p/shop/share/a/x')
     gate.show(null, BOB)
     expect(gate.isElsewhere()).toBe(true)
     gate.arrive()

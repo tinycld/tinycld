@@ -27,6 +27,7 @@ async function signOutInAnotherTab(context: BrowserContext) {
 async function leaveAtSecurity(page: Page, context: BrowserContext) {
     await login(page)
     await openAccountSecurity(page)
+    // the address is the subject: the sign-in form keeps it
     await expect(page).toHaveURL(SECURITY)
     await signOutInAnotherTab(context)
     await expect(page.getByTestId('identifier')).toBeVisible()
@@ -35,6 +36,7 @@ async function leaveAtSecurity(page: Page, context: BrowserContext) {
 async function signInAnother(page: Page) {
     await signInWith(page, TEST_COLLABORATOR_EMAIL, TEST_COLLABORATOR_PASSWORD)
     await expect(appShell(page)).toBeVisible()
+    // the address is the subject: it must not be that of the person who left
     await expect(page).not.toHaveURL(SECURITY)
     await expect(page.getByTestId('change-password')).toHaveCount(0)
 }
@@ -58,5 +60,6 @@ test('the same person returns to the page', async ({ page, context }) => {
     await leaveAtSecurity(page, context)
     await signInWith(page, TEST_USER_EMAIL, TEST_USER_PASSWORD)
     await expect(page.getByTestId('change-password')).toBeVisible()
+    // the address is the subject: the same person is on it again
     await expect(page).toHaveURL(SECURITY)
 })

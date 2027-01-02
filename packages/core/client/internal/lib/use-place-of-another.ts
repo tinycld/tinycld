@@ -9,12 +9,16 @@ import {
     useLeftPlaceStore,
 } from '@tinycld/core/client/internal/lib/stores/left-place-store'
 import { useEffect } from 'react'
+import { Platform } from 'react-native'
 
 // Another tab can give this one a new person with no sign-in form between. A switch to another server keeps the place.
 function followsAnother(person: string, lastPerson: string | null): boolean {
     const server = person.slice(0, person.indexOf(' ') + 1)
     return lastPerson !== null && lastPerson !== person && lastPerson.startsWith(server)
 }
+
+// A place that a load read back counts only at its own path. A phone has no such place.
+const isAt = (path: string) => Platform.OS === 'web' && path === location.pathname
 
 /**
  * `isElsewhere` is true while the app is open and the place on the screen is of another person. The caller must then
@@ -35,7 +39,7 @@ export function usePlaceOfAnother(
         open !== null &&
         leftPlace !== null &&
         leftPlace.person !== open &&
-        (leftPlace.path === null || leftPlace.path === location.pathname)
+        (leftPlace.path === null || isAt(leftPlace.path))
     const isElsewhere = open !== null && (isLeftByAnother || followsAnother(open, lastPerson))
 
     useEffect(() => {

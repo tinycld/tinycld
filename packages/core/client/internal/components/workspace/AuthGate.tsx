@@ -10,6 +10,7 @@ import {
     UnreachableScreen,
 } from '@tinycld/core/client/internal/components/workspace/sign-in/StartScreens'
 import { KeepPlaces } from '@tinycld/core/client/internal/lib/forget-route-params'
+import { movePage } from '@tinycld/core/client/internal/lib/page-moves'
 import { useNeedsSetup } from '@tinycld/core/client/internal/lib/setup/use-needs-setup'
 import { SIGNED_IN_PAGES } from '@tinycld/core/client/internal/lib/signed-in-pages-router'
 import {
@@ -21,7 +22,7 @@ import { usePlaceOfAnother } from '@tinycld/core/client/internal/lib/use-place-o
 import { useServerAddress } from '@tinycld/core/client/internal/lib/use-server-address'
 import { useAuth, usePendingStep } from '@tinycld/core/client/lib/auth'
 import { appHref, CONNECT_HREF } from '@tinycld/core/client/lib/org-routes'
-import { Redirect, router, useNavigationContainerRef } from 'one'
+import { Redirect, useNavigationContainerRef } from 'one'
 import { type ComponentType, type ReactNode, useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 
@@ -70,7 +71,7 @@ function ToLanding({
     useEffect(() => {
         if (Platform.OS === 'web') {
             // A new root state alone is not enough: a navigator that mounts reads the address of the browser
-            void Promise.resolve(router.replace(appHref(''))).then(() => arrive.current())
+            void movePage(appHref(''), 'replace').then(() => arrive.current())
             return
         }
         container.resetRoot({ routes: [{ name: SIGNED_IN_PAGES }] } as never)

@@ -133,33 +133,48 @@ function isOpen(address: string): boolean {
     return address === addressOfBrowser() + location.hash || newest?.address === address
 }
 
-export function movePage(href: Href, action: MoveAction): void {
+/**
+ * The promise ends when One has the path, and at once when there is no move to make or the page opens as a new document.
+ * A caller that shows nothing until then uses it.
+ */
+export function movePage(href: Href, action: MoveAction): Promise<void> {
     const address = addressOf(href)
     const move: Move = { address, isWaiting: false, isOpening: false, end: null }
     const isHere = isOpen(address)
     newest = move
-    const go = (hasFiles: boolean) => {
+    const go = (hasFiles: boolean): Promise<void> => {
         move.isWaiting = false
         // The server can have a new version, without the files of this one. A new document gets the files of that version.
         // And a document that already loads would take the place of the page.
-        if (!hasFiles || isDocumentOnItsWay()) return openDocument(address, action)
+        if (!hasFiles || isDocumentOnItsWay()) {
+            openDocument(address, action)
+            return Promise.resolve()
+        }
         move.isOpening = true
-        void Promise.resolve(router[action](href)).finally(() => {
-            move.isOpening = false
-        })
+        return Promise.resolve(router[action](href)).then(
+            () => {
+                move.isOpening = false
+            },
+            (error: unknown) => {
+                move.isOpening = false
+                throw error
+            }
+        )
     }
 
     // The older move is over, and the user is where they want to be
-    if (isHere && !isDocumentOnItsWay()) return
+    if (isHere && !isDocumentOnItsWay()) return Promise.resolve()
     const loading = isDocumentOnItsWay() ? null : loadPage(address)
     move.isWaiting = loading !== null
-    if (loading === null) go(true)
-    else
-        move.end = loading.then(hasFiles => {
-            if (newest !== move) return false
-            go(hasFiles)
-            return true
-        })
+    if (loading === null) return go(true)
+    let moved = Promise.resolve()
+    const end = loading.then(hasFiles => {
+        if (newest !== move) return false
+        moved = go(hasFiles)
+        return true
+    })
+    move.end = end
+    return end.then(() => moved)
 }
 
 // The guards of unsaved work that are on. One answers true when it holds the Back to ask the user

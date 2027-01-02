@@ -35,6 +35,8 @@ function tabStorage(): Storage | null {
 }
 
 function storedPlace(): LeftPlace | null {
+    // A phone keeps no place over a start of the app: the navigation starts new then
+    if (Platform.OS !== 'web') return null
     const text = tabStorage()?.getItem(KEY)
     return text ? (JSON.parse(text) as LeftPlace) : null
 }
@@ -47,7 +49,7 @@ export const useLeftPlaceStore = create<LeftPlaceState>()(() => ({
 let links: { remove: () => void } | null = null
 
 function forgetLeftPlace(): void {
-    tabStorage()?.removeItem(KEY)
+    if (Platform.OS === 'web') tabStorage()?.removeItem(KEY)
     links?.remove()
     links = null
 }
@@ -69,9 +71,12 @@ export function takePlace(person: string): void {
 export function keepLeftPlace(): void {
     const { lastPerson } = useLeftPlaceStore.getState()
     if (lastPerson === null) return
-    const path = Platform.OS === 'web' ? location.pathname : ''
-    tabStorage()?.setItem(KEY, JSON.stringify({ person: lastPerson, path }))
-    // On the web, a link loads the page again, and the path tells
-    if (Platform.OS !== 'web') links ??= Linking.addEventListener('url', keepLinkTarget)
+    if (Platform.OS === 'web') {
+        const stored = { person: lastPerson, path: location.pathname }
+        tabStorage()?.setItem(KEY, JSON.stringify(stored))
+    } else {
+        // On the web, a link loads the page again, and the path tells
+        links ??= Linking.addEventListener('url', keepLinkTarget)
+    }
     useLeftPlaceStore.setState({ leftPlace: { person: lastPerson, path: null } })
 }
