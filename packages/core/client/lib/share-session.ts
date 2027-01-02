@@ -163,11 +163,14 @@ export function useShareSession({ address, token, enabled = true }: ShareSession
 
 const SEGMENTS = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/
 
+/** `/api/<package>/`: the routes of Ferrobase itself, such as `/api/auth/`, are not those of a package. */
+const PACKAGE_FOLDER = /^\/api\/(?!auth\/)[A-Za-z0-9_-]+\//
+
 /** With no `.`, `%`, `?` or second `/`, the path stays among the routes beside `address`, also for a proxy. */
 function isBeside(address: string, path: string): boolean {
     const folder = address.slice(0, address.lastIndexOf('/') + 1)
     return (
-        folder.startsWith('/api/') &&
+        PACKAGE_FOLDER.test(folder) &&
         path.startsWith(folder) &&
         SEGMENTS.test(path.slice(folder.length))
     )

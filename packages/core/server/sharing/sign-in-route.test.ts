@@ -69,6 +69,14 @@ test('a code signs the visitor in: the token of a browser is only in the cookie'
     expect(await response.json()).not.toHaveProperty('refreshToken')
 })
 
+test('the user comes from the address that the code proves, not from the body', async () => {
+    const asked = await newCode()
+    const response = await share('sign-in', { ...asked, email: 'someone-else@example.com' })
+    expect(response.status, await response.clone().text()).toBe(200)
+    const { user } = (await response.json()) as { user: { email: string } }
+    expect(user.email).toBe(EMAIL)
+})
+
 test('a wrong code and a used code leave no cookie', async () => {
     const asked = await newCode()
     const wrong = await share('sign-in', { ...asked, code: `x${asked.code}` })

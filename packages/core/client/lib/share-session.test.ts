@@ -251,6 +251,16 @@ test.each([
     expect(sent).toEqual([])
 })
 
+test.each([
+    ['/api/open', '/api/auth/sign-in'],
+    ['/api/open', '/api/widgets/share/verify'],
+    ['/api/auth/open', '/api/auth/sign-in'],
+])('signInByLink needs the routes of a package beside %s', async (address, path) => {
+    const { result } = renderHook(() => useShareSession({ address, token, enabled: false }))
+    await expect(result.current.signInByLink(path, {})).rejects.toThrow('below the address')
+    expect(sent).toEqual([])
+})
+
 test('signInByLink sends the session of the link and lets the browser take the cookie', async () => {
     const { result } = await showOpen()
     sent = []

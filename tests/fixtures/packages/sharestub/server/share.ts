@@ -159,7 +159,7 @@ routes.post(
 
 const SIGN_IN = 'sign-in'
 const codeArgs = z.object({ email: z.email() })
-const signInArgs = z.object({ id: z.string(), code: z.string(), email: z.email() })
+const signInArgs = z.object({ id: z.string(), code: z.string() })
 
 // The sign-in of a visitor with a code from a mail, for `signInByLink` of the app
 routes.post(
@@ -178,8 +178,9 @@ routes.post(
     '/share/sign-in',
     (request, ctx) =>
         withSession(request, ctx, async () => {
-            const { id, code, email } = signInArgs.parse(await request.json())
-            await codes.redeem({ id, code, purpose: SIGN_IN })
+            const { id, code } = signInArgs.parse(await request.json())
+            // The address that the code proves: one from the body could be of another person
+            const email = await codes.redeem({ id, code, purpose: SIGN_IN })
             const { user } = await ctx.auth.users.ensure({ email, role: 'guest' })
             const reason = 'sign-in from a share link'
             return Response.json(await ctx.auth.sessions.start(user.id, { reason }))
