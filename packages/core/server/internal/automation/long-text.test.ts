@@ -6,7 +6,8 @@ import { startServer } from '@ferrobase/client/testing'
 import { MAX_STEP_TEXT } from '@tinycld/core/server/internal/automation/field-values'
 import { PLANS_COST, RULES_OF_PERSON } from '@tinycld/core/server/internal/automation/limits'
 import { MAX_ROW_READ } from '@tinycld/core/server/internal/automation/memory-cost'
-import type { ActionResult } from '@tinycld/core/server/internal/automation/runs'
+import { DISPATCH_JOB } from '@tinycld/core/server/internal/automation/on-changes'
+import { type ActionResult, STEP_JOB } from '@tinycld/core/server/internal/automation/runs'
 import { copyRule } from '@tinycld/core/server/internal/automation/test-rule-rows'
 import { CALL_MEMORY } from '@tinycld/core/server/internal/call-memory'
 import {
@@ -25,6 +26,7 @@ import {
     settleJobs,
     startWithJobs,
     type TestServer,
+    withDatabase,
 } from '@tinycld/core/server/internal/test-server'
 import { sizeOfRule } from '@tinycld/core/shared/internal/lib/automation/rule-size'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -497,7 +499,37 @@ test('the rules of a person get no field that only the person before may read', 
     }
 })
 
-// The job keeps the plans until its transaction, up to `PLANS_COST`
+/**
+ * Runs `write` with the actions of its runs held back: they are a step of a job for each run, which takes most of the time
+ * and proves nothing of the plans. Gives the errors of the tries of the job of the event. A job that runs again can pass,
+ * so its end does not show them.
+ */
+async function triesWithNoActions(write: () => Promise<void>) {
+    const inDatabase = (sql: string) => withDatabase(server, database => database.exec(sql))
+    inDatabase(`
+        CREATE TABLE failed_tries (error TEXT);
+        CREATE TRIGGER see_failed_tries AFTER UPDATE ON _jobs
+            WHEN NEW.name = '${DISPATCH_JOB}' AND NEW.error IS NOT NULL
+            BEGIN INSERT INTO failed_tries VALUES (NEW.error); END;
+        CREATE TRIGGER hold_steps AFTER INSERT ON _jobs WHEN NEW.name = '${STEP_JOB}'
+            BEGIN UPDATE _jobs SET run_at = run_at + 86400000 WHERE id = NEW.id; END`)
+    let errors: unknown[] = []
+    try {
+        await write()
+    } finally {
+        errors = withDatabase(server, database =>
+            database.prepare('SELECT error FROM failed_tries').all()
+        )
+        inDatabase(`
+            DROP TRIGGER hold_steps;
+            DROP TRIGGER see_failed_tries;
+            DROP TABLE failed_tries;
+            DELETE FROM _jobs WHERE name = '${STEP_JOB}'`)
+    }
+    return errors
+}
+
+// The job keeps the plans until its transaction, up to `PLANS_COST`. One job takes at most `MAX_RUNS` of them
 test.each([
     ...longest,
     ...withCapitals,
@@ -510,7 +542,7 @@ test.each([
     const ids = [id, ...copyRule(server, id, Array(RULES_OF_PERSON.count - 1).fill(member.id))]
     const size = sizeOfRule({ name: 'rule', conditions, actions })
     expect(ids.length * size).toBeGreaterThan(PLANS_COST)
-    await addNote(member, given)
+    expect(await triesWithNoActions(() => addNote(member, given))).toEqual([])
     const runs = (await rows(member, 'core/rule_runs')) as Run[]
     expect(runs.map(({ rule }) => rule).sort()).toEqual(ids.sort())
     for (const run of runs) expect(run).toMatchObject({ matched: true, error: null })
