@@ -254,8 +254,9 @@ export async function auditEvent(
         /**
          * How the actor acted: `viaOf` of the session of the route or of the hook. A job has no session, so it takes
          * the value from its payload. Null for the session of the person, and for an event that no session started.
+         * `rule` is only for the entry of a rule action that your own code writes, with the rule id in `metadata.rule`.
          */
-        via: ReturnType<typeof viaOf>
+        via: ReturnType<typeof viaOf> | 'rule'
         /** Stored whole. Give it short values: the caller cuts a text that a user wrote. */
         metadata?: Record<string, unknown>
     }
