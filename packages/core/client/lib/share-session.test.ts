@@ -236,3 +236,36 @@ test('a session gets a new token after 6 hours, long before its end', async () =
     expect(result.current.session?.sessionToken).toBe('session-2')
     expect(getShareToken()).toBe('session-2')
 })
+
+test.each([
+    'https://evil.example.com/api/widgets/share/verify',
+    '//evil.example.com/verify',
+    '/api/other/share/verify',
+    '/api/widgets/share/../../auth/sign-out',
+    '/api/widgets/share/%2e%2e/verify',
+    '/api/widgets/share/verify?to=1',
+])('signInByLink sends nothing to %s', async path => {
+    const { result } = await showOpen()
+    sent = []
+    await expect(result.current.signInByLink(path, {})).rejects.toThrow('below the address')
+    expect(sent).toEqual([])
+})
+
+test('signInByLink sends the session of the link and lets the browser take the cookie', async () => {
+    const { result } = await showOpen()
+    sent = []
+    answers.photo = () =>
+        Response.json({
+            accessToken: 'access',
+            expiresAt: Date.now() + 600_000,
+            user: { id: 'guest1', role: 'guest', name: 'Guest', email: 'guest@example.com' },
+            session: { id: 'session-of-guest' },
+        })
+    await act(() => result.current.signInByLink('/api/widgets/share/verify', { code: '123' }))
+    const [{ url, init }] = sent
+    expect(url).toMatch(/\/api\/widgets\/share\/verify$/)
+    expect(init).toMatchObject({ method: 'POST', credentials: 'include' })
+    expect(new Headers(init.headers).get('X-Share-Token')).toBe('session-1')
+    expect(bodyOf(sent[0])).toEqual({ code: '123' })
+    expect(sent).toHaveLength(1)
+})

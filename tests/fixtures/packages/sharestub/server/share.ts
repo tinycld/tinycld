@@ -1,6 +1,7 @@
 // The public routes of the recipe "Share links" of CONVERSION.md, which `recipe.test.ts` of core runs.
 
 import {
+    codes,
     type Db,
     files,
     kv,
@@ -153,6 +154,36 @@ routes.post(
             return Response.json({ ...session, name: document.title })
         })
     },
+    { public: true }
+)
+
+const SIGN_IN = 'sign-in'
+const codeArgs = z.object({ email: z.email() })
+const signInArgs = z.object({ id: z.string(), code: z.string(), email: z.email() })
+
+// The sign-in of a visitor with a code from a mail, for `signInByLink` of the app
+routes.post(
+    '/share/code',
+    (request, ctx) =>
+        withSession(request, ctx, async () => {
+            const { email } = codeArgs.parse(await request.json())
+            const mail = { subject: 'Your code', text: 'Your code: {code}' }
+            const asked = { purpose: SIGN_IN, subject: email, ttl: 600_000, mail }
+            return Response.json(await codes.issue({ ...asked, proof: 'email' }))
+        }),
+    { public: true }
+)
+
+routes.post(
+    '/share/sign-in',
+    (request, ctx) =>
+        withSession(request, ctx, async () => {
+            const { id, code, email } = signInArgs.parse(await request.json())
+            await codes.redeem({ id, code, purpose: SIGN_IN })
+            const { user } = await ctx.auth.users.ensure({ email, role: 'guest' })
+            const reason = 'sign-in from a share link'
+            return Response.json(await ctx.auth.sessions.start(user.id, { reason }))
+        }),
     { public: true }
 )
 
