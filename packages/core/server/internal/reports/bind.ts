@@ -3,7 +3,7 @@ import type { RouteContext } from 'ferrobase:server'
 /** The package's own objects of `ferrobase:server`. */
 export type ReportServer = Pick<typeof import('ferrobase:server'), 'routes'>
 
-export type ReportRoute = 'run' | 'param-options' | 'export'
+export type ReportRoute = 'run' | 'param-options' | 'export' | 'email'
 type Handler = (request: Request, ctx: RouteContext) => Promise<Response>
 
 // The entry of a package reaches this file, so it cannot import code of core that needs `ferrobase:server`. The entry of core
