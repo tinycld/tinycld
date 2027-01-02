@@ -14,6 +14,7 @@ import type {
     ParamDef,
     RecordOpActionDef,
     RecordTriggerDef,
+    RelationMatch,
     TriggerDef,
     TypedParamDef,
 } from '@tinycld/core/shared/lib/automation/types'
@@ -24,6 +25,7 @@ export interface NamedField {
     key: string
     label?: string
     shape: ReadableField
+    relationMatch?: RelationMatch
 }
 export interface OfCore {
     /** The ids of the triggers that no rule can use before `provideTriggerParts` gives their parts. */
@@ -79,9 +81,9 @@ export function exposedFields(
             .sort((a, b) => (a.key < b.key ? -1 : 1))
     }
     return fields.flatMap(field => {
-        const { key, label } = typeof field === 'string' ? { key: field } : field
+        const { key, label, relationMatch } = typeof field === 'string' ? { key: field } : field
         const shape = readableFieldOf(schema, collection, key)
-        return shape === undefined ? [] : [{ key, label, shape }]
+        return shape === undefined ? [] : [{ key, label, shape, relationMatch }]
     })
 }
 
@@ -161,6 +163,14 @@ export function partsProblems(
     return problems
 }
 
+function matchProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
+    return exposedFields(schema, trigger).flatMap(({ key, shape, relationMatch }) => {
+        if (relationMatch === undefined) return []
+        if (shape.type !== 'relation') return [`'${key}' has relationMatch and is no relation`]
+        return nameProblems(schema, shape.target, Object.keys(relationMatch))
+    })
+}
+
 function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string[] {
     const { collection, on, watch = [], ownerField, fields } = trigger
     const missing = collectionProblems(schema, collection)
@@ -175,6 +185,7 @@ function triggerProblems(schema: SchemaShape, trigger: RecordTriggerDef): string
     const problems = [
         ...valueProblems(schema, collection, keys),
         ...nameProblems(schema, collection, watch),
+        ...matchProblems(schema, trigger),
     ]
     if (ownerField === undefined) return problems
     const owner = fieldOf(schema, collection, ownerField)
