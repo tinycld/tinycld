@@ -51,6 +51,7 @@ export class GroupStream implements LevelSource {
     async #more() {
         const { value, done } = await this.#answers.next()
         if (done) {
+            this.#dropEmpty(0)
             this.#isDone = true
             return
         }
@@ -63,9 +64,23 @@ export class GroupStream implements LevelSource {
             this.#textRead += this.check(row)
             if (Number(row[LEVEL]) === 0) this.totals.push(row)
             else {
+                this.#dropEmpty(Number(row[LEVEL]))
                 this.#rows.push(row)
                 if (!isInlined(row)) this.#shown += 1
             }
+        }
+    }
+
+    /**
+     * An inlined group gives only what is under it, and it is never of the last level. So one with no group under it gives
+     * nothing, and goes: any number of them can come one after another. `level` is that of the row after them.
+     */
+    #dropEmpty(level: number) {
+        for (;;) {
+            const last = this.#rows[this.#rows.length - 1]
+            if (this.#rows.length === this.#at || !last) return
+            if (!isInlined(last) || level > Number(last[LEVEL])) return
+            this.#rows.pop()
         }
     }
 

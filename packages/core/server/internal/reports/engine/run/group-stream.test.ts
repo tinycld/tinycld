@@ -1,5 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { Read, StreamOptions } from '@tinycld/core/server/internal/reports/engine/read'
+import type {
+    Read,
+    ReadOptions,
+    StreamOptions,
+} from '@tinycld/core/server/internal/reports/engine/read'
+import { GroupStream } from '@tinycld/core/server/internal/reports/engine/run/group-stream'
 import type { RunInput } from '@tinycld/core/server/internal/reports/engine/run/run'
 import { buildSources } from '@tinycld/core/server/internal/reports/engine/sources/build'
 import type { Statement } from '@tinycld/core/server/internal/reports/engine/sql/fragment'
@@ -230,7 +235,8 @@ describe('a file of many groups', () => {
         expect(await wholeFile(inputOf(spec), undefined, 5)).toEqual(kept)
     })
 
-    test('leaves no statement open', async () => {
+    /** A read that knows which of its streams are open. */
+    const counted = () => {
         const open = new Set<object>()
         const inner = nodeRead(db)
         const reading: Read = {
@@ -246,9 +252,78 @@ describe('a file of many groups', () => {
                 }
             },
         }
+        return { reading, open }
+    }
+
+    test('leaves no statement open', async () => {
+        const { reading, open } = counted()
         await wholeFile({ ...inputOf(journal), reading }, undefined, 5)
         expect(open.size).toBe(0)
     })
+
+    // Such a group has no row and nothing under it, however many of them come one after another
+    test('keeps no inlined group that has no group under it', async () => {
+        let given = 0
+        async function* answers() {
+            yield [{ lvl: 0 }]
+            for (let i = 0; i < 10_000; i++) {
+                given += 1
+                yield [{ lvl: 1, inl: 1 }]
+            }
+        }
+        const stream = new GroupStream(answers(), 0, () => 0)
+        await stream.ahead()
+        expect(given).toBe(10_000)
+        expect(stream.pending).toBe(0)
+    })
+
+    // A page of a window has its sort values, and a file with few groups has none
+    test('has a long text that it also sorts by', () =>
+        withMeals(
+            `UPDATE zoo_meals SET note = hex(zeroblob(150000))
+             WHERE id = (SELECT min(id) FROM zoo_meals WHERE pen = 'pbig')`,
+            async () => {
+                const kept = await wholeFile(inputOf(journal))
+                expect(await wholeFile(inputOf(journal), undefined, 5)).toEqual(kept)
+            }
+        ))
+
+    // An answer is in the memory of a call as a whole
+    test('takes no more text in one answer than a window has', () =>
+        withMeals(
+            // Short rows first, then long ones
+            `UPDATE zoo_meals SET note = hex(zeroblob(4000)) WHERE pen >= 'p00300'`,
+            async () => {
+                const inner = nodeRead(db)
+                let most = 0
+                const reading: Read = {
+                    stream: (statement, options) => inner.stream(statement, options),
+                    collections: () => inner.collections(),
+                    async all<R>(statement: Statement, options: ReadOptions) {
+                        const rows = await inner.all<R>(statement, options)
+                        most = Math.max(most, JSON.stringify(rows).length)
+                        return rows
+                    },
+                }
+                const streamed = await wholeFile({ ...inputOf(journal), reading }, undefined, 5)
+                // One window of text, and the row that goes past it
+                expect(most).toBeLessThan(1.5 * 1024 * 1024)
+                expect(streamed).toEqual(await wholeFile(inputOf(journal)))
+            }
+        ))
+
+    test('leaves no statement open when a group is too long', () =>
+        withMeals(
+            `UPDATE zoo_pens SET name = hex(zeroblob(300000)) WHERE id = 'p00600'`,
+            async () => {
+                const { reading, open } = counted()
+                const spec = { ...journal, sort: [{ col: 'note' }] }
+                await expect(
+                    wholeFile({ ...inputOf(spec), reading }, undefined, 5000)
+                ).rejects.toThrow()
+                expect(open.size).toBe(0)
+            }
+        ))
 
     test('has long texts in its detail rows', () =>
         withMeals(`UPDATE zoo_meals SET note = note || hex(zeroblob(4000))`, async () => {

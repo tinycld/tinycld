@@ -9,7 +9,6 @@ import {
     compilePage,
     LEAF,
     type LeafRows,
-    OPEN,
     type PagePlan,
 } from '@tinycld/core/server/internal/reports/engine/compile/flat'
 import {
@@ -19,6 +18,7 @@ import {
     groupKeyOf,
     LEVEL,
 } from '@tinycld/core/server/internal/reports/engine/compile/group-page'
+import { ROW_ID } from '@tinycld/core/server/internal/reports/engine/compile/select'
 import {
     Assembly,
     type Entry,
@@ -89,8 +89,7 @@ const MANY_GROUPS = 2000
 const WINDOW_ROWS = 600
 const WINDOW_ITEMS = 450
 const GROUP_ANSWER = 500
-/** The detail rows of the first window, before a row tells how long they are, and the most text of one answer after it. */
-const FIRST_WINDOW_ROWS = 100
+/** The text of one answer of detail rows of such a report, and the row that goes past it. */
 const WINDOW_TEXT = 1024 * 1024
 /** The most text of group rows that wait for the choice between the two ways. */
 const BUFFER_TEXT = 1024 * 1024
@@ -115,11 +114,13 @@ class Tally {
     shown = 0
     hasRows = false
     readonly #codes = new Map<string, unknown>()
-    readonly #isFolded = foldedSections()
+    readonly #isFolded: (row: ResultRow) => boolean
     /** The names of the cells with a currency, by the id of their column. */
     readonly #amounts: ReadonlyMap<string, string>
 
-    constructor(columns: readonly ResultColumn[]) {
+    /** `hasLayout`: only a layout has computed rows, so only then are the names of closed groups kept. */
+    constructor(columns: readonly ResultColumn[], hasLayout: boolean) {
+        this.#isFolded = hasLayout ? foldedSections() : () => false
         const amounts = columns.flatMap(column => {
             const { id, type, totalType, currencyCell: cell, mixedCurrency } = column
             const isAmount = [type, totalType].includes('money')
@@ -233,7 +234,7 @@ type Started = Awaited<ReturnType<typeof startRun>>
 
 class FileRun {
     readonly #batch: number
-    #windowRows = FIRST_WINDOW_ROWS
+    /** The stream of the groups, from its start: an error closes it. */
     #held?: GroupStream
     readonly #answer: number
 
@@ -252,11 +253,11 @@ class FileRun {
         leaves: LeafRows['leaves'] | undefined,
         limit: number,
         wholes?: Wholes,
-        { after = new Map(), isFile = true }: NonNullable<Parameters<PageOf>[2]> = {}
+        { after = new Map(), mostText }: NonNullable<Parameters<PageOf>[2]> = {}
     ) {
         const { report } = this.started
         const rows = leaves === undefined ? undefined : { leaves, after }
-        const input = { viewSort: report.viewSort, limit, rows, wholes, isFile }
+        const input = { viewSort: report.viewSort, limit, rows, wholes, isFile: true, mostText }
         return withFacts(() => compilePage(report.rows(), input))
     }
 
@@ -317,6 +318,7 @@ class FileRun {
         // A group row has no long text, and with few rows in an answer the many groups take many turns with the server
         const answers = facts.stream<RawRow>(plan.statement, GROUP_ANSWER)
         const stream = new GroupStream(answers, plan.currencies.length, lengthOf)
+        this.#held = stream
         /** Reads the same statement one more time. */
         const again = () => this.#openStream(isEmpty)
         /** One row for each class of the groups of the stream. */
@@ -449,7 +451,7 @@ class FileRun {
         try {
             return await this.#file()
         } catch (error) {
-            // The file takes the stream of the groups only with its rows
+            // The rows of the file close it, and they did not start
             await this.#held?.close()
             throw error
         }
@@ -460,7 +462,6 @@ class FileRun {
         const { plan } = input.spec
         const parts = plan.groups.length > 0 ? await this.#grouped() : await this.#flat()
         const { shape, totals, assembly, facts, flat, streamed } = parts
-        this.#held = streamed?.open
         const columns = await columnsOf(shape, totals)
         let first = streamed?.open
         const items = (): Items => {
@@ -481,10 +482,11 @@ class FileRun {
         const { expandAll, collapse } = input.options
         const classes = expandAll && !collapse?.length ? await streamed?.classes() : undefined
 
+        const hasLayout = Boolean(plan.spec.layout)
         // The groups in the order of the file. The facts that their cells need are read here, so no later pass stops for one
         const groups = await withFacts(async () => {
             const turn = shortTurns()
-            const tally = new Tally(columns)
+            const tally = new Tally(columns, hasLayout)
             if (classes) {
                 const counted = this.#tallyOf(classes, shape, totals, tally)
                 if (tally.size + counted.details > mostRows) throw new PastRows({ topics: [] })
@@ -518,7 +520,7 @@ class FileRun {
         let [count, hasRows] = [tally.shown + details, tally.hasRows || details > 0]
         if (plan.nest.length > 0 && details > 0) {
             // Only the child rows tell how many they are, so they are read two times
-            tally = new Tally(columns)
+            tally = new Tally(columns, hasLayout)
             for await (const { entries } of walk()) {
                 for (const entry of entries) tally.add(entry)
                 if (tally.size > mostRows) throw new PastRows({ topics: [] })
@@ -531,7 +533,7 @@ class FileRun {
             await this.#addCodes(tally, page, shape, inWindows)
         }
         const { twoCurrencies } = tally
-        const last = new Tally(columns)
+        const last = new Tally(columns, hasLayout)
         for (const at of parts.conditions) last.conditions.add(at)
         return {
             head: { columns, ...(await headerOf(input, facts)) },
@@ -722,8 +724,9 @@ class FileRun {
         let leaves: GroupKey[] = []
         let details = 0
         const window = async () => {
-            const page = await pageOf(leaves, Math.min(details, this.#windowRows))
-            const parts = this.#windowParts(page, { leaves, details }, pageOf)
+            // Not run: it tells what all detail rows have
+            const page = await pageOf(leaves, Math.min(details, WINDOW_ROWS))
+            const parts = this.#windowParts({ leaves, details }, pageOf)
             const made = { items: held, leaves, details, probes: page.probes, parts }
             held = []
             leaves = []
@@ -733,7 +736,7 @@ class FileRun {
         for await (const item of items) {
             const count = isRow(item) ? 0 : rowsIn(item)
             // A group with many rows has a window of its own
-            if (details > 0 && details + count > this.#windowRows) yield await window()
+            if (details > 0 && details + count > WINDOW_ROWS) yield await window()
             held.push(item)
             if (!isRow(item) && count > 0) {
                 leaves.push(item.key)
@@ -744,40 +747,43 @@ class FileRun {
         if (held.length > 0) yield await window()
     }
 
-    /** The detail rows of a window. Those of a group with more rows than a window come in pages. */
+    /**
+     * The detail rows of a window. The stream of the groups is the one stream of the read, so each answer here is whole
+     * in memory: the statement ends it at a length of text, and the next one starts after its last row.
+     */
     async *#windowParts(
-        page: PagePlan,
         { leaves, details }: { leaves: readonly GroupKey[]; details: number },
         pageOf: PageOf
     ): AsyncGenerator<Details> {
-        if (details === 0) return
         const { facts } = this.started
-        /** An answer is in memory as a whole, so the texts of its rows tell how many the next one may have. */
-        const read = async ({ statement }: PagePlan) => {
-            const rows = await facts.all<RawRow>(statement)
-            const length = rows.reduce((sum, row) => sum + lengthOf(row), 0)
-            const fit = Math.floor((WINDOW_TEXT * rows.length) / Math.max(length, 1))
-            if (rows.length > 0) {
-                this.#windowRows = Math.max(ANSWER_ROWS, Math.min(WINDOW_ROWS, fit))
-            }
-            return rows
-        }
-        // `page` has the most rows that its window had when it was made
-        if (details <= this.#windowRows) {
-            yield { rows: await read(page) }
-            return
-        }
-        // Only a page of the screen tells where the next one starts
         let after: LeafRows['after'] = new Map()
-        for (;;) {
-            const limit = this.#windowRows
-            const next = await pageOf(leaves, limit, { after, isFile: false })
-            const found = await read(next)
-            const rows = found.slice(0, limit).map(({ [OPEN]: _open, ...row }) => row)
+        /** The place of the first group that can have more rows. */
+        let from = 0
+        for (let taken = 0; taken < details; ) {
+            const options = { after, mostText: WINDOW_TEXT }
+            const page = await pageOf(leaves.slice(from), WINDOW_ROWS, options)
+            const found = await facts.all<RawRow>(page.statement)
+            const last = found.at(-1)
+            // The check of the file then finds too few rows
+            if (!last) return
+            const sorted = page.keys.map(({ name }) => name).filter(name => name !== ROW_ID)
+            const place = from + Number(last[LEAF] ?? 0)
+            after = new Map([[0, keyValuesOf(page.keys, last)]])
+            const rows = found.map(row => {
+                const kept = { ...row, [LEAF]: from + Number(row[LEAF] ?? 0) } as Record<
+                    string,
+                    RawRow[string]
+                >
+                // Only the next statement reads these, and a file with few groups has none
+                for (const name of sorted) delete kept[name]
+                delete kept.rowsize
+                delete kept.rowsbefore
+                lengthOf(kept)
+                return kept
+            })
+            from = place
+            taken += rows.length
             yield { rows }
-            const last = rows.at(-1)
-            if (found.length <= limit || !last) return
-            after = new Map([[0, keyValuesOf(next.keys, last)]])
         }
     }
 }
@@ -795,7 +801,7 @@ interface OpenedStream {
 type PageOf = (
     leaves: LeafRows['leaves'] | undefined,
     limit: number,
-    options?: { after?: LeafRows['after']; isFile?: boolean }
+    options?: { after?: LeafRows['after']; mostText?: number }
 ) => Promise<PagePlan>
 
 type Wholes = ReturnType<typeof wholesOf>
