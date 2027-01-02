@@ -4,7 +4,7 @@ import {
     auditCollection,
     auditEvent,
 } from '@tinycld/core/server/audit'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 type Run = Parameters<AuditHooks['beforeCommit']>[1]
 
@@ -51,6 +51,29 @@ test.each([
         via: null,
     }
     await expect(auditEvent(db, event)).rejects.toBe(error)
+})
+
+// A package whose own code writes the entry of a rule action names the rule, as `auditCollection` does
+test('an event of a rule action has `via` `rule` and the rule', async () => {
+    const batch = vi.fn(() => Promise.resolve())
+    await auditEvent(
+        { get: () => Promise.resolve({ name: 'Ada' }), batch },
+        {
+            key: '1:7',
+            verb: 'moved',
+            resourceType: 'widgets/parts',
+            resourceId: '1',
+            actor: 'u',
+            via: 'rule',
+            metadata: { rule: 'r' },
+        }
+    )
+    expect(batch).toHaveBeenCalledWith([
+        {
+            create: 'core/audit_logs',
+            record: expect.objectContaining({ actor: 'u', via: 'rule', metadata: { rule: 'r' } }),
+        },
+    ])
 })
 
 test('a field that is null is no error', async () => {
