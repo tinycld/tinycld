@@ -60,3 +60,15 @@ export async function saveFromAddress(
     // or an image: with no target, it would do that in the place of the app.
     press(url, name, '_blank')
 }
+
+// A browser keeps no copy for a viewer. Only a device has the two of `device-file.native.ts`
+export function showLoadedFile(
+    _address: () => Promise<string>,
+    _extension: string,
+    _signal: AbortSignal,
+    _show: (uri: string) => void
+): Promise<void> {
+    return Promise.reject(new Error('Only a device loads a file for its viewer'))
+}
+
+export function removeViewedFiles(): void {}

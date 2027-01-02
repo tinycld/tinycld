@@ -152,3 +152,58 @@ async function untilActive(signal: AbortSignal): Promise<void> {
         stop()
     }
 }
+
+// ---- The files that a viewer shows
+
+/** One directory for all of them, so that the next start can delete what an ended app left. */
+const VIEWED = 'tinycld-view'
+
+const viewedDirectory = (): DiskDirectory => {
+    const { Directory, Paths } = One.FileSystem
+    return new Directory(Paths.cache, VIEWED)
+}
+
+/**
+ * Loads a file to the disk and gives its address to `show`. The file stays until `signal` aborts, and also a failure
+ * deletes it. Its name has nothing of the file or of the address.
+ */
+export async function showLoadedFile(
+    address: () => Promise<string>,
+    extension: string,
+    signal: AbortSignal,
+    show: (uri: string) => void
+): Promise<void> {
+    const file = await onDevice(() => {
+        const directory = viewedDirectory()
+        directory.create({ intermediates: true, idempotent: true })
+        return createFile(directory, `${newId()}.${extension}`)
+    })
+    try {
+        await downloadToFile(address, file, signal)
+        if (signal.aborted) return
+        show(file.uri)
+        // Only the abort ends it
+        await untilAborted(new Promise<never>(() => {}), signal).catch(() => {})
+    } finally {
+        deleteViewed(file)
+    }
+}
+
+/** At the start of the app, before a viewer can open. */
+export function removeViewedFiles(): void {
+    try {
+        const directory = viewedDirectory()
+        if (directory.exists) deleteViewed(directory)
+    } catch (error) {
+        log.warn('core.device-file', 'the viewed files stay on the disk', { code: codeOf(error) })
+    }
+}
+
+/** A file that stays is no failure of the viewer: the next start deletes it. */
+function deleteViewed(entry: DiskFile | DiskDirectory): void {
+    try {
+        entry.delete()
+    } catch (error) {
+        log.warn('core.device-file', 'a viewed file stays on the disk', { code: codeOf(error) })
+    }
+}
