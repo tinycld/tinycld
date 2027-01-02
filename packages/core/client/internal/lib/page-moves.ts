@@ -30,6 +30,7 @@ let documentLoadUntil = 0
 const isDocumentOnItsWay = () => Platform.OS === 'web' && performance.now() < documentLoadUntil
 
 function openDocument(address: string, action: MoveAction): void {
+    if (Platform.OS !== 'web') return
     documentLoadUntil = performance.now() + DOCUMENT_LOAD_MS
     if (action === 'replace') location.replace(address)
     else location.assign(address)
@@ -121,7 +122,7 @@ export function loadModule(address: string): Promise<boolean> | null {
 
 const withoutHash = (address: string) => address.split('#', 1)[0]
 const addressOfOne = () => routerStore.routeInfo?.unstable_globalHref ?? ''
-const addressOfBrowser = () => location.pathname + location.search
+const addressOfBrowser = () => (Platform.OS === 'web' ? location.pathname + location.search : '')
 
 /**
  * True when the page of `address` is open. One has a new address before the browser has it: after a push of ours the page
@@ -183,21 +184,23 @@ export function goBack(): void {
 }
 
 // Native has none of these events. In the capture phase, because a guard of unsaved work can stop the event.
-globalThis.addEventListener?.(
-    'popstate',
-    () => {
-        // A Back of One ends here with one address for both, and the user can have pressed a link since then
-        if (addressOfBrowser() !== withoutHash(addressOfOne())) newest = null
-    },
-    { capture: true }
-)
-globalThis.addEventListener?.('beforeunload', event => {
-    // Later, because a guard can ask the user. This code goes on when the user stays.
-    setTimeout(() => {
-        documentLoadUntil = event.defaultPrevented ? 0 : performance.now() + DOCUMENT_LOAD_MS
+if (Platform.OS === 'web') {
+    globalThis.addEventListener?.(
+        'popstate',
+        () => {
+            // A Back of One ends here with one address for both, and the user can have pressed a link since then
+            if (addressOfBrowser() !== withoutHash(addressOfOne())) newest = null
+        },
+        { capture: true }
+    )
+    globalThis.addEventListener?.('beforeunload', event => {
+        // Later, because a guard can ask the user. This code goes on when the user stays.
+        setTimeout(() => {
+            documentLoadUntil = event.defaultPrevented ? 0 : performance.now() + DOCUMENT_LOAD_MS
+        })
     })
-})
-// A Back can show this document again, as it was when the user left it
-globalThis.addEventListener?.('pageshow', () => {
-    documentLoadUntil = 0
-})
+    // A Back can show this document again, as it was when the user left it
+    globalThis.addEventListener?.('pageshow', () => {
+        documentLoadUntil = 0
+    })
+}

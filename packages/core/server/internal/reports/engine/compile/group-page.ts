@@ -232,6 +232,23 @@ class GroupPage {
         return sql`(${column(LEVEL)} = 1 AND (${sql.join(keys, ' OR ')}))`
     }
 
+    /**
+     * All rows for a file: the totals, then each group before the groups in it. A blank currency is last, as the order of
+     * the totals of a result has it.
+     */
+    stream(): Statement {
+        const { sources, steps, last } = this.#placed()
+        const currencies = this.#currencyKeys.flatMap(key => [
+            sql`${key.column} IS NULL`,
+            sql`${key.column}`,
+        ])
+        const order = sql.join(
+            [sql`(${column(LEVEL)} <> 0)`, ...currencies, listOf(this.#positions)],
+            ', '
+        )
+        return statement(sources, sql`SELECT * FROM ${last} ORDER BY ${order}`, steps)
+    }
+
     /** One group more than the page has room for tells that there is a next page. */
     page(limit: number): Statement {
         const { sources, steps, last } = this.#placed()
@@ -240,6 +257,35 @@ class GroupPage {
         const counted = sql`sum(${this.#isCounted()}) OVER (ORDER BY ${order} ROWS UNBOUNDED PRECEDING) AS seen`
         const page = sql`SELECT * FROM (SELECT *, ${counted} FROM ${last}) WHERE ${column(LEVEL)} = 0 OR seen <= ${limit + 1} ORDER BY ${order}`
         return statement(sources, page, steps)
+    }
+
+    /**
+     * One row for each class of group rows, the rows with the same level and the same values of `by`: one row of the
+     * class, its number of rows in `tally_groups` and the sum of their `cnt` in `tally_rows`.
+     */
+    classes(by: readonly Expression[]): Statement {
+        const { sources, steps, last } = this.#placed()
+        const groups = sql.join([column(LEVEL), ...by], ', ')
+        const rows = sql`SELECT *, count(${column(LEVEL)}) AS tally_groups, sum(cnt) AS tally_rows FROM ${last} WHERE ${column(LEVEL)} > 0 GROUP BY ${groups}`
+        return statement(sources, rows, steps)
+    }
+
+    /** What makes the rows of a file for one group row differ from those for another one, without their keys. */
+    classKeys(): Expression[] {
+        const { levels, currencies } = this.levels
+        const cells = levels.slice(1).flatMap(({ result }) => [...result.cells, ...result.opening])
+        const named = (name: string) => this.#names.includes(name)
+        const keys = this.levels.plan.groups.map((_, i) => sql`${column(keyName(i))} IS NULL`)
+        return [
+            sql`cnt = 0`,
+            ...(named('kid') ? [sql`kid IS NULL OR kid > 0`] : []),
+            ...(named('inl') ? [sql`coalesce(inl, 0)`] : []),
+            ...keys,
+            ...Array.from({ length: currencies }, (_, i) => column(currencyName(i))),
+            ...cells.flatMap(({ codeName, mixed }) =>
+                [codeName, mixed].flatMap(name => (name && named(name) ? [column(name)] : []))
+            ),
+        ]
     }
 
     /** The blank key of a level with `blank: skip` and an inlined group show no row: those below take their place. */
@@ -271,6 +317,19 @@ export function compileGroups(
     const cursor = readCursor(plan.levels, levels.currencies)
     const page = new GroupPage(levels, input.expansion, cursor)
     return { ...plan, cursor, statement: page.page(limit) }
+}
+
+/** All groups of a report with groups, for a file. */
+export function compileStream(rows: ReportRows, input: LevelsInput): GroupPagePlan {
+    const levels = new Levels(rows, input)
+    const page = new GroupPage(levels, input.expansion, undefined)
+    return { ...planOf(levels), statement: page.stream() }
+}
+
+/** The classes of the groups of `compileStream`, with the same rights. It tells what a file holds before its rows. */
+export function compileClasses(rows: ReportRows, input: LevelsInput): Statement {
+    const page = new GroupPage(new Levels(rows, input), input.expansion, undefined)
+    return page.classes(page.classKeys())
 }
 
 /** The groups of a report that shows all of them on each page: up to `cap` rows, and one more when there are others. */

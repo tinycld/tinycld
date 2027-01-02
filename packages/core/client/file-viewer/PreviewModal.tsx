@@ -8,7 +8,7 @@ import { PreviewBody } from '@tinycld/core/client/internal/file-viewer/PreviewBo
 import { PreviewToolbar } from '@tinycld/core/client/internal/file-viewer/PreviewToolbar'
 import { Dialog } from '@tinycld/core/client/ui/dialog'
 import { useRef } from 'react'
-import { View, type ViewInstance } from 'react-native'
+import { Text, View, type ViewInstance } from 'react-native'
 
 export interface PreviewModalProps {
     isVisible: boolean
@@ -21,10 +21,15 @@ export interface PreviewModalProps {
     onDownload?: () => void | Promise<void>
     /** Buttons for this place only. The actions that the packages give in `core.previews` show in each preview. */
     actions?: PreviewAction[]
+    /**
+     * Says why there is no file to show. The text is then in the place of the viewer, with no action and no download.
+     * The name, the close button and the buttons and keys for the other files stay.
+     */
+    notice?: string
 }
 
 /** The viewer of a file above the page, with its name, its actions and the download. */
-export function PreviewModal({ isVisible, source, actions, ...handlers }: PreviewModalProps) {
+export function PreviewModal({ isVisible, source, ...handlers }: PreviewModalProps) {
     if (source === null) return null
     return (
         <Dialog
@@ -38,20 +43,34 @@ export function PreviewModal({ isVisible, source, actions, ...handlers }: Previe
             presentation="dialog"
             testID="file-preview-modal"
         >
-            <PreviewContent source={source} actions={actions} {...handlers} />
+            <PreviewContent source={source} {...handlers} />
         </Dialog>
     )
 }
 
-function PreviewContent({ actions, ...preview }: PreviewProps & { actions?: PreviewAction[] }) {
+type ContentProps = PreviewProps & Pick<PreviewModalProps, 'actions' | 'notice'>
+
+function PreviewContent({ actions, notice, ...preview }: ContentProps) {
     const viewer = useRef<ViewInstance>(null)
     useNeighborKeys(preview, viewer)
+    const body =
+        notice === undefined ? <PreviewBody {...preview} /> : <PreviewNotice text={notice} />
     return (
         <>
-            <PreviewToolbar {...preview} actions={actions} />
+            <PreviewToolbar {...preview} actions={actions} hasNoFile={notice !== undefined} />
             <View ref={viewer} className="flex-1 overflow-hidden">
-                <PreviewBody {...preview} />
+                {body}
             </View>
         </>
+    )
+}
+
+function PreviewNotice({ text }: { text: string }) {
+    return (
+        <View className="flex-1 items-center justify-center p-6">
+            <Text role="alert" className="text-center text-base text-foreground">
+                {text}
+            </Text>
+        </View>
     )
 }

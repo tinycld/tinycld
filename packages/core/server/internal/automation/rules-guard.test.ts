@@ -101,13 +101,18 @@ provideRuleCheck(async rule => {
 jobs.define('probe-update', async ({ payload, db }) => {
     await db.update('core/rules', payload.id, payload.set)
 })
+jobs.define('probe-quiet', async ({ payload: { id, set, isNew }, db }) => {
+    if (isNew) await db.create('core/rules', { id, ...set }, { record: false })
+    else await db.update('core/rules', id, set, { record: false })
+})
 jobs.define('probe-refusal', async ({ payload: { id, set }, db }) => {
     const reason = await db.update('core/rules', id, set).then(() => 'no refusal', error => error.reason ?? String(error))
     await kv.set('refusal of ' + id, reason)
 })
 
-rpc.define('core.probeRules', async ({ op, id, uid, set }, ctx) => {
+rpc.define('core.probeRules', async ({ op, id, uid, set, isNew }, ctx) => {
     const db = ctx.admin.db
+    if (op === 'quiet') await jobs.enqueue('probe-quiet', { id, set, isNew })
     if (op === 'secrets') {
         const found = await db.find('core/rule_secrets', { where: { rule: { _eq: id } } })
         return found.map(({ action_uid, value }) => [action_uid, value]).sort()
@@ -351,6 +356,80 @@ describe('the fields of the server', () => {
         expect((await read(id)).next_run_at).toBeNull()
         const off = await make(adminA, { ...schedule(yearly), enabled: false })
         expect((await read(off)).next_run_at).toBeNull()
+    })
+})
+
+describe('the time from which a rule works', () => {
+    const enabledAt = async (id: string) => (await read(id)).enabled_at as number | null
+
+    /** The time of the server for a rule, which is after `write` and before now. */
+    async function setBy(id: string, write: () => Promise<unknown>) {
+        const before = Date.now()
+        await write()
+        const at = await enabledAt(id)
+        expect(at).toBeGreaterThanOrEqual(before)
+        expect(at).toBeLessThanOrEqual(Date.now())
+        return at
+    }
+
+    /** A time that no write of this test gives. The server code of a job can give one. */
+    const OLD = 60_000
+
+    test('a rule that is made on has it, and one that is made off gets it with the turn on', async () => {
+        const id = newId()
+        await setBy(id, () => insert(adminA, 'core/rules', rule(adminA.id, { id })))
+        const off = await make(adminA, { enabled: false })
+        expect(await enabledAt(off)).toBeNull()
+        await setBy(off, () => change(adminA, off, { enabled: true }))
+    })
+
+    test('a client cannot set it', async () => {
+        const id = newId()
+        await setBy(id, () => insert(adminA, 'core/rules', rule(adminA.id, { id, enabled_at: 1 })))
+        const at = await enabledAt(id)
+        await change(adminA, id, { enabled_at: 1 })
+        await change(adminB, id, { enabled_at: null })
+        expect(await enabledAt(id)).toBe(at)
+        const off = await make(adminA, { enabled: false, enabled_at: 1 })
+        expect(await enabledAt(off)).toBeNull()
+    })
+
+    test('a new turn on and a changed trigger give a new time', async () => {
+        const id = await make(adminA, { trigger_ref: 'core:user-added' })
+        await serverChange(id, { enabled_at: OLD })
+        await setBy(id, () => change(adminA, id, { trigger_ref: 'core:manual' }))
+        await serverChange(id, { enabled_at: OLD })
+        await setBy(id, () => change(adminA, id, { trigger_config: { form: 'f' } }))
+        await serverChange(id, { enabled_at: OLD })
+        await change(adminA, id, { enabled: false })
+        expect(await enabledAt(id)).toBe(OLD)
+        await setBy(id, () => change(adminA, id, { enabled: true }))
+    })
+
+    test('a change of what the rule does keeps it', async () => {
+        const id = await make(adminA, onUser(NO_CONDITIONS))
+        await serverChange(id, { enabled_at: OLD })
+        await change(adminA, id, { name: 'renamed', position: 3, stop_processing: true })
+        await change(adminA, id, { conditions: when('name', 'contains', 'x') })
+        await change(adminA, id, { actions: [notify('hi')] })
+        // The same trigger in another form
+        await change(adminA, id, { trigger_ref: 'core:user-added', trigger_config: null })
+        // Another admin becomes the owner
+        await change(adminB, id, { actions: [notify('bye')] })
+        expect(await read(id)).toMatchObject({ owner: adminB.id, enabled_at: OLD })
+    })
+
+    test('a server write with no audit entry has it too', async () => {
+        const id = newId()
+        const quiet = async (set: Row, isNew = false) => {
+            await probe({ op: 'quiet', id, set, isNew })
+            await settleJobs(server)
+        }
+        const { id: _id, ...values } = rule(adminA.id)
+        await setBy(id, () => quiet(values, true))
+        await quiet({ enabled: false })
+        await quiet({ enabled_at: OLD })
+        await setBy(id, () => quiet({ enabled: true }))
     })
 })
 

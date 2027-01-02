@@ -81,7 +81,9 @@ export function layerToDismiss(
 ): LayerRecord | null {
     const top = layers[layers.length - 1]
     if (!top?.dismissOnOutside) return null
-    if (target && top.nodes().some(node => node?.contains(target))) return null
+    // Only a browser gives the nodes
+    const isInside = Platform.OS === 'web' && target !== null
+    if (isInside && top.nodes().some(node => node?.contains(target))) return null
     return top
 }
 
@@ -121,6 +123,7 @@ function onPointerDown(event: Event) {
     // same pointerId (1) for its whole life, so a flag that only ever got set
     // would stay true forever and the backdrop would never close the dialog
     // again after the first menu dismissal.
+    if (Platform.OS !== 'web') return
     const pointer = event as PointerEvent
     currentPointerId = typeof pointer.pointerId === 'number' ? pointer.pointerId : null
     currentPointerConsumed = false
@@ -206,7 +209,7 @@ function now(): number {
  * phase.
  */
 function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || isComposingKey(event)) return
+    if (Platform.OS !== 'web' || event.key !== 'Escape' || isComposingKey(event)) return
     const top = stack[stack.length - 1]
     if (!top?.dismissOnEscape) return
     event.preventDefault()

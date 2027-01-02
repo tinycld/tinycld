@@ -42,8 +42,8 @@ export function toldBy({ columns, rows }: Pick<RunResult, 'columns' | 'rows'>) {
 }
 
 /** All parts of a file, and what it told before them. */
-export async function wholeFile(input: RunInput, mostRows = MOST_ROWS) {
-    const { head, rows, notices, ...told } = await openReport(allOf(input), mostRows)
+export async function wholeFile(input: RunInput, mostRows = MOST_ROWS, manyGroups?: number) {
+    const { head, rows, notices, ...told } = await openReport(allOf(input), mostRows, manyGroups)
     const found: ResultRow[] = []
     for await (const batch of rows()) found.push(...batch)
     const result: WholeReport = { ...head, rows: found, notices: notices() }

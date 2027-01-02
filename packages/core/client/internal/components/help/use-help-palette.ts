@@ -1,6 +1,6 @@
 import { noTopicText } from '@tinycld/core/client/internal/components/help/help-texts'
 import { useHelpSearch } from '@tinycld/core/client/internal/lib/help/use-help-search'
-import { isComposingKey } from '@tinycld/core/client/internal/lib/is-composing-key'
+import { isComposingKey, type PressedKey } from '@tinycld/core/client/internal/lib/is-composing-key'
 import { useRowScroll } from '@tinycld/core/client/internal/lib/use-row-scroll'
 import { openHelp } from '@tinycld/core/client/lib/help/open-help'
 import { useHelpSearchStore } from '@tinycld/core/client/lib/help/search-store'
@@ -26,7 +26,7 @@ export function useHelpPalette() {
         openHelp(topic.id)
     }
     const onKeyPress = (event: TextInputKeyPressEvent) => {
-        const native = event.nativeEvent as Partial<KeyboardEvent>
+        const native: PressedKey = event.nativeEvent
         if (isComposingKey(native)) return
         const count = topics.length
         const isModified = native.metaKey === true || native.ctrlKey === true

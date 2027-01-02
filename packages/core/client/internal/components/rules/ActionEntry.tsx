@@ -170,7 +170,7 @@ function ParamRow(props: ParamRowProps) {
             onChange={next => onChange(next ?? '')}
             accessibilityLabel={label}
             allowDecimal
-            picksRecord
+            picks="action"
             canBeEmpty={!param.required}
             isInvalid={problem !== undefined}
             errorId={errorId}

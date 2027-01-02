@@ -43,6 +43,7 @@ test('a package gets its addresses one time', () => {
         '/reports/run',
         '/reports/param-options',
         '/reports/export',
+        '/reports/email',
     ])
 })
 
@@ -53,8 +54,8 @@ test('each package gets its addresses at its own routes, whatever keys it gives'
     registry.provideReportSource(server, source('yaks.herd'))
     registry.provideReportSource(server, source('zoo.teams'))
     registry.provideReportSource(yaks, source('yaks.barns'))
-    expect(post).toHaveBeenCalledTimes(3)
-    expect(other).toHaveBeenCalledTimes(3)
+    expect(post).toHaveBeenCalledTimes(4)
+    expect(other).toHaveBeenCalledTimes(4)
 })
 
 test('the check reads the keys and the list stays open', () => {

@@ -34,6 +34,28 @@ Typical cases for `shared/`:
 - The data of the seed that the app also uses.
 - A zod schema that a form and a function use.
 
+## Browser code
+
+The iOS and Android app runs the client code, and it has no DOM. It has classes with the names `Element` and `HTMLElement`, so `typeof` and `instanceof` checks do not protect a DOM call: `element.addEventListener` then stops the screen. `scripts/native-globals.mjs` of `check` finds the globals of a browser that the phone does not have, and each read, write, reference and destructure of a DOM member.
+
+It reads each file of client and shared code, also one that no route imports yet. It leaves out a `.web` file, the variant that the platform does not take, the script of a page in a WebView, a helper that imports `vitest` or `@testing-library`, and a file that only such files import. A test, a fixture and an `import type` do not count as importers.
+
+Write browser code in one of these forms:
+
+1. A `.web.ts` file with a `.native.ts` file beside it that has the same exports. Use it for a whole module.
+2. A `Platform.OS === 'web'` branch. Use it for some lines of code that both apps use. The check also knows `if (Platform.OS !== 'web') return`, a `const` with such a value, `&&`, `||`, `? :` and `Platform.select`. It reads one function and the blocks around it, not the callers. So a function that only web code calls also has the line.
+
+- A `typeof` check alone is not a guard.
+- `Platform.OS === 'web'` stays permitted, because it is exact: the value is `ios` or `android` on a phone.
+- The key event of a `TextInput` is not a DOM object on a phone: give it the type `PressedKey` of core, not `KeyboardEvent`.
+- The check finds a member by the TypeScript type of its object. It does NOT find:
+  - a member of a value of type `any`, also a parameter with no type;
+  - a DOM object behind a type of your own, such as `{ focus?: () => void }` or a cast to it. Keep the DOM types of `lib.dom`;
+  - a member by a computed name, such as `element['style']`, and a destructure in an assignment with no `const`;
+  - a DOM object that code gives to a library;
+  - a member that a spread or `Reflect.get` reads.
+- Globals that the phone has, such as `fetch`, `URL`, `WebSocket` and timers, are in `NATIVE_GLOBALS` of the script, with the source of each. Add a name only with its source in React Native, Hermes or One.
+
 ## The first steps of a package lane
 
 1. Make the empty package and its CI the first PR. Copy `docs/v1/feature-ci.yml` to `.github/workflows/ci.yml` of the feature repo, and set its values:
@@ -178,6 +200,7 @@ rules: { read: row => eq(row.user, user.id) }
 - An `exists` on the own collection of the rule counts the new row at a create. So with `create: row => manages(row.widget)`, where `manages` asks the members, a user could add the own row as a manager: write `and(ne(row.user, user.id), manages(row.widget))`.
 - Test each role and each action, also the ones that deny. Assert the `code` of the refusal: `unknown_collection` is a refusal too.
 - In a rule test of core, use the helpers of `@tinycld/core/server/internal/schema-client`. They take the address of a collection, such as `core/settings` or `users`. A feature takes the same helpers from `@tinycld/core/server-test-helpers`: see "Server test of a package".
+- A test of core must not depend on the packages that are installed. `startCoreServer` of `@tinycld/core/server/internal/test-server` gives a server with core only, also with features in `packages/`. The `startCoreServer` of `@tinycld/core/server-test-helpers` has each package.
 
 **A copy row with less content,** for persons who may know that a record is there and may not see the whole of it. A field rule can hide a field and cannot give another text in its place, so make a second row:
 
@@ -280,6 +303,7 @@ Give each live query a `queryKey` with its name and each value that it uses (`['
 - The server refuses a query that matches more than 10,000 rows. Give a `where`, or an `orderBy` with a `limit` of 1000 or less.
 - **A long list** reads in pages with `useLiveInfiniteQuery`, to about 90,000 rows. A list stops there with an error, and earlier when the connection has many other subscriptions: a list of R rows takes about R / 1000 + 6 of the 100. Put each filter in the server `where`: a filter of a loaded part on the client loses rows. Get the counts from `ferrobaseAggregate`. A list that still stops at 950 rows with a notice is from before this pin, and its lane removes the stop. A next page waits with no limit while the server is away, and no error comes: the end of the list shows the text of `useNextPageWait(isFetchingNextPage)` (`@tinycld/core/client/lib/use-next-page-wait`) in place of its spinner or button. A spec takes the server away with `serverSwitch(page)` of `@tinycld/core/e2e-helpers`: call it before the page loads the app, then `start()` and `stop()`.
 - **A swipe action on a list row** is `SwipeableRow`, with `rowId={record.id}`: a list that recycles its rows gives a row to another record, and no swipe or press must reach it.
+- **The actions of a row for a screen reader** are `useRowActions(actions)` of `@tinycld/core/client/components/use-row-actions`. On iOS and Android the row is one element for the screen reader, so it cannot reach the buttons in the row or behind its swipe. Give the hook the list of `SwipeableRow`, or actions with a `name` and a `label`, and spread the result on the element with the press of the row: `<Pressable {...rowActions} onPress={open}>`. `SwipeableRow` does not do it: that element is yours. Give each action that a button or the swipe of the row has. On the web it gives nothing, so there is no second control.
 - **An ordered list that can be long** orders with `{ nulls: 'last' }`, or filters out the rows with null, when the field can be null (a field with no `required`). With nulls first, which is the default, a page that ends on a null value reads all the rows, and fails above 10,000 (G194).
 - Sort a long list only by a field with few equal values (a name, a time). More than 10,000 rows with one value of the first order field, a null too, fail with `too_many_rows` (G195). Over a join, only a `left` join ordered by a field of the first collection pages, and a join on a plain field does not (G196).
 - Read the related rows of a page by the ids of that page, in groups of at most 100 in one filter (`contacts`: the labels of a row). A filter with one `eq` for each id has more than 256 nodes for a page, and the server refuses it.
@@ -2870,10 +2894,14 @@ provideAutomation('widgets', definitions, {
             detail: (_order, whole) => String(whole?.title ?? ''),
             // Optional: false leaves a record out of the list
             offers: ({ closed }) => closed !== true,
+            // Optional: a hook that says which records on the screen cannot be chosen, and why. See below
+            useReasons: useOrderReasons,
         },
     }
     export default pickers
     ```
+
+- **A record that a person sees and cannot choose** has a reason from `useReasons(ids, use)`. `ids` are the records on the screen, at most 50. `use` is `'action'` for a param of an action and `'condition'` for a condition. Give an object with the reason of each refused id, such as `{ [id]: 'You can only view this folder.' }`. Such a row stays in the list, is disabled, and shows the reason as its second line, before the text of `detail`. Use it for a right that a live query cannot have in its filter, such as a row of access in another collection: a list and a search count and cut before the hook sees a row, so no record is lost. Give `null` while the answer loads: core then keeps the answer before, and a new row can be chosen, so the list does not change two times. When the load fails, give `{}`. The hook is a help for the eye and no right: **the server must refuse the record at the save**, such as with a `beforeCommit` hook on `core/rules`. A rule that has such a record keeps it and shows its name. The hook follows the rules of hooks, and each of your queries in it takes all the ids at one time.
 
     The list and the name have the read rules of the person who looks. A record that this person cannot read, or that is gone, shows as "Unknown record". `relationMatch` is part of the query, so do not repeat it in `offers`. The menu shows 50 records, and says "Type more to get fewer" when there are more. With `search`, a text of 2 or more characters finds each record: whole words, and the start of the last one. Without `search`, it looks only at the names of the first 1,000, so give `search` for each collection that can grow. `recordLabels` is another thing: the name of a record in a text of an action, on the server.
 - **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.
@@ -2892,6 +2920,7 @@ provideAutomation('widgets', definitions, {
     - The values in the history: 500 characters for each text, and 8 KiB together. A cut has `…`.
     - The texts of the results: 500 characters for each one, and about 64,000 together. A cut has `…`. Each action keeps its result.
     - The plan, which has the values and the actions: a cost of 640 KiB of memory, in `memory-cost.ts` beside that file. Each value costs 100 bytes, and each character of a text costs 2 bytes. So the limit is about 300,000 characters, 1,000 small actions, or 1,000 answers of a form.
+- **A rule works for what comes after it.** `enabled_at` of `core/rules` is the time at which the rule was made on, turned on, or got another trigger or trigger config. Only the server sets it. The job of an event has the time of the write of the record, and a younger rule gets no run. So a record that a job of your package writes late, such as one of an import queue, counts from the time of that write and not from a date of the record. A test of your package makes its rule before the record. An event on `users` has the time of its `after` hook.
 - **A record with a long text starts its rules.** The conditions use the full text. The plan keeps the first 64 KiB of each text of the record, or less when the plan is still too large.
     - `cutFields` of the context of the action names the fields of `record` that have only this start, with `…` at the end. The params and `row()` get the full text: the step reads the row again, for a personal rule as its owner. When the row is gone, its text changed, or the owner may not read it now, they get the start with `…`. The check is the length and the start, so a change with the same length after the start is not found. Then they get the text of now.
     - `row()` gives the values of the event. For the row as it is now, read it with `ctx.db`.
@@ -4962,6 +4991,7 @@ import { PreviewModal } from '@tinycld/core/client/file-viewer/PreviewModal'
 
 - The download button is always there, so remove a handler that only calls `downloadFile`. `onDownload` takes its place when the caller does something else. Give the promise back: the button is disabled until it ends. A download of the caller shows its own failure.
 - The buttons of `actions` show only in this place. An action that belongs to each file of a type goes in the slot, below.
+- A file that the screen knows and cannot show, such as one with no content, gets `notice` with a text for the user. The viewer then shows the text, with no action and no download. The name and the ways to the other files stay, so a person who steps through files goes past it. `source` needs no `url` then.
 - The toolbar has 2 places for actions on a phone, 3 on a tablet and 4 on a wide screen. With more actions, the last place is the menu "More actions" with the rest, which is a sheet on a phone. The actions of the place come first.
 - With no `onPrevious` at the first file, the button stays and is disabled. The left and right arrow keys do the same as the buttons. They do not while a video has the focus, a text of the file is selected, or a menu or a popover is open.
 - A file that does not load gets one more address. Then the viewer says it, with "Try again" and the download, and it loads nothing until the user presses "Try again". Only a video or an audio that played for a minute, or to its end, can get more addresses. An open file keeps its address, so a video does not start again when a new one comes. When the address of a video or an audio ends, it goes on at the same place with the new one.

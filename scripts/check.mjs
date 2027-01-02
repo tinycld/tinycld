@@ -307,6 +307,14 @@ export const steps = [
                 ...(only === undefined ? [] : [only]),
             ]),
     ],
+    [
+        'browser code in the native app',
+        () =>
+            run(process.execPath, [
+                'scripts/native-globals.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
     ['SQL text of the reports', () => run(process.execPath, ['scripts/sql-text.mjs'])],
     [
         'comments of the e2e specs',

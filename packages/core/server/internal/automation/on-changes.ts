@@ -105,6 +105,11 @@ export interface DispatchPayload {
     depth: number
     /** The rule whose action made the change. It does not start itself. */
     sourceRule: string | null
+    /**
+     * When the record was written here, not a date of the record: an imported message of an old year is an event of now.
+     * A rule that started to work later does not run for it. Not there in a job from before this field.
+     */
+    at?: number
     /** The first job asked the package only for other changes, and it gave no answer. No third job comes. */
     isSecond?: true
 }
@@ -564,6 +569,8 @@ export async function onChanges(
     { changes, user, db, commit }: ChangeContext,
     { jobs, kv, log, reject }: EngineServer
 ): Promise<void> {
+    // A `beforeCommit` hook runs in the write. The `after` hook of `users` runs later, and nothing says when the write was
+    const at = Date.now()
     const waiting: { bound: BoundTrigger; changes: Change[] }[] = []
     for (const bound of triggers) {
         const { ref, entry, trigger } = bound
@@ -618,7 +625,7 @@ export async function onChanges(
             }
             const { facts, rowOf, eventOfLarge } = eventMaker(bound)
             const enqueue = (events: Pick<DispatchPayload, 'changes' | 'facts'>) => {
-                const payload = { triggerRef: bound.ref, ...events, depth, sourceRule }
+                const payload = { triggerRef: bound.ref, ...events, depth, sourceRule, at }
                 return jobs.enqueue(DISPATCH_JOB, payload satisfies DispatchPayload)
             }
             const rows: string[] = []

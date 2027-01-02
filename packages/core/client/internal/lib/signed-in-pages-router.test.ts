@@ -10,7 +10,7 @@ const router = { ...original, ...signedInPagesRouter(original) }
 
 /** The screens of a stack that starts at `start`, after the moves that a link or a button makes. */
 function namesAfter(start: string, ...names: string[]) {
-    const screens = ['a/(app)', 'p/page', 'a/setup/[step]']
+    const screens = ['a/(app)', 'p/page', 'a/setup/[step]', 'a/setup/index']
     const options = {
         // A stack starts at its first screen
         routeNames: [start, ...screens.filter(name => name !== start)],
@@ -92,5 +92,15 @@ describe('signedInPagesRouter', () => {
     test('the steps of the setup leave the stack when a signed-in page opens', () => {
         expect(namesAfter('a/setup/[step]', 'a/(app)')).toEqual(['a/(app)'])
         expect(namesAfter('p/page', 'a/setup/[step]', 'a/(app)')).toEqual(['p/page', 'a/(app)'])
+        // The page of the setup token too: the setup is over for it as well
+        expect(namesAfter('a/setup/index', 'a/(app)')).toEqual(['a/(app)'])
+    })
+
+    test('a preload of the signed-in pages keeps the step of the setup that is shown', () => {
+        const routeNames = ['a/setup/[step]', 'a/(app)']
+        const options = { routeNames, routeParamList: {}, routeGetIdList: {} }
+        const state = router.getInitialState(options)
+        const next = router.getStateForAction(state, CommonActions.preload('a/(app)'), options)
+        expect(next?.routes[next.index ?? -1]?.name).toBe('a/setup/[step]')
     })
 })

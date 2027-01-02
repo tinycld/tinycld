@@ -1,10 +1,6 @@
 import { createHash, webcrypto } from 'node:crypto'
 import { browserCanSolvePow } from '@tinycld/core/client/internal/lib/web-forms/pow-capability'
-import {
-    jsDigest,
-    solveChallenge,
-    subtleDigest,
-} from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
+import { jsDigest, solveChallenge } from '@tinycld/core/client/internal/lib/web-forms/pow-solver'
 import type { PowChallenge } from '@tinycld/core/shared/internal/lib/web-forms/proof'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -30,6 +26,12 @@ function stubNativeGlobals() {
 
 const nodeHex = (s: string) => createHash('sha256').update(s).digest('hex')
 
+// The Web Crypto of Node, which a stub of the global does not change
+const webCryptoDigest = async (s: string) =>
+    Buffer.from(await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString(
+        'hex'
+    )
+
 // The server's challenge: sha256 hex of salt + decimal number.
 function challengeFor(salt: string, n: number): PowChallenge {
     return {
@@ -51,6 +53,7 @@ describe('proof of work on native', () => {
         expect(browserCanSolvePow()).toBe(true)
     })
 
+    // Both digests of the comparison are of Node: on a phone, `subtleDigest` of the module is `jsDigest`
     it('hashes the same as Web Crypto and the server', async () => {
         const inputs = [
             '',
@@ -60,14 +63,14 @@ describe('proof of work on native', () => {
         ]
         for (const s of inputs) {
             const js = await jsDigest(s)
-            expect(js).toBe(await subtleDigest(s))
+            expect(js).toBe(await webCryptoDigest(s))
             expect(js).toBe(nodeHex(s))
         }
     })
 
     it('solves without crypto.subtle and gives the same solution as Web Crypto', async () => {
         const c = challengeFor('Ab3xYz9Qw1Er5Ty7?pub=p1&expires=1765300000123', 31337)
-        const viaSubtle = await solveChallenge(c, { digest: subtleDigest })
+        const viaSubtle = await solveChallenge(c, { digest: webCryptoDigest })
         stubNativeGlobals()
         const native = await solveChallenge(c)
         expect(native).toEqual(viaSubtle)
@@ -82,7 +85,7 @@ describe('proof of work on native', () => {
         const jsMs = performance.now() - started
         vi.unstubAllGlobals()
         const subtleStarted = performance.now()
-        await solveChallenge(c, { digest: subtleDigest })
+        await solveChallenge(c, { digest: webCryptoDigest })
         const subtleMs = performance.now() - subtleStarted
         process.stdout.write(
             `pow timing, maxnumber 50000: js ${Math.round(jsMs)} ms, subtle ${Math.round(subtleMs)} ms\n`

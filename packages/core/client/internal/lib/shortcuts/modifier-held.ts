@@ -1,4 +1,5 @@
 import { create } from '@tinycld/core/client/lib/store'
+import { Platform } from 'react-native'
 import { isApplePlatform } from '../../../lib/shortcuts/keys'
 
 /**
@@ -88,6 +89,7 @@ export function useModifierHeld(): boolean {
  * moves focus away before the keyup, which this window then never receives.
  */
 export function watchModifierHeld(win: Window, doc: Document): () => void {
+    if (Platform.OS !== 'web') return () => {}
     const tracker = createModifierTracker({
         modifier: isApplePlatform ? 'Meta' : 'Control',
         onChange: isHeld => useModifierHeldStore.setState({ isHeld }),

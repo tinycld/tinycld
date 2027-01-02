@@ -36,6 +36,7 @@
 @tinycld/core/client/components/SwipeableRow
 @tinycld/core/client/components/ToolbarIconButton
 @tinycld/core/client/components/Tooltip
+@tinycld/core/client/components/use-row-actions
 @tinycld/core/client/components/workspace/PackageSidebar
 @tinycld/core/client/components/workspace/rail-width
 @tinycld/core/client/components/workspace/use-breakpoint

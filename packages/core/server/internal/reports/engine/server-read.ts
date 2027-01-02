@@ -149,6 +149,7 @@ export function serverRead(read: ServerRead): Read {
     const priors = new Priors()
     /** Reads first what the filters of the statement need. */
     async function fragmentFor(statement: Statement, { timeoutMs, signal }: ReadOptions) {
+        priors.trim()
         await priors.load(statement, prior =>
             read.all(fragmentOf(read, priors.reader(), prior), { timeoutMs, signal })
         )

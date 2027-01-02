@@ -138,6 +138,8 @@ function MenuRoot({
 // ── Keyboard ──
 
 const ROW_SELECTOR = '[role="menuitem"], [role="menuitemcheckbox"]'
+// A disabled row that the keys still reach, because its text says why it is disabled
+const REASON_MARK = 'data-has-reason'
 
 /**
  * Roving focus for the rows of whichever menu surface holds focus — the root
@@ -146,6 +148,7 @@ const ROW_SELECTOR = '[role="menuitem"], [role="menuitemcheckbox"]'
  * Space are the row's own business.
  */
 function handleMenuKeyDown(event: KeyboardEvent) {
+    if (Platform.OS !== 'web') return
     const surface = event.currentTarget as HTMLElement
     const active = document.activeElement as HTMLElement | null
     // A search field inside the menu owns its own keys: typing must not
@@ -166,7 +169,8 @@ function handleMenuKeyDown(event: KeyboardEvent) {
         surface
     const rows = Array.from(scope.querySelectorAll<HTMLElement>(ROW_SELECTOR)).filter(
         row =>
-            row.closest('[role="menu"]') === scope && row.getAttribute('aria-disabled') !== 'true'
+            row.closest('[role="menu"]') === scope &&
+            (row.getAttribute('aria-disabled') !== 'true' || row.hasAttribute(REASON_MARK))
     )
     if (rows.length === 0) return
     const index = active ? rows.indexOf(active) : -1
@@ -210,6 +214,7 @@ function handleMenuKeyDown(event: KeyboardEvent) {
 
 /** The search field above the first row. ArrowDown left it, so ArrowUp goes back. */
 function fieldAbove(scope: HTMLElement, first: HTMLElement): HTMLInputElement | undefined {
+    if (Platform.OS !== 'web') return undefined
     return Array.from(scope.querySelectorAll('input')).find(
         field =>
             field.closest('[role="menu"]') === scope &&
@@ -218,7 +223,7 @@ function fieldAbove(scope: HTMLElement, first: HTMLElement): HTMLInputElement | 
 }
 
 function isEditable(target: EventTarget | null): boolean {
-    if (!(target instanceof HTMLElement)) return false
+    if (Platform.OS !== 'web' || !(target instanceof HTMLElement)) return false
     return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable
 }
 
@@ -240,6 +245,11 @@ export interface MenuItemProps {
     /** A check mark: the current choice among alternatives. */
     isSelected?: boolean
     isDisabled?: boolean
+    /**
+     * `description` says why the row is disabled. The row then takes the focus of the keys, so that a person with no
+     * pointer can read the reason. The keys do nothing on it.
+     */
+    isReasonDescribed?: boolean
     isDestructive?: boolean
     /** Levels of leading space before the leading node, to show a hierarchy. */
     indent?: number
@@ -258,6 +268,7 @@ function MenuItem({
     shortcut,
     isSelected = false,
     isDisabled = false,
+    isReasonDescribed = false,
     isDestructive = false,
     indent,
     testID,
@@ -281,6 +292,7 @@ function MenuItem({
             onActivate={select}
             href={href}
             isDisabled={isDisabled}
+            hasReason={isDisabled && isReasonDescribed}
             isDestructive={isDestructive}
             indent={indent}
             testID={testID}
@@ -390,6 +402,8 @@ interface MenuRowProps {
     onActivate: () => void
     href?: string
     isDisabled: boolean
+    /** The disabled row stays in the order of the keys, because it says why it is disabled. */
+    hasReason?: boolean
     isDestructive?: boolean
     indent?: number
     testID?: string
@@ -503,6 +517,7 @@ function MenuRow({
     onActivate,
     href,
     isDisabled,
+    hasReason = false,
     isDestructive = false,
     indent,
     testID,
@@ -520,8 +535,10 @@ function MenuRow({
     const textClass = `${isSheet ? 'text-[15px]' : 'text-[14px]'} ${
         isDestructive ? 'text-danger' : 'text-foreground'
     }`
+    // A refused row that takes the focus shows it. Its content stays faded, so it still looks disabled
+    const focusClass = hasReason ? 'focus:bg-accent' : ''
     const rowClass = `${isSheet ? `${SHEET_ROW_CLASS} ${touchTarget}` : ROW_CLASS} ${
-        isDisabled ? '' : 'hover:bg-accent focus:bg-accent'
+        isDisabled ? focusClass : 'hover:bg-accent focus:bg-accent'
     } web:outline-none web:cursor-pointer`
     const content = (
         <>
@@ -552,6 +569,7 @@ function MenuRow({
         }
         const shared = {
             'aria-disabled': isDisabled || undefined,
+            [REASON_MARK]: hasReason || undefined,
             'aria-haspopup': isExpanded === undefined ? undefined : ('menu' as const),
             'aria-expanded': isExpanded,
             'data-testid': testID,
@@ -829,6 +847,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
                 onHoverOut={scheduleClose}
                 onCloseKey={() => {
                     close()
+                    if (Platform.OS !== 'web') return
                     ;(rowRef.current as unknown as HTMLElement | null)?.focus?.()
                 }}
             >
@@ -840,6 +859,7 @@ function OpenableSub({ label, icon, leading, isDisabled = false, testID, childre
 
 /** Focus the panel's first row; whether the focus landed (a hidden panel takes none). */
 function focusFirstPanelRow(panelRef: React.MutableRefObject<ViewInstance | null>) {
+    if (Platform.OS !== 'web') return false
     const panel = panelRef.current as unknown as HTMLElement | null
     const row = panel?.querySelector<HTMLElement>(ROW_SELECTOR)
     if (!row) return false

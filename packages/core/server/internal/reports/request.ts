@@ -73,6 +73,15 @@ export const exportBodySchema = z.strictObject({
 })
 export type ExportBody = z.infer<typeof exportBodySchema>
 
+// An export and its message. The route checks the bounds of the message, with a text for each field
+export const emailBodySchema = exportBodySchema.extend({
+    to: z.array(z.string()),
+    cc: z.array(z.string()),
+    subject: z.string(),
+    message: z.string(),
+})
+export type EmailBody = z.infer<typeof emailBodySchema>
+
 export const optionsBodySchema = z
     .strictObject({
         ...definition,

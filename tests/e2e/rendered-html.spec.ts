@@ -859,6 +859,31 @@ const stopClock = (page: Page) => page.clock.pauseAt(Date.now() + 60_000)
 
 const retryButton = (page: Page) => page.getByRole('button', { name: 'Try again' })
 
+test('a loader is over the frame until the document tells its height', async ({ page }) => {
+    await openPage(page)
+    const answers: (() => Promise<void>)[] = []
+    await page.context().route(SCRIPT, route => {
+        answers.push(() => route.continue())
+    })
+    // The page has an empty document of its start, which can tell its state at any time
+    const told = async () => (await page.getByTestId('shown').textContent()) ?? ''
+    await show(page, '<div style="height: 500px">Slow</div>')
+    await expect.poll(() => answers.length).toBeGreaterThan(0)
+    const loader = page.getByRole('progressbar', { name: 'Loading' })
+    await expect(loader).toHaveCount(1)
+    await expect(frameOf(page)).toHaveCSS('height', '120px')
+    // A blank frame takes no key, and a screen reader does not see it
+    await expect(frameOf(page)).toHaveAttribute('inert', '')
+    const before = await told()
+
+    await page.context().unroute(SCRIPT)
+    for (const answer of answers) await answer()
+    await expect(frameOf(page)).toHaveCSS('height', '500px')
+    await expect(loader).toHaveCount(0)
+    await expect(frameOf(page)).not.toHaveAttribute('inert')
+    await expect.poll(told).toBe(`${before} document`.trim())
+})
+
 test('a sentence is in place of a document whose script did not come, until the user tries again', async ({
     page,
 }) => {

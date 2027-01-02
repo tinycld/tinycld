@@ -186,6 +186,10 @@ collection in the client slot `core.recordPickers`. The form is in
 `packages/core/client/lib/automation/record-pickers.ts`. The example is
 `tests/fixtures/packages/automationstub/client/record-pickers.ts`.
 
+A picker can also show a record that cannot be chosen, with the reason:
+`useReasons(ids, 'action' | 'condition')`. It is a help for the eye. The check
+at the save is the boundary.
+
 ## The parts of `provideAutomation`
 
 | Part | Use |
