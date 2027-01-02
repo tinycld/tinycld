@@ -637,6 +637,16 @@ describe('a record that a rule names', () => {
         }
     }
 
+    test('a condition on a record that is gone at the run does not match, and is no error', async () => {
+        const twin = await idOf(member)
+        const rule = await makeRule(member, 'gizmo-paired', { conditions: withTwin(twin) })
+        const paired = await idOf(member)
+        await remove(member, GIZMOS, twin)
+        const other = await idOf(member)
+        await update(member, GIZMOS, paired, { twin: other })
+        expect(await runsOf(member, rule)).toMatchObject([{ matched: false, results: [] }])
+    })
+
     test('the catalog has the match of the picker of a condition and of a param', async () => {
         const catalog = (await call(member, 'core.automationCatalog', null)) as CatalogResponse
         const trigger = catalog.triggers.find(({ ref }) => ref === 'automationstub:gizmo-paired')
