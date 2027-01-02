@@ -35,12 +35,23 @@ jobs.define('probe-rows', async ({ payload: { collection, records }, db }) => {
     }
 })
 
-rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, prior }, { admin }) => {
+// The job of a chain that is gone
+const lost = { enqueue: async () => 'lost' }
+
+rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, next }, { admin }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
-    // As the dispatch job of a next part does
-    if (op === 'hold') {
-        await admin.db.transaction(() => startChain(runIds, prior, { jobs, kv }))
+    // As the dispatch jobs of the two parts of an event do, for a first chain whose job is then lost
+    if (op === 'chains') {
+        await admin.db.transaction(async () => {
+            await startChain(runIds, { hasNext: true }, { jobs: lost, kv })
+            await startChain(next, { prior: runIds.at(-1) }, { jobs, kv })
+        })
         return null
+    }
+    if (op === 'keys') {
+        const open = await kv.list({ prefix: 'open-chain:' })
+        const waiting = await kv.list({ prefix: 'next-chain:' })
+        return [...open, ...waiting].map(({ key }) => key)
     }
     return admin.db.find(collection, { limit: 1000 })
 })
@@ -125,7 +136,11 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, pri
         expect(stored.filter(({ failed_runs }) => Number(failed_runs) > 0)).toEqual([])
     })
 
-    test('starts the next part of an event when the job of the chain before it is gone', async () => {
+    /**
+     * Two parts of an event, made now: the two runs of the first one, of the rule `first`, whose job is lost, and the two
+     * of the next one, which wait for them. Then 31 days pass, and the job of each day runs.
+     */
+    async function afterLostChain(kind: number, { isDeleted }: { isDeleted: boolean }) {
         const boss = await clients.signIn('owner')
         const probe = (args: Row) => boss.connection.call('core.probeRuns', args)
         const job = async (name: string, payload: Row) => {
@@ -133,16 +148,17 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, pri
             await settleJobs(server)
         }
         const actions = [{ uid: 'a', ref: 'core:notify', params: { title: 'Time' } }]
-        const rule = {
-            id: id(3, 0),
+        const rules = [0, 1].map(index => ({
+            id: id(kind, index),
             name: 'rule',
             scope: 'org',
             owner: boss.id,
             trigger_ref: 'core:manual',
             conditions: { match: 'all', groups: [] },
             actions,
-        }
-        await job('probe-rows', { collection: 'core/rules', records: [rule] })
+        }))
+        const [first, next] = rules.map(rule => rule.id)
+        await job('probe-rows', { collection: 'core/rules', records: rules })
         const now = await server.clock.advance(0)
         const plan = {
             trigger: 'core:manual',
@@ -152,27 +168,52 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, pri
             actions,
             fields: null,
         }
-        // Two runs of a chain that no job has any more, and two of the next part, which waits for them
-        const records = [0, 1, 2, 3].map(index => ({
-            id: id(4, index),
-            rule: rule.id,
+        const records = [first, first, next, next].map((rule, index) => ({
+            id: id(kind + 1, index),
+            rule,
             results: [],
             run_plan: plan,
-            fired_at: now - 31 * DAY,
+            fired_at: now,
         }))
         await job('probe-rows', { collection: 'core/rule_runs', records })
-        await probe({ op: 'hold', runIds: [id(4, 2), id(4, 3)], prior: id(4, 1) })
+        const [a, b, c, d] = records.map(run => run.id)
+        await probe({ op: 'chains', runIds: [a, b], next: [c, d] })
+        if (isDeleted) {
+            await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: first }])
+        }
+        await server.clock.advance(31 * DAY)
+        // The session of the first sign-in has its end too
+        const later = await clients.signIn('owner')
+        const find = (args: Row) => later.connection.call('core.probeRuns', args)
 
-        await job('automation-lost-runs', {})
+        // As the cron job of each day
+        await find({ op: 'job', name: 'automation-lost-runs', payload: { isDaily: true } })
+        await settleJobs(server)
 
-        const runs = (await probe({ op: 'find', collection: 'core/rule_runs' })) as Row[]
-        const ofRule = runs
-            .filter(run => run.rule === rule.id)
-            .sort((a, b) => String(a.id).localeCompare(String(b.id)))
-        const notified = { error: null, results: [{ ref: 'core:notify', status: 'ok' }] }
-        const lost = { error: LOST, results: [] }
-        expect(ofRule).toMatchObject([lost, lost, notified, notified])
-        expect(ofRule.filter(run => run.finished_at === null)).toEqual([])
+        const runs = (await find({ op: 'find', collection: 'core/rule_runs' })) as Row[]
+        const ids: unknown[] = [a, b, c, d]
+        return {
+            runs: runs
+                .filter(run => ids.includes(run.id))
+                .sort((x, y) => String(x.id).localeCompare(String(y.id))),
+            keys: await find({ op: 'keys' }),
+        }
+    }
+
+    const NOTIFIED = { error: null, results: [{ ref: 'core:notify', status: 'ok' }] }
+    const ENDED = { error: LOST, results: [] }
+
+    test('starts the next part of an event when the job of the chain before it is gone', async () => {
+        const { runs, keys } = await afterLostChain(3, { isDeleted: false })
+        expect(runs).toMatchObject([ENDED, ENDED, NOTIFIED, NOTIFIED])
+        expect(runs.filter(run => run.finished_at === null)).toEqual([])
+        expect(keys).toEqual([])
+    })
+
+    test('starts it also when the rule of the lost chain is deleted', async () => {
+        const { runs, keys } = await afterLostChain(5, { isDeleted: true })
+        expect(runs).toMatchObject([NOTIFIED, NOTIFIED])
+        expect(keys).toEqual([])
     })
 })
 
@@ -330,7 +371,8 @@ describe('an error of the job of each day', () => {
         const log = { warn: vi.fn(), error: vi.fn() }
         const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
         // No chain waits for these runs
-        const kv = { get: async () => null, set: vi.fn(), delete: vi.fn() }
+        const list = async () => Object.assign([], { more: false, cursor: null })
+        const kv = { get: async () => null, set: vi.fn(), delete: vi.fn(), list }
         const server = { jobs: { enqueue }, log, kv }
         const run = (payload: object = {}, attempt = 1) =>
             endLostRuns(payload, attempt, ...([db, server] as unknown as [never, never]))

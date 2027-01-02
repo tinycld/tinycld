@@ -352,7 +352,7 @@ async function goOn(
     payload: DispatchPayload,
     server: EngineServer
 ) {
-    await startChain(started, prior, server)
+    await startChain(started, { prior, hasNext: rest !== null }, server)
     if (rest === null) return
     // The actions of the next part come after those of this one
     await enqueueChanges([{ ...rest, prior: started.at(-1) ?? prior }], payload, server.jobs)
@@ -617,7 +617,7 @@ async function startWaiting(changes: readonly EventChange[], db: Db, server: Eng
     const waiting = changes.filter(({ cut }) => cut !== undefined && cut.runIds.length > 0)
     if (waiting.length === 0) return
     const start = async () => {
-        for (const { cut, prior } of waiting) await startChain(cut?.runIds ?? [], prior, server)
+        for (const { cut, prior } of waiting) await startChain(cut?.runIds ?? [], { prior }, server)
     }
     await db.transaction(start, { key: 'start-the-waiting-runs' })
 }

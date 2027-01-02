@@ -1,7 +1,7 @@
 // The rules of one event that need more than one dispatch job: 101 rules of the organization, of which one job takes
 // 100. The actions of the next job come after those of the first one.
 
-import { cpSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -82,6 +82,31 @@ provideAutomation(
 )
 `
 
+// In the code of core: it makes each write of the run of one rule fail, as a full disk does. With `slow`, the write of
+// the end that the last attempt of a step makes stays open first, so that the server can stop in it
+const PROBE = `
+import { hooks, kv, rpc } from 'ferrobase:server'
+
+const NOT_FINISHED = 'The server could not finish this run.'
+
+hooks.beforeCommit('core/rule_runs', async ({ changes }) => {
+    for (const { old, record } of changes) {
+        if (!old || !record) continue
+        const mode = await kv.get('probe-break:' + record.rule)
+        if (mode === null) continue
+        const isEnd = String(record.error).startsWith(NOT_FINISHED)
+        if (isEnd && mode === 'slow') await new Promise(resolve => setTimeout(resolve, 1_000))
+        throw new Error('the disk is full')
+    }
+})
+
+rpc.define('core.probeBreak', async ({ rule, mode }) => {
+    if (mode === null) await kv.delete('probe-break:' + rule)
+    else await kv.set('probe-break:' + rule, mode)
+    return null
+})
+`
+
 // One more than a dispatch job takes
 const RULES = 101
 /** The last rule of the first job. */
@@ -93,11 +118,15 @@ let data: string
 let server: Awaited<ReturnType<typeof serve>>
 let admin: Client
 
-const start = () => serve({ app, prebuilt, data })
+// With the short delay, the five attempts before the last one take 3 s
+const start = () => serve({ app, prebuilt, data, retryBaseMs: 200 })
 
 beforeAll(async () => {
     app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
     addPage(app)
+    const entry = join(app.dir, 'packages/core/server/index.ts')
+    writeFileSync(entry, `${readFileSync(entry, 'utf8')}import './probe'\n`)
+    writeFileSync(join(app.dir, 'packages/core/server/probe.ts'), PROBE)
     for (const path of ['users.ts', 'migrations']) {
         cpSync(join(import.meta.dirname, '../../../../..', path), join(app.dir, path), {
             recursive: true,
@@ -210,13 +239,15 @@ test.each([
     })
 })
 
-test('the next job runs when the run before it is stopped', async () => {
+// The next two are no proof of the order: they pass also with jobs that do not wait. They prove that the order does not
+// hold the next job for ever, when a run before it gets its end with no action
+test('the next job is not held when the run before it is stopped', async () => {
     const { item, ids } = await fire([])
     await update(admin, 'core/rules', ids[TAIL] ?? '', { enabled: false })
     expect(await finish(item, ids)).toEqual({ runs: ONE_EACH, titles: ['last'], title: 'last' })
 })
 
-test('the next job runs when the rule of the run before it is deleted', async () => {
+test('the next job is not held when the rule of the run before it is deleted', async () => {
     const { item, ids } = await fire([])
     await write([{ op: 'delete', collection: 'core/rules', id: ids[TAIL] ?? '' }])
     expect(await finish(item, ids)).toEqual({
@@ -224,6 +255,48 @@ test('the next job runs when the rule of the run before it is deleted', async ()
         titles: ['last'],
         title: 'last',
     })
+})
+
+/** Lets the chain go on up to the last attempt of the run of rule `TAIL`, whose writes fail in the way of `mode`. */
+async function breakTail(mode: 'slow' | 'all') {
+    const { item, ids } = await fire([])
+    const rule = ids[TAIL] ?? ''
+    await admin.connection.call('core.probeBreak', { rule, mode })
+    const from = server.log().length
+    await insert(admin, 'widgets/releases', { id: newId(), item })
+    await untilPasses(() => {
+        const lines = server.log().slice(from)
+        expect(lines.some(line => line.includes('a run could not go on'))).toBe(true)
+    })
+    const repair = () => admin.connection.call('core.probeBreak', { rule, mode: null })
+    return { item, ids, repair }
+}
+
+/** The run of `TAIL` with an error, and the next part after it. */
+async function expectEndOfTail(item: string, ids: readonly string[]) {
+    expect(await finish(item, ids)).toEqual({
+        runs: ONE_EACH,
+        titles: ['first', 'last'],
+        title: 'last',
+    })
+    const [tail] = (await runsOf(ids))[TAIL] ?? []
+    expect(tail?.error).toContain('The server could not finish this run.')
+}
+
+// The last attempt of the step does not run again, and only the guard job can end the run
+test('the next job runs when the server stops in the last attempt of a step', async () => {
+    const { item, ids, repair } = await breakTail('slow')
+    await server.stop('SIGKILL')
+    server = await start()
+    admin = await server.connect(admin.id)
+    await repair()
+    await expectEndOfTail(item, ids)
+})
+
+test('the next job runs when the write of the end fails in the last attempt of a step', async () => {
+    const { item, ids, repair } = await breakTail('all')
+    await repair()
+    await expectEndOfTail(item, ids)
 })
 
 test('after a restart of the server in the middle, each run ends one time', async () => {

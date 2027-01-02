@@ -28,6 +28,7 @@ import {
     type Run,
     type RunPlan,
     resultsOf,
+    STEP_GUARD_JOB,
     STEP_JOB,
     type StepPayload,
     visibleRecord,
@@ -282,6 +283,30 @@ function plannedStep(
     }
 }
 
+/**
+ * No attempt comes after the last one, and the run and all that wait for it must get their end. So before all other work
+ * the last attempt makes a job that does the same work with attempts of its own: a stop of the server or a failed write
+ * does not take it away. It can run beside the last attempt: the writes of the two are in transactions, one after the
+ * other, and the second one finds the run with its end.
+ */
+async function startGuard(payload: StepPayload, runId: string, db: Db, server: EngineServer) {
+    const enqueue = async () => {
+        await server.jobs.enqueue(STEP_GUARD_JOB, payload)
+    }
+    try {
+        await db.transaction(enqueue, { key: `step-guard-${runId}-${payload.action}` })
+    } catch (error) {
+        // The attempt still does its work
+        server.log.error('automation.step', 'a run has no guard', { runId, error: String(error) })
+    }
+}
+
+/** The guard job of a step. */
+export async function guardStep(payload: StepPayload, db: Db, server: EngineServer) {
+    const [runId] = payload.runIds
+    if (runId !== undefined) await endUnread(payload, runId, db, server)
+}
+
 /** `attempt` is 1 for the first time that the job runs. */
 export async function runStep(
     payload: StepPayload,
@@ -291,7 +316,10 @@ export async function runStep(
 ): Promise<void> {
     const [runId] = payload.runIds
     if (runId === undefined) return
-    if (attempt >= STEP_ATTEMPTS) return endUnread(payload, runId, db, server)
+    if (attempt >= STEP_ATTEMPTS) {
+        await startGuard(payload, runId, db, server)
+        return endUnread(payload, runId, db, server)
+    }
     if (attempt < LAST_OF_ACTION) return tryStep(payload, runId, attempt, db, server)
     // A server that cannot write a mark still does the attempt, and still gives the job the error of the attempt
     const mark = (key: string) =>

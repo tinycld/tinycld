@@ -510,6 +510,9 @@ still fill the memory, and ends the attempts as below.
   - The owner and the admins of the organization get a notification of the type
     `automation_disabled`. It comes one time in a day at most for each trigger.
     It names the package and the trigger, and no record.
+- **A run whose last attempt ends with no result gets an error at once.** A
+  stop of the server or a failed write can do this. A second job, the guard,
+  has its own attempts and does the work of the last one.
 - **A run that no job can end gets an error after 30 days.** A job of each day
   does this. It does not count.
 

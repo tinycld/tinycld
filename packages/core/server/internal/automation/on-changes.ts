@@ -155,6 +155,8 @@ const MARK_TTL_MS = 10_000
 const AFTER_HOOK_TTL_MS = 7 * 24 * 60 * 60 * 1000
 // The most that `kv.list` gives
 const MARKS_OF_READ = 1000
+/** The pages of the read that all the records share, before each one has its own. */
+const MOST_SHARED_PAGES = 2
 // A payload has at most 256 KiB
 const MAX_BYTES = 200 * 1024
 const MAX_DELETED_TEXT = 8 * 1024
@@ -264,19 +266,28 @@ function commonStart(changes: readonly Pick<Change, 'id'>[]) {
 const versionOf = (values: Values | null, none: number) => Number(values?._version ?? none)
 
 /**
- * The stored marks of the records, by their ids. One read gives up to 1,000 marks: a read for each record takes too
- * long for a write of many records.
+ * The stored marks of the records, by their ids. One read gives up to 1,000 marks: a read for each record takes longer
+ * for a write of many records. But the marks of `users` stay for days, and the marks of other records with the same
+ * start of the id can be more than the memory of a hook holds. So a caller that knows the version of the last write of
+ * each record gives `lastVersionOf`: then, after some pages, each record is read by the key of that write.
  */
-async function storedMarks(
+async function storedMarks<T extends Pick<Change, 'id'>>(
     collection: string,
-    records: readonly Pick<Change, 'id'>[],
-    kv: EngineServer['kv']
+    records: readonly T[],
+    kv: EngineServer['kv'],
+    lastVersionOf?: (record: T) => number
 ) {
     const start = marksStart(collection)
-    const prefix = start + commonStart(records)
     const stored = new Map<string, { version: number; mark: Mark }[]>()
+    const add = (id: string, version: number, mark: Mark) => {
+        const ofRecord = stored.get(id) ?? []
+        ofRecord.push({ version, mark })
+        stored.set(id, ofRecord)
+    }
+    const prefix = start + commonStart(records)
     let after: string | null = null
-    do {
+    const most = lastVersionOf === undefined ? Number.POSITIVE_INFINITY : MOST_SHARED_PAGES
+    for (let pages = 0; pages < most; pages++) {
         const page: Awaited<ReturnType<typeof kv.list<Mark>>> = await kv.list<Mark>({
             prefix,
             limit: MARKS_OF_READ,
@@ -284,13 +295,20 @@ async function storedMarks(
         })
         for (const { key, value } of page) {
             const end = key.lastIndexOf(':')
-            const id = key.slice(start.length, end)
-            const ofRecord = stored.get(id) ?? []
-            ofRecord.push({ version: Number(key.slice(end + 1)), mark: value })
-            stored.set(id, ofRecord)
+            add(key.slice(start.length, end), Number(key.slice(end + 1)), value)
         }
-        after = page.more ? page.cursor : null
-    } while (after !== null)
+        if (!page.more) return stored
+        after = page.cursor
+    }
+    stored.clear()
+    // The loop ends here only with `lastVersionOf`
+    await Promise.all(
+        records.map(async record => {
+            const version = lastVersionOf?.(record) ?? 0
+            const mark = await kv.get<Mark>(`${start}${record.id}:${version}`)
+            if (mark !== null) add(record.id, version, mark)
+        })
+    )
     return stored
 }
 
@@ -303,7 +321,10 @@ export async function marksOf(
     changes: readonly Omit<Change, 'operation'>[],
     kv: EngineServer['kv']
 ) {
-    const stored = await storedMarks(collection, changes, kv)
+    // A delete has the version after the last one of the record
+    const stored = await storedMarks(collection, changes, kv, ({ old, record }) =>
+        versionOf(record, versionOf(old, 0) + 1)
+    )
     const marks = new Map<string, Mark>()
     if (stored.size === 0) return marks
     for (const { id, old, record } of changes) {

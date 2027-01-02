@@ -4,7 +4,6 @@
 import type { Db } from 'ferrobase:server'
 import type { TriggerParts } from '@tinycld/core/server/automation/registry'
 import type { BrokenTriggerPayload } from '@tinycld/core/server/internal/automation/broken-trigger'
-import { CLAIM_TTL_MS } from '@tinycld/core/server/internal/automation/budget'
 import type { FailedEventPayload } from '@tinycld/core/server/internal/automation/failed-event'
 import { fakeRuleReads } from '@tinycld/core/server/internal/automation/fake-rule-reads'
 import {
@@ -200,22 +199,27 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
             const { runIds } = payload as StepPayload
             add(steps, runIds)
             // Here each chain ends at once, so the chain of a next part does not wait
-            await kv.set(`after-run:${runIds.at(-1)}`, true, { ttl: CLAIM_TTL_MS })
+            await kv.delete(`open-chain:${runIds.at(-1)}`)
         } else if (name === 'automation-failed-event') add(failed, payload as FailedEventPayload)
         else if (name === 'automation-broken-trigger') add(broken, payload as BrokenTriggerPayload)
         else add(waiting, payload as DispatchPayload)
         return 'a job'
     }
     const kv = {
+        async delete(key: string) {
+            const before = notes.get(key)
+            notes.delete(key)
+            if (before) undo.push(() => notes.set(key, before))
+        },
         async get(key: string) {
             const note = notes.get(key)
             return note !== undefined && note.end > Date.now() ? note.value : null
         },
-        async set(key: string, value: unknown, given: { ifAbsent?: boolean; ttl: number }) {
+        async set(key: string, value: unknown, given: { ifAbsent?: boolean; ttl?: number } = {}) {
             await world.beforeNote(value)
             if (given.ifAbsent && (await kv.get(key)) !== null) return false
             const before = notes.get(key)
-            notes.set(key, { value, end: Date.now() + given.ttl })
+            notes.set(key, { value, end: Date.now() + (given.ttl ?? Number.POSITIVE_INFINITY) })
             undo.push(() => (before ? notes.set(key, before) : notes.delete(key)))
             return true
         },

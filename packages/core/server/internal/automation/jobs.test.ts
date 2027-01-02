@@ -100,7 +100,7 @@ async function prepare(
     }
     const log = { warn: vi.fn(), error: vi.fn() }
     // Here each chain has ended, so the chain of a next part does not wait
-    const kv = { get: async (key: string) => key.startsWith('after-run:') || null, set: vi.fn() }
+    const kv = { get: async () => null, set: vi.fn() }
     const engine = { log, kv, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
     const server = { ...engine, checkOffRule: vi.fn() }
     const { db } = databaseOfJob()

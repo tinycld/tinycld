@@ -339,6 +339,8 @@ interface Served {
     data: string
     env?: Record<string, string>
     publicUrl?: string
+    /** The delay before the second attempt of a job. It doubles after each failure. */
+    retryBaseMs?: number
 }
 
 /**
@@ -351,17 +353,19 @@ export async function serve({
     data,
     env = {},
     publicUrl = 'http://127.0.0.1',
+    retryBaseMs = 500,
 }: Served) {
     const at = ['--data', data, '--port', '0', '--public-url', publicUrl]
     // Nothing moves the clock of this server, and a job that fails its first try on a busy machine would wait for 10 s
-    const retry = ['--job-retry-base-ms', '500']
+    const retry = ['--job-retry-base-ms', String(retryBaseMs)]
     const args = ['serve', '--app', app.dir, '--prebuilt', prebuilt, ...at, ...retry]
     const child = spawn(app.binary, args, { env: { ...process.env, ...env } })
     const closed = once(child, 'close')
     const connections: Connection[] = []
-    const stop = async () => {
+    // With `SIGKILL`, the server ends in the middle of its work
+    const stop = async (signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM') => {
         for (const connection of connections) connection.close()
-        child.kill('SIGTERM')
+        child.kill(signal)
         await closed
     }
     const lines: string[] = []

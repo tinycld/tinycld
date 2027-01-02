@@ -1,13 +1,15 @@
 // Ends the runs that no job can end any more, once each day.
 //
-// The last attempt of a job ends its run with an error. When the server stops in that attempt, or it cannot write, the
-// job does not run again. The run, and the runs that wait for it, would show no end for ever. The chain of a next part
-// of the event (`chain-order.ts`) is not one of these runs: it starts when the last run of the lost chain gets its end.
+// The last attempt of a step job ends its run with an error, and a guard job does the same work when that attempt ends
+// with no result (`runStep`). When both are lost, as with a disk that stays full, the run and the runs that wait for it
+// would show no end for ever. The chain of a next part of the event (`chain-order.ts`) is not one of these runs: it
+// starts when the last run of the lost chain gets its end here.
 
 import type { Db } from 'ferrobase:server'
 import {
-    isHeld,
+    notLost,
     startChainAfter,
+    sweepChains,
     takeTurnAfter,
 } from '@tinycld/core/server/internal/automation/chain-order'
 import {
@@ -74,9 +76,11 @@ function endSome(
                 ...(left.length > 0 && { id: { _nin: left } }),
             }
             const found: string[] = []
+            // A run that waits for the chain before it is not lost: it did not start
+            let isNotLost: Awaited<ReturnType<typeof notLost>> | undefined
             for await (const part of datedPartsOf(tx, 'core/rule_runs', where, 'fired_at')) {
-                // A run that waits for the chain before it is not lost: it did not start
-                for (const { id } of part) if (!(await isHeld(id, server.kv))) found.push(id)
+                isNotLost ??= await notLost(server.kv)
+                for (const { id } of part) if (!(await isNotLost(id))) found.push(id)
                 if (found.length >= size) break
             }
             const lost = found.slice(0, size)
@@ -115,7 +119,10 @@ export async function endLostRuns(
 ) {
     const { jobs, log } = server
     const end = Date.now() + JOB_TIME
-    if (isDaily) await noteStart(WORK, db, server)
+    if (isDaily) {
+        await noteStart(WORK, db, server)
+        await sweepChains(db, server, Date.now() - LOST_AGE)
+    }
     let hasFailed = hadFailed
     let done = afterRule
     let left = [...leftBefore]

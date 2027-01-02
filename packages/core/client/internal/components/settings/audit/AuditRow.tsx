@@ -76,7 +76,7 @@ const VIA_TEXTS: Readonly<Record<string, string>> = {
     api_token: 'with an API token',
     impersonation: 'by an administrator who worked as this person',
     package: 'in a session that an app started',
-    rule: 'by a rule of this person',
+    rule: 'by an automation rule',
 }
 
 function Via({ via }: { via: string | null }) {
