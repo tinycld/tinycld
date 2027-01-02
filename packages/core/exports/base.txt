@@ -103,6 +103,7 @@
 @tinycld/core/client/lib/use-files
 @tinycld/core/client/lib/use-my-live-query
 @tinycld/core/client/lib/use-navigate-back
+@tinycld/core/client/lib/use-next-page-wait
 @tinycld/core/client/lib/use-org-info
 @tinycld/core/client/lib/use-record
 @tinycld/core/client/lib/use-safe-area
