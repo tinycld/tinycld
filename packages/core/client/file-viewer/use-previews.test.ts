@@ -256,7 +256,7 @@ it('does not report a slow second load when the first one answered', async () =>
 })
 
 /** An action as a hook with a state, so that a call in another order breaks it. */
-const actionOf = (id: string, more: Partial<PreviewAction> = {}) =>
+const actionOf = (id: string, more: Partial<Extract<PreviewAction, { onPress: object }>> = {}) =>
     function useAction(): PreviewAction {
         const [label] = useState(`Open in ${id}`)
         return { id, icon: Box, label, onPress: () => {}, ...more }
