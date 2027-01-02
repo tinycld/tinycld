@@ -339,17 +339,26 @@ export class Assembly {
     // The groups
 
     *#children(parent: Parent, level: number): Generator<Entry | OpenGroup> {
-        const { plan } = this.shape
-        const { group } = plan.groups[level - 1] ?? {}
-        for (const row of this.rows.under(parent.key)) {
-            const isBlank = group?.blank === 'skip' && (row[keyName(level - 1)] ?? null) === null
-            // The rows below take the place of this one
-            if (isBlank || isTrue(row.inl)) {
-                const key = this.#key(row, level)
-                const trail = [...parent.trail, row]
-                yield* this.#children({ ...parent, key, trail }, level + 1)
-            } else if (group) yield* this.#group(parent, row, level, group)
-        }
+        for (const row of this.rows.under(parent.key)) yield* this.#child(parent, row, level)
+    }
+
+    *#child(parent: Parent, row: RawRow, level: number): Generator<Entry | OpenGroup> {
+        const { group } = this.shape.plan.groups[level - 1] ?? {}
+        const isBlank = group?.blank === 'skip' && (row[keyName(level - 1)] ?? null) === null
+        // The rows below take the place of this one
+        if (isBlank || isTrue(row.inl)) {
+            const key = this.#key(row, level)
+            const trail = [...parent.trail, row]
+            yield* this.#children({ ...parent, key, trail }, level + 1)
+        } else if (group) yield* this.#group(parent, row, level, group)
+    }
+
+    /**
+     * The items of one group row, for an assembly whose `rows` has no groups. Their number, their kinds and their
+     * currencies are the same for each group row of a class, in a report with no layout.
+     */
+    *ownItems(row: RawRow, level: number): Generator<Entry | OpenGroup> {
+        yield* this.#child({ key: [], depth: 0, trail: [] }, row, level)
     }
 
     #canOpen(row: RawRow, level: number, { opening }: SpecGroup, inLayout?: Section) {
