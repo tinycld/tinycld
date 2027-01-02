@@ -26,7 +26,12 @@ export const SidebarActionButton = forwardRef<PressableInstance, SidebarActionBu
 
         return (
             <View className="px-3 py-2">
-                <Pressable ref={ref} onPress={onPress} {...hoverWebProps}>
+                <Pressable
+                    ref={ref}
+                    accessibilityRole="button"
+                    onPress={onPress}
+                    {...hoverWebProps}
+                >
                     <View
                         className="flex-row items-center justify-center gap-2 px-5 py-3 rounded-3xl border"
                         style={{
