@@ -98,7 +98,8 @@ function useFocusAfterMenu(hasMenu: boolean) {
     const firstButton = useRef<ViewInstance>(null)
     const noted = useRef<NotedFocus | null>(null)
     const noteFocus = useCallback(() => {
-        const element = Platform.OS === 'web' ? document.activeElement : null
+        if (Platform.OS !== 'web') return
+        const element = document.activeElement
         if (element === null) return
         const surface = element.closest<HTMLElement>('[role="menu"], [role="dialog"]')
         noted.current = { element, surface }
@@ -107,7 +108,7 @@ function useFocusAfterMenu(hasMenu: boolean) {
     useLayoutEffect(() => {
         const focus = noted.current
         noted.current = null
-        if (focus === null || focus.element.isConnected) return
+        if (Platform.OS !== 'web' || focus === null || focus.element.isConnected) return
         // Another layer or a field took the focus in this commit
         const active = document.activeElement
         if (active !== null && active !== document.body) return

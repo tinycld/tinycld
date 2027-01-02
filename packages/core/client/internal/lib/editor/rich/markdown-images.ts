@@ -7,6 +7,7 @@ import { Image } from '@tiptap/extension-image'
 import { isAllowedUri } from '@tiptap/extension-link'
 import { Markdown, type MarkdownExtensionOptions } from '@tiptap/markdown'
 import * as z from 'zod/mini'
+import { attributeOf } from './dom-reads'
 import { type ReportMarkdown, readMarkdown, throwLater } from './markdown-fallback'
 import { nestMarks } from './markdown-marks'
 import { createMarked } from './markdown-parser'
@@ -59,7 +60,7 @@ export const MarkdownImage = Image.extend({
             /** The link and the other marks around the image. A block can have no marks of its own. */
             marks: {
                 default: null,
-                parseHTML: element => readMarks(element.getAttribute('data-marks')),
+                parseHTML: element => readMarks(attributeOf(element, 'data-marks')),
                 renderHTML: ({ marks }) => (marks ? { 'data-marks': JSON.stringify(marks) } : {}),
             },
         }

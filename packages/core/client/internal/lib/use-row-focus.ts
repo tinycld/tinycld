@@ -20,6 +20,7 @@ interface RowFocusOptions {
  * and the user can be in another part of the page after that.
  */
 function isFocusFree(controls: RowControls): boolean {
+    if (Platform.OS !== 'web') return false
     const active: unknown = document.activeElement
     const isOwn = Object.values(controls).some(({ current }) => current === active)
     return active === null || active === document.body || isOwn

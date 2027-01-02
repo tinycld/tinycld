@@ -12,9 +12,10 @@ const MOST_LENGTHS = 5
 type Layer = HTMLElement & { dummyClone?: HTMLElement }
 
 const isMoving = (copy: HTMLElement) =>
-    copy.getAnimations().some(({ playState }) => playState === 'running')
+    Platform.OS === 'web' && copy.getAnimations().some(({ playState }) => playState === 'running')
 
 function endExit(copy: HTMLElement) {
+    if (Platform.OS !== 'web') return
     // The clean-up of Reanimated: it also gives the children back to the layer, which React can show again
     copy.onanimationend?.(new AnimationEvent('animationend'))
     // A late event has nothing to do

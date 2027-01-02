@@ -6,6 +6,7 @@
  */
 import type { JSONContent, MarkdownRendererHelpers, MarkdownToken } from '@tiptap/core'
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
+import { attributeOf } from './dom-reads'
 
 /** In place of a tokenizer of the library: an extension cannot remove the one of its parent. */
 const noTokenizer = { name: 'none', start: () => -1, tokenize: () => undefined }
@@ -82,7 +83,7 @@ export const MarkdownOrderedList = OrderedList.extend({
     /** No letters and no roman numerals: Markdown has only numbers, and another reader shows `a. x` as a text. */
     addAttributes() {
         const readStart = (element: HTMLElement) => {
-            const start = Number.parseInt(element.getAttribute('start') ?? '', 10)
+            const start = Number.parseInt(attributeOf(element, 'start') ?? '', 10)
             return Number.isNaN(start) ? 1 : start
         }
         return { start: { default: 1, parseHTML: readStart } }

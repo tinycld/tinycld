@@ -12,6 +12,7 @@ import {
     setActiveServer,
 } from '@tinycld/core/client/lib/servers'
 import { UserError } from '@tinycld/core/client/lib/user-error'
+import { Platform } from 'react-native'
 
 // A browser cannot read the storage of another origin, so a page knows only the servers that this browser opened from
 // it. A switch from A to B names A in the address of B, and B saves A. After one trip, each lists the other.
@@ -32,7 +33,7 @@ export const canSwitchInPlace = () => pageOrigin() === null
 /** Goes to a saved server. Each server keeps its session. */
 export function switchToServer(address: string): void {
     const origin = requireAddress(address)
-    if (canSwitchInPlace()) {
+    if (Platform.OS !== 'web' || canSwitchInPlace()) {
         setActiveServer(origin)
         return
     }
@@ -97,7 +98,7 @@ export function handoffOrigin(href: string, referrer: string): string | null {
  * The address never takes the place of a server that the user has.
  */
 export function acceptServerHandoff(): void {
-    if (pageOrigin() === null) return
+    if (Platform.OS !== 'web' || pageOrigin() === null) return
     const url = new URL(globalThis.location.href)
     if (!url.searchParams.has(HANDOFF_PARAM)) return
     const from = handoffOrigin(url.href, document.referrer)

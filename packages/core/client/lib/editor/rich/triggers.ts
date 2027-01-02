@@ -1,3 +1,4 @@
+import { keyOf } from '@tinycld/core/client/internal/lib/editor/rich/dom-reads'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import Suggestion, { exitSuggestion, type SuggestionOptions } from '@tiptap/suggestion'
@@ -307,7 +308,7 @@ export function createTriggerExtension(config: TriggerConfig): Extension {
                             },
                             onKeyDown: ({ event }) => {
                                 if (items.length === 0) return false
-                                switch (event.key) {
+                                switch (keyOf(event)) {
                                     case 'ArrowDown':
                                         selectedIndex = (selectedIndex + 1) % items.length
                                         publish(true)

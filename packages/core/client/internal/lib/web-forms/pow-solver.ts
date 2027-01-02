@@ -6,6 +6,7 @@ const toHex = (bytes: Uint8Array) =>
     Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
 
 export async function subtleDigest(s: string): Promise<string> {
+    if (Platform.OS !== 'web') return jsDigest(s)
     return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))))
 }
 
