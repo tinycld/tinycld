@@ -21,6 +21,7 @@ import {
     text,
     user,
 } from '@ferrobase/client/schema'
+import { org } from './org'
 import { isOwnerOrAdmin, notGuest } from './roles'
 import { throughGroup } from './through-group'
 
@@ -38,6 +39,8 @@ const reportFields = {
     // Null for a report of a user: a unique index takes each null
     shipped_key: text({ unique: true }),
     shipped_revision: int(),
+    // The package whose guests read this report, or null. The server sets it at each save (`guest-package.ts`)
+    guest_package: text(),
     // The server sets it at each save of a person, whatever the client sends. The default lets a client leave it out
     updated: date({ required: true, default: 0 }),
 }
@@ -65,6 +68,18 @@ const hasEditorShare = (reportId: ReportId): RuleExpr =>
         )
     )
 
+/**
+ * A guest with a level `full` or `readonly` in the package, as `packageAccessOf` gives it: no row is no access. With a
+ * null `pkg` no row matches. One `exists` for each level, because its condition takes only `eq`.
+ */
+function isGuestOfPackage(pkg: RowProxy<typeof reportFields>['guest_package']): RuleExpr {
+    const hasLevel = (access: 'full' | 'readonly') =>
+        exists(org.org_pkg_access, level =>
+            and(eq(level.user, user.id), eq(level.pkg, pkg), eq(level.access, access))
+        )
+    return and(eq(user.role, 'guest'), or(hasLevel('full'), hasLevel('readonly')))
+}
+
 // The rules of the two collections name each other, so TypeScript needs one type. No field has a read rule: without the
 // `never`, the type says that each field can be absent, and an aggregate can name none
 const reports: CollectionDefinition<typeof reportFields, never, never, never> = collection({
@@ -80,6 +95,7 @@ const reports: CollectionDefinition<typeof reportFields, never, never, never> = 
         broken: { write: () => or() },
         shipped_key: { write: () => or() },
         shipped_revision: { write: () => or() },
+        guest_package: { write: () => or() },
     },
     rules: {
         read: row =>
@@ -89,7 +105,9 @@ const reports: CollectionDefinition<typeof reportFields, never, never, never> = 
                     and(eq(share.report, row.id), eq(share.user, user.id))
                 ),
                 throughGroup(report_shares, share => eq(share.report, row.id)),
-                and(eq(row.published, true), notGuest())
+                and(eq(row.published, true), notGuest()),
+                // The one rule for a guest: the list, the run, the param options and the export read through it
+                and(eq(row.published, true), isGuestOfPackage(row.guest_package))
             ),
         create: row => and(eq(row.owner, user.id), hasTitle(row)),
         // Also an owner or an admin of the organization, on a published report. An update rule must pass on the stored row

@@ -57,6 +57,7 @@ export function useReportRecord(reportId: string) {
               userId: user.id,
               roles,
               isAdmin: role.isAdmin,
+              isGuest: role.isGuest,
           })
         : NO_ACCESS
     const queries = [recordQuery, sharesQuery]

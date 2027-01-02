@@ -113,6 +113,7 @@ export function useReportsHub() {
             userId: user.id,
             roles: roles.get(report.id) ?? [],
             isAdmin: role.isAdmin,
+            isGuest: role.isGuest,
         }),
     }))
 

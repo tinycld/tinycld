@@ -70,7 +70,9 @@ function SavedReportView({ record, back }: { record: RecordModel; back: ReportBa
     // The Save as prompt is a modal toggle: local UI state.
     const [isSavingAs, setSavingAs] = useState(false)
     const canCopy =
-        report !== undefined && canCopyReport({ spec: report.spec, broken: report.broken })
+        report !== undefined &&
+        record.access.canCopy &&
+        canCopyReport({ spec: report.spec, broken: report.broken })
     const model = useReportView({
         reportKey: report?.id ?? '',
         title: report?.title ?? '',

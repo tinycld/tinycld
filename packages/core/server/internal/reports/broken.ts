@@ -1,7 +1,10 @@
-// The mark `broken` of a saved report: why it cannot run. A definition can be large, so one report is in memory at a time.
+// The marks of a saved report: `broken` says why it cannot run, and `guest_package` which guests read it. A definition
+// can be large, so one report is in memory at a time.
 import { type Db, kv, log, type WriteOptions } from 'ferrobase:server'
 import { isSame } from '@tinycld/core/server/internal/audit/diff'
 import { idPagesOf } from '@tinycld/core/server/internal/ids'
+import { providedReports } from '@tinycld/core/server/internal/reports/entries'
+import { guestPackageOf } from '@tinycld/core/server/internal/reports/guest-package'
 import { specOf } from '@tinycld/core/server/internal/reports/stored'
 import type { ShippedReports } from '@tinycld/core/shared/internal/reports/definition/binding'
 import type { BrokenMark } from '@tinycld/core/shared/internal/reports/definition/broken'
@@ -33,7 +36,7 @@ function markFor({ status, problems, more }: Refusal): BrokenMark {
 }
 
 /** The writes of the check of one report. Each one has its own key in a job run. */
-type Step = 'note' | 'mark' | 'noted'
+type Step = 'guest' | 'note' | 'mark' | 'noted'
 
 export interface CheckWork {
     db: Db
@@ -50,9 +53,44 @@ export interface CheckWork {
     writeOptions?: (step: Step, id: string, version: number) => Promise<WriteOptions>
 }
 
-const rowOf = (db: Db, id: string) =>
-    db.get('core/reports', id, { fields: ['title', 'spec', 'broken'] })
+const FIELDS = [
+    'title',
+    'description',
+    'source',
+    'spec',
+    'shipped_key',
+    'guest_package',
+    'broken',
+] as const
+
+const rowOf = (db: Pick<Db, 'get'>, id: string) =>
+    db.get('core/reports', id, { fields: [...FIELDS] })
 type Row = NonNullable<Awaited<ReturnType<typeof rowOf>>>
+
+/** The mark for guests that the row must have, or undefined when it has it. */
+function newGuestMark(row: Row): string | null | undefined {
+    const mark = guestPackageOf(row, providedReports().shipped)
+    return (row.guest_package || null) === mark ? undefined : mark
+}
+
+/**
+ * Writes `guest_package` when the stored value differs from what the packages give now: a row can be from before the
+ * field, and a package can change or drop its report. It loads no definition, so it comes before the note, and a
+ * report that the check passes has the right mark too. It gives the row as it is after the write.
+ */
+async function markGuest(row: Row, { db, writeOptions }: CheckWork): Promise<Row | null> {
+    if (newGuestMark(row) === undefined) return row
+    await db.transaction(
+        async tx => {
+            const now = await rowOf(tx, row.id)
+            const guest_package = now === null ? undefined : newGuestMark(now)
+            if (guest_package === undefined) return
+            await tx.update('core/reports', row.id, { guest_package }, { record: false })
+        },
+        await writeOptions?.('guest', row.id, row._version)
+    )
+    return rowOf(db, row.id)
+}
 
 /**
  * A check can end the memory of its call, and no `catch` goes on after that. So a note in `kv` says which report is
@@ -61,7 +99,9 @@ type Row = NonNullable<Awaited<ReturnType<typeof rowOf>>>
  */
 async function checkOne(id: string, work: CheckWork): Promise<boolean> {
     const { db, hash, writeOptions } = work
-    const row = await rowOf(db, id)
+    const stored = await rowOf(db, id)
+    if (stored === null) return false
+    const row = await markGuest(stored, work)
     if (row === null) return false
     const key = `reports.note.${id}`
     const note = `${hash}.${row._version}`
@@ -88,7 +128,7 @@ async function checkOne(id: string, work: CheckWork): Promise<boolean> {
     }
 }
 
-/** Checks one report, and writes its mark when the mark changes. It gives true when the part must end. */
+/** Checks one report, and writes its mark `broken` when the mark changes. It gives true when the part must end. */
 async function markOne(row: Row, work: CheckWork): Promise<boolean> {
     const { db, sources, params, writeOptions, onBroken } = work
     const { id } = row

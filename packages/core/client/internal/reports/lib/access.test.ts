@@ -147,6 +147,7 @@ describe('reportAccess', () => {
                 userId: 'me',
                 roles: c.roles,
                 isAdmin: c.isAdmin,
+                isGuest: false,
             })
             expect({
                 canEdit: access.canEdit,
@@ -161,6 +162,27 @@ describe('reportAccess', () => {
             expect(access.isShipped).toBe(c.shippedKey !== '')
         })
     }
+})
+
+// A guest reads a shipped report to run it. A copy would be a saved report of the guest
+describe('canCopy', () => {
+    const access = (shippedKey: string | null, isGuest: boolean) =>
+        reportAccess({
+            owner: 'ann',
+            published: true,
+            shippedKey,
+            isBroken: false,
+            userId: 'me',
+            roles: [],
+            isAdmin: false,
+            isGuest,
+        })
+
+    it('is off for a guest on a shipped report only', () => {
+        expect(access('zoo.feed_costs', true).canCopy).toBe(false)
+        expect(access('zoo.feed_costs', false).canCopy).toBe(true)
+        expect(access(null, true).canCopy).toBe(true)
+    })
 })
 
 // The server leaves out the changed share when it asks whether the writer is an editor

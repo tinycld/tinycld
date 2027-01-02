@@ -18,6 +18,15 @@ hooks.before('core/reports', 'update', async ({ record }) => {
     if (record.broken && (await kv.get('probe.cut')) === record.title) throw reject('cut', 'cut here')
 })
 
+// Server code writes the field for the guests as the key says, also 'none', for a row that an older build left. It runs
+// after the hooks of core, which compute the field
+const forceMark = async ({ record }) => {
+    const mark = await kv.get('probe.mark')
+    if (mark !== null) record.guest_package = mark === 'none' ? null : mark
+}
+hooks.before('core/reports', 'create', forceMark)
+hooks.before('core/reports', 'update', forceMark)
+
 const REPORTS = 'core/reports'
 const small = ({ spec, ...rest }) => rest
 

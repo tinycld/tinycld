@@ -158,6 +158,8 @@ export function useReportShares(reportId: string) {
         owner,
         published: record.record?.published === true,
         access: record.access,
+        // The server's mark: a published shipped report that guests of its app read
+        guestsRead: Boolean(record.record?.guest_package),
         canChange,
         // A guest reads no group, so there is none to pick
         canAddGroup: record.access.canShare && !isGuest,

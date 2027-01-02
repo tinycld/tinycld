@@ -200,7 +200,9 @@ To share a report that you own or edit:
 
 A person can open a report only if they have access to the app that its data comes from. A guest has no access to an app until an owner or an admin gives it.
 
-A guest can get a share. A guest cannot be in a group, cannot add a group to a report, and does not see published reports.
+A guest can get a share. A guest cannot be in a group and cannot add a group to a report. A guest does not see the reports that people publish.
+
+A guest who has access to an app sees the published reports that come with that app. The guest can run and export them. On these reports, a guest sees no **Save as…** and no **Duplicate**. A guest can make their own reports. If a person changes the title, the description or the definition of such a report, guests do not see it. Guests also do not see a report that the app leaves unpublished, even after a person publishes it.
 
 To publish a report to all members, you must be an owner or an admin of the organization, and you must own or edit the report. Turn on **Publish to everyone**. To stop, turn it off or select **Unpublish**.
 

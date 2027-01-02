@@ -277,9 +277,16 @@ export async function apiTokens(server: Awaited<ReturnType<typeof startServer>>)
 
 type CoreChange = Parameters<typeof changeCore>
 
-/** `changes`: more changes of the files of core in the copy, by the path of the file. */
-export async function startRouteWorld(changes: Record<string, CoreChange[2]> = {}) {
-    const app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': SERVER })
+/**
+ * `changes`: more changes of the files of core in the copy, by the path of the file. `packageCode` is more server code
+ * of the package.
+ */
+export async function startRouteWorld(
+    changes: Record<string, CoreChange[2]> = {},
+    packageCode = ''
+) {
+    const entryCode = `${SERVER}${packageCode}`
+    const app = makeScratchApp({ 'schema.ts': SCHEMA, 'server/index.ts': entryCode })
     addPage(app)
     const core = join(app.dir, 'packages/core/server')
     writeFileSync(join(core, 'reports-probe.ts'), PROBE)
