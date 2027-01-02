@@ -8,8 +8,8 @@ The next step after the package lanes. This is a list of what changes. No code c
 |---|---|---|
 | `ferrobase test e2e` | Yes: `--app <dir>` and the arguments of Playwright after `--` | Main README, "Web e2e" |
 | `ferrobase lint` | No (G184) | `ferrobase --help` |
-| `ferrobase test unit` | No (G183) | `ferrobase test --help` |
-| `ferrobase test native` | No (G183) | `ferrobase test --help` |
+| `ferrobase test unit` | No | `ferrobase test --help` |
+| `ferrobase test native` | No | `ferrobase test --help` |
 
 Planned, and not at the pin: one set of targets for all test and lint commands (`--all`, `--package`, a file, a glob; no default), and a CI workflow template for a package repo (lint, unit, e2e in shards).
 
@@ -103,7 +103,7 @@ Each line needs a place: in Ferrobase, or in a script of ours that calls the com
 
 ## Order
 
-1. Wait for G183 and G184 on a pin.
+1. Wait for a pin with `lint` and `test unit`.
 2. Core: config and commands, then its CI.
 3. The template, then the five packages.
 4. No new package starts before that.
