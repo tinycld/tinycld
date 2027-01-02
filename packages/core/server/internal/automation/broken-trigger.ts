@@ -67,7 +67,7 @@ interface BrokenPlace {
 }
 
 export interface BrokenTriggerPayload
-    extends Pick<DispatchPayload, 'triggerRef' | 'changes' | 'facts' | 'sourceRule'> {
+    extends Pick<DispatchPayload, 'triggerRef' | 'changes' | 'facts' | 'sourceRule' | 'at'> {
     firedAt: number
     /** Not in the first job. */
     place?: BrokenPlace

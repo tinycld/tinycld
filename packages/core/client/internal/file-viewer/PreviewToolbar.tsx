@@ -8,9 +8,11 @@ import { Text, View } from 'react-native'
 
 interface PreviewToolbarProps extends PreviewProps {
     actions?: PreviewAction[]
+    /** There is nothing to act on, so no action and no download. */
+    hasNoFile?: boolean
 }
 
-export function PreviewToolbar({ actions, ...preview }: PreviewToolbarProps) {
+export function PreviewToolbar({ actions, hasNoFile = false, ...preview }: PreviewToolbarProps) {
     const { source, onClose, onNext, onPrevious, onDownload } = preview
     // On a phone, the dialog is the full screen, so the toolbar is below the camera
     const { paddingBottom: _, ...padding } = useSafeAreaPadding({ horizontal: 16, top: 8 })
@@ -21,8 +23,13 @@ export function PreviewToolbar({ actions, ...preview }: PreviewToolbarProps) {
             </Text>
             <View className="shrink-0 flex-row items-center md:gap-1">
                 <NeighborButtons onPrevious={onPrevious} onNext={onNext} />
-                <PreviewActions source={source} onClose={onClose} ownActions={actions} />
-                <DownloadAction source={source} onDownload={onDownload} />
+                <FileActions
+                    isVisible={!hasNoFile}
+                    source={source}
+                    onClose={onClose}
+                    onDownload={onDownload}
+                    actions={actions}
+                />
                 <ToolbarButton icon={X} label="Close preview" tooltip="Close" onPress={onClose} />
             </View>
         </View>
@@ -45,6 +52,19 @@ function NeighborButtons({ onPrevious, onNext }: Pick<PreviewProps, 'onPrevious'
                 isDisabled={!onNext}
                 onPress={() => onNext?.()}
             />
+        </>
+    )
+}
+
+type FileActionsProps = Pick<PreviewProps, 'source' | 'onClose' | 'onDownload'> &
+    Pick<PreviewToolbarProps, 'actions'> & { isVisible: boolean }
+
+function FileActions({ isVisible, source, onClose, onDownload, actions }: FileActionsProps) {
+    if (!isVisible) return null
+    return (
+        <>
+            <PreviewActions source={source} onClose={onClose} ownActions={actions} />
+            <DownloadAction source={source} onDownload={onDownload} />
         </>
     )
 }

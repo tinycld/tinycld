@@ -2,9 +2,33 @@ import {
     CORE_PICKERS,
     checkedPickers,
     choicesOf,
+    detailOf,
 } from '@tinycld/core/client/internal/lib/automation/record-choices'
 import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
 import { expect, test } from 'vitest'
+
+// A picker says something of a record that the person cannot read, so it must not be asked before that is known
+test('asks for the second line only when the record above is known', () => {
+    const picker: RecordPicker = {
+        orderBy: 'name',
+        name: ({ name }) => String(name),
+        within: 'parent',
+        detail: (_, parent) => (parent ? `In ${String(parent.name)}` : 'No parent to read'),
+    }
+    const child = { id: 'c', name: 'Child', parent: 'p' }
+    const parents = new Map([['p', { id: 'p', name: 'Top' }]])
+    const loading = { byId: new Map(), isReady: false, isError: false }
+    const ready = { ...loading, isReady: true }
+    const held = { ...loading, byId: parents }
+    // A query that failed never gets ready, and the picker would say that the person cannot read the record above
+    const failed = { ...loading, isError: true }
+    expect(detailOf(picker, child, loading)).toBe('')
+    expect(detailOf(picker, child, ready)).toBe('No parent to read')
+    expect(detailOf(picker, child, held)).toBe('In Top')
+    expect(detailOf(picker, child, failed)).toBe('Details did not load')
+    expect(detailOf(picker, { id: 't', name: 'T', parent: '' }, failed)).toBe('No parent to read')
+    expect(detailOf({ ...picker, detail: undefined }, child, failed)).toBe('')
+})
 
 const labels = [
     { id: 'l2', name: 'urgent work' },
@@ -54,6 +78,7 @@ test('a package gives pickers of its own collections only', () => {
         { 'gadgets/shelves': { name: picker.name } },
         { 'gadgets/shelves': { orderBy: 'name' } },
         { 'gadgets/shelves': { ...picker, offers: true } },
+        { 'gadgets/shelves': { ...picker, useReasons: {} } },
         null,
     ]) {
         expect(() => checkedPickers('gadgets', wrong, schemas)).toThrow()

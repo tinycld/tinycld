@@ -49,11 +49,12 @@ const isFunction = (value: unknown) => typeof value === 'function'
 
 function isPicker(value: unknown): value is RecordPicker {
     if (!isRecord(value)) return false
-    const { orderBy, name, offers, search, within, detail } = value
+    const { orderBy, name, offers, search, within, detail, useReasons } = value
     return (
         typeof orderBy === 'string' &&
         isFunction(name) &&
         isAbsentOr(offers, isFunction) &&
+        isAbsentOr(useReasons, isFunction) &&
         isAbsentOr(detail, isFunction) &&
         isAbsentOr(within, isText) &&
         isAbsentOr(search, isText)
@@ -90,6 +91,29 @@ export const MAX_CHOICES = 50
 
 /** The shortest text that the search of the server takes: one letter starts no word there. */
 export const MIN_SEARCHED = 2
+
+/** The records above that the person reads, and the state of their query. */
+export interface ParentRecords {
+    byId: ReadonlyMap<string, PickerRecord>
+    isReady: boolean
+    isError: boolean
+}
+
+/**
+ * The second line of a record, or an empty text. While the record above can still come, or when it did not load, the
+ * picker is not asked: it would say that the person cannot read it.
+ */
+export function detailOf(
+    { detail, within = '' }: RecordPicker,
+    record: PickerRecord,
+    { byId, isReady, isError }: ParentRecords
+): string {
+    const id = String(record[within] ?? '')
+    const isUnknown = id !== '' && !byId.has(id) && (isError || !isReady)
+    if (detail === undefined) return ''
+    if (isUnknown) return isError ? 'Details did not load' : ''
+    return detail(record, byId.get(id))
+}
 
 /** The choices whose name has each word of `term`, by name. */
 export function choicesOf(

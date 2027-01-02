@@ -100,7 +100,7 @@ function ConditionValueInput({ catalog, choices, op, value, onChange, testID }: 
                 accessibilityLabel="Condition value"
                 allowDecimal
                 // A person is chosen by name, not typed as an id
-                picksRecord
+                picks="condition"
             />
         </View>
     )
