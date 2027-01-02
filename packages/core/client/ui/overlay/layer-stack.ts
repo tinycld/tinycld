@@ -81,7 +81,9 @@ export function layerToDismiss(
 ): LayerRecord | null {
     const top = layers[layers.length - 1]
     if (!top?.dismissOnOutside) return null
-    if (target && top.nodes().some(node => node?.contains(target))) return null
+    // Only a browser gives the nodes
+    const isInside = Platform.OS === 'web' && target !== null
+    if (isInside && top.nodes().some(node => node?.contains(target))) return null
     return top
 }
 

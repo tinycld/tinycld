@@ -1,6 +1,7 @@
 import type { FilePreviewSource } from '@tinycld/core/client/file-viewer/types'
 import { fileKeyOf } from '@tinycld/core/client/internal/file-viewer/file-key'
 import { useRef } from 'react'
+import { Platform } from 'react-native'
 
 interface Place {
     file: string
@@ -21,6 +22,8 @@ const FULL = 0.99
  * since its load, without the parts that the user jumped over.
  */
 export function proofOf({ played, duration }: HTMLMediaElement): 'played' | undefined {
+    // Only the players of a browser are elements
+    if (Platform.OS !== 'web') return undefined
     let seconds = 0
     for (let index = 0; index < played.length; index++) {
         seconds += played.end(index) - played.start(index)
@@ -60,7 +63,7 @@ export function useMediaPlace(source: FilePreviewSource) {
         media.muted = place.isMuted
         media.playbackRate = place.speed
         // The browser can refuse it with no press of the user before. The button of the player then does it.
-        if (place.isPlaying) media.play().catch(() => {})
+        if (Platform.OS === 'web' && place.isPlaying) media.play().catch(() => {})
     }
 
     return { keep, goBack }

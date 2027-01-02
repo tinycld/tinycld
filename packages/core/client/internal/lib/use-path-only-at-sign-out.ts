@@ -15,7 +15,8 @@ type Container = ReturnType<typeof useNavigationContainerRef>
 // page before. It keeps its own address. A signed-in page does not: the sign-in form takes its place, with its query.
 function isPublicPageOnItsWay(): boolean {
     const address = addressOnItsWay()
-    return address !== null && isPublicPath(new URL(address, location.origin).pathname)
+    if (Platform.OS !== 'web' || address === null) return false
+    return isPublicPath(new URL(address, location.origin).pathname)
 }
 
 function forget(container: Container, screen: string): void {

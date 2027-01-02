@@ -1,3 +1,5 @@
+import { Platform } from 'react-native'
+
 let stopWaiting = () => {}
 
 /**
@@ -6,6 +8,7 @@ let stopWaiting = () => {}
  * focus at once. The rest of a long press would then press the first button of it.
  */
 export function onKeyUp(key: string, act: () => void): void {
+    if (Platform.OS !== 'web') return
     stopWaiting()
     const element = document.activeElement
     const stop = () => {

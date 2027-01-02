@@ -10,6 +10,7 @@ const FOCUSABLE =
     'select:not([disabled]), [tabindex]:not([tabindex="-1"]), [role="menuitem"]'
 
 function focusables(container: HTMLElement): HTMLElement[] {
+    if (Platform.OS !== 'web') return []
     return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
         element => element.getAttribute('aria-disabled') !== 'true'
     )
@@ -119,6 +120,7 @@ export function moveFocusIn(container: HTMLElement, initial?: { focus: () => voi
  * focus to a hidden element. The function it returns cancels the call.
  */
 function whenVisible(container: HTMLElement, run: () => void): () => void {
+    if (Platform.OS !== 'web') return () => {}
     if (getComputedStyle(container).visibility !== 'hidden') {
         run()
         return () => {}
@@ -292,7 +294,7 @@ let open: readonly Layer[] = []
  * the press closes the layer and opens the next one, the layer is a closing one.
  */
 function surfaceOfBackdrop(active: HTMLElement | null) {
-    if (!isBackdrop(active)) return active
+    if (Platform.OS !== 'web' || !isBackdrop(active)) return active
     const closed = closing.at(-1)
     if (closed) return closed.container
     const surface = open.at(-1)?.containerRef.current
@@ -336,6 +338,8 @@ export function setPageFocus(of: PageFocus): void {
 
 /** The open or closing layer that `element` is in. */
 function layerAround(element: HTMLElement | null): Layer | undefined {
+    // A phone keeps no layer here
+    if (Platform.OS !== 'web') return undefined
     const closed = closing.find(({ container }) => container.contains(element))
     return closed?.layer ?? openLayerAround(element)
 }
@@ -343,7 +347,9 @@ function layerAround(element: HTMLElement | null): Layer | undefined {
 export const isInLayer = (element: HTMLElement): boolean => layerAround(element) !== undefined
 
 const openLayerAround = (element: HTMLElement | null) =>
-    open.findLast(({ containerRef }) => containerRef.current?.contains(element))
+    open.findLast(
+        ({ containerRef }) => Platform.OS === 'web' && containerRef.current?.contains(element)
+    )
 
 /** Also true for two elements of the page. */
 export const isInSameLayer = (one: HTMLElement, other: HTMLElement): boolean =>
@@ -360,15 +366,20 @@ const topLayer = () => open.findLast(({ holdsFocus }) => holdsFocus)
 
 /** On web, Reanimated plays an exit on a copy that has the real children, and they go away with it. */
 function isInExitCopy(element: HTMLElement): boolean {
+    if (Platform.OS !== 'web') return false
     if ('isDummy' in element) return true
     return element.parentElement !== null && isInExitCopy(element.parentElement)
 }
 
 const isGone = (element: HTMLElement | null) =>
-    element === null || element === document.body || !element.isConnected || isInExitCopy(element)
+    element === null ||
+    (Platform.OS === 'web' && element === document.body) ||
+    !element.isConnected ||
+    isInExitCopy(element)
 
-/** False for an opener that is gone, hidden, inert or disabled. */
+/** False for an opener that is gone, hidden, inert or disabled. A phone gives no element to focus. */
 export const canTakeFocus = (element: HTMLElement): boolean =>
+    Platform.OS === 'web' &&
     !isGone(element) &&
     !element.matches(':disabled') &&
     element.closest('[inert], [aria-hidden="true"]') === null &&
@@ -410,7 +421,7 @@ function originOf(
  */
 function restoreOnClose(layer: Layer, container: HTMLElement | null) {
     // A layer whose surface never mounted never took the focus.
-    if (!container) return
+    if (Platform.OS !== 'web' || !container) return
     const closed: ClosingLayer = { layer, container }
     const closedBefore = closing
     closing = [...closing, closed]
@@ -481,10 +492,12 @@ const isOpenedFrom = (below: Layer | undefined, layer: Layer): boolean =>
 
 /** True when `surface` has the opener of `layer`, or of a layer below it. */
 const hasOpenerOf = ({ opener, below }: Layer, surface: HTMLElement): boolean =>
-    surface.contains(opener) || (below !== undefined && hasOpenerOf(below, surface))
+    (Platform.OS === 'web' && surface.contains(opener)) ||
+    (below !== undefined && hasOpenerOf(below, surface))
 
 /** For a layer that closed above it, and whose opener is gone. */
 function focusTopLayer() {
+    if (Platform.OS !== 'web') return
     const top = topLayer()
     // StrictMode closes a layer as it opens: that one has the focus already
     if (top && !top.containerRef.current?.contains(document.activeElement)) top.moveInRef.current()
@@ -515,6 +528,7 @@ export function backdropName(hasCloseButton: boolean) {
 }
 
 function isUnclaimed(container: HTMLElement) {
+    if (Platform.OS !== 'web') return true
     const active = document.activeElement as HTMLElement | null
     if (!active || active === document.body || container.contains(active)) return true
     // Of any layer: a press outside a menu in a dialog lands on the backdrop of the dialog

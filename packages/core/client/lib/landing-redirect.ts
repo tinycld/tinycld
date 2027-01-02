@@ -131,8 +131,9 @@ function sendOn(from: string, href: Href, readPath: () => string): () => void {
         const isAnswered = await isServerThere()
         if (isStopped) return
         const step = nextStep({ isAnswered, failures, isHere: isHere() })
-        if (step === 'document') location.replace(address)
-        else later(step.pauseMs, () => load(step.failures))
+        if (step !== 'document') later(step.pauseMs, () => load(step.failures))
+        // Only the web gets this step: a phone has the module of the page in its bundle
+        else if (Platform.OS === 'web') location.replace(address)
     }
 
     // With a noted step, the move of this visit is on its way
