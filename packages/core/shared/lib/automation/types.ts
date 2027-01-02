@@ -27,12 +27,19 @@ type AnySchema = Record<string, { type: Record<string, unknown> }>
 type CollectionsOf<S> = keyof S & string
 type FieldsOf<S, C extends keyof S> = S[C] extends { type: infer T } ? keyof T & string : string
 
+/** Only records whose fields equal these values. */
+export type RelationMatch = Record<string, string | number | boolean>
+
 /**
  * A trigger field entry: bare column key, or key + display-label override.
  * `markdown` marks a column that already holds markdown (a card description),
  * so a markdown param copies it as it is instead of escaping it.
+ * `relationMatch` limits the records that a condition on a relation can name:
+ * the picker lists only them, and the server refuses any other.
  */
-export type FieldRef<F extends string = string> = F | { key: F; label: string; markdown?: boolean }
+export type FieldRef<F extends string = string> =
+    | F
+    | { key: F; label: string; markdown?: boolean; relationMatch?: RelationMatch }
 
 export interface RecordTriggerDefBase<C extends string, F extends string> {
     id: string

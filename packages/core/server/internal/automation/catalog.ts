@@ -44,7 +44,7 @@ function userRoles(): readonly string[] {
 }
 
 function catalogField(schema: SchemaShape, collection: string, field: NamedField): CatalogField {
-    const { key, label, shape } = field
+    const { key, label, shape, relationMatch } = field
     const isRole = collection === 'users' && key === 'role'
     return {
         key,
@@ -52,6 +52,7 @@ function catalogField(schema: SchemaShape, collection: string, field: NamedField
         type: shape.type,
         ...(shape.type === 'select' && { options: [...(isRole ? userRoles() : shape.options)] }),
         ...(shape.type === 'relation' && targetValues(schema, shape.target)),
+        ...(relationMatch && { relationMatch }),
     }
 }
 
