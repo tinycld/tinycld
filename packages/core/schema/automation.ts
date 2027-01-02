@@ -32,6 +32,9 @@ const ruleFields = {
     conditions: json(),
     actions: json(),
     enabled: bool({ default: true }),
+    // The time from which the rule works: a record that was written before it starts no run. The server sets it when the
+    // rule is made on, turned on, or gets another trigger. Empty in a rule from before the field: it works for all
+    enabled_at: date(),
     stop_processing: bool({ default: false }),
     position: int({ default: 0 }),
     // Failures in a row
@@ -59,7 +62,18 @@ const rules = collection({
     fields: ruleFields,
     indexes: [
         // With all fields that the job of an event counts, lists and sorts by, for the same reason as the next one
-        { fields: ['trigger_ref', 'enabled', 'scope', 'owner', 'position', 'size', 'id'] },
+        {
+            fields: [
+                'trigger_ref',
+                'enabled',
+                'scope',
+                'owner',
+                'position',
+                'size',
+                'enabled_at',
+                'id',
+            ],
+        },
         // With all fields that the delete of a user counts and lists by, so that it reads no rule: they can be large
         { fields: ['owner', 'scope', 'enabled', 'id'] },
         // With all fields that the job of the schedules lists by
