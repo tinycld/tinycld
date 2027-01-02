@@ -93,20 +93,20 @@ function importersOn(platform, graph) {
 /**
  * The files of the app that the native code of `platform` can hold. Each file of `graph` counts, also one that no route
  * reaches yet, but not: a `.web` file, the variant that Metro does not take, the script of a page in a WebView, and a
- * file that only such files import. `graph` holds the app only, so a test or a fixture that imports a file says nothing.
+ * file that only such files import. A route of `app/` is a start, so no importer takes it out. `graph` holds the app
+ * only, so a test or a fixture that imports a file says nothing.
  */
-function nativeOn(platform, graph) {
+function nativeOn(platform, graph, testHelpers) {
     const variants = Map.groupBy(graph.keys(), withoutPlatform)
-    // A helper of the tests with another name: a file that imports the tools of a test is not in the app
-    const isTestHelper = file => graph.get(file).some(at => !at.isType && TEST_TOOL.test(at.text))
     const isTaken = file =>
         platformOf(file) !== 'web' &&
         !PAGE_ENTRY.test(file) &&
-        !isTestHelper(file) &&
+        !testHelpers.has(file) &&
         variantFor(platform, variants.get(withoutPlatform(file))) === file
     const native = new Set([...graph.keys()].filter(isTaken))
     const importers = importersOn(platform, graph)
-    const isLeftOut = file => importers.get(file)?.every(from => !native.has(from))
+    const isLeftOut = file =>
+        !file.startsWith('app/') && importers.get(file)?.every(from => !native.has(from))
     // A file that leaves can be the only native importer of another one
     let size
     do {
@@ -115,6 +115,27 @@ function nativeOn(platform, graph) {
     } while (native.size < size)
     return native
 }
+
+/** Tells if an import gives a value. `import type` and `import { type X }` give only types. */
+function takesValue(clause) {
+    // `import 'vitest'`
+    if (!clause) return true
+    if (clause.isTypeOnly) return false
+    const { name, namedBindings } = clause
+    if (name || ts.isNamespaceImport(namedBindings)) return true
+    return namedBindings.elements.some(element => !element.isTypeOnly)
+}
+
+/** A helper of the tests with another name: a file that takes a value from the tools of a test is not in the app. */
+const isTestHelper = (file, content) =>
+    ts
+        .createSourceFile(file, content, ts.ScriptTarget.Latest)
+        .statements.some(
+            node =>
+                ts.isImportDeclaration(node) &&
+                TEST_TOOL.test(node.moduleSpecifier.text) &&
+                takesValue(node.importClause)
+        )
 
 export function nativeFiles(appDir) {
     const glob = pattern =>
@@ -135,8 +156,10 @@ export function nativeFiles(appDir) {
             file.split('/')[1],
         ])
     )
-    const graph = importsOf(new Map(sources.map(file => [file, read(file)])), names)
-    return new Set(PLATFORMS.flatMap(platform => [...nativeOn(platform, graph)]))
+    const contents = new Map(sources.map(file => [file, read(file)]))
+    const graph = importsOf(contents, names)
+    const testHelpers = new Set(sources.filter(file => isTestHelper(file, contents.get(file))))
+    return new Set(PLATFORMS.flatMap(platform => [...nativeOn(platform, graph, testHelpers)]))
 }
 
 function programOf(appDir, files) {
@@ -336,14 +359,38 @@ function globalFault(node, checker) {
 const isReadonly = member =>
     member.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ReadonlyKeyword)
 
+const partsCache = new WeakMap()
+
+/**
+ * The names of the interfaces of `lib` that an interface with a constructor extends, through each step, with these
+ * interfaces: `Element`, and its mixin `ARIAMixin`.
+ */
+function partsOfObjects(lib, checker) {
+    const cached = partsCache.get(lib)
+    if (cached) return cached
+    const interfaces = lib.statements.filter(ts.isInterfaceDeclaration)
+    const bases = new Map()
+    for (const { name, heritageClauses = [] } of interfaces) {
+        const own = heritageClauses.flatMap(clause =>
+            clause.types.map(type => type.expression.getText(lib))
+        )
+        bases.set(name.text, (bases.get(name.text) ?? []).concat(own))
+    }
+    const hasValue = node => checker.getSymbolAtLocation(node.name).flags & ts.SymbolFlags.Value
+    const parts = new Set(interfaces.filter(hasValue).map(node => node.name.text))
+    // A `Set` gives also the values that the loop adds
+    for (const name of parts) for (const base of bases.get(name) ?? []) parts.add(base)
+    partsCache.set(lib, parts)
+    return parts
+}
+
 /**
  * A dictionary of `lib.dom`, such as `RequestInit`: the code makes the object, so each member is what the code gave. Its
- * interface has no constructor, and only plain properties. An interface of an object of the browser has a constructor,
- * a method, an accessor or a `readonly` member.
+ * interface is no part of an object of the browser, and has only plain properties. An object of the browser has a
+ * constructor, a method, an accessor or a `readonly` member.
  */
 function isDictionary(owner, checker) {
-    const symbol = checker.getSymbolAtLocation(owner.name)
-    if (symbol.flags & ts.SymbolFlags.Value) return false
+    if (partsOfObjects(owner.getSourceFile(), checker).has(owner.name.text)) return false
     return owner.members.every(member => ts.isPropertySignature(member) && !isReadonly(member))
 }
 

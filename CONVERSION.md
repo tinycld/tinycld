@@ -52,7 +52,8 @@ Write browser code in one of these forms:
   - a member of a value of type `any`, also a parameter with no type;
   - a DOM object behind a type of your own, such as `{ focus?: () => void }` or a cast to it. Keep the DOM types of `lib.dom`;
   - a member by a computed name, such as `element['style']`, and a destructure in an assignment with no `const`;
-  - a DOM object that code gives to a library.
+  - a DOM object that code gives to a library;
+  - a member that a spread or `Reflect.get` reads.
 - Globals that the phone has, such as `fetch`, `URL`, `WebSocket` and timers, are in `NATIVE_GLOBALS` of the script, with the source of each. Add a name only with its source in React Native, Hermes or One.
 
 ## The first steps of a package lane

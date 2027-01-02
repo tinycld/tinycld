@@ -228,6 +228,40 @@ export function param({ tagName }: Element) {
     )
 })
 
+test('a member of a mixin of a DOM interface is a fault', () => {
+    const app = appOf({
+        [`${BOX}/mixins.ts`]: `export function use(el: HTMLElement, button: HTMLButtonElement) {
+    el.role = 'menu'
+    const label = el.ariaLabel
+    return [label, button.popoverTargetAction]
+}
+`,
+    })
+    assert.deepEqual(
+        nativeProblems(app).map(problem => problem.slice(`${BOX}/mixins.ts:`.length)),
+        [
+            '2: ARIAMixin.role',
+            '3: ARIAMixin.ariaLabel',
+            '4: PopoverTargetAttributes.popoverTargetAction',
+        ]
+    )
+})
+
+test('a route of app is a start, also when a file of the web imports it', () => {
+    const app = appOf({
+        'app/route.tsx': DOM_MODULE,
+        'app/print.web.tsx': "import './route'\n",
+    })
+    assert.deepEqual(nativeProblems(app), ['app/route.tsx:1: document'])
+})
+
+test('a type by name from a tool of the tests does not make a file a helper of the tests', () => {
+    const app = appOf({
+        [`${BOX}/mocks.ts`]: `import { type Mock } from 'vitest'\nexport type A = Mock\n${DOM_MODULE}`,
+    })
+    assert.deepEqual(nativeProblems(app), [`${BOX}/mocks.ts:3: document`])
+})
+
 test('the check knows OS of Platform, and an exit for each system of a phone', () => {
     const app = appOf({
         [`${BOX}/os.ts`]: `const { OS } = Platform
