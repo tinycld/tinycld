@@ -24,6 +24,8 @@ export default defineSeed(async ctx => {
         // Two with one title, which only their twins tell apart
         await gizmo('copy-a', 'Copy gizmo', { twin: alpha })
         await gizmo('copy-b', 'Copy gizmo', { twin: beta })
+        // A second line in the list, and a title that no other one has
+        await gizmo('solo', 'Solo gizmo', { twin: alpha })
         for (let n = 1; n <= BULK; n += 1) {
             const number = String(n).padStart(4, '0')
             await gizmo(`bulk-${number}`, `Bulk gizmo ${number}`)

@@ -11,6 +11,14 @@ const labels = [
     { id: 'l1', name: 'Älter' },
     { id: 'l3', name: 'Work' },
 ]
+const schemas = {
+    gadgets: {
+        collections: {
+            shelves: { compiled: { search: { fields: ['name'] } } },
+            boxes: { compiled: {} },
+        },
+    },
+}
 const picker: RecordPicker = { orderBy: 'name', name: ({ name }) => String(name) }
 const namesOf = (term: string, given = picker) =>
     choicesOf(given, labels, term).map(({ name }) => name)
@@ -39,7 +47,7 @@ test('a person with no name shows the address, and one who is deleted is no choi
 
 test('a package gives pickers of its own collections only', () => {
     const given = { 'gadgets/shelves': picker }
-    expect(checkedPickers('gadgets', given)).toEqual(given)
+    expect(checkedPickers('gadgets', given, schemas)).toEqual(given)
     for (const wrong of [
         { 'widgets/shelves': picker },
         { users: picker },
@@ -48,6 +56,19 @@ test('a package gives pickers of its own collections only', () => {
         { 'gadgets/shelves': { ...picker, offers: true } },
         null,
     ]) {
-        expect(() => checkedPickers('gadgets', wrong)).toThrow()
+        expect(() => checkedPickers('gadgets', wrong, schemas)).toThrow()
+    }
+})
+
+test('a search names a field of the search index of the collection of the picker', () => {
+    const given = { 'gadgets/shelves': { ...picker, search: 'name' } }
+    expect(checkedPickers('gadgets', given, schemas)).toEqual(given)
+    for (const [address, search] of [
+        ['gadgets/shelves', 'colour'],
+        ['gadgets/boxes', 'name'],
+        ['gadgets/nothing', 'name'],
+    ]) {
+        const wrong = { [String(address)]: { ...picker, search } }
+        expect(() => checkedPickers('gadgets', wrong, schemas)).toThrow('search index')
     }
 })

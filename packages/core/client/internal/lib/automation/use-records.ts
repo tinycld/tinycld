@@ -69,6 +69,24 @@ export function useRecordsById(target: string, ids: readonly string[]) {
     return new Map(((data ?? []) as PickerRecord[]).map(row => [row.id, row]))
 }
 
+/** True when another record that the user can read has the same value in `field`, such as a title. */
+export function useHasNamesake(target: string, field: string, record: PickerRecord | undefined) {
+    const collection = useRows(target)
+    const value = record?.[field]
+    const { data } = useLiveQuery({
+        queryKey: ['record-namesake', target, field, String(value ?? '')],
+        query: q =>
+            collection && typeof value === 'string'
+                ? q
+                      .from({ row: collection })
+                      .where(({ row }) => eq(row[field] as never, value))
+                      .orderBy(({ row }) => row.id)
+                      .limit(2)
+                : null,
+    })
+    return (data?.length ?? 0) > 1
+}
+
 /** The record that a rule has, by its id: it can be past the rows of the list, or not one that the list offers. */
 export function useChosenRecord(target: string, id: string) {
     const collection = useRows(target)

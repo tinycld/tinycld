@@ -2846,15 +2846,14 @@ provideAutomation('widgets', definitions, {
 
     // client/record-pickers.ts
     import type { RecordPickers } from '@tinycld/core/client/lib/automation/record-pickers'
-    import schema from '../schema'
 
     const pickers: RecordPickers = {
         'widgets/orders': {
             // The field of the order in the list. Give it an index
             orderBy: 'title',
             name: ({ title }) => String(title ?? ''),
-            // The typed text searches on the server. `schema.orders` has `search: { fields: ['title'] }`
-            search: { collection: schema.orders, field: 'title' },
+            // The typed text searches on the server. `orders` of `schema.ts` has `search: { fields: ['title'] }`
+            search: 'title',
             // Optional: a second line for records with one name. `within` names a field with the id of another order
             within: 'part_of',
             detail: (_order, whole) => String(whole?.title ?? ''),

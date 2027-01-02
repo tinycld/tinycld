@@ -1,4 +1,5 @@
 import { slot } from 'ferrobase:packages'
+import { schemas } from 'ferrobase:packages/schemas'
 import { useCollectionByName } from '@ferrobase/client/react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -33,7 +34,9 @@ export function useRecordPicker(target: string): PickerOfTarget {
             queryKey: ['core.recordPickers', pkg],
             queryFn: async () => {
                 const [entry] = open
-                return entry ? loadSlotData(entry, checkedPickers) : null
+                return entry
+                    ? loadSlotData(entry, (of, value) => checkedPickers(of, value, schemas))
+                    : null
             },
             enabled: open.length > 0,
             networkMode: 'always',

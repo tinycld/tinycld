@@ -4,12 +4,13 @@ import { useRecordPicker } from '@tinycld/core/client/internal/lib/automation/us
 import { useRecordSearch } from '@tinycld/core/client/internal/lib/automation/use-record-search'
 import {
     useChosenRecord,
+    useHasNamesake,
     useRecordRows,
     useRecordsById,
 } from '@tinycld/core/client/internal/lib/automation/use-records'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
-import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
+import type { PickerRecord, RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
@@ -101,6 +102,8 @@ type MenuProps = RelationRecordPickerProps & { picker: RecordPicker }
 function RecordMenu(props: MenuProps) {
     const { target, value, picker, accessibilityLabel = 'Record', isInvalid, errorId } = props
     const chosen = useChosenRecord(target, value)
+    const detail = useChosenDetail(target, picker, chosen.record)
+    const name = nameOfChosen(picker, chosen)
     return (
         <Menu
             title={accessibilityLabel}
@@ -108,7 +111,7 @@ function RecordMenu(props: MenuProps) {
             trigger={
                 <SelectButton
                     purpose={accessibilityLabel}
-                    text={value === '' ? 'Select…' : nameOfChosen(picker, chosen)}
+                    text={value === '' ? 'Select…' : [name, detail].filter(Boolean).join(' · ')}
                     isInvalid={isInvalid}
                     errorId={errorId}
                     className="flex-1"
@@ -118,6 +121,16 @@ function RecordMenu(props: MenuProps) {
             <Choices {...props} />
         </Menu>
     )
+}
+
+/** The second line of the chosen record, only when another one has the same name. */
+function useChosenDetail(target: string, picker: RecordPicker, record: PickerRecord | undefined) {
+    const { detail, within = '', search, orderBy } = picker
+    const hasNamesake = useHasNamesake(target, search ?? orderBy, detail ? record : undefined)
+    const parentId = String(record?.[within] ?? '')
+    const parents = useRecordsById(target, hasNamesake && parentId ? [parentId] : [])
+    if (!hasNamesake || record === undefined) return ''
+    return detail?.(record, parents.get(parentId)) ?? ''
 }
 
 function nameOfChosen(
@@ -158,7 +171,7 @@ function Choices({ target, picker, match, value, onChange, canBeEmpty = false }:
             testID={`record-option-${id}`}
         />
     ))
-    const hint = hintOf(records, term, found.length)
+    const hint = hintOf(records, term, found.length, search.isActive)
     return (
         <>
             <Menu.Custom className="px-2 pt-1 pb-2">
@@ -216,7 +229,7 @@ interface Listed {
     isTooWide: boolean
 }
 
-function hintOf(records: Listed, term: string, count: number): string | null {
+function hintOf(records: Listed, term: string, count: number, isOnServer: boolean): string | null {
     const { isReady, isCut, isError, isMore, isTooWide } = records
     if (isError) return 'The list did not load.'
     if (isTooWide) return 'Type more to get fewer'
@@ -225,6 +238,7 @@ function hintOf(records: Listed, term: string, count: number): string | null {
     // The search looks only at the rows that this device has
     if (isCut) return `${count === 0 ? 'No matches' : 'The matches'} in the first 1,000 records`
     if (count > 0) return null
+    if (isOnServer) return 'No name has a word that starts with this text'
     return term.trim() === '' ? 'Nothing to choose from' : 'No matches'
 }
 

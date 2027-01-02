@@ -1,4 +1,5 @@
-import { ferrobaseSearch } from '@ferrobase/client'
+import { schemas } from 'ferrobase:packages/schemas'
+import { FerrobaseError, ferrobaseSearch } from '@ferrobase/client'
 import { and, eq, type FilterExpr } from '@ferrobase/client/schema'
 import { createCollection, useLiveQuery } from '@tanstack/react-db'
 import {
@@ -32,15 +33,16 @@ function searchOf(
     match: RelationMatch
 ) {
     if (search === undefined) return null
-    const [pkg = ''] = target.split('/')
+    const [pkg = '', name = ''] = target.split('/')
     // The names of the fields are data here, so TypeScript cannot check them against the collection
     const options = {
         connection,
         package: pkg,
-        collection: search.collection,
+        // The check of the picker saw that it has the index
+        collection: schemas[pkg]?.collections[name],
         text: '',
         prefix: true,
-        fields: [search.field],
+        fields: [search],
         ...(Object.keys(match).length > 0 && { where: filterOf(match) }),
         orderBy: [{ field: orderBy, direction: 'asc' }],
         // One more, to know that there are more
@@ -57,7 +59,8 @@ export function useRecordSearch(target: string, picker: RecordPicker, match: Rel
         db === null ? null : searchOf(db.connection, target, picker, match)
     )
     const [term, setTerm] = useState('')
-    const [settled, setSettled] = useState({ term: '', isFailed: false })
+    // The answer for a text: the code of a refusal, or null
+    const [settled, setSettled] = useState<{ term: string; code: string | null } | null>(null)
     const { data } = useLiveQuery({
         queryKey: ['record-search', source?.id ?? target],
         query: q => (source ? q.from({ row: source }) : null),
@@ -66,16 +69,20 @@ export function useRecordSearch(target: string, picker: RecordPicker, match: Rel
 
     const ask = (text: string) => {
         if (source === null || text.trim().length < MIN_SEARCHED) return
+        setSettled(null)
         source.utils.search(text).then(
-            () => setSettled({ term: text, isFailed: false }),
+            () => setSettled({ term: text, code: null }),
             error => {
                 logFailure('automation.record-search', error)
-                setSettled({ term: text, isFailed: true })
+                const code = error instanceof FerrobaseError ? error.code : 'unknown'
+                setSettled({ term: text, code })
             }
         )
     }
-    const isSettled = settled.term === term
-    const isTooWide = source?.health.error?.code === 'too_many_rows'
+    const isSettled = settled?.term === term
+    const refusal = isSettled ? settled.code : null
+    // A refused text, or a search that passes its limit later, when its rows change
+    const isTooWide = refusal === 'too_many_rows' || source?.health.error?.code === 'too_many_rows'
     return {
         term,
         type: (text: string) => {
@@ -85,10 +92,11 @@ export function useRecordSearch(target: string, picker: RecordPicker, match: Rel
         retry: () => ask(term),
         /** The typed text is on the server, so the rows are those that it found. */
         isActive,
-        rows: (data ?? []) as unknown as PickerRecord[],
+        // A refused text keeps the rows of the one before, which are no answer to it
+        rows: (refusal === null ? (data ?? []) : []) as unknown as PickerRecord[],
         isReady: isSettled,
         /** The text finds more than the server looks at. */
         isTooWide,
-        isError: isSettled && settled.isFailed && !isTooWide,
+        isError: refusal !== null && !isTooWide,
     }
 }

@@ -1,5 +1,3 @@
-import type { CollectionHandle } from '@ferrobase/client/schema'
-
 /** A record as the person who looks reads it. A field that this person may not read has no key. */
 export type PickerRecord = Readonly<{ id: string } & Record<string, unknown>>
 
@@ -10,11 +8,11 @@ export interface RecordPicker {
     /** The name that a person reads. */
     name: (record: PickerRecord) => string
     /**
-     * Makes the typed text search on the server, which finds each record. `collection` is the one of your `schema.ts`,
-     * with a `search` index that has `field`, the text field of the name. The server finds whole words, and the start of
-     * the last one. Without it, the list searches the names of the first 1,000 records only.
+     * Makes the typed text search on the server, which finds each record: the text field of the name, which the `search`
+     * index of the collection in your `schema.ts` has. The server finds whole words, and the start of the last one.
+     * Without it, the list searches the names of the first 1,000 records only.
      */
-    search?: { collection: CollectionHandle; field: string }
+    search?: string
     /** A field that has the id of another record of the same collection, such as the folder of a folder. */
     within?: string
     /**

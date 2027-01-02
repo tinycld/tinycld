@@ -25,8 +25,22 @@ export const CORE_PICKERS: RecordPickers = {
     },
 }
 
-const isSearch = (value: unknown) =>
-    isRecord(value) && isRecord(value.collection) && typeof value.field === 'string'
+/** What the check of a picker reads of the schemas of the packages. */
+export type SearchSchemas = Readonly<
+    Record<
+        string,
+        {
+            readonly collections: Readonly<
+                Record<
+                    string,
+                    { readonly compiled: { search?: { readonly fields: readonly string[] } } }
+                >
+            >
+        }
+    >
+>
+
+const isText = (value: unknown) => typeof value === 'string'
 
 const isAbsentOr = (value: unknown, is: (given: unknown) => boolean) =>
     value === undefined || is(value)
@@ -41,19 +55,30 @@ function isPicker(value: unknown): value is RecordPicker {
         isFunction(name) &&
         isAbsentOr(offers, isFunction) &&
         isAbsentOr(detail, isFunction) &&
-        isAbsentOr(within, given => typeof given === 'string') &&
-        isAbsentOr(search, isSearch)
+        isAbsentOr(within, isText) &&
+        isAbsentOr(search, isText)
     )
 }
 
+/** A search of a field that no index has would throw when the menu opens, so the definition is refused here. */
+function isInIndex(schemas: SearchSchemas, address: string, field: string) {
+    const [pkg = '', name = ''] = address.split('/')
+    return schemas[pkg]?.collections[name]?.compiled.search?.fields.includes(field) ?? false
+}
+
 /** The default export of an entry of the slot, or an error that says what is wrong. */
-export function checkedPickers(pkg: string, value: unknown): RecordPickers {
+export function checkedPickers(pkg: string, value: unknown, schemas: SearchSchemas): RecordPickers {
     if (!isRecord(value)) throw new Error(`${pkg}: the record pickers are no object`)
     for (const [address, picker] of Object.entries(value)) {
         if (!address.startsWith(`${pkg}/`)) {
             throw new Error(`${pkg}: '${address}' is no collection of this package`)
         }
         if (!isPicker(picker)) throw new Error(`${pkg}: the picker of '${address}' is not correct`)
+        if (picker.search !== undefined && !isInIndex(schemas, address, picker.search)) {
+            throw new Error(
+                `${pkg}: '${picker.search}' is in no search index of the collection '${address}'`
+            )
+        }
     }
     return value as RecordPickers
 }
