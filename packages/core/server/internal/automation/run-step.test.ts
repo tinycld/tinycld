@@ -84,10 +84,7 @@ function fakeDb() {
     let last: Promise<unknown> = Promise.resolve()
     /** With a map, the answer of a commit stays for its key, as for the attempts of one job. */
     let answers: Map<string, unknown> | undefined
-    function transaction(
-        run: (tx: unknown) => Promise<unknown>,
-        { key }: { key?: string } = {}
-    ) {
+    function transaction(run: (tx: unknown) => Promise<unknown>, { key }: { key?: string } = {}) {
         const next = last.then(async () => {
             if (key !== undefined && answers?.has(key)) return answers.get(key)
             const answer = await commit(run)

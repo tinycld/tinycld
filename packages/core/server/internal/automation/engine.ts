@@ -53,14 +53,8 @@ import {
     type StartPayload,
     startRequested,
 } from '@tinycld/core/server/internal/automation/request-run'
-import {
-    runStep,
-    STEP_ATTEMPTS,
-} from '@tinycld/core/server/internal/automation/run-step'
-import {
-    STEP_JOB,
-    type StepPayload,
-} from '@tinycld/core/server/internal/automation/runs'
+import { runStep, STEP_ATTEMPTS } from '@tinycld/core/server/internal/automation/run-step'
+import { STEP_JOB, type StepPayload } from '@tinycld/core/server/internal/automation/runs'
 import {
     runDueRules,
     SCHEDULES_JOB,
