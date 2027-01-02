@@ -68,7 +68,9 @@ const hang = () => {
 async function start(given: readonly object[], parts: TriggerParts = {}, changes = ['c0']) {
     vi.resetModules()
     const registry = await import('@tinycld/core/server/automation/registry')
-    const { dispatch } = await import('@tinycld/core/server/internal/automation/dispatch')
+    const { dispatch, DISPATCH_ATTEMPTS } = await import(
+        '@tinycld/core/server/internal/automation/dispatch'
+    )
     const { writeFailedEvent } = await import(
         '@tinycld/core/server/internal/automation/failed-event'
     )
@@ -195,22 +197,31 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
         },
     }
     const enqueue = async (name: string, payload: object) => {
-        if (name === 'automation-step') add(steps, (payload as StepPayload).runIds)
-        else if (name === 'automation-failed-event') add(failed, payload as FailedEventPayload)
+        if (name === 'automation-step') {
+            const { runIds } = payload as StepPayload
+            add(steps, runIds)
+            // Here each chain ends at once, so the chain of a next part does not wait
+            await kv.delete(`open-chain:${runIds.at(-1)}`)
+        } else if (name === 'automation-failed-event') add(failed, payload as FailedEventPayload)
         else if (name === 'automation-broken-trigger') add(broken, payload as BrokenTriggerPayload)
         else add(waiting, payload as DispatchPayload)
         return 'a job'
     }
     const kv = {
+        async delete(key: string) {
+            const before = notes.get(key)
+            notes.delete(key)
+            if (before) undo.push(() => notes.set(key, before))
+        },
         async get(key: string) {
             const note = notes.get(key)
             return note !== undefined && note.end > Date.now() ? note.value : null
         },
-        async set(key: string, value: unknown, given: { ifAbsent?: boolean; ttl: number }) {
+        async set(key: string, value: unknown, given: { ifAbsent?: boolean; ttl?: number } = {}) {
             await world.beforeNote(value)
             if (given.ifAbsent && (await kv.get(key)) !== null) return false
             const before = notes.get(key)
-            notes.set(key, { value, end: Date.now() + given.ttl })
+            notes.set(key, { value, end: Date.now() + (given.ttl ?? Number.POSITIVE_INFINITY) })
             undo.push(() => (before ? notes.set(key, before) : notes.delete(key)))
             return true
         },
@@ -220,10 +231,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     const server = { log, notify, kv, jobs: { enqueue } } as unknown as EngineServer
 
     /** Runs the job to its end, and gives the number of its attempts, or null when the last one failed. */
-    async function attemptAll(work: (attempt: number, db: Db) => Promise<void>) {
+    async function attemptAll(work: (attempt: number, db: Db) => Promise<void>, most = ATTEMPTS) {
         const answers = new Map<string, unknown>()
         const refusals = new Map<string, unknown>()
-        for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+        for (let attempt = 1; attempt <= most; attempt++) {
             world.beforeAttempt()
             const commit = async (
                 body: (given: typeof tx) => unknown,
@@ -273,7 +284,10 @@ async function start(given: readonly object[], parts: TriggerParts = {}, changes
     async function runJob() {
         const payload = waiting.shift()
         if (payload === undefined) throw new Error('no job waits')
-        return attemptAll((attempt, db) => dispatch(payload, attempt, db, server))
+        return attemptAll(
+            (attempt, db) => dispatch(payload, attempt, db, server),
+            DISPATCH_ATTEMPTS
+        )
     }
     /** Gives the attempts of each job of the rules. */
     async function runAll() {
@@ -1168,5 +1182,173 @@ describe('when the error cannot be written', () => {
             waitingRuns: runs.map(({ id }) => id),
             error: 'Error',
         })
+    })
+})
+
+// A stop ends the attempt at a commit: no code of the job runs after it, and the server counts the attempt
+describe('when the server stops', () => {
+    const rules = ofAda(60)
+    const ids = idsOf(rules)
+
+    /** The first job writes 25 runs. The run of the first rule of the next job cannot be written, so its tries end. */
+    async function startParts() {
+        const started = await start(rules)
+        started.world.fits = 25
+        started.world.failing.add('ada-025')
+        return started
+    }
+
+    /** Each rule has one run, and the actions of those with a plan start one time each, in the order of the rules. */
+    function expectEachOneTime({ runs, ran, started }: Awaited<ReturnType<typeof start>>) {
+        expect(ran().sort()).toEqual(ids)
+        const planned = runs.filter(({ error }) => error === null).map(({ rule }) => rule)
+        expect(started().flat()).toEqual(planned.sort())
+    }
+
+    test.each([
+        { at: 'before', attempts: [5] },
+        { at: 'after', attempts: [5] },
+        { at: 'before', attempts: [5, 6, 7] },
+    ] as const)('$at a commit of the attempts $attempts of a job, no rule is lost', async ({
+        at,
+        attempts,
+    }) => {
+        const parts = await startParts()
+        const left = new Set<number>(attempts)
+        parts.world.stops = (_key, attempt) => (left.delete(attempt) ? at : undefined)
+        await parts.runAll()
+        expect(left.size).toBe(0)
+        expectEachOneTime(parts)
+    })
+
+    test.each([
+        'before',
+        'after',
+    ] as const)('%s the writes of the end, no rule is lost', async at => {
+        const parts = await startParts()
+        let isDone = false
+        parts.world.stops = (key, attempt) => {
+            if (isDone || attempt !== ATTEMPTS || key !== 'give-up-the-event') return
+            isDone = true
+            return at
+        }
+        await parts.runAll()
+        expect(isDone).toBe(true)
+        expectEachOneTime(parts)
+    })
+
+    test.each([
+        'before',
+        'after',
+    ] as const)('%s any one commit, no rule is lost or done two times', async at => {
+        for (let place = 1; ; place++) {
+            const parts = await startParts()
+            let commits = 0
+            parts.world.stops = () => {
+                commits += 1
+                return commits === place ? at : undefined
+            }
+            await parts.runAll()
+            if (commits < place) {
+                // Each place had its stop
+                expect(place).toBeGreaterThan(5)
+                return
+            }
+            expectEachOneTime(parts)
+        }
+    })
+
+    test('the writes of the end that fail two times are tried again', async () => {
+        const parts = await startParts()
+        let failures = 0
+        parts.world.beforeTransaction = (key, attempt) => {
+            if (key !== 'give-up-the-event' || attempt > ATTEMPTS + 1) return
+            failures += 1
+            throw new Error('the disk is full')
+        }
+        await parts.runAll()
+        expect(failures).toBe(2)
+        expectEachOneTime(parts)
+    })
+})
+
+// With no rule any more, a job starts only the runs that wait for it, and no other attempt may start them again
+describe('when the rules go away or come back between two attempts', () => {
+    const ids = idsOf(ofAda(30))
+
+    /** The first job wrote 25 runs, which wait for the job of the other five. */
+    async function withWaiting() {
+        const started = await start(ofAda(30))
+        started.world.fits = 25
+        await started.runJob()
+        const removeAll = () => started.world.rules.splice(0)
+        const firstPart = () => started.started().flat().slice(0, 25)
+        return { ...started, removeAll, firstPart }
+    }
+
+    test('the runs that wait start one time when the rules go away after the runs of the job', async () => {
+        const { world, runAll, started, removeAll, firstPart } = await withWaiting()
+        let isDone = false
+        world.stops = key => {
+            if (isDone || key !== 'runs-of-change-0') return
+            isDone = true
+            removeAll()
+            return 'after'
+        }
+        await runAll()
+        expect(firstPart()).toEqual(ids.slice(0, 25))
+        expect(started().flat()).toEqual(ids)
+    })
+
+    test('the runs that wait start one time when the rules go away after the end of the tries', async () => {
+        const { world, runAll, started, removeAll } = await withWaiting()
+        world.failing.add('ada-025')
+        let isDone = false
+        world.stops = key => {
+            if (isDone || key !== 'give-up-the-event') return
+            isDone = true
+            removeAll()
+            return 'after'
+        }
+        await runAll()
+        expect(isDone).toBe(true)
+        expect(started().flat()).toEqual(ids.slice(0, 25))
+    })
+
+    test('the runs that wait start one time when the rules come back after their start', async () => {
+        const { world, runAll, started, removeAll } = await withWaiting()
+        const rules = removeAll()
+        let isDone = false
+        world.stops = key => {
+            if (isDone || key === 'give-up-the-event') return
+            isDone = true
+            world.rules.push(...rules)
+            return 'after'
+        }
+        await runAll()
+        expect(isDone).toBe(true)
+        expect(started().flat()).toEqual(ids.slice(0, 25))
+    })
+})
+
+describe('when the writes of the end fail each time', () => {
+    test('the rule still has its error, and the log says it one time', async () => {
+        const { world, runJob, runAll, runs, log } = await start(ofAda(30))
+        world.fits = 25
+        await runJob()
+        world.failing.add('ada-025')
+        world.beforeTransaction = key => {
+            if (key === 'give-up-the-event') throw new Error('the disk is full')
+        }
+        expect(await runJob()).toBeNull()
+        // The job of the error of the rule
+        await runAll()
+        const lines = log.error.mock.calls.map(([, text]) => text)
+        expect(lines).toEqual([
+            'the rules of an event could not start',
+            'the rules of some events do not run',
+        ])
+        expect(runs).toHaveLength(26)
+        expect(runs.at(-1)).toMatchObject({ rule: 'ada-025', error: TOO_SLOW })
     })
 })

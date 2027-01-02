@@ -1,6 +1,7 @@
 import type { ReadDb } from 'ferrobase:server'
 import { cutLabel } from '@tinycld/core/server/internal/audit/cut'
 import { diffOf, snapshotOf } from '@tinycld/core/server/internal/audit/diff'
+import { ruleWritesOf } from '@tinycld/core/server/internal/audit/rule-writes'
 import { addTypeName } from '@tinycld/core/server/internal/audit/type-names'
 
 type Values = Readonly<Record<string, unknown>>
@@ -173,7 +174,8 @@ export function viaOf(session: { readonly kind: string } | null): (typeof VIA)[n
  * Writes an entry in the log for each change of a record of `address` that a user makes. Call it in the server entry
  * of the package, after its other `beforeCommit` hooks: `auditCollection({ hooks }, 'widgets/parts', { redact: ['token'] })`.
  * The entry is in the transaction of the change, so there is no change without its entry. A write of a job or of an
- * `after` hook has no user, also through `db.as(user)`, and gives none: such code calls `auditEvent`.
+ * `after` hook has no user, also through `db.as(user)`, and gives none: such code calls `auditEvent`. A write of a rule
+ * action is the exception: its entry names the user of the write, with `via` `rule` and the id of the rule.
  */
 export function auditCollection(
     server: { hooks: AuditHooks },
@@ -183,18 +185,24 @@ export function auditCollection(
     const { typeName, labelRecords } = config
     if (typeName !== undefined) addTypeName(address, typeName)
     server.hooks.beforeCommit(address, async ({ changes, user, db }) => {
-        if (user === null) return
+        const ofRules = user === null ? await ruleWritesOf(address, changes) : null
+        if (ofRules?.size === 0) return
         const contents = changes.flatMap(change => {
+            const rule = ofRules?.get(change.id)
+            if (ofRules !== null && rule === undefined) return []
             const content = contentOf(address, change, config)
             const record = change.record ?? change.old
             return content === null || record === null
                 ? []
-                : [{ record, entry: { resource_id: change.id, ...content } }]
+                : [{ record, rule, entry: { resource_id: change.id, ...content } }]
         })
-        if (contents.length === 0) return
+        const [first] = contents
+        if (first === undefined) return
+        // One write is of one user: a transaction of an action is of one rule
+        const actor = user?.id ?? first.rule?.owner ?? null
         const shared = {
-            ...(await actorOf(db, user.id)),
-            via: viaOf(user.session),
+            ...(await actorOf(db, actor)),
+            via: user === null ? ('rule' as const) : viaOf(user.session),
             resource_type: address,
             created: Date.now(),
         }
@@ -203,11 +211,12 @@ export function auditCollection(
             db
         )
         await db.batch(
-            contents.map(({ entry }, index) => ({
+            contents.map(({ entry, rule }, index) => ({
                 create: 'core/audit_logs',
                 record: {
                     ...shared,
                     ...entry,
+                    ...(rule && { metadata: { rule: rule.rule } }),
                     ...(labels && { resource_label: cutLabel(labels[index] ?? null) }),
                 },
             }))

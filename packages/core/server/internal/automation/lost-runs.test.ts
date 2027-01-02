@@ -24,7 +24,8 @@ const LOST = 'The server could not finish this run.'
 describe('the job of each day', () => {
     // No client writes a run
     const PROBE = `
-import { jobs, rpc } from 'ferrobase:server'
+import { jobs, kv, rpc } from 'ferrobase:server'
+import { startChain } from '@tinycld/core/server/internal/automation/chain-order'
 
 // In a job, which runs again when a busy server passes the limit of a write
 jobs.define('probe-rows', async ({ payload: { collection, records }, db }) => {
@@ -34,8 +35,24 @@ jobs.define('probe-rows', async ({ payload: { collection, records }, db }) => {
     }
 })
 
-rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }) => {
+// The job of a chain that is gone
+const lost = { enqueue: async () => 'lost' }
+
+rpc.define('core.probeRuns', async ({ op, name, payload, collection, runIds, next }, { admin }) => {
     if (op === 'job') return jobs.enqueue(name, payload)
+    // As the dispatch jobs of the two parts of an event do, for a first chain whose job is then lost
+    if (op === 'chains') {
+        await admin.db.transaction(async () => {
+            await startChain(runIds, { hasNext: true }, { jobs: lost, kv })
+            await startChain(next, { prior: runIds.at(-1) }, { jobs, kv })
+        })
+        return null
+    }
+    if (op === 'keys') {
+        const open = await kv.list({ prefix: 'open-chain:' })
+        const waiting = await kv.list({ prefix: 'next-chain:' })
+        return [...open, ...waiting].map(({ key }) => key)
+    }
     return admin.db.find(collection, { limit: 1000 })
 })
 `
@@ -118,6 +135,86 @@ rpc.define('core.probeRuns', async ({ op, name, payload, collection }, { admin }
         const stored = (await probe({ op: 'find', collection: 'core/rules' })) as Row[]
         expect(stored.filter(({ failed_runs }) => Number(failed_runs) > 0)).toEqual([])
     })
+
+    /**
+     * Two parts of an event, made now: the two runs of the first one, of the rule `first`, whose job is lost, and the two
+     * of the next one, which wait for them. Then 31 days pass, and the job of each day runs.
+     */
+    async function afterLostChain(kind: number, { isDeleted }: { isDeleted: boolean }) {
+        const boss = await clients.signIn('owner')
+        const probe = (args: Row) => boss.connection.call('core.probeRuns', args)
+        const job = async (name: string, payload: Row) => {
+            await probe({ op: 'job', name, payload })
+            await settleJobs(server)
+        }
+        const actions = [{ uid: 'a', ref: 'core:notify', params: { title: 'Time' } }]
+        const rules = [0, 1].map(index => ({
+            id: id(kind, index),
+            name: 'rule',
+            scope: 'org',
+            owner: boss.id,
+            trigger_ref: 'core:manual',
+            conditions: { match: 'all', groups: [] },
+            actions,
+        }))
+        const [first, next] = rules.map(rule => rule.id)
+        await job('probe-rows', { collection: 'core/rules', records: rules })
+        const now = await server.clock.advance(0)
+        const plan = {
+            trigger: 'core:manual',
+            owner: boss.id,
+            depth: 0,
+            evenIfOff: false,
+            actions,
+            fields: null,
+        }
+        const records = [first, first, next, next].map((rule, index) => ({
+            id: id(kind + 1, index),
+            rule,
+            results: [],
+            run_plan: plan,
+            fired_at: now,
+        }))
+        await job('probe-rows', { collection: 'core/rule_runs', records })
+        const [a, b, c, d] = records.map(run => run.id)
+        await probe({ op: 'chains', runIds: [a, b], next: [c, d] })
+        if (isDeleted) {
+            await boss.connection.write([{ op: 'delete', collection: 'core/rules', id: first }])
+        }
+        await server.clock.advance(31 * DAY)
+        // The session of the first sign-in has its end too
+        const later = await clients.signIn('owner')
+        const find = (args: Row) => later.connection.call('core.probeRuns', args)
+
+        // As the cron job of each day
+        await find({ op: 'job', name: 'automation-lost-runs', payload: { isDaily: true } })
+        await settleJobs(server)
+
+        const runs = (await find({ op: 'find', collection: 'core/rule_runs' })) as Row[]
+        const ids: unknown[] = [a, b, c, d]
+        return {
+            runs: runs
+                .filter(run => ids.includes(run.id))
+                .sort((x, y) => String(x.id).localeCompare(String(y.id))),
+            keys: await find({ op: 'keys' }),
+        }
+    }
+
+    const NOTIFIED = { error: null, results: [{ ref: 'core:notify', status: 'ok' }] }
+    const ENDED = { error: LOST, results: [] }
+
+    test('starts the next part of an event when the job of the chain before it is gone', async () => {
+        const { runs, keys } = await afterLostChain(3, { isDeleted: false })
+        expect(runs).toMatchObject([ENDED, ENDED, NOTIFIED, NOTIFIED])
+        expect(runs.filter(run => run.finished_at === null)).toEqual([])
+        expect(keys).toEqual([])
+    })
+
+    test('starts it also when the rule of the lost chain is deleted', async () => {
+        const { runs, keys } = await afterLostChain(5, { isDeleted: true })
+        expect(runs).toMatchObject([NOTIFIED, NOTIFIED])
+        expect(keys).toEqual([])
+    })
 })
 
 /** The two aggregates of `idPagesOf`: the number of the rules, and their ids. */
@@ -154,7 +251,9 @@ describe('the time of the job', () => {
                 return work({ aggregate: async () => [{ values: { count: 0 } }], update: vi.fn() })
             },
         }
-        const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() } }
+        // No chain waits
+        const list = async () => Object.assign([], { more: false, cursor: null })
+        const server = { jobs: { enqueue: vi.fn() }, log: { warn: vi.fn() }, kv: { list } }
         await endLostRuns({ afterRule: 'q000' }, 1, ...([db, server] as unknown as [never, never]))
         expect(server.jobs.enqueue).toHaveBeenCalledExactlyOnceWith('automation-lost-runs', {
             afterRule: 'r099',
@@ -199,7 +298,10 @@ describe('a job that runs again', () => {
         }
         const server = {
             jobs: { enqueue: vi.fn() },
-            kv: { delete: vi.fn() },
+            kv: {
+                delete: vi.fn(),
+                list: async () => Object.assign([], { more: false, cursor: null }),
+            },
             log: { error: vi.fn() },
         }
         const run = () =>
@@ -237,7 +339,7 @@ describe('an error of the job of each day', () => {
      * Two pages of rules. The first rule has `total` open runs, and the last one has one. A transaction ends `fits` runs
      * at most, and never the run `bad`. `each` is its time.
      */
-    function fake({ total = 1, fits = 1000, bad = '', each = 0 }) {
+    function fake({ total = 1, fits = 1000, bad = '', each = 0, gone = false }) {
         let now = 0
         vi.spyOn(Date, 'now').mockImplementation(() => now)
         const nameOf = (index: number) => `r${String(index).padStart(3, '0')}`
@@ -262,6 +364,8 @@ describe('an error of the job of each day', () => {
                         if (groupBy === undefined) return [{ values: { count: found.length } }]
                         return found.map(([id], index) => ({ group: [index, id] }))
                     },
+                    // The run of a deleted rule is not there
+                    get: async () => (gone ? null : { finished_at: 1 }),
                     async update(_collection: string, id: string) {
                         written.push(id)
                         if (id === bad || written.length > fits) throw new Error('too slow')
@@ -273,12 +377,41 @@ describe('an error of the job of each day', () => {
         }
         const log = { warn: vi.fn(), error: vi.fn() }
         const enqueue = async (_name: string, payload: object) => enqueued.push(payload)
-        const kv = { delete: vi.fn() }
+        // No chain waits for these runs
+        const list = async () => Object.assign([], { more: false, cursor: null })
+        const kv = { get: async () => null, set: vi.fn(), delete: vi.fn(), list }
         const server = { jobs: { enqueue }, log, kv }
         const run = (payload: object = {}, attempt = 1) =>
             endLostRuns(payload, attempt, ...([db, server] as unknown as [never, never]))
         return { run, ended, enqueued, log, open, kv }
     }
+
+    // The chain waits for one whose last run is gone with its rule, and whose run before it has no end yet
+    test('starts a waiting chain only after it ended the lost runs', async () => {
+        const { run, ended, kv } = fake({ total: 3, gone: true })
+        const stored = new Map<string, unknown>([
+            // Older than a lost run
+            ['open-chain:gone', -31 * 24 * 60 * 60 * 1000],
+            ['next-chain:gone', ['waits']],
+        ])
+        Object.assign(kv, {
+            get: async (key: string) => stored.get(key) ?? null,
+            delete: async (key: string) => stored.delete(key),
+            list: async ({ prefix }: { prefix: string }) => {
+                const found = [...stored].filter(([key]) => key.startsWith(prefix))
+                const entries = found.map(([key, value]) => ({ key, value }))
+                return Object.assign(entries, { more: false, cursor: null })
+            },
+        })
+        /** How many runs had their end when the chain got its job. */
+        let endedAtStart: number | undefined
+        kv.set = vi.fn(async (key: string) => {
+            if (key === 'late-run:waits') endedAtStart = ended.length
+            return true
+        }) as never
+        await run({ isDaily: true })
+        expect(endedAtStart).toBe(4)
+    })
 
     // A job whose memory is full can end with no error that code can catch
     test.each([

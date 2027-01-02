@@ -99,7 +99,9 @@ async function prepare(
         return { db: { ...tx, transaction } as unknown as Db, stop }
     }
     const log = { warn: vi.fn(), error: vi.fn() }
-    const engine = { log, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
+    // Here each chain has ended, so the chain of a next part does not wait
+    const kv = { get: async () => null, set: vi.fn() }
+    const engine = { log, kv, jobs: { enqueue: vi.fn() } } as unknown as EngineServer
     const server = { ...engine, checkOffRule: vi.fn() }
     const { db } = databaseOfJob()
     return { dispatch, startRequested, databaseOfJob, db, server, log, update, create }
@@ -407,7 +409,9 @@ describe('a change with many rules', () => {
         expect(waiting).toEqual([
             {
                 ...base,
-                ...eventsIn([{ ...change('c0'), after: { scope: 'personal', owner: '004' } }]),
+                ...eventsIn([
+                    { ...change('c0'), after: { scope: 'personal', owner: '004' }, prior: 'run' },
+                ]),
             },
             { ...base, ...eventsIn([change('c1')]) },
         ])
@@ -419,7 +423,7 @@ describe('a change with many rules', () => {
         waiting[0] = { ...base, ...eventsIn([event]) }
         await runJob()
         expect(waiting.map(eventsOf)).toEqual([
-            [{ ...event, after: { scope: 'personal', owner: '004' } }],
+            [{ ...event, after: { scope: 'personal', owner: '004' }, prior: 'run' }],
         ])
     })
 

@@ -679,9 +679,12 @@ describe('many rules', () => {
         await remove(boss, 'core/rules', id)
         expect(numbersOf(leaver)['org on']?.[0]).toBe(MOST_ORG)
         const path = `admin/users/${leaver.id}`
-        expect(await removal(boss, path, { dryRun: true })).toMatchObject(
-            counted({ orgRulesOff: MOST_ORG })
-        )
+        // With the log, which alone says why an answer has the status 500
+        await withLog(server, async () => {
+            expect(await removal(boss, path, { dryRun: true })).toMatchObject(
+                counted({ orgRulesOff: MOST_ORG })
+            )
+        })
         // Each manager gets the rules of the organization, and those of the later tests do not need these
         dropRulesOf(leaver)
     })
