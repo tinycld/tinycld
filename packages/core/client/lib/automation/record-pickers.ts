@@ -1,6 +1,12 @@
 /** A record as the person who looks reads it. A field that this person may not read has no key. */
 export type PickerRecord = Readonly<{ id: string } & Record<string, unknown>>
 
+/** Where a person picks a record: as a param of an action, or as the value of a condition. */
+export type PickerUse = 'action' | 'condition'
+
+/** Why a person cannot choose a record, by its id. A record with no reason can be chosen. */
+export type PickerReasons = Readonly<Record<string, string>>
+
 /** How the rule builder lists and names the records of one collection. */
 export interface RecordPicker {
     /** The field that orders the list. Give it an index for a collection that grows. */
@@ -25,6 +31,13 @@ export interface RecordPicker {
      * name. `relationMatch` of the definition needs no line here: the list and the server use it.
      */
     offers?: (record: PickerRecord) => boolean
+    /**
+     * A hook for the records on the screen, at most 50 `ids`. A record with a reason stays in the list, cannot be
+     * chosen, and shows the reason. Give `null` while the answer loads: the records then stay as the answer before had
+     * them, and a new one can be chosen. When the load fails, give an empty object. It is a help for the eye and no
+     * right: the server must refuse such a record at the save.
+     */
+    useReasons?: (ids: readonly string[], use: PickerUse) => PickerReasons | null
 }
 
 /**

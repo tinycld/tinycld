@@ -1,3 +1,4 @@
+import { RecordRows } from '@tinycld/core/client/internal/components/rules/RecordRows'
 import { SelectButton } from '@tinycld/core/client/internal/components/rules/rule-parts'
 import { choicesOf, MAX_CHOICES } from '@tinycld/core/client/internal/lib/automation/record-choices'
 import { useRecordPicker } from '@tinycld/core/client/internal/lib/automation/use-record-picker'
@@ -10,7 +11,11 @@ import {
 } from '@tinycld/core/client/internal/lib/automation/use-records'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
-import type { PickerRecord, RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
+import type {
+    PickerRecord,
+    PickerUse,
+    RecordPicker,
+} from '@tinycld/core/client/lib/automation/record-pickers'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
@@ -21,6 +26,7 @@ import { Text, View } from 'react-native'
 export interface RelationRecordPickerProps {
     /** The address of the collection. */
     target: string
+    use: PickerUse
     /** The id of the record, or an empty text. */
     value: string
     onChange: (id: string) => void
@@ -144,7 +150,7 @@ function nameOfChosen(
 }
 
 /** Only in the open menu, so each open starts with an empty search. */
-function Choices({ target, picker, match, value, onChange, canBeEmpty = false }: MenuProps) {
+function Choices({ target, picker, match, value, onChange, use, canBeEmpty = false }: MenuProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
     const search = useRecordSearch(target, picker, match)
@@ -161,16 +167,11 @@ function Choices({ target, picker, match, value, onChange, canBeEmpty = false }:
         target,
         shown.map(({ record }) => String(record[within] ?? '')).filter(Boolean)
     )
-    const items = shown.map(({ id, name, record }) => (
-        <Menu.Item
-            key={id}
-            label={name}
-            description={picker.detail?.(record, parents.get(String(record[within]))) || undefined}
-            isSelected={id === value}
-            onSelect={() => onChange(id)}
-            testID={`record-option-${id}`}
-        />
-    ))
+    const rows = shown.map(({ id, name, record }) => ({
+        id,
+        name,
+        detail: picker.detail?.(record, parents.get(String(record[within]))) ?? '',
+    }))
     const hint = hintOf(records, term, found.length, search.isActive)
     return (
         <>
@@ -189,7 +190,13 @@ function Choices({ target, picker, match, value, onChange, canBeEmpty = false }:
                 isSelected={value === ''}
                 onSelect={() => onChange('')}
             />
-            {items}
+            <RecordRows
+                rows={rows}
+                value={value}
+                onChange={onChange}
+                use={use}
+                useReasons={picker.useReasons}
+            />
             <Hint text={hint} />
             <TryAgain isVisible={records.isError} onPress={records.retry} />
         </>

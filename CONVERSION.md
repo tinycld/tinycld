@@ -2859,10 +2859,14 @@ provideAutomation('widgets', definitions, {
             detail: (_order, whole) => String(whole?.title ?? ''),
             // Optional: false leaves a record out of the list
             offers: ({ closed }) => closed !== true,
+            // Optional: a hook that says which records on the screen cannot be chosen, and why. See below
+            useReasons: useOrderReasons,
         },
     }
     export default pickers
     ```
+
+- **A record that a person sees and cannot choose** has a reason from `useReasons(ids, use)`. `ids` are the records on the screen, at most 50. `use` is `'action'` for a param of an action and `'condition'` for a condition. Give an object with the reason of each refused id, such as `{ [id]: 'You can only view this folder.' }`. Such a row stays in the list, is disabled, and shows the reason as its second line, before the text of `detail`. Use it for a right that a live query cannot have in its filter, such as a row of access in another collection: a list and a search count and cut before the hook sees a row, so no record is lost. Give `null` while the answer loads: core then keeps the answer before, and a new row can be chosen, so the list does not change two times. When the load fails, give `{}`. The hook is a help for the eye and no right: **the server must refuse the record at the save**, such as with a `beforeCommit` hook on `core/rules`. A rule that has such a record keeps it and shows its name. The hook follows the rules of hooks, and each of your queries in it takes all the ids at one time.
 
     The list and the name have the read rules of the person who looks. A record that this person cannot read, or that is gone, shows as "Unknown record". `relationMatch` is part of the query, so do not repeat it in `offers`. The menu shows 50 records, and says "Type more to get fewer" when there are more. With `search`, a text of 2 or more characters finds each record: whole words, and the start of the last one. Without `search`, it looks only at the names of the first 1,000, so give `search` for each collection that can grow. `recordLabels` is another thing: the name of a record in a text of an action, on the server.
 - **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.

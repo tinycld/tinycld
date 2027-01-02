@@ -49,11 +49,12 @@ const isFunction = (value: unknown) => typeof value === 'function'
 
 function isPicker(value: unknown): value is RecordPicker {
     if (!isRecord(value)) return false
-    const { orderBy, name, offers, search, within, detail } = value
+    const { orderBy, name, offers, search, within, detail, useReasons } = value
     return (
         typeof orderBy === 'string' &&
         isFunction(name) &&
         isAbsentOr(offers, isFunction) &&
+        isAbsentOr(useReasons, isFunction) &&
         isAbsentOr(detail, isFunction) &&
         isAbsentOr(within, isText) &&
         isAbsentOr(search, isText)

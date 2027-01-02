@@ -54,6 +54,7 @@ test('a package gives pickers of its own collections only', () => {
         { 'gadgets/shelves': { name: picker.name } },
         { 'gadgets/shelves': { orderBy: 'name' } },
         { 'gadgets/shelves': { ...picker, offers: true } },
+        { 'gadgets/shelves': { ...picker, useReasons: {} } },
         null,
     ]) {
         expect(() => checkedPickers('gadgets', wrong, schemas)).toThrow()
