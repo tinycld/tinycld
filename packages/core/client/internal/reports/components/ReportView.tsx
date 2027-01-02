@@ -10,6 +10,7 @@ import { shownRunKey, type TableLayout, useTableLayout } from '../hooks/use-tabl
 import { layoutNoticeOf } from '../lib/notices'
 import { TOO_LARGE_TO_RUN } from '../lib/run-client'
 import { REPORT_TAP_TARGET } from '../lib/tap-target'
+import { ReportEmailDialog } from './export/ReportEmailDialog'
 import { exportToolbarItem } from './export/ReportExportMenu'
 import { MessageBody } from './MessageBody'
 import { ReportControls } from './ReportControls'
@@ -263,6 +264,15 @@ function ReportTop({
     )
 }
 
+function EmailDialog({ model }: { model: ReportViewModel }) {
+    if (!model.export) return null
+    // A report with no period names none in the subject and the message.
+    const periodWords = model.periodWords ?? ''
+    return (
+        <ReportEmailDialog model={model.export} heading={model.heading} periodWords={periodWords} />
+    )
+}
+
 // While the side covers the report as a page, the report under it leaves the
 // accessibility tree and, on web, the tab order (`inert`, which react-native-web
 // passes to the DOM). Props only, so the report neither remounts nor reruns (R14).
@@ -323,6 +333,7 @@ export function ReportView({
             </View>
             <DocumentTitle title={model.title} pkg="Reports" />
             <ReportCustomizePanel model={model} />
+            <EmailDialog model={model} />
             {side}
         </View>
     )

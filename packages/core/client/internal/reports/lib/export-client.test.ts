@@ -232,7 +232,7 @@ describe('the email routes', () => {
             recipients: 1,
         })
         const [request] = server.requests
-        expect(request).toMatchObject({ path: '/api/core/reports/email', repeatable: false })
+        expect(request).toMatchObject({ path: '/api/zoo/reports/email', repeatable: false })
         const { source: _source, ...sent } = REQUEST
         expect(request?.body).toEqual({ ...sent, format: 'csv', ...EMAIL })
     })

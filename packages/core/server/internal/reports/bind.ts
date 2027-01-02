@@ -3,7 +3,7 @@ import type { RouteContext } from 'ferrobase:server'
 /** The package's own objects of `ferrobase:server`. */
 export type ReportServer = Pick<typeof import('ferrobase:server'), 'routes'>
 
-export type ReportRoute = 'run' | 'param-options' | 'export'
+export type ReportRoute = 'run' | 'param-options' | 'export' | 'email'
 type Handler = (request: Request, ctx: RouteContext) => Promise<Response>
 
 // The entry of a package reaches this file, so it cannot import code of core that needs `ferrobase:server`. The entry of core
@@ -18,7 +18,7 @@ export const provideReportHandler = (name: ReportRoute, handler: Handler) =>
 // address from another one, and makes no address two times.
 const bound = new WeakSet<ReportServer['routes']>()
 
-const ROUTES: readonly ReportRoute[] = ['run', 'param-options', 'export']
+const ROUTES: readonly ReportRoute[] = ['run', 'param-options', 'export', 'email']
 
 /**
  * Makes the addresses `/api/<package>/reports/…` of a package. Only a route of the package can read its collections, so
@@ -37,7 +37,7 @@ export function bindReportRoutes({ routes }: ReportServer): void {
                 return handler(request, ctx)
             },
             // A large file and a slow client need more time than the 10 s of another call
-            { stream: name === 'export' }
+            { stream: name === 'export' || name === 'email' }
         )
     }
 }

@@ -120,7 +120,8 @@ export function columnTitle({ column, isCurrency }: SheetColumn, format: NumberF
  */
 export function rowView(sheet: ExportSheet) {
     const groupOnly = sheet.columns.filter(column => column.groupOnly).map(column => column.id)
-    const isFolded = foldedSections()
+    // Only a layout has computed rows. Without one, no name of a closed group is kept: a file can have many of them
+    const isFolded = sheet.subtotals.layout?.length ? foldedSections() : () => false
     return {
         keeps: (row: ResultRow) => sheet.hasRows && !isFolded(row),
         value: (row: ResultRow, column: ResultColumn): CellValue | undefined =>
