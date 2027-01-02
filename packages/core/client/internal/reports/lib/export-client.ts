@@ -168,9 +168,10 @@ export async function sendReportEmail(
     format: ExportFormat,
     email: ReportEmail
 ): Promise<{ sent: boolean; recipients: number }> {
-    const { source: _source, ...sent } = request
+    // Only a route of the package of the source can read its collections
+    const { source, ...sent } = request
     const response = await serverFetch(
-        '/api/core/reports/email',
+        `/api/${packageOfSource(source)}/reports/email`,
         post({ ...sent, format, ...email })
     )
     if (!response.ok) {

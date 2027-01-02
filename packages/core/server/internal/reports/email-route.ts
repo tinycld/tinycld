@@ -128,7 +128,8 @@ function refusedSend(error: unknown): unknown {
         return new RouteRefused(429, 'rate_limited', text)
     }
     if (code === 'mail_failed') {
-        const text = 'The mail server did not confirm this email, so it is not known if it was sent.'
+        const text =
+            'The mail server did not confirm this email, so it is not known if it was sent.'
         return new RouteRefused(502, code, text)
     }
     return new RouteRefused(502, 'not_sent', NOT_SENT)
@@ -174,7 +175,7 @@ async function send(request: Request, ctx: RouteContext): Promise<Response> {
     }
     // After the checks of the form, so a refused form does not count
     const rule = { name: 'reports.email', limit: MOST_SENDS, windowMs: HOUR_MS }
-    if (!(await allowRequest({ db: ctx.db, kv }, rule, userId))) {
+    if (!(await allowRequest({ db: ctx.admin.db, kv }, rule, userId))) {
         const text = `You have sent ${MOST_SENDS} report emails in the last hour. Try again later.`
         throw new RouteRefused(429, 'rate_limited', text)
     }
