@@ -297,33 +297,38 @@ test('a guest gets no report of another package that has the key of an open one'
     expect(await idsOf(people.full)).not.toContain(ids.cross)
 })
 
-test('an open live list of a member who becomes a guest keeps the shipped report only', async () => {
+/** The live aggregate of the hub on its tab "Published": the ids that it holds now. */
+function openPublished({ connection }: SignedInClient) {
+    const seen = new Set<string>()
+    const end = connection.aggregate(
+        REPORTS,
+        {
+            where: { eq: [{ field: 'published' }, { value: true }] },
+            groupBy: ['id'],
+            measures: [{ fn: 'max', field: 'title', as: 'title' }],
+        },
+        {
+            onSnapshot(groups) {
+                seen.clear()
+                for (const { key } of groups) seen.add(String(key[0]))
+            },
+            onChange(upserts, deletes) {
+                for (const { key } of upserts) seen.add(String(key[0]))
+                for (const key of deletes) seen.delete(String(key[0]))
+            },
+            onError(error) {
+                throw error
+            },
+        }
+    )
+    return { seen, end }
+}
+
+test('an open hub list of a member who becomes a guest keeps the shipped report only', async () => {
     const user = await world.clients.signIn('member')
     await setLevel(user, 'widgets', 'full')
-    const seen = new Set<string>()
-    const open = () =>
-        user.connection.subscribe(
-            REPORTS,
-            { where: null },
-            {
-                onSnapshot(found) {
-                    seen.clear()
-                    for (const row of found) seen.add(String(row.id))
-                },
-                onDelta(changed, deletes) {
-                    for (const row of changed) seen.add(String(row.id))
-                    for (const id of deletes) seen.delete(id)
-                },
-                onInsert: row => void seen.add(String(row.id)),
-                onUpdate: row => void seen.add(String(row.id)),
-                onDelete: id => void seen.delete(id),
-                onError(error) {
-                    throw error
-                },
-            }
-        )
+    const { seen, end } = openPublished(user)
     const shown = () => [ids.ofP, ids.published].map(id => seen.has(id))
-    const end = open()
     await expect.poll(shown, WAIT).toEqual([true, true])
     const answer = await world.owner.fetch(`/api/auth/admin/users/${user.id}`, {
         method: 'PATCH',
@@ -336,28 +341,8 @@ test('an open live list of a member who becomes a guest keeps the shipped report
     end()
 })
 
-test('an open live list loses the report when the level becomes none', async () => {
-    const seen = new Set<string>()
-    const end = people.full.connection.subscribe(
-        REPORTS,
-        { where: null },
-        {
-            onSnapshot(found) {
-                seen.clear()
-                for (const row of found) seen.add(String(row.id))
-            },
-            onDelta(changed, deletes) {
-                for (const row of changed) seen.add(String(row.id))
-                for (const id of deletes) seen.delete(id)
-            },
-            onInsert: row => void seen.add(String(row.id)),
-            onUpdate: row => void seen.add(String(row.id)),
-            onDelete: id => void seen.delete(id),
-            onError(error) {
-                throw error
-            },
-        }
-    )
+test('an open hub list loses the report when the level becomes none', async () => {
+    const { seen, end } = openPublished(people.full)
     await expect.poll(() => seen.has(ids.ofP), WAIT).toBe(true)
     const row = await levelRow(people.full)
     await update(world.owner, 'core/org_pkg_access', row, { access: 'none' })
