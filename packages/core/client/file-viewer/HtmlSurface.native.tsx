@@ -43,6 +43,8 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
             <View>
                 {/* Hidden from a screen reader while it is blank: the first prop is for iOS, the second for Android */}
                 <View
+                    // Else Android can flatten this view when these props change, and the web view gets a new parent
+                    collapsable={false}
                     accessibilityElementsHidden={isLoading}
                     importantForAccessibility={isLoading ? 'no-hide-descendants' : 'auto'}
                 >
@@ -52,7 +54,6 @@ export function HtmlSurface(props: HtmlSurfaceProps) {
                         source={source}
                         height={height}
                         isCut={isCut}
-                        isBlank={isLoading}
                         onMessage={onMessage}
                         onDrawn={onDrawn}
                         onLost={onLost}
@@ -69,8 +70,6 @@ interface DocumentViewProps
     extends Pick<ReturnType<typeof useHtmlSurface>, 'height' | 'isCut' | 'onMessage'> {
     name: string
     source: { html: string }
-    /** The loader is over the view, so the keys must not reach it. */
-    isBlank: boolean
     /** The document told its height. */
     onDrawn: () => void
     onLost: () => void
@@ -78,12 +77,11 @@ interface DocumentViewProps
 }
 
 function DocumentView(props: DocumentViewProps) {
-    const { name, source, height, isCut, isBlank, onMessage, onDrawn, onLost, onSilent } = props
+    const { name, source, height, isCut, onMessage, onDrawn, onLost, onSilent } = props
     const { onHeard, onLoadEnd } = useSilence(onSilent)
     return (
         <WebView<object>
             accessibilityLabel={name}
-            focusable={!isBlank}
             source={source}
             onMessage={({ nativeEvent: { url, data } }) => {
                 if (!isPageAddress(url) || !onMessage(parsed(data))) return

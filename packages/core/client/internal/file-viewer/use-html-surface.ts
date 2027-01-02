@@ -25,7 +25,8 @@ export interface HtmlSurfaceProps {
     /**
      * Called when the loader of the surface ends: with 'document' when the document shows, else with the state that shows
      * in its place. That is one call for each document and each "Try again", while its view stays. The system can stop a
-     * web view: then it is called with 'loading' when the loader comes back, and again with what comes next.
+     * web view: then it is called with 'loading' when the loader comes back, and again with what comes next. The loader
+     * of a new document and the one after "Try again" give no call.
      */
     onShown?: (state: HtmlSurfaceState) => void
 }

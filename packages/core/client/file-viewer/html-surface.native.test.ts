@@ -10,7 +10,6 @@ import { h } from '../../../../tests/element'
 interface WebViewProps {
     accessibilityLabel?: string
     source: { html: string }
-    focusable: boolean
     scrollEnabled: boolean
     nestedScrollEnabled: boolean
     style: { height: number }
@@ -411,13 +410,6 @@ it('tells each time that a stopped view takes the document away, and when it sho
     expect(onShown.mock.calls.slice(2)).toEqual([['document']])
     stop()
     expect(onShown.mock.calls.slice(3)).toEqual([['failed']])
-})
-
-it('keeps its view out of the reach of the user while it is blank', () => {
-    render(h(HtmlSurface, { html: '<p>x</p>', css: '' }))
-    expect(shown().focusable).toBe(false)
-    message({ type: 'height', height: 420 })
-    expect(shown().focusable).toBe(true)
 })
 
 it('tells that a document could not be shown', () => {
