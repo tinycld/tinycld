@@ -8,8 +8,9 @@ import {
     uploadBody,
     uploadTimeLimit,
 } from '@tinycld/core/client/internal/lib/upload-source'
+import { whileOpen } from '@tinycld/core/client/internal/lib/while-open'
 import type { Db } from '@tinycld/core/client/lib/data'
-import { isRecord, sessionEnded } from '@tinycld/core/client/lib/errors'
+import { isRecord } from '@tinycld/core/client/lib/errors'
 import { log } from '@tinycld/core/client/lib/logger'
 import {
     isUnreachedStatus,
@@ -96,36 +97,6 @@ export const filesOf = (db: Db): Files => ({
             withTimeLimit(forSmallRequest(signal), cut => signedUrl(db, id, cut))
         ),
 })
-
-/**
- * Runs `work` with a signal that aborts when the caller cancels, and also in the call that closes `db`. After that the
- * result is for nobody: it can be the URL of a file of the old user.
- */
-async function whileOpen<T>(
-    db: Db,
-    signal: AbortSignal | undefined,
-    work: (cut: AbortSignal) => Promise<T>
-): Promise<T> {
-    if (db.isClosed) throw sessionEnded()
-    const controller = new AbortController()
-    const cut = () => controller.abort()
-    if (signal?.aborted) cut()
-    signal?.addEventListener('abort', cut)
-    db.closed.addEventListener('abort', cut)
-    try {
-        const result = await work(controller.signal)
-        if (!db.isClosed) return result
-    } catch (error) {
-        if (db.isClosed) throw sessionEnded(error)
-        // Each step of `work` ends in its own way at an abort
-        if (signal?.aborted) throw signal.reason
-        throw error
-    } finally {
-        signal?.removeEventListener('abort', cut)
-        db.closed.removeEventListener('abort', cut)
-    }
-    throw sessionEnded()
-}
 
 /**
  * One for the app, not one for each `Db`: the memory is the one of the device, and the uploads of the user before still

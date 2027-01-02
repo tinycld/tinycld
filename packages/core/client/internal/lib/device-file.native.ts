@@ -1,8 +1,11 @@
 import { newId } from '@ferrobase/client'
+import type { LoadedFileNames } from '@tinycld/core/client/internal/file-viewer/preview-address'
 import { downloadToFile } from '@tinycld/core/client/internal/lib/download-to-file'
 import { codeOf, onDevice } from '@tinycld/core/client/internal/lib/on-device'
+import { uploadFileFromUri } from '@tinycld/core/client/internal/lib/upload-source'
 import { log } from '@tinycld/core/client/lib/logger'
 import { untilAborted, wait } from '@tinycld/core/client/lib/server-fetch'
+import type { UploadFile } from '@tinycld/core/client/lib/upload-file-types'
 import { createWorkQueue } from '@tinycld/core/shared/internal/lib/work-queue'
 import { One } from 'one'
 import { AppState } from 'react-native'
@@ -25,6 +28,29 @@ export const saveFromAddress = (
     signal: AbortSignal
 ): Promise<void> => handOver(name, signal, file => downloadToFile(address, file, signal))
 
+/** Loads a file to the disk for `use`, and deletes it when `use` ends or when a step fails. */
+export async function withLoadedFile<T>(
+    address: () => Promise<string>,
+    { name, diskName, type }: LoadedFileNames,
+    signal: AbortSignal,
+    use: (file: UploadFile) => Promise<T>
+): Promise<T> {
+    const directory = await onDevice(makeDirectory)
+    try {
+        const file = await onDevice(() => createFile(directory, diskName))
+        await downloadToFile(address, file, signal)
+        return await use(await onDevice(() => uploadFileFromUri(file.uri, name, type)))
+    } finally {
+        deleteDirectory(directory)
+    }
+}
+
+function createFile(directory: DiskDirectory, name: string): DiskFile {
+    const file = new One.FileSystem.File(directory, name)
+    file.create()
+    return file
+}
+
 async function handOver(
     name: string,
     signal: AbortSignal,
@@ -32,11 +58,7 @@ async function handOver(
 ): Promise<void> {
     const directory = await onDevice(makeDirectory)
     try {
-        const file = await onDevice(() => {
-            const made = new One.FileSystem.File(directory, name)
-            made.create()
-            return made
-        })
+        const file = await onDevice(() => createFile(directory, name))
         await write(file)
         await oneSheet(signal, () => share(file.uri, signal))
     } catch (error) {
