@@ -58,14 +58,14 @@ describe('a link of a PDF', () => {
     })
 
     test.each([
-        'tinycld://a/drive',
+        'tinycld://a/fruit',
         'javascript:alert(1)',
         'file:///etc/passwd',
         'data:text/html,x',
         'tel:+4712345678',
         'intent://x#Intent;end',
         '//example.org',
-        '/a/drive',
+        '/a/fruit',
         'example.org',
         '',
         // A part before "@" looks like the host, and is not
