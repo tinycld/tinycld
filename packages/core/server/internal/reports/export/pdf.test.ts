@@ -249,7 +249,9 @@ describe('the HTML of the PDF', () => {
             [row('c', 'computed', 'Inside', {}, { section: 'g' })],
         ]
         const notices = ['One.', 'Two.', 'One.'].map(message => ({ code: 'a', message }))
-        const html = htmlOf(feeding(), batches, {}, notices)
+        // Only a layout has computed rows
+        const sheet = feeding({ subtotals: { layout: [{}] } })
+        const html = htmlOf(sheet, batches, {}, notices)
         expect(html).not.toContain('Inside')
         expect(html).toContain('<p class="notice">One. Two.</p>')
     })

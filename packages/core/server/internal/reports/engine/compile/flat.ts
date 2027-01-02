@@ -105,6 +105,11 @@ export interface PageInput {
     readonly wholes?: Window['wholes']
     /** All rows go into a file: it has no next page, and its rows open nothing. */
     readonly isFile?: boolean
+    /**
+     * For a page of a file: it ends with the row whose texts go past this number of bytes, and has its sort values,
+     * where the next one starts. An answer of a statement is in the memory of a call as a whole.
+     */
+    readonly mostText?: number
 }
 
 /** The least and the greatest currency of the amounts whose totals do not tell them, in one row. */
@@ -307,7 +312,7 @@ function codeRanges(rows: ReportRows, cells: readonly CellPlan[]) {
 
 /** One page of the detail rows, and one row more when there is a next page. */
 export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
-    const { viewSort, limit, rows: read, isFile = false } = input
+    const { viewSort, limit, rows: read, isFile = false, mostText } = input
     const { columns, spec, groups } = rows.plan
     const select = new Select()
     select.add(ROW_ID, sql`${rows.rows.id([])}`)
@@ -340,7 +345,9 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
     const shown = new Select()
     // Only a cursor reads the sort values, and the place of its group tells the group of a row
     const unread = new Set(
-        isFile ? [...keys.map(({ name }) => name), ...groups.map((_, i) => keyName(i))] : []
+        isFile && mostText === undefined
+            ? [...keys.map(({ name }) => name), ...groups.map((_, i) => keyName(i))]
+            : []
     )
     unread.delete(ROW_ID)
     for (const name of [...select.names, ...(leaves ? [LEAF] : [])]) {
@@ -359,6 +366,7 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
     const ranges = isFile ? codeRanges(rows, cells) : undefined
     const { sources, steps, from, where } = rows.finish()
     const all = [...(leaves ? [leaves] : []), ...steps]
+    const found = sql`SELECT ${shown.list} FROM ${from} WHERE ${where}`
     return {
         codes: ranges && {
             columns: ranges.columns,
@@ -375,10 +383,25 @@ export function compilePage(rows: ReportRows, input: PageInput): PagePlan {
         isLabelRunning: labelValue?.isRunning === true,
         statement: statement(
             sources,
-            sql`SELECT ${shown.list} FROM ${from} WHERE ${where} ORDER BY ${order}`,
+            mostText === undefined
+                ? sql`${found} ORDER BY ${order}`
+                : cutByText(found, shown.names, order, mostText),
             all
         ),
     }
+}
+
+/** The rows of `found` in their order, up to the one whose texts go past `most` bytes. */
+function cutByText(
+    found: Expression,
+    names: readonly string[],
+    order: Expression,
+    most: number
+): Expression {
+    const bytes = names.map(name => sql`coalesce(length(CAST(${alias(name)} AS BLOB)), 0)`)
+    const sized = sql`SELECT *, ${sql.join(bytes, ' + ')} AS rowsize FROM (${found})`
+    const summed = sql`SELECT *, sum(rowsize) OVER (ORDER BY ${order} ROWS UNBOUNDED PRECEDING) - rowsize AS rowsbefore FROM (${sized})`
+    return sql`SELECT * FROM (${summed}) WHERE rowsbefore < ${most} ORDER BY ${order}`
 }
 
 /** Adds the marks to the rows of a statement. */

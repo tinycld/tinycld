@@ -188,6 +188,19 @@ An Excel or CSV file has each row with each group open. A money column with more
 
 Each file has your sort order, no column that you hid, and only the rows that you can see. **Settings → Audit log** records each download.
 
+## Email a report
+
+1. Open a saved report.
+2. Select **Export**, then **Email report…**.
+3. Type the addresses in **To** and **Cc**. Change the subject and the message, and choose the format of the file.
+4. Select **Send**, or press ⌘↵.
+
+The file is the one that a download gives you: only the rows that you can see, at the time you send it. The mail comes from the mail address of the server, with your name, and replies go to you. Each person who gets it can read the whole file, also a person with no account.
+
+If the mail server refuses some of the addresses, a message names them. The other addresses get the mail.
+
+**Email report…** is not available when the server has no email set up. **Settings → Audit log** records each email with its addresses.
+
 ## Share and publish
 
 A share gives the design of a report, not data. Each person sees only the data that they can access.
@@ -238,9 +251,16 @@ Some reports come with an app. You cannot delete such a report while it can run.
 | Description | 2,000 characters |
 | Size of a definition | 128 KiB, and 10,000 names and values |
 | Shares of one report | 200 |
-| Rows in a CSV or Excel file | 50,000 |
+| Rows in a CSV file | No limit |
+| Rows in an Excel file | 1,000,000, the size of an Excel sheet |
 | Rows in a PDF | 10,000, and fewer with more than 4 columns or with long texts |
-| Time to make a file | 60 seconds |
+| Time until a file starts to come | 60 seconds |
+| Time until a file is complete | 2 minutes |
+| Addresses of one report email, To and Cc | 10 |
+| Report emails of one person | 20 in one hour |
+| Attached file | 10 MB, and less when the server takes less |
+
+A very large export needs a connection that can get the whole file in 2 minutes.
 
 A statement with computed rows that read many earlier rows can show "the layout's computed rows are too large; reference fewer earlier rows". One with too many columns can show "the computed rows of the layout have too many cells; use fewer rows or columns".
 

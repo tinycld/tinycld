@@ -101,7 +101,7 @@ async function serve({ dir, binary, build }: LedgerApp, data: string) {
         child.kill('SIGTERM')
         await closed
     }
-    return { url, logEnd, stop }
+    return { url, pid: child.pid, logEnd, stop }
 }
 
 interface SavedReport {
@@ -170,6 +170,15 @@ export async function startLedger(
         return { status: answer.status, bytes, text: new TextDecoder().decode(bytes), ms }
     }
     return {
+        pid: server.pid,
+        /** The export with its body unread, for a file that is too long to hold and for a client that goes away. */
+        download: (body: object, signal?: AbortSignal) =>
+            fetch(`${server.url}/api/zoo/reports/export`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(body),
+                signal,
+            }),
         run: (body: object) => call('run', body),
         /** The `text` of an Excel file is the XML of its sheet. */
         exported: async (body: { readonly format: string; readonly [name: string]: unknown }) => {

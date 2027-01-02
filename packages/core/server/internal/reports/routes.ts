@@ -37,6 +37,12 @@ provideReportHandler('param-options', (request, ctx) => {
     return answered('param-options', load, request, ctx)
 })
 
+provideReportHandler('email', (request, ctx) => {
+    const load = async () =>
+        (await import('@tinycld/core/server/internal/reports/email-route')).emailRoute
+    return answered('email', load, request, ctx)
+})
+
 provideReportHandler('export', (request, ctx) => {
     const load = async () =>
         (await import('@tinycld/core/server/internal/reports/export-route')).exportRoute

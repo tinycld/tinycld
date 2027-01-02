@@ -22,6 +22,8 @@ const gizmoFields = {
     shared: bool({ default: false }),
     // The classifier chooses it
     label: text(),
+    // Another gizmo: a rule picks it by its title
+    twin: relation('gizmos', { onDelete: 'setNull' }),
 }
 
 type Gizmo = RowProxy<typeof gizmoFields>
@@ -33,7 +35,9 @@ const mayWrite = (row: Gizmo) => and(notGuest(), isMine(row))
 export default defineSchema({
     gizmos: collection({
         fields: gizmoFields,
-        indexes: [{ fields: ['owner'] }, { fields: ['watcher'] }],
+        indexes: [{ fields: ['owner'] }, { fields: ['watcher'] }, { fields: ['twin'] }],
+        // The picker of a rule searches the titles on the server
+        search: { fields: ['title'] },
         rules: {
             read: row =>
                 and(notGuest(), or(isMine(row), eq(row.watcher, user.id), eq(row.shared, true))),

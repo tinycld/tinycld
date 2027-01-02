@@ -63,6 +63,7 @@ Ferrobase refuses a SQLite keyword as the name of a collection or a field. This 
 | `action`, `trigger`, `update`, `values`, `row`, `rows`, `groups` | A name that tells what it is |
 
 - A name has lower-case letters, digits and `_`, and starts with a letter.
+- `drains` is not a name of a package: Ferrobase reserves it.
 - Change the name in the schema, the queries, the forms, the seed and the specs in one PR.
 
 ## Schema
@@ -133,6 +134,7 @@ export default defineSchema({ orders, order_lines, photos })
 ```
 
 - An order line has no `update` and no `delete` rule, and a photo has no `delete` rule. No client can do what has no rule. Add the rules that your screen needs. The delete of an order also deletes its lines.
+- **The delete of a row that many rows name** changes all of them in one transaction, which may have 256 MiB of changes (`write_too_large`). A relation with `onDelete: 'setNull'` can have `drain: true`: the server then empties the field in parts of `writes.drainChunkRows` rows (1,000 by default), and the row goes with the last part. A drain is not one transaction, and the client gets success when the server accepts the delete. A step that fails drops the delete: the row stays, and only the log says so (`drain_failed`). Put an index on the field. A delete of a user never drains.
 - `due` is a day with no time, so it is a `text` field. `sent_at` is a moment, so it is a `date` field.
 - Then generate the migration and the types: see "Schema and rules" in `CLAUDE.md`.
 
@@ -573,7 +575,7 @@ The `id` of the row and the `id` of `CoreSettingsScreen` must be equal: the scre
 
 A slot is a place where other packages add client modules: a part of a sidebar, a setup step, a search adapter. The package that owns the place declares the slot. The others give entries to it, and the code of the owner names no package. A slot is in the manifest, so an entry needs no code that registers it at the start.
 
-**Use a slot of core.** Core has `core.contactSuggestions` (see "Address lookup and contact suggestions"), `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.packageKey` (see "The key of a package"), `core.previews` (see "File field"), `core.search` (see "Search"), `core.mailSenders`, `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
+**Use a slot of core.** Core has `core.contactSuggestions` (see "Address lookup and contact suggestions"), `core.eventSources` (see "Event source" in "Registry registration"), `core.issueAddress` (see "Help topic"), `core.notificationTypes` and `core.notifyEvents` (see "Notification of the server"), `core.packageKey` (see "The key of a package"), `core.previews` (see "File field"), `core.recordPickers` (see "A record that a rule names" in "Registry registration"), `core.search` (see "Search"), `core.mailSenders`, `core.setupSteps` and `core.setupTeam` (see "Setup step"), `core.terms` (see "The terms of a package" in "Registry registration"), `core.formHosts` (see "Form hosts" in "Registry registration"), `core.memberDrawer`, `core.groupDrawer` and `core.groupMemberRemoval` (see "What the old slot had") and six more, one for each place in a sidebar. `SidebarSlot` draws the entries of the six:
 
 | Old | New |
 |---|---|
@@ -1553,7 +1555,7 @@ A key must name the work exactly, or a run again skips other work with no error.
 - When the `actor` of an `auditEvent` does not exist, the entry has no actor, and its `actor_name` is an empty text. The screen shows "Unknown person". With `actor: null` the name is null too, and the screen shows "System".
 - The screen (**Settings**, **Audit log**) shows the address of a collection and a verb in plain words: `widgets/parts` as "Widgets: parts", `backup.created` as "Backup created". So choose names that a person can read. When the words of an address are not clear, give `typeName`: `auditCollection({ hooks }, 'widgets/part_uses', { typeName: 'Use of a part' })`. The filters have each verb and type that is in the log (`core.auditFacets`), and need no list.
 - **A record of two ids has no name of its own.** Give `labelRecords`, which gets all records of one write and reads the names of the users and the groups with `findNamed`. The example is `group_members` in `packages/core/server/internal/org/audit.ts`. Read each collection one time for all records, and never one time for each record. Each manager reads the label, and it stays as it was at the time of the write.
-- The field `via` is `api_token`, `impersonation` or `package` when the user did not act in a session of their own, and `rule` for a write of a rule action. The screen says it. It is null for each other entry. `auditEvent` requires it: a route gives `viaOf(ctx.session)`, a hook `viaOf(user?.session ?? null)`, and a job takes it from its payload, because a job has no session. `null` is for an event that no session started.
+- The field `via` is `api_token`, `impersonation` or `package` when the user did not act in a session of their own, and `rule` for a write of a rule action. The screen says it. It is null for each other entry. `auditEvent` requires it: a route gives `viaOf(ctx.session)`, a hook `viaOf(user?.session ?? null)`, and a job takes it from its payload, because a job has no session. `null` is for an event that no session started. A package gives `via: 'rule'` only when its own code writes the entry of a rule action, with the rule id in `metadata.rule`.
 - **A write with an app password has no `via`.** That is Basic auth, as DAV and mail use it. Its session has the kind `server`, which does not say how the person signed in (`crates/ferrobase-auth/src/basic.rs`). So the entry looks like a change that the person made in the app. The first package with DAV or mail must look at this case.
 - **A write of many records.** Write at most 200 records of a collection with a log in one write. All `beforeCommit` hooks of the collection share the 100 ms, also those of your package. The log alone uses this much CPU time for a write of `core/labels`: 45 to 50 ms for 500 inserts, 55 to 60 ms for 500 updates, 90 to 100 ms for 1,000 inserts, and 100 to 110 ms for 1,000 updates. So a write of 1,000 updates can get `hook_timeout`, and 1,000 inserts are at the limit. These are the smallest limits at which 5 of 5 writes passed (measured on 2026-12-24 at `6fcd7676`, Apple Silicon, 14 cores, load 8 to 13, while another lane had the other slot for heavy runs). It is not measured on a slow server. A write of 200 records uses 30 ms or less, which leaves time for a slower server and for your hooks. That is measured in the same way (load 23 to 26) for inserts of `core/labels` and `core/org_pkg_access`, and for inserts and deletes of `group_members` in 200 groups, whose labels read the names. All records were of one person: the names of 200 persons need one more read. See "Limits" for what happens above the limit.
 - Rows that a cascade deletes count too. For a parent that can have more than 200, delete the children first, in parts. The example is `packages/core/server/internal/org/delete-group.ts`: before the first part, it makes the whole delete and takes it back, so that a refusal loses no child.
@@ -2089,7 +2091,7 @@ th { border-bottom: 1px solid #0d9488; text-align: left; }
 - **Text in each script works.** A PDF has a part of each font that it uses: 0.2 MB for Latin letters, 2 MB for Korean, and 6 MB for Japanese or Chinese. The bytes count in the memory of the call, and a PDF of about 8 MB ends it (G140). `convert.file` with `store` puts the file in the storage, and then its bytes do not count.
 - **Bound a long document.** The converter has 1,024 MiB of address space on Linux and no limit on a Mac, so a test on a Mac does not show the end of it. It needs about 12 KiB for each cell of a table, and up to 300 bytes for each byte of a long text. A report of core has at most 50,000 cells. Above the memory, the call throws `convert_failed`.
 - **Do it in a route, a job or an `after` hook,** and not in a transaction: the server makes two files at one time, and a third call waits. An invoice of three pages takes about 40 ms.
-- **A person who runs an own server sets the wait for a converter to 10,000 ms** (G222): the flag `--convert-wait-ms 10000`, the environment value `FERROBASE_CONVERT_WAIT_MS=10000`, or `waitMs = 10000` below `[convert]` in `<data>/ferrobase.toml`. The default of 30 s is also the limit of one call. So with each converter busy, a user gets the error 500 in place of "busy", and a job loses an attempt.
+- **With each converter busy, a call throws `server_busy`.** It waits at most `convert.waitMs` (10,000 ms by default), and never longer than the rest of the time of the call less 1 s. So nobody who runs a server sets `--convert-wait-ms` for this. A route then answers 503. In a job, catch `server_busy`: an error that the job does not catch counts as a failed attempt.
 
 The report of core is a complete example, with its style and its tests: `packages/core/server/internal/reports/export/pdf.ts`.
 
@@ -2836,6 +2838,35 @@ provideAutomation('widgets', definitions, {
 - **The params of an action** are texts, and only the declared ones. A placeholder gets the value of the field, or an empty text when the rule does not see the field or the run has no record. The old code left the placeholder in the text when there was no record. A date is `2026-08-11`, or an ISO time when it has a time. A param with `markdown: true` escapes each value, but not a field that the trigger declares with `markdown: true`. A param with `secret` or of a relation has no placeholders. A `recipient` param is one text: a value with a comma does not make a list, so the action must check that it is one address.
 - **A relation in a text or in `row` is the name of its record,** and only when the owner of the rule can read it. Else it is an empty text, or null in `row`. The old code gave the id. The name comes from `recordLabels.<address>` of the package that has the collection: `'widgets/orders': order => String(order.title ?? '')`. The function gets the record as the owner of the rule sees it, and a `db` with the rules of this user. A key can be absent: the record has no key for a field that this user may not see. An empty field is null. Without it, the name is the first of `name`, `title`, `label`, `subject`, `display_name`, `email` and `username` that has a text, else the id.
 - **A record that a param names** must exist, the owner of the rule must be able to read it, it must agree with `relationMatch`, and `mayUseRecord` must permit it. The user gets one text for each refusal, also when `mayUseRecord` throws: another text would tell that a record exists.
+- **The save of a rule asks too.** A value that the save adds or changes, in a param or in a condition on a relation, must be a record that the person who saves can read, and it must agree with `relationMatch`. Else the save is refused with `record_unavailable` at that input. Core does this in a `beforeCommit` hook of the `hooks` of your package, so you write nothing. The save does not call `mayUseRecord`: its `db` can be the imported one, which has no authority in a hook. A save with no user, such as a seed, is not checked.
+- **A condition on a relation can limit the records** as a param does: a field of a trigger can have `relationMatch`, such as `{ key: 'shelf', label: 'Shelf', relationMatch: { closed: false } }`. It limits the picker and the save. It does not change which records start the rule.
+- **The rule builder shows the name of a record** when your package gives a picker for its collection. Else the person types the id. The picker is client data in the slot `core.recordPickers`:
+
+    ```ts
+    // manifest.ts
+    client: { slots: { 'core.recordPickers': 'client/record-pickers' } },
+
+    // client/record-pickers.ts
+    import type { RecordPickers } from '@tinycld/core/client/lib/automation/record-pickers'
+
+    const pickers: RecordPickers = {
+        'widgets/orders': {
+            // The field of the order in the list. Give it an index
+            orderBy: 'title',
+            name: ({ title }) => String(title ?? ''),
+            // The typed text searches on the server. `orders` of `schema.ts` has `search: { fields: ['title'] }`
+            search: 'title',
+            // Optional: a second line for records with one name. `within` names a field with the id of another order
+            within: 'part_of',
+            detail: (_order, whole) => String(whole?.title ?? ''),
+            // Optional: false leaves a record out of the list
+            offers: ({ closed }) => closed !== true,
+        },
+    }
+    export default pickers
+    ```
+
+    The list and the name have the read rules of the person who looks. A record that this person cannot read, or that is gone, shows as "Unknown record". `relationMatch` is part of the query, so do not repeat it in `offers`. The menu shows 50 records, and says "Type more to get fewer" when there are more. With `search`, a text of 2 or more characters finds each record: whole words, and the start of the last one. Without `search`, it looks only at the names of the first 1,000, so give `search` for each collection that can grow. `recordLabels` is another thing: the name of a record in a text of an action, on the server.
 - **A record action** writes with the rules of the owner. The record and the result of the step are one transaction, so the action writes one time. The text of a param becomes the type of the field that `set` names. An empty value gives the default of the field in a create, and null in an update. A create that meets a unique index is `skipped`, so it is no failure and does not help to turn the rule off. An update that meets one is an error, and so is a delete that a relation with `onDelete: 'restrict'` stops. A native action gets the code `conflict` for all three, and calls `skip` itself when the record is as the rule wants it. When the server cannot write, such as for a full disk, the job runs again.
 - **`files()`** calls the function `files.<address>` with the record as it is now. It gives no files when the record is gone, or when the owner of a personal rule may not see it now. For a personal rule, the function gets the record as the owner of the rule sees it: a field that this user may not see has no key. For a rule of the organization it gets all the fields. Its `db` has full authority. So when it reads other records, it must give only the files that the user `ownerId` may see. `ownerId` is null for a rule of the organization.
 - **`db` of the context of an action only reads. Each write goes through `write`,** which gives a `tx` with `get`, `find`, `create`, `update` and `delete`. The write of an action starts other rules, but not the rule of the action. A chain of rules ends at depth 3. A record that a hook of your package writes after that write has no mark: it starts rules at depth 0, also the rule of the action. So do not let such a hook write a record that can start the same rule.
@@ -5695,7 +5726,7 @@ It changes each `import`, `export … from`, `import()`, `require()`, type impor
 | `NavigationThemeProvider` | It needs the prop `resolved` |
 | `SidebarSlot` | The same component with the prop `name`: see "Client slot" |
 | `FileField` | Not an import. `FormRenderer` draws it for a file field: see "Files of a record with a form" |
-| `RelationRecordPicker` | Internal to core. It shows labels and members. For the records of a package it shows an input for the id, until core has a slot in which a package names its records (G32) |
+| `RelationRecordPicker` | Internal to core. It shows labels, members, and the records of a package that gives the slot `core.recordPickers`: see "A record that a rule names" in "Registry registration" |
 
 **Pictures**
 

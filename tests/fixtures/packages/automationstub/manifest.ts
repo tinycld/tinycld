@@ -14,6 +14,7 @@ export default defineManifest({
             { id: 'account-taxonomy', label: 'Gizmo labels', component: 'settings/taxonomy' },
             { id: 'shelves', label: 'Gizmo shelves', component: 'settings/shelves' },
         ],
+        slots: { 'core.recordPickers': 'client/record-pickers' },
     },
     secrets: { probe: { description: 'The secret of the webhook source `probe`' } },
 })
