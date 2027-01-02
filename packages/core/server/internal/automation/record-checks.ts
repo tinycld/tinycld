@@ -71,9 +71,7 @@ function namedInConditions({ pkg, definitions, parts }: Entry, rule: Rule, old: 
         groupsOf(given).flatMap(({ conditions }) => conditions)
     const pairOf = ({ field, value }: { field: string; value?: unknown }) => `${field}\n${value}`
     // Another trigger has other fields, so no value is a kept one
-    const kept = new Set(
-        old?.trigger_ref === rule.trigger_ref ? conditionsOf(old).map(pairOf) : []
-    )
+    const kept = new Set(old?.trigger_ref === rule.trigger_ref ? conditionsOf(old).map(pairOf) : [])
     return groupsOf(rule).flatMap(({ conditions }, group) =>
         conditions.flatMap((condition, index): Named[] => {
             const relation = relations.get(condition.field)

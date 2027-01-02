@@ -8,9 +8,7 @@ import type { RelationMatch } from '@tinycld/core/shared/lib/automation/types'
 
 // TypeScript cannot see the fields of a collection whose name is data
 function useRows(target: string) {
-    return useCollectionByName(target) as unknown as
-        | Collection<PickerRecord, string>
-        | undefined
+    return useCollectionByName(target) as unknown as Collection<PickerRecord, string> | undefined
 }
 
 // The answer of the server has at most 1,000 rows in an order

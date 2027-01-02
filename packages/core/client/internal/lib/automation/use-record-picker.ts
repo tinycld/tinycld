@@ -1,6 +1,6 @@
+import { slot } from 'ferrobase:packages'
 import { useCollectionByName } from '@ferrobase/client/react'
 import { useQuery } from '@tanstack/react-query'
-import { slot } from 'ferrobase:packages'
 import {
     CORE_PICKERS,
     checkedPickers,

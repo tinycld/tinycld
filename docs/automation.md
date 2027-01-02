@@ -170,6 +170,18 @@ do not change an `id` after a release: the rules that use it stop.
 The types and their comments are in
 `packages/core/shared/lib/automation/types.ts`.
 
+## A record that a rule names
+
+A param of the type `relation`, and a condition on a relation, hold the id of a
+record. Core checks it at the save, with the access of the person who saves, and
+at each run, with the access of the owner of the rule. `relationMatch` of a param
+or of a field limits the records.
+
+To show names in place of ids in the rule builder, give a picker for the
+collection in the client slot `core.recordPickers`. The form is in
+`packages/core/client/lib/automation/record-pickers.ts`. The example is
+`tests/fixtures/packages/automationstub/client/record-pickers.ts`.
+
 ## The parts of `provideAutomation`
 
 | Part | Use |

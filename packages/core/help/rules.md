@@ -32,6 +32,8 @@ If you pick another trigger, the conditions and the actions go away, because the
 
 **A schedule is in UTC,** not in your local time.
 
+**A record in a condition or an action,** such as a label or a person: open the list, type a part of its name, and choose it. Where an app has no list for its records, you type the id of the record. You can only save a record that you can see. **Unknown record** means that the record is gone, that you cannot see it, or that you cannot use its app now. The rule keeps it: choose another one, or leave it.
+
 **How large a rule can be.** A rule has at most:
 
 - 100 actions.

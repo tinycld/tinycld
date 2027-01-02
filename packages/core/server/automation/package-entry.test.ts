@@ -24,7 +24,10 @@ import {
 import { addPage, makeFixtureApp, type ScratchApp } from '@tinycld/core/server/internal/scratch-app'
 import { startWithLog } from '@tinycld/core/server/internal/server-log'
 import { settleJobs, startWithJobs } from '@tinycld/core/server/internal/test-server'
-import type { CatalogResponse, DryRunResponse } from '@tinycld/core/shared/internal/lib/automation/api'
+import type {
+    CatalogResponse,
+    DryRunResponse,
+} from '@tinycld/core/shared/internal/lib/automation/api'
 import {
     afterAll,
     afterEach,
@@ -610,7 +613,8 @@ describe('a record that a rule names', () => {
         other = await clients.signIn('member')
     })
 
-    const follow = (gizmo: string, uid = 'a') => action('automationstub:follow-gizmo', { gizmo }, uid)
+    const follow = (gizmo: string, uid = 'a') =>
+        action('automationstub:follow-gizmo', { gizmo }, uid)
     const withTwin = (value: string, op = 'is') => ({
         match: 'all',
         groups: [{ match: 'all', conditions: [{ field: 'twin', op, value }] }],
