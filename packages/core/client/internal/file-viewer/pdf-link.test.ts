@@ -47,6 +47,8 @@ describe('a link of a PDF', () => {
         ['mailto:ada@example.org?body=x', 'mailto:ada@example.org'],
         // A new line can start another header
         ['mailto:ada@example.org?subject=a%0d%0aBcc:eve@evil.example', 'mailto:ada@example.org'],
+        // A mail app that decodes before it splits the fields would read one more of them
+        ['mailto:ada@example.org?subject=a%26bcc=eve@evil.example', 'mailto:ada@example.org'],
     ])('%s writes a mail as %s', (given, url) => {
         expect(pdfLinkOf(given)).toEqual({ url, kind: 'mail', to: 'ada@example.org' })
     })
@@ -81,6 +83,10 @@ describe('a link of a PDF', () => {
         'https://example.org/\uD800',
         ' https://example.org',
         'https://',
+        'https://.',
+        'https://../a',
+        'https://...:8080',
+        'mailto:ada@..',
         'mailto:',
         'mailto:?to=ada@example.org',
         'mailto:a%40b@example.org',
