@@ -300,6 +300,14 @@ export const steps = [
     ['playwright test --list', listSpecs],
     ['layout of core', () => run(process.execPath, ['scripts/core-layout.mjs'])],
     [
+        'package level of the read rules',
+        () =>
+            run(process.execPath, [
+                'scripts/package-level.mjs',
+                ...(only === undefined ? [] : [only]),
+            ]),
+    ],
+    [
         'browser code in the native app',
         () =>
             run(process.execPath, [
