@@ -25,7 +25,8 @@ afterEach(() => {
 
 function target() {
     const focus = vi.fn()
-    return { focus, el: { focus } as unknown as HostInstance }
+    const node = { focus, isConnected: true }
+    return { focus, node, el: node as unknown as HostInstance }
 }
 
 describe('moveFocus', () => {
@@ -63,6 +64,19 @@ describe('moveFocus', () => {
         layer.unmount()
         vi.advanceTimersToNextFrame()
         expect(send).toHaveBeenCalledWith(el, 'focus')
+    })
+
+    // React Native logs an error for an event to a view that is gone, as after a change of page with a sign-out
+    it.each([
+        'ios',
+        'android',
+    ])('sends no event to a target that left before the frame on %s', os => {
+        native.Platform.OS = os
+        const { node, el } = target()
+        moveFocus(el)
+        node.isConnected = false
+        vi.advanceTimersToNextFrame()
+        expect(send).not.toHaveBeenCalled()
     })
 
     // The view of a new target is not there yet: React Native mounts it at the end of this task

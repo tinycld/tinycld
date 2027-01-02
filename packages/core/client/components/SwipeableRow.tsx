@@ -72,7 +72,8 @@ const TONES = {
  *
  * So a row that was touched mounts its swipe again for another record: it is closed from its first frame, and no gesture
  * or animation of the record before goes on. Only a touch can start a swipe, so a row with no touch keeps its swipe.
- * The touch, not the start of the drag: that reaches JavaScript late, when the row can already have another record.
+ * The touch, not the start of the drag, which reaches JavaScript later. The touch reaches it late too: a row that gets
+ * another record between the finger and the event keeps its swipe. No press of the record before acts even then.
  */
 function useRecordOfSwipe(rowId: string) {
     const [touchedId, setTouchedId] = useState<string | null>(null)
@@ -140,6 +141,11 @@ function NativeSwipeableRow({
         ctx?.register(swipeableRef)
         return () => ctx?.unregister(swipeableRef)
     }, [ctx])
+
+    // `enabled` only stops the gesture: without this, an open row stays open, as when a selection starts
+    useEffect(() => {
+        if (!enabled) swipeableRef.current?.close()
+    }, [enabled])
 
     const handleOpen = useCallback(() => {
         ctx?.closeOthers(swipeableRef)

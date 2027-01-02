@@ -23,7 +23,9 @@ vi.mock('react-native', () => native)
 const { announceForAccessibilityWithOptions: announce, sendAccessibilityEvent: send } =
     native.AccessibilityInfo
 
-const element = (name: string) => ({ current: { name } as unknown as ViewInstance })
+const element = (name: string) => ({
+    current: { name, isConnected: true } as unknown as ViewInstance,
+})
 const controls: RowControls = {
     handle: element('handle'),
     up: element('up'),

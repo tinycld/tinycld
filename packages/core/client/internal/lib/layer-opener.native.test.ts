@@ -42,8 +42,8 @@ afterEach(() => {
 })
 
 it('gives the cursor to the bell, and with no bell to the More tab', () => {
-    const bell = { name: 'bell' }
-    const more = { name: 'more' }
+    const bell = { name: 'bell', isConnected: true }
+    const more = { name: 'more', isConnected: true }
     mount(moreTab, more)
     focusNotificationOpener()
     mount(notificationBell, bell)
@@ -52,7 +52,7 @@ it('gives the cursor to the bell, and with no bell to the More tab', () => {
 })
 
 it('gives the cursor to the opener of the help one time, and not to one that is gone', () => {
-    const icon = { current: {} }
+    const icon = { current: { isConnected: true } }
     noteHelpOpener(icon as never)
     focusHelpOpener()
     focusHelpOpener()
@@ -63,7 +63,7 @@ it('gives the cursor to the opener of the help one time, and not to one that is 
 
 it('forgets an opener that got no cursor back when the help opens by another way', () => {
     // A path change closes the help with no restore, so the opener stays noted
-    noteHelpOpener({ current: {} } as never)
+    noteHelpOpener({ current: { isConnected: true } } as never)
     openHelp('core:getting-started')
     focusHelpOpener()
     expect(sent()).toEqual([])
