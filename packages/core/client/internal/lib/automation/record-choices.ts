@@ -92,6 +92,21 @@ export const MAX_CHOICES = 50
 /** The shortest text that the search of the server takes: one letter starts no word there. */
 export const MIN_SEARCHED = 2
 
+/**
+ * The second line of a record, or an empty text. `parents` are the records above that the person reads. `isReady` says
+ * that they are all there: before that, a record that is not held can still come, so the picker is not asked.
+ */
+export function detailOf(
+    { detail, within = '' }: RecordPicker,
+    record: PickerRecord,
+    parents: ReadonlyMap<string, PickerRecord>,
+    isReady: boolean
+): string {
+    const id = String(record[within] ?? '')
+    if (id !== '' && !parents.has(id) && !isReady) return ''
+    return detail?.(record, parents.get(id)) ?? ''
+}
+
 /** The choices whose name has each word of `term`, by name. */
 export function choicesOf(
     { name, offers = () => true }: RecordPicker,

@@ -1,6 +1,10 @@
 import { RecordRows } from '@tinycld/core/client/internal/components/rules/RecordRows'
 import { SelectButton } from '@tinycld/core/client/internal/components/rules/rule-parts'
-import { choicesOf, MAX_CHOICES } from '@tinycld/core/client/internal/lib/automation/record-choices'
+import {
+    choicesOf,
+    detailOf,
+    MAX_CHOICES,
+} from '@tinycld/core/client/internal/lib/automation/record-choices'
 import { useRecordPicker } from '@tinycld/core/client/internal/lib/automation/use-record-picker'
 import { useRecordSearch } from '@tinycld/core/client/internal/lib/automation/use-record-search'
 import {
@@ -136,7 +140,7 @@ function useChosenDetail(target: string, picker: RecordPicker, record: PickerRec
     const parentId = String(record?.[within] ?? '')
     const parents = useRecordsById(target, hasNamesake && parentId ? [parentId] : [])
     if (!hasNamesake || record === undefined) return ''
-    return detail?.(record, parents.get(parentId)) ?? ''
+    return detailOf(picker, record, parents.byId, parents.isReady)
 }
 
 function nameOfChosen(
@@ -170,7 +174,7 @@ function Choices({ target, picker, match, value, onChange, use, canBeEmpty = fal
     const rows = shown.map(({ id, name, record }) => ({
         id,
         name,
-        detail: picker.detail?.(record, parents.get(String(record[within]))) ?? '',
+        detail: detailOf(picker, record, parents.byId, parents.isReady),
     }))
     const hint = hintOf(records, term, found.length, search.isActive)
     return (

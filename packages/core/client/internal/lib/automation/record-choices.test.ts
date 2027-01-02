@@ -2,9 +2,29 @@ import {
     CORE_PICKERS,
     checkedPickers,
     choicesOf,
+    detailOf,
 } from '@tinycld/core/client/internal/lib/automation/record-choices'
 import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
 import { expect, test } from 'vitest'
+
+// A picker says something of a record that the person cannot read, so it must not be asked before that is known
+test('asks for the second line only when the record above is known', () => {
+    const picker: RecordPicker = {
+        orderBy: 'name',
+        name: ({ name }) => String(name),
+        within: 'parent',
+        detail: (_, parent) => (parent ? `In ${String(parent.name)}` : 'No parent to read'),
+    }
+    const child = { id: 'c', name: 'Child', parent: 'p' }
+    const parents = new Map([['p', { id: 'p', name: 'Top' }]])
+    expect(detailOf(picker, child, new Map(), false)).toBe('')
+    expect(detailOf(picker, child, new Map(), true)).toBe('No parent to read')
+    expect(detailOf(picker, child, parents, false)).toBe('In Top')
+    expect(detailOf(picker, { id: 't', name: 'T', parent: '' }, new Map(), false)).toBe(
+        'No parent to read'
+    )
+    expect(detailOf({ ...picker, detail: undefined }, child, parents, true)).toBe('')
+})
 
 const labels = [
     { id: 'l2', name: 'urgent work' },

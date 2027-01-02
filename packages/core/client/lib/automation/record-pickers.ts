@@ -23,7 +23,7 @@ export interface RecordPicker {
     within?: string
     /**
      * A second line in the list, for records with the same name. `within` is the record that the field `within` names,
-     * when this person can read it. An empty text is no line.
+     * when this person can read it. An empty text is no line. It is not called while that record can still load.
      */
     detail?: (record: PickerRecord, within: PickerRecord | undefined) => string
     /**
