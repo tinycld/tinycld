@@ -197,6 +197,13 @@ describe('a file of many groups', () => {
             }
         ))
 
+    // With no meal, the totals have the currencies of the sources
+    test('has its added groups when no row is in the report', () =>
+        withMeals('DELETE FROM zoo_meals', async () => {
+            const kept = await wholeFile(inputOf(filled))
+            expect(await wholeFile(inputOf(filled), undefined, 5)).toEqual(kept)
+        }))
+
     test('has long texts in its detail rows', () =>
         withMeals(`UPDATE zoo_meals SET note = note || hex(zeroblob(4000))`, async () => {
             const kept = await wholeFile(inputOf(journal))

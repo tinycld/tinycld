@@ -452,6 +452,8 @@ class Corpus {
         const file = await answerOf(read, async () => {
             const { told, result } = await wholeFile(read.input)
             expect(told).toEqual(toldBy(result))
+            // The same file when each report with groups takes them from their stream
+            expect(await wholeFile(read.input, undefined, 0)).toEqual({ told, result })
             return result
         })
         return { run, file }

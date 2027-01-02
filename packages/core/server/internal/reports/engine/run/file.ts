@@ -307,14 +307,16 @@ class FileRun {
     }
 
     /** The groups as a stream. Only a report with groups and detail rows has this form. */
-    async #openStream(isEmpty: boolean) {
+    async #openStream(isEmpty: boolean): Promise<OpenedStream> {
         const { facts, report } = this.started
         const input = { expansion: report.expansion, isEmpty }
         const plan = await withFacts(() => compileStream(report.rows(), input))
         // A group row has no long text, and with few rows in an answer the many groups take many turns with the server
         const answers = facts.stream<RawRow>(plan.statement, GROUP_ANSWER)
         const stream = new GroupStream(answers, plan.currencies.length, lengthOf)
-        return { plan, stream }
+        /** Reads the same statement one more time. */
+        const again = () => this.#openStream(isEmpty)
+        return { plan, stream, again }
     }
 
     /**
@@ -347,7 +349,8 @@ class FileRun {
         // Groups with long texts are kept packed, and are refused when they do not fit
         if (!isMany) await stream.drain(row => rows.push(row))
         for (const total of stream.totals) rows.push(total)
-        return { plan, rows, stream: isMany ? stream : undefined }
+        const streamed = isMany ? { open: stream, again: found.again } : undefined
+        return { plan, rows, streamed }
     }
 
     async #grouped() {
@@ -362,9 +365,9 @@ class FileRun {
             // With no row at all, the sources tell the currency of the total
             const filled =
                 found.rows.totals.length > 0 ? found : await this.#readLevels(pivot, true)
-            return { ...filled, stream: undefined }
+            return { ...filled, streamed: undefined }
         }
-        const { plan, rows, stream } = await read()
+        const { plan, rows, streamed } = await read()
         const { totals } = rows
         const { levels, currencies, isFilled } = plan
         const count = currencies.length
@@ -381,7 +384,7 @@ class FileRun {
             totals,
             assembly: new Assembly(shape, rows),
             /** Set for a report with many groups. */
-            streamed: stream && { open: stream, again: async () => this.#openStream(false) },
+            streamed,
             conditions: [...markedPlaces(plan.probes, totals), ...(layout?.conditions ?? [])],
             notices: pivotNotices(pivot),
             flat: undefined,
@@ -729,6 +732,13 @@ class FileRun {
 }
 
 type Items = Iterable<Entry | OpenGroup> | AsyncIterable<Entry | OpenGroup>
+
+/** The stream of the groups of a report, and how to read it one more time. */
+interface OpenedStream {
+    readonly plan: ReturnType<typeof compileStream>
+    readonly stream: GroupStream
+    readonly again: () => Promise<OpenedStream>
+}
 
 type PageOf = (
     leaves: LeafRows['leaves'] | undefined,
