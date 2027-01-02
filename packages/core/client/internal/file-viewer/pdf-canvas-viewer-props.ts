@@ -8,6 +8,9 @@ export interface PdfCanvasViewerProps {
     onFail?: () => void
     /** Runs when the user gives no password for a PDF that has one, in the place of the sentence that the viewer shows. */
     onPasswordCancel?: () => void
-    /** Only on a phone: the PDF cannot show, also with a new address. `sentence` is for the user. */
-    onUnreadable?: (sentence: string) => void
+    /**
+     * Only on a phone: the PDF does not show, and a new address does not help. `sentence` is for the user, and `canRetry`
+     * is true where a second try can help.
+     */
+    onUnreadable?: (sentence: string, canRetry: boolean) => void
 }

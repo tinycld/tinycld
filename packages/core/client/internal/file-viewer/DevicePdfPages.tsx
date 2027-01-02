@@ -2,6 +2,7 @@ import { LoadingState } from '@tinycld/core/client/components/LoadingState'
 import { PdfPassword } from '@tinycld/core/client/internal/file-viewer/PdfPassword'
 import { type PdfLink, pdfLinkOf } from '@tinycld/core/client/internal/file-viewer/pdf-link'
 import { useDevicePdf } from '@tinycld/core/client/internal/file-viewer/use-device-pdf'
+import type { OnUnreadable } from '@tinycld/core/client/internal/file-viewer/use-pdf-file'
 import { log } from '@tinycld/core/client/lib/logger'
 import { ConfirmDialog } from '@tinycld/core/client/ui/ConfirmDialog'
 import { useState } from 'react'
@@ -15,13 +16,23 @@ interface DevicePdfPagesProps {
     /** A file of the device. The library never gets an address of a server. */
     path: string
     onPasswordCancel?: () => void
-    onUnreadable?: (sentence: string) => void
+    onUnreadable?: OnUnreadable
 }
 
 /** The pages of a PDF on a device, with zoom by two fingers. Only through `PdfCanvasViewer`. */
 export function DevicePdfPages({ path, onPasswordCancel, onUnreadable }: DevicePdfPagesProps) {
     const pdf = useDevicePdf({ onPasswordCancel, onUnreadable })
     const [link, setLink] = useState<PdfLink | null>(null)
+    const [isRefused, setRefused] = useState(false)
+    const pressLink = (url: string) => {
+        const found = pdfLinkOf(url)
+        setLink(found)
+        setRefused(found === null)
+    }
+    const showPage = (page: number, count: number) => {
+        setRefused(false)
+        pdf.showPage(page, count)
+    }
     if (pdf.sentence !== null) return <Sentence text={pdf.sentence} />
     if (pdf.isAsking) {
         return (
@@ -35,6 +46,7 @@ export function DevicePdfPages({ path, onPasswordCancel, onUnreadable }: DeviceP
     return (
         <View className="flex-1">
             <PageNumber page={pdf.page} count={pdf.count} />
+            <RefusedLink isVisible={isRefused} />
             <Pdf
                 // Another password loads the file again only in a new view
                 key={pdf.attempt}
@@ -45,9 +57,9 @@ export function DevicePdfPages({ path, onPasswordCancel, onUnreadable }: DeviceP
                 style={FILL}
                 renderActivityIndicator={Waiting}
                 onLoadComplete={count => pdf.showPage(1, count)}
-                onPageChanged={pdf.showPage}
+                onPageChanged={showPage}
                 onError={pdf.fail}
-                onPressLink={url => setLink(pdfLinkOf(url))}
+                onPressLink={pressLink}
             />
             <LinkQuestion link={link} onClose={() => setLink(null)} />
         </View>
@@ -61,6 +73,15 @@ function Sentence({ text }: { text: string }) {
                 {text}
             </Text>
         </View>
+    )
+}
+
+function RefusedLink({ isVisible }: { isVisible: boolean }) {
+    if (!isVisible) return null
+    return (
+        <Text accessibilityRole="alert" className="py-1 text-center text-xs text-foreground">
+            This link cannot open from here.
+        </Text>
     )
 }
 

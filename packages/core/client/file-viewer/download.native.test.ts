@@ -13,8 +13,10 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { cleanup, renderHook } from '@testing-library/react'
 import { downloadFile, downloadFromUrl } from '@tinycld/core/client/file-viewer/download'
 import { PdfNotOnDevice, showPdfFile } from '@tinycld/core/client/internal/file-viewer/pdf-file'
+import { usePdfFile } from '@tinycld/core/client/internal/file-viewer/use-pdf-file'
 import { removeViewedFiles } from '@tinycld/core/client/internal/lib/device-file'
 import { TooLargeForDevice } from '@tinycld/core/client/internal/lib/download-answer'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
@@ -24,6 +26,7 @@ import { setActiveServer } from '@tinycld/core/client/lib/servers'
 import { currentSession, signOutOf } from '@tinycld/core/client/lib/session'
 import { filesOf } from '@tinycld/core/client/lib/upload-file'
 import { type FileServer, startFileServer } from '@tinycld/core/server/internal/test-files'
+import { Window } from 'happy-dom'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const OWNER = 'user@tinycld.org'
@@ -892,6 +895,59 @@ describe('the PDF that a device shows', () => {
     ])('of %s is not shown, and says it', async (_what, file) => {
         await expect(view(file).done).rejects.toBeInstanceOf(PdfNotOnDevice)
         expect(views()).toEqual([])
+    })
+
+    // A viewer can stay on the screen when the session ends: the page of a share link does
+    describe('on a screen that stays', () => {
+        beforeEach(() => {
+            // A DOM for React only. The requests are still those of Node
+            const page = new Window()
+            vi.stubGlobal('window', page)
+            vi.stubGlobal('document', page.document)
+            vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+        })
+
+        afterEach(() => {
+            cleanup()
+        })
+
+        function open(file: string | Blob = otherUrl()) {
+            const onUnreadable = vi.fn<(sentence: string, canRetry: boolean) => void>()
+            const hook = renderHook(() => usePdfFile(file, { onUnreadable }))
+            return { result: hook.result, onUnreadable }
+        }
+
+        const stopped = { path: null, sentence: 'Could not show this file.' }
+
+        test('says after a sign-out that it did not load, and can be tried again', async () => {
+            const { result, onUnreadable } = open()
+            await vi.waitFor(() => expect(result.current.path).not.toBeNull())
+            const session = currentSession()
+            if (session) await signOutOf(session.auth)
+            await vi.waitFor(() => expect(result.current).toEqual(stopped))
+            expect(onUnreadable.mock.calls).toEqual([[stopped.sentence, true]])
+            expect(views()).toEqual([])
+        })
+
+        test('says it also after a change of the server in the middle of the load', async () => {
+            let isAsked = false
+            answer = response => {
+                response.write('%PDF')
+                isAsked = true
+            }
+            const { result, onUnreadable } = open()
+            await vi.waitFor(() => expect(isAsked).toBe(true))
+            setActiveServer(null)
+            await vi.waitFor(() => expect(result.current).toEqual(stopped))
+            expect(onUnreadable.mock.calls).toEqual([[stopped.sentence, true]])
+            await vi.waitFor(() => expect(views()).toEqual([]))
+        })
+
+        test('has no second try for bytes', async () => {
+            const { onUnreadable } = open(new Blob([PDF]))
+            await vi.waitFor(() => expect(onUnreadable).toHaveBeenCalled())
+            expect(onUnreadable.mock.calls[0][1]).toBe(false)
+        })
     })
 
     test('that an ended app left goes at the next start, and nothing else', async () => {

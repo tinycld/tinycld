@@ -12,11 +12,14 @@ export type PdfFile = { path: string | null; sentence: string | null }
 
 const LOADING: PdfFile = { path: null, sentence: null }
 
+/** `canRetry` is true where a second try can help. */
+export type OnUnreadable = (sentence: string, canRetry: boolean) => void
+
 interface Handlers {
     /** The load failed. With a new address, it can work. */
     onFail?: () => void
-    /** This file cannot show, also with a new address. */
-    onUnreadable?: (sentence: string) => void
+    /** This address gives no pages, and a new one does not help. */
+    onUnreadable?: OnUnreadable
 }
 
 export function usePdfFile(file: string | Blob, handlers: Handlers): PdfFile {
@@ -28,16 +31,17 @@ export function usePdfFile(file: string | Blob, handlers: Handlers): PdfFile {
         const controller = new AbortController()
         const db = currentDb()
         setState(LOADING)
-        const unreadable = (sentence: string) => {
+        const unreadable: OnUnreadable = (sentence, canRetry) => {
             setState({ path: null, sentence })
-            latest.current.onUnreadable?.(sentence)
+            latest.current.onUnreadable?.(sentence, canRetry)
         }
         const failed = (error: unknown) => {
             if (controller.signal.aborted) return
-            // The session ended, and the copy is gone with it
-            if (db?.isClosed) return setState(LOADING)
-            if (error instanceof PdfNotOnDevice) return unreadable(NOT_ON_DEVICE)
-            if (error instanceof TooLargeForDevice) return unreadable(error.message)
+            // The session ended, and the copy is gone with it. A screen that stays (a share link) must not wait with no
+            // end. No new load by itself: the address can be of the user before
+            if (db?.isClosed) return unreadable(NO_PDF, true)
+            if (error instanceof PdfNotOnDevice) return unreadable(NOT_ON_DEVICE, false)
+            if (error instanceof TooLargeForDevice) return unreadable(error.message, false)
             // Not the error itself: its text can have a path of the device
             log.warn('core.pdf', 'the PDF did not load')
             const { onFail } = latest.current

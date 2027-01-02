@@ -16,9 +16,43 @@ describe('a link of a PDF', () => {
         expect(pdfLinkOf(url)).toEqual({ url, kind: 'web', to: host })
     })
 
-    test('of a mail names the address', () => {
-        const url = 'mailto:ada@example.org?subject=Hello'
-        expect(pdfLinkOf(url)).toEqual({ url, kind: 'mail', to: 'ada@example.org' })
+    // The sentence ends with a dot of its own
+    test.each([
+        ['https://example.org./a', 'example.org'],
+        ['https://example.org.:8080', 'example.org:8080'],
+    ])('%s names the host with no dot at its end', (url, host) => {
+        expect(pdfLinkOf(url)).toEqual({ url, kind: 'web', to: host })
+    })
+
+    test.each([
+        ['https://example.org/a b', 'https://example.org/a%20b'],
+        ['https://example.org/å?q=ö#é', 'https://example.org/%C3%A5?q=%C3%B6#%C3%A9'],
+        ['https://example.org/%20/🙂', 'https://example.org/%20/%F0%9F%99%82'],
+        ['https://example.org?a b', 'https://example.org?a%20b'],
+        ['https://example.org/\u202Efdp', 'https://example.org/%E2%80%AEfdp'],
+    ])('%j opens as %s', (given, url) => {
+        expect(pdfLinkOf(given)).toEqual({ url, kind: 'web', to: 'example.org' })
+    })
+
+    // The question names all who get the mail
+    test.each([
+        ['mailto:ada@example.org', 'mailto:ada@example.org'],
+        ['mailto:ada@example.org?subject=Hello', 'mailto:ada@example.org?subject=Hello'],
+        ['MAILTO:ada@example.org?Subject=a%20b', 'mailto:ada@example.org?subject=a%20b'],
+        ['mailto:ada@example.org?subject=a ö', 'mailto:ada@example.org?subject=a%20%C3%B6'],
+        [
+            'mailto:ada@example.org?cc=eve@evil.example&bcc=eve@evil.example&to=eve@evil.example&subject=Hi&body=x',
+            'mailto:ada@example.org?subject=Hi',
+        ],
+        ['mailto:ada@example.org?body=x', 'mailto:ada@example.org'],
+        // A new line can start another header
+        ['mailto:ada@example.org?subject=a%0d%0aBcc:eve@evil.example', 'mailto:ada@example.org'],
+    ])('%s writes a mail as %s', (given, url) => {
+        expect(pdfLinkOf(given)).toEqual({ url, kind: 'mail', to: 'ada@example.org' })
+    })
+
+    test('of a mail names the domain with no dot at its end', () => {
+        expect(pdfLinkOf('mailto:ada@example.org.')?.to).toBe('ada@example.org')
     })
 
     test.each([
@@ -36,15 +70,23 @@ describe('a link of a PDF', () => {
         'https://bank.example@evil.example/',
         'https://evil.example\\@bank.example',
         'https://bank.example\\.evil.example',
+        'https://example.org/a\\b',
         'https://exam%70le.org',
         'https://bаnk.example',
-        'https://example.org/a b',
+        'https://bücher.example/a',
+        'https://example.org ',
+        'https://example .org/',
         'https://example.org\n.evil.example',
+        'https://example.org/a\u0000',
+        'https://example.org/\uD800',
         ' https://example.org',
         'https://',
         'mailto:',
         'mailto:?to=ada@example.org',
         'mailto:a%40b@example.org',
+        'mailto:ada@example.org,eve@evil.example',
+        'mailto:eve;ada@example.org',
+        'mailto:ada @example.org',
     ])('%j does not open', url => {
         expect(pdfLinkOf(url)).toBeNull()
     })

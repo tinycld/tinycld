@@ -11,7 +11,7 @@ Some apps can make a link to a record, such as a file. Each person who has the l
 
 The page shows the name of the file and the file itself, with a button **Download**. A file that the browser or the phone cannot show has only its name, its size and the download. Some apps let a visitor also comment or edit: you choose that when you make the link.
 
-In the phone app, a PDF shows its pages, and two fingers zoom. A link in a PDF can go anywhere, so the app shows where it goes and asks before it opens it. Only web and mail addresses open.
+In the phone app, a PDF shows its pages, and two fingers zoom. A link in a PDF can go anywhere, so the app shows where it goes and asks before it opens it. Only web and mail addresses open. For another link, the app says that it cannot open from here.
 
 When the app gives the name of your organization, the page also says **Shared from** and that name. The page shows nothing else: no other record, and no list of your members.
 
