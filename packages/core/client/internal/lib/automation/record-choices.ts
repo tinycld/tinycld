@@ -1,12 +1,12 @@
-import { useCollectionByName } from '@ferrobase/client/react'
-import type { Collection } from '@tanstack/db'
-import { useLiveQuery } from '@tanstack/react-db'
-import { memberName } from '@tinycld/core/client/internal/lib/members/use-members'
-import { reloadQuery } from '@tinycld/core/client/internal/lib/reload-query'
-import { logFailure } from '@tinycld/core/client/lib/errors'
+// The choices of a picker of records. Pure functions.
 
-type Row = { id: string } & Record<string, unknown>
-type Match = Record<string, string | number | boolean>
+import { memberName } from '@tinycld/core/client/internal/lib/members/use-members'
+import type {
+    PickerRecord,
+    RecordPicker,
+    RecordPickers,
+} from '@tinycld/core/client/lib/automation/record-pickers'
+import { isRecord } from '@tinycld/core/client/lib/errors'
 
 export interface RecordChoice {
     id: string
@@ -15,78 +15,50 @@ export interface RecordChoice {
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 
-/**
- * How the picker names a record, by the address of its collection. Core cannot name a collection of a package, so a param
- * that points to one shows an input for the id.
- */
-const NAMES: Readonly<Record<string, (row: Row) => string>> = {
-    'core/labels': ({ name }) => textOf(name),
-    users: ({ name, email }) => memberName({ name: textOf(name), email: textOf(email) }),
+/** The collections that core names itself. A package gives its own ones to the slot `core.recordPickers`. */
+export const CORE_PICKERS: RecordPickers = {
+    'core/labels': { orderBy: 'name', name: ({ name }) => textOf(name) },
+    users: {
+        orderBy: 'name',
+        name: ({ name, email }) => memberName({ name: textOf(name), email: textOf(email) }),
+        offers: ({ deleted }) => deleted !== true,
+    },
 }
 
-export const hasRecordPicker = (target: string | undefined): target is string =>
-    target !== undefined && Object.hasOwn(NAMES, target)
+function isPicker(value: unknown): value is RecordPicker {
+    if (!isRecord(value)) return false
+    const { orderBy, name, offers } = value
+    const isOptional = offers === undefined || typeof offers === 'function'
+    return typeof orderBy === 'string' && typeof name === 'function' && isOptional
+}
+
+/** The default export of an entry of the slot, or an error that says what is wrong. */
+export function checkedPickers(pkg: string, value: unknown): RecordPickers {
+    if (!isRecord(value)) throw new Error(`${pkg}: the record pickers are no object`)
+    for (const [address, picker] of Object.entries(value)) {
+        if (!address.startsWith(`${pkg}/`)) {
+            throw new Error(`${pkg}: '${address}' is no collection of this package`)
+        }
+        if (!isPicker(picker)) throw new Error(`${pkg}: the picker of '${address}' is not correct`)
+    }
+    return value as RecordPickers
+}
 
 const COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
 /** The most choices that the menu shows at one time. */
 export const MAX_CHOICES = 50
 
-/** The choices whose name has each word of `term`, by name. `match` are fields that a row must have. */
+/** The choices whose name has each word of `term`, by name. */
 export function choicesOf(
-    target: string,
-    rows: readonly Row[],
-    { term = '', match = {} }: { term?: string; match?: Match }
+    { name, offers = () => true }: RecordPicker,
+    rows: readonly PickerRecord[],
+    term: string
 ): RecordChoice[] {
-    const nameOf = NAMES[target] ?? (({ id }: Row) => id)
     const words = term.toLowerCase().split(/\s+/).filter(Boolean)
-    const wanted = Object.entries(match)
     return rows
-        .filter(row => wanted.every(([key, value]) => row[key] === value))
-        .filter(row => row.deleted !== true)
-        .map(row => ({ id: row.id, name: nameOf(row) }))
-        .filter(({ name }) => words.every(word => name.toLowerCase().includes(word)))
+        .filter(row => offers(row))
+        .map(row => ({ id: row.id, name: name(row) }))
+        .filter(choice => words.every(word => choice.name.toLowerCase().includes(word)))
         .sort((a, b) => COLLATOR.compare(a.name, b.name))
-}
-
-// The answer of the server has at most 1,000 rows in an order
-const MAX_ROWS = 1000
-
-/**
- * The records of a collection that the user can choose. The words are looked up in the rows of the client, because the
- * filter of a live query has no search in a text.
- */
-export function useRecordRows(target: string) {
-    // TypeScript cannot see the fields of a collection whose name is data
-    const collection = useCollectionByName(target) as unknown as Collection<Row, string> | undefined
-    const {
-        data,
-        isReady,
-        isLoadingError,
-        isCrashed,
-        collection: query,
-    } = useLiveQuery({
-        queryKey: ['record-choices', target],
-        query: q =>
-            collection
-                ? q
-                      .from({ row: collection })
-                      .orderBy(({ row }) => row.name as string)
-                      .limit(MAX_ROWS)
-                : null,
-    })
-    const rows = (data ?? []) as Row[]
-    return {
-        rows,
-        /** The name search finds nothing past these rows. */
-        isCut: rows.length === MAX_ROWS,
-        isReady,
-        isError: isLoadingError || isCrashed,
-        retry: () => {
-            if (collection === undefined) return
-            reloadQuery(collection, query).catch(error =>
-                logFailure('automation.record-choices', error)
-            )
-        },
-    }
 }

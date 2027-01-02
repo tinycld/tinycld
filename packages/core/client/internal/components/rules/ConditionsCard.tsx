@@ -17,6 +17,7 @@ import {
     operatorLabel,
     setTopMatch,
 } from '@tinycld/core/client/internal/lib/automation/condition-helpers'
+import { storedValueText } from '@tinycld/core/client/internal/lib/automation/rule-values'
 import type { RuleForm } from '@tinycld/core/client/internal/lib/automation/use-rule-draft'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import type { CatalogTrigger } from '@tinycld/core/shared/internal/lib/automation/api'
@@ -76,7 +77,7 @@ function StoredConditions({ hint, conditions }: StoredConditionsProps) {
         .flatMap(group => group.conditions)
         .map(({ uid, field, op, value = '' }) => (
             <Text key={uid} className="text-sm text-foreground">
-                {`${field} ${operatorLabel(op)} ${value}`.trim()}
+                {`${field} ${operatorLabel(op)} ${storedValueText(value)}`.trim()}
             </Text>
         ))
     return (

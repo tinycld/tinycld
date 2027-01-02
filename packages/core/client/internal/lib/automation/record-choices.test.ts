@@ -1,21 +1,19 @@
 import {
+    CORE_PICKERS,
+    checkedPickers,
     choicesOf,
-    hasRecordPicker,
 } from '@tinycld/core/client/internal/lib/automation/record-choices'
+import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
 import { expect, test } from 'vitest'
 
 const labels = [
-    { id: 'l2', name: 'urgent work', scope: 'shared' },
-    { id: 'l1', name: 'Älter', scope: 'personal' },
-    { id: 'l3', name: 'Work', scope: 'shared' },
+    { id: 'l2', name: 'urgent work' },
+    { id: 'l1', name: 'Älter' },
+    { id: 'l3', name: 'Work' },
 ]
-const namesOf = (term: string, match = {}) =>
-    choicesOf('core/labels', labels, { term, match }).map(({ name }) => name)
-
-test('only a collection that core can name has a picker', () => {
-    const targets = ['core/labels', 'users', 'gadgets/shelves', 'toString', undefined]
-    expect(targets.map(hasRecordPicker)).toEqual([true, true, false, false, false])
-})
+const picker: RecordPicker = { orderBy: 'name', name: ({ name }) => String(name) }
+const namesOf = (term: string, given = picker) =>
+    choicesOf(given, labels, term).map(({ name }) => name)
 
 test('the choices are in the order of the names, and have each word of the search', () => {
     expect(namesOf('')).toEqual(['Älter', 'urgent work', 'Work'])
@@ -23,8 +21,11 @@ test('the choices are in the order of the names, and have each word of the searc
     expect(namesOf('none')).toEqual([])
 })
 
-test('a param can ask for records with given values', () => {
-    expect(namesOf('', { scope: 'personal' })).toEqual(['Älter'])
+test('a picker can leave records out of the list', () => {
+    expect(namesOf('', { ...picker, offers: ({ id }) => id !== 'l1' })).toEqual([
+        'urgent work',
+        'Work',
+    ])
 })
 
 test('a person with no name shows the address, and one who is deleted is no choice', () => {
@@ -32,5 +33,21 @@ test('a person with no name shows the address, and one who is deleted is no choi
         { id: 'u1', name: '', email: 'ada@example.test', deleted: false },
         { id: 'u2', name: 'Bo', email: 'bo@example.test', deleted: true },
     ]
-    expect(choicesOf('users', users, {})).toEqual([{ id: 'u1', name: 'ada@example.test' }])
+    const ofUsers = CORE_PICKERS.users as RecordPicker
+    expect(choicesOf(ofUsers, users, '')).toEqual([{ id: 'u1', name: 'ada@example.test' }])
+})
+
+test('a package gives pickers of its own collections only', () => {
+    const given = { 'gadgets/shelves': picker }
+    expect(checkedPickers('gadgets', given)).toEqual(given)
+    for (const wrong of [
+        { 'widgets/shelves': picker },
+        { users: picker },
+        { 'gadgets/shelves': { name: picker.name } },
+        { 'gadgets/shelves': { orderBy: 'name' } },
+        { 'gadgets/shelves': { ...picker, offers: true } },
+        null,
+    ]) {
+        expect(() => checkedPickers('gadgets', wrong)).toThrow()
+    }
 })

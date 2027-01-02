@@ -1,0 +1,51 @@
+import { useCollectionByName } from '@ferrobase/client/react'
+import { useQuery } from '@tanstack/react-query'
+import { slot } from 'ferrobase:packages'
+import {
+    CORE_PICKERS,
+    checkedPickers,
+} from '@tinycld/core/client/internal/lib/automation/record-choices'
+import { useAreAppsKnown, useOpenPackages } from '@tinycld/core/client/internal/lib/closed-packages'
+import { publicQueryClient } from '@tinycld/core/client/internal/lib/public-query-client'
+import { loadSlotData } from '@tinycld/core/client/internal/lib/slot-loads'
+import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
+
+/**
+ * `none`: no picker names this collection, so the user types an id. `unavailable`: the package of the collection is not
+ * here, or it is closed for this user, so no name can show.
+ */
+export type PickerOfTarget =
+    | { state: 'ready'; picker: RecordPicker }
+    | { state: 'none' | 'loading' | 'unavailable' | 'error' }
+
+const packageOf = (entry: { package: string }) => entry.package
+
+/** How to list and name the records of the collection. */
+export function useRecordPicker(target: string): PickerOfTarget {
+    const isPresent = useCollectionByName(target) !== undefined
+    const [pkg = ''] = target.includes('/') ? target.split('/') : []
+    const entries = slot('core.recordPickers').filter(entry => entry.package === pkg)
+    const open = useOpenPackages(entries, packageOf)
+    const areAppsKnown = useAreAppsKnown()
+    const { data, isFetched } = useQuery(
+        {
+            queryKey: ['core.recordPickers', pkg],
+            queryFn: async () => {
+                const [entry] = open
+                return entry ? loadSlotData(entry, checkedPickers) : null
+            },
+            enabled: open.length > 0,
+            networkMode: 'always',
+        },
+        publicQueryClient
+    )
+    const ofCore = CORE_PICKERS[target]
+    if (!isPresent) return { state: 'unavailable' }
+    if (ofCore) return { state: 'ready', picker: ofCore }
+    if (entries.length === 0) return { state: 'none' }
+    if (open.length === 0) return { state: areAppsKnown ? 'unavailable' : 'loading' }
+    if (data === null) return { state: isFetched ? 'error' : 'loading' }
+    if (data === undefined) return { state: 'loading' }
+    const picker = Object.hasOwn(data, target) ? data[target] : undefined
+    return picker ? { state: 'ready', picker } : { state: 'none' }
+}

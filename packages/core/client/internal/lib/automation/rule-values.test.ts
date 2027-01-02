@@ -1,4 +1,7 @@
-import { recordValues } from '@tinycld/core/client/internal/lib/automation/rule-values'
+import {
+    recordValues,
+    storedValueText,
+} from '@tinycld/core/client/internal/lib/automation/rule-values'
 import type { CatalogField } from '@tinycld/core/shared/internal/lib/automation/api'
 import { formatDate } from '@tinycld/core/shared/lib/format-utils'
 import { expect, test } from 'vitest'
@@ -19,6 +22,18 @@ test('the values have the names of the trigger, in its order, and the unknown on
         { key: 'made', label: 'Made at', text: formatDate(at) },
         { key: 'fields.color', label: 'color', text: 'red, blue' },
     ])
+})
+
+// Without the package, nothing says that the field is a relation
+test('an id of a record in an unknown field is left out', () => {
+    const summary = { twin: '01KDVDNA003ZGS3BZW6J0X6Y13', title: 'Lamp' }
+    expect(recordValues(summary, [])).toEqual([{ key: 'title', label: 'title', text: 'Lamp' }])
+})
+
+test('a stored value of an unknown field is shown, and an id is not', () => {
+    expect(storedValueText('Lamp')).toBe('Lamp')
+    expect(storedValueText(7)).toBe('7')
+    expect(storedValueText('01KDVDNA003ZGS3BZW6J0X6Y13')).toBe('Unknown record')
 })
 
 test('an empty value, an object and the id of a relation are left out', () => {

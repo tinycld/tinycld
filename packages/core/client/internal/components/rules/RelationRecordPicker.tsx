@@ -1,16 +1,18 @@
 import { SelectButton } from '@tinycld/core/client/internal/components/rules/rule-parts'
+import { choicesOf, MAX_CHOICES } from '@tinycld/core/client/internal/lib/automation/record-choices'
+import { useRecordPicker } from '@tinycld/core/client/internal/lib/automation/use-record-picker'
 import {
-    choicesOf,
-    hasRecordPicker,
-    MAX_CHOICES,
+    useChosenRecord,
     useRecordRows,
-} from '@tinycld/core/client/internal/lib/automation/record-choices'
+} from '@tinycld/core/client/internal/lib/automation/use-records'
 import { useTouchTarget } from '@tinycld/core/client/internal/lib/use-touch-target'
 import { invalidA11y } from '@tinycld/core/client/lib/a11y-state'
+import type { RecordPicker } from '@tinycld/core/client/lib/automation/record-pickers'
 import { useThemeColor } from '@tinycld/core/client/lib/use-app-theme'
 import { Button, ButtonText } from '@tinycld/core/client/ui/button'
 import { Menu } from '@tinycld/core/client/ui/menu'
 import { PlainInput } from '@tinycld/core/client/ui/PlainInput'
+import type { RelationMatch } from '@tinycld/core/shared/lib/automation/types'
 import { useState } from 'react'
 import { Text } from 'react-native'
 
@@ -22,7 +24,7 @@ export interface RelationRecordPickerProps {
     onChange: (id: string) => void
     accessibilityLabel?: string
     /** Only records whose fields equal these values. */
-    match?: Record<string, string | number | boolean>
+    match?: RelationMatch
     isInvalid?: boolean
     /** The id of the element with the error text. */
     errorId?: string
@@ -30,10 +32,29 @@ export interface RelationRecordPickerProps {
     canBeEmpty?: boolean
 }
 
-/** Picks a record by its name. Of a collection that core cannot name records of, the user types the id. */
+/** Picks a record by its name. Of a collection that no picker names, the user types the id. */
 export function RelationRecordPicker(props: RelationRecordPickerProps) {
-    if (!hasRecordPicker(props.target)) return <RecordIdInput {...props} />
-    return <RecordMenu {...props} />
+    const found = useRecordPicker(props.target)
+    if (found.state === 'ready') return <RecordMenu {...props} picker={found.picker} />
+    if (found.state === 'none') return <RecordIdInput {...props} />
+    return <NoList {...props} state={found.state} />
+}
+
+const NO_NAME = { loading: '…', unavailable: 'Unknown record', error: 'The name did not load' }
+
+/** In place of the menu while there is no picker: the id is never shown. */
+function NoList(props: RelationRecordPickerProps & { state: keyof typeof NO_NAME }) {
+    const { value, state, accessibilityLabel = 'Record', isInvalid, errorId } = props
+    return (
+        <SelectButton
+            purpose={accessibilityLabel}
+            text={value === '' ? 'Select…' : NO_NAME[state]}
+            isInvalid={isInvalid}
+            errorId={errorId}
+            disabled
+            className="flex-1"
+        />
+    )
 }
 
 function RecordIdInput(props: RelationRecordPickerProps) {
@@ -56,12 +77,11 @@ function RecordIdInput(props: RelationRecordPickerProps) {
     )
 }
 
-function RecordMenu(props: RelationRecordPickerProps) {
-    const { target, value, accessibilityLabel = 'Record', isInvalid, errorId } = props
-    const records = useRecordRows(target)
-    // Not limited to `match`: a record that no longer fits must still show its name
-    const chosen = choicesOf(target, records.rows, {}).find(({ id }) => id === value)
-    const text = value === '' ? 'Select…' : (chosen?.name ?? missingName(records))
+type MenuProps = RelationRecordPickerProps & { picker: RecordPicker }
+
+function RecordMenu(props: MenuProps) {
+    const { target, value, picker, accessibilityLabel = 'Record', isInvalid, errorId } = props
+    const chosen = useChosenRecord(target, value)
     return (
         <Menu
             title={accessibilityLabel}
@@ -69,36 +89,37 @@ function RecordMenu(props: RelationRecordPickerProps) {
             trigger={
                 <SelectButton
                     purpose={accessibilityLabel}
-                    text={text}
+                    text={value === '' ? 'Select…' : nameOfChosen(picker, chosen)}
                     isInvalid={isInvalid}
                     errorId={errorId}
                     className="flex-1"
                 />
             }
         >
-            <Choices {...props} records={records} />
+            <Choices {...props} />
         </Menu>
     )
 }
 
-type Records = ReturnType<typeof useRecordRows>
-
-function missingName({ isError, isReady }: Records): string {
+function nameOfChosen(
+    picker: RecordPicker,
+    { record, isReady, isError }: ReturnType<typeof useChosenRecord>
+): string {
+    if (record) return picker.name(record) || 'No name'
     if (isError) return 'The name did not load'
     // The record can be gone, or one that this user may not read
     return isReady ? 'Unknown record' : '…'
 }
 
-interface ChoicesProps extends RelationRecordPickerProps {
-    records: Records
-}
+type Records = ReturnType<typeof useRecordRows>
 
 /** Only in the open menu, so each open starts with an empty search. */
-function Choices({ target, match, value, onChange, canBeEmpty = false, records }: ChoicesProps) {
+function Choices({ target, picker, match, value, onChange, canBeEmpty = false }: MenuProps) {
     const placeholderColor = useThemeColor('field-placeholder')
     const touchTarget = useTouchTarget()
     const [term, setTerm] = useState('')
-    const found = choicesOf(target, records.rows, { term, match })
+    const records = useRecordRows(target, picker.orderBy, match)
+    const found = choicesOf(picker, records.rows, term)
     const items = found
         .slice(0, MAX_CHOICES)
         .map(({ id, name }) => (
