@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { downloadFile, downloadFromUrl } from '@tinycld/core/client/file-viewer/download'
 import { PdfNotOnDevice, showPdfFile } from '@tinycld/core/client/internal/file-viewer/pdf-file'
 import { removeViewedFiles } from '@tinycld/core/client/internal/lib/device-file'
+import { TooLargeForDevice } from '@tinycld/core/client/internal/lib/download-answer'
 import { type ErrorNotice, onErrorNotice } from '@tinycld/core/client/internal/lib/error-notice'
 import { currentDb } from '@tinycld/core/client/lib/data'
 import { saveFile } from '@tinycld/core/client/lib/save-file'
@@ -844,6 +845,16 @@ describe('the PDF that a device shows', () => {
         expect([pdf.shown, views()]).toEqual([[], []])
     })
 
+    test('of a share link needs no user', async () => {
+        const session = currentSession()
+        if (session) await signOutOf(session.auth)
+        const pdf = view()
+        await pdf.isShown()
+        expect(readFileSync(fileURLToPath(pdf.shown[0]), 'utf8')).toBe(PDF)
+        await pdf.close()
+        expect(views()).toEqual([])
+    })
+
     test('that does not load leaves no file', async () => {
         answer = response => {
             response.writeHead(404)
@@ -860,7 +871,7 @@ describe('the PDF that a device shows', () => {
             response.writeHead(200, { 'Content-Length': 8 * MIB + 1 })
             response.write('abc')
         }
-        await expect(view().done).rejects.toThrow('too large')
+        await expect(view().done).rejects.toBeInstanceOf(TooLargeForDevice)
         expect(views()).toEqual([])
     })
 

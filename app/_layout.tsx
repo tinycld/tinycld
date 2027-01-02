@@ -13,6 +13,7 @@ import { ToastRenderer } from '@tinycld/core/client/internal/components/Toast'
 import { FrameLayer } from '@tinycld/core/client/internal/components/workspace/FrameLayer'
 import { FilePickerSheetHost } from '@tinycld/core/client/internal/file-viewer/FilePickerSheetHost'
 import { acceptLinkToken } from '@tinycld/core/client/internal/lib/accept-link-token'
+import { removeViewedFiles } from '@tinycld/core/client/internal/lib/device-file'
 import { tellEndedSessions } from '@tinycld/core/client/internal/lib/ended-session-notice'
 import { startErrorReports } from '@tinycld/core/client/internal/lib/error-reports'
 import { acceptServerHandoff } from '@tinycld/core/client/internal/lib/server-handoff'
@@ -21,6 +22,8 @@ import { ShortcutHelp } from '@tinycld/core/client/lib/shortcuts'
 // Here and not in an effect: One reads the address after this module loads, and would write these parts back
 acceptServerHandoff()
 acceptLinkToken()
+// Before a viewer can open: what an ended app left on a phone goes
+removeViewedFiles()
 // Here, so that an error of the first render is reported too
 startErrorReports()
 tellEndedSessions()

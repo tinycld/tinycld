@@ -53,8 +53,8 @@ One native debug binary for each platform, with the libraries that `native-modul
 | `react-native-safe-area-context`, not listed in `package.json` | works | works | works | works since `9ac16922` (G42), inside `Stack`: the build takes the copy of One. In your code, import from `one` | the same |
 | `@gluestack-ui/core` 5.0.15, `@gluestack-ui/utils` 5.0.6 | works since `4f345674` (G37): the button builds and shows. Others: not run | works | works | works: button. Others: not run | works: button. Others: not run |
 | `@sentry/react-native` 8.34.0 | works | works since `27adc964` (G39) | the same | works since `27adc964` (G39), in development and in a plain bundle: see "Error reports" | the same |
-| `react-native-blob-util` 0.25.1 | works | **fails:** ``fs.js:59:22: Expected `,` or `)` but found `:` `` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
-| `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | **fails:** by `react-native-blob-util` (G38) | **fails:** the same | not run: no bundle | not run: no bundle |
+| `react-native-blob-util` 0.25.1 | works | works at `237dde5b` (G38), with warnings for type names that it exports again | the same | not run yet | not run yet |
+| `react-native-pdf` 7.0.5 | fails: `Flow is not supported`. For native only | works at `237dde5b` (G38) | the same | not run yet | not run yet |
 
 The run in a release bundle used the debug binary with the output of `build-native --plain-js` from a local file server.
 

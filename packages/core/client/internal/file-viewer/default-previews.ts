@@ -11,7 +11,6 @@ const TEXT = { preview: TextPreview }
 
 /** On a phone, these files have the card with the download: the app has no viewer for them there (G38). */
 const WEB_ONLY = {
-    'application/pdf': { preview: PdfPreview },
     'audio/*': { preview: AudioPreview },
     'video/*': { preview: VideoPreview },
 }
@@ -21,10 +20,11 @@ const NATIVE_ONLY = { 'image/svg+xml': TEXT }
 
 /**
  * The viewers of core. A table that the registry reads, and not calls of `registerPreview`: a bundle can leave out a module
- * that only registers. The one with a large library, `PdfCanvasViewer`, loads it at its first use.
+ * that only registers. The one with a large library, `PdfCanvasViewer`, loads it at its first use on the web.
  */
 export const DEFAULT_PREVIEWS: DefaultPreviews = {
     'image/*': { preview: ImagePreview },
+    'application/pdf': { preview: PdfPreview },
     'text/*': TEXT,
     'application/javascript': TEXT,
     'application/json': TEXT,
